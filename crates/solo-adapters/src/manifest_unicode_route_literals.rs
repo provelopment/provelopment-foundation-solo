@@ -445,6 +445,14 @@ impl UnicodeContextV1 {
         self.nfc.normalize(authored).to_string()
     }
 
+    /// The canonical decomposition, capitalization retained. The UTS #39 skeleton is defined in terms of
+    /// NFD, so the confusable suite states its invariants through this one derived operation.
+    fn decomposed(&self, authored: &str) -> String {
+        icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+            .normalize(authored)
+            .to_string()
+    }
+
     /// The insensitive compare key: NFC → full **default** case folding → NFC.
     fn insensitive_key(&self, exact: &str) -> String {
         let folded = self.casemap.fold_string(exact);
@@ -525,6 +533,16 @@ pub fn pinned_lowercase_v1(text: &str) -> String {
         .casemap
         .lowercase_to_string(text, &context.root)
         .into_owned()
+}
+
+/// The pinned **decomposition** of any text: NFD only.
+///
+/// Exposed for the same reason as [`pinned_exact_spelling_v1`]: the UTS #39 skeleton is defined in terms
+/// of NFD, so the confusable suite must be able to state the NFD-stability of the pinned mappings
+/// without a second normalizer.
+#[must_use]
+pub fn pinned_decomposed_spelling_v1(text: &str) -> String {
+    UnicodeContextV1::pinned().decomposed(text)
 }
 
 /// Whether the pinned Unicode 18 `General_Category` data permits one scalar in a route token.

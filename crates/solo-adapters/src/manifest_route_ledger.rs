@@ -59,6 +59,7 @@ use std::fmt;
 
 use solo_domain::{EntityIdV1, QualifiedOwnerV1};
 
+use crate::manifest_route_confusables::confusable_skeleton_v1;
 use crate::manifest_route_visibility_policy::RouteComparisonIntentV1;
 use crate::manifest_site_addressing::{RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1};
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
@@ -266,6 +267,7 @@ pub struct RouteClaimLedgerV1 {
     manifest_sha256: String,
     entity: EntityIdV1,
     claims: Vec<RouteClaimV1>,
+    confusable_warnings: Vec<RouteConfusableDiagnosticV1>,
 }
 
 impl RouteClaimLedgerV1 {
@@ -320,6 +322,17 @@ impl RouteClaimLedgerV1 {
         ROUTE_LEDGER_PROFILE_V1
     }
 
+    /// The lookalike findings this ledger carries: distinct public claims on one origin that share one
+    /// pinned UTS #39 skeleton without sharing an exact or folded path.
+    ///
+    /// A warning is a **diagnostic**, never a decision: both claims stay claimed, no path changes, no
+    /// ownership changes and no redirect is introduced. Only a cross-visibility pair is refused, and it
+    /// is refused before a ledger exists at all.
+    #[must_use]
+    pub fn confusable_warnings(&self) -> &[RouteConfusableDiagnosticV1] {
+        &self.confusable_warnings
+    }
+
     /// This ledger grants no publication authority. Always `false`.
     #[must_use]
     pub const fn grants_publication_authority(&self) -> bool {
@@ -357,6 +370,152 @@ impl RouteClaimLedgerV1 {
     }
 }
 
+/// One lookalike finding: two distinct public claims on one origin that share one pinned UTS #39
+/// skeleton.
+///
+/// The record carries the skeleton — which is by definition identical to both claims' shapes — plus the
+/// two qualified owner descriptions and the two **structural** locations. It never carries authored path
+/// text, so a warning cannot become an unlisted-route disclosure even if it is logged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteConfusableDiagnosticV1 {
+    skeleton: String,
+    owner: String,
+    conflicting_owner: String,
+    location: String,
+    conflicting_location: String,
+}
+
+impl RouteConfusableDiagnosticV1 {
+    /// The pinned UTS #39 skeleton the two claims share. A shape, never a route key.
+    #[must_use]
+    pub fn skeleton(&self) -> &str {
+        &self.skeleton
+    }
+
+    /// The first lookalike claim's qualified structural description.
+    #[must_use]
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// The second lookalike claim's qualified structural description.
+    #[must_use]
+    pub fn conflicting_owner(&self) -> &str {
+        &self.conflicting_owner
+    }
+
+    /// The first claim's structural location.
+    #[must_use]
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+
+    /// The second claim's structural location.
+    #[must_use]
+    pub fn conflicting_location(&self) -> &str {
+        &self.conflicting_location
+    }
+}
+
+impl fmt::Display for RouteConfusableDiagnosticV1 {
+    /// Reports the shape and the two structural locations, never the authored paths.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "confusable-public-lookalike at {} and {}",
+            self.location, self.conflicting_location
+        )
+    }
+}
+
+/// Refuses dangerous lookalike ambiguity, or returns the warnings a ledger may carry.
+///
+/// The policy is deliberately narrow and asymmetric:
+///
+/// * **Reserved namespace impersonation is refused.** A publicly reachable claim whose first final
+///   segment shares the pinned skeleton of a reserved product name looks like a product endpoint even
+///   when its exact and folded spellings do not, so it is refused rather than warned about.
+/// * **Cross-visibility lookalikes are refused.** A public claim and an unlisted claim whose final paths
+///   share one skeleton but no exact or folded path make the unlisted route reachable by typing the
+///   public one. That is discovery of unlisted content, so it refuses the whole candidate.
+/// * **Same-class public lookalikes warn.** Two public claims that merely look alike are kept exactly as
+///   authored: they are distinct routes, both stay claimed, and the finding is recorded. Refusing them
+///   would blanket-reject legitimate multilingual routes, which this profile does not do.
+/// * **Two unlisted lookalikes are silent.** They are reachable only by exact spelling, neither is
+///   publicly discoverable, and recording them could only spread unlisted material.
+///
+/// Exact and folded equality are not lookalike findings at all: the accepted collision matrix has
+/// already decided those, including the sensitive/unlisted pairs that coexist on the same fold key.
+fn check_confusables(
+    claims: &[RouteClaimV1],
+) -> Result<Vec<RouteConfusableDiagnosticV1>, RouteLedgerRefusalV1> {
+    use RouteLedgerRefusalKindV1 as Kind;
+
+    for claim in claims.iter().filter(|claim| !claim.intent.is_unlisted()) {
+        let Some(first) = claim.segments.first() else {
+            continue;
+        };
+        let skeleton = confusable_skeleton_v1(first);
+        if RESERVED_PREFIX_NAMESPACES_V1
+            .iter()
+            .any(|reserved| confusable_skeleton_v1(reserved) == skeleton)
+        {
+            return Err(RouteLedgerRefusalV1::at(
+                Kind::ConfusableAmbiguity,
+                claim.location(),
+            ));
+        }
+    }
+
+    let mut by_skeleton: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
+    for (index, claim) in claims.iter().enumerate() {
+        by_skeleton
+            .entry((
+                claim.origin.as_str(),
+                confusable_skeleton_v1(&claim.exact_path),
+            ))
+            .or_default()
+            .push(index);
+    }
+
+    let mut warnings: Vec<RouteConfusableDiagnosticV1> = Vec::new();
+    for ((_origin, skeleton), bucket) in &by_skeleton {
+        if bucket.len() < 2 {
+            continue;
+        }
+        for (position, left_index) in bucket.iter().enumerate() {
+            for right_index in bucket.iter().skip(position + 1) {
+                let (left, right) = (&claims[*left_index], &claims[*right_index]);
+                if left.exact_path == right.exact_path || left.fold_path == right.fold_path {
+                    continue;
+                }
+                let left_unlisted = left.intent.is_unlisted();
+                let right_unlisted = right.intent.is_unlisted();
+                if left_unlisted && right_unlisted {
+                    continue;
+                }
+                if left_unlisted != right_unlisted {
+                    return Err(RouteLedgerRefusalV1::between(
+                        Kind::ConfusableAmbiguity,
+                        left.owner(),
+                        right.owner(),
+                        right.location(),
+                    ));
+                }
+                warnings.push(RouteConfusableDiagnosticV1 {
+                    skeleton: skeleton.clone(),
+                    owner: left.owner().describe(),
+                    conflicting_owner: right.owner().describe(),
+                    location: left.location().to_owned(),
+                    conflicting_location: right.location().to_owned(),
+                });
+            }
+        }
+    }
+
+    Ok(warnings)
+}
+
 impl From<RouteComparisonIntentV1> for RouteClaimIntentV1 {
     fn from(intent: RouteComparisonIntentV1) -> Self {
         match intent {
@@ -383,6 +542,9 @@ pub enum RouteLedgerRefusalKindV1 {
     RouteCollision,
     /// A claim is equal to, or nested inside, another Site's base region.
     BaseRegionConflict,
+    /// A publicly reachable claim is confusable with a claim of a different visibility, or impersonates
+    /// a reserved product namespace under the pinned UTS #39 skeleton.
+    ConfusableAmbiguity,
 }
 
 impl RouteLedgerRefusalKindV1 {
@@ -395,6 +557,7 @@ impl RouteLedgerRefusalKindV1 {
             Self::ReservedNamespace => "reserved-namespace",
             Self::RouteCollision => "route-collision",
             Self::BaseRegionConflict => "base-region-conflict",
+            Self::ConfusableAmbiguity => "confusable-ambiguity",
         }
     }
 }
@@ -702,11 +865,13 @@ pub fn build_route_claim_ledger_v1(
     }
 
     check_collisions(&claims)?;
+    let confusable_warnings = check_confusables(&claims)?;
 
     Ok(RouteClaimLedgerV1 {
         manifest_sha256: digest,
         entity: snapshot.entity().clone(),
         claims,
+        confusable_warnings,
     })
 }
 

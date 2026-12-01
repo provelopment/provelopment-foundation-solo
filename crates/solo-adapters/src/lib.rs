@@ -50,6 +50,8 @@ mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
+mod manifest_route_confusable_table_v1;
+mod manifest_route_confusables;
 mod manifest_route_ledger;
 mod manifest_route_visibility_policy;
 mod manifest_site_addressing;
@@ -126,6 +128,11 @@ pub use graphic_svg_inspection::{
     MAX_SVG_REFERENCES_V1, MAX_SVG_SOURCE_BYTES_V1, SVG_CURRENT_COLOR_V1, SVG_MIME_V1,
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
 };
+pub use manifest_route_confusables::{
+    CONFUSABLE_DATA_VERSION_V1, CONFUSABLE_MAPPING_COUNT_V1, CONFUSABLE_PROFILE_V1,
+    CONFUSABLE_SOURCE_SHA256_V1, confusable_mapping_v1, confusable_skeleton_v1, confusable_with_v1,
+    pinned_confusable_mappings_v1,
+};
 pub use manifest_route_ledger::{
     ROUTE_LEDGER_PROFILE_V1, RouteClaimIntentV1, RouteClaimKindV1, RouteClaimLedgerV1,
     RouteClaimV1, RouteLedgerRefusalKindV1, RouteLedgerRefusalV1, build_route_claim_ledger_v1,
@@ -153,8 +160,8 @@ pub use manifest_unicode_route_literals::{
     CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE, MAX_PAGE_SEGMENT_SCALARS_V1,
     MAX_PAGE_SEGMENTS_V1, MAX_PAGE_TOKEN_SCALARS_V1, RouteLiteralKindV1, RouteLiteralRefusalKindV1,
     RouteLiteralRefusalV1, UNICODE_DATA_VERSION_V1, ValidatedManifestRouteLiteralsV1,
-    ValidatedRouteLiteralV1, pinned_allowed_route_scalar_v1, pinned_exact_spelling_v1,
-    pinned_fold_key_v1, pinned_fold_v1, pinned_lowercase_v1,
+    ValidatedRouteLiteralV1, pinned_allowed_route_scalar_v1, pinned_decomposed_spelling_v1,
+    pinned_exact_spelling_v1, pinned_fold_key_v1, pinned_fold_v1, pinned_lowercase_v1,
     validate_manifest_unicode_route_literals_v1,
 };
 pub use manifest_visibility_bridge::{

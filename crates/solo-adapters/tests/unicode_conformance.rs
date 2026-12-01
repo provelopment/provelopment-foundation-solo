@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use solo_adapters::{
     UNICODE_DATA_VERSION_V1, pinned_allowed_route_scalar_v1, pinned_exact_spelling_v1,
-    pinned_fold_v1, pinned_lowercase_v1,
+    pinned_fold_key_v1, pinned_fold_v1, pinned_lowercase_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -435,4 +435,337 @@ fn n137_05_route_character_property_every_assigned_scalar() {
     println!("n137_route_scalars_allowed={allowed} n137_route_scalars_refused={refused}");
     println!("n137_route_categories={}", by_category.len());
     println!("n137_evidence case=05");
+}
+
+/// The single code points listed as sources in Part 1 of `NormalizationTest.txt`.
+///
+/// The file's conformance clause 2 exempts exactly these from the identity invariant, so the exemption
+/// has to be derived from the same file rather than guessed.
+fn part_one_sources(text: &str) -> std::collections::BTreeSet<u32> {
+    let mut sources = std::collections::BTreeSet::new();
+    let mut in_part_one = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(part) = line.strip_prefix('@') {
+            in_part_one = part.starts_with("Part1");
+            continue;
+        }
+        if !in_part_one || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .split(';')
+            .collect();
+        let Some(first) = fields.first() else {
+            continue;
+        };
+        let mut scalars = first.split_whitespace();
+        if let (Some(only), None) = (scalars.next(), scalars.next())
+            && let Ok(value) = u32::from_str_radix(only, 16)
+        {
+            sources.insert(value);
+        }
+    }
+    sources
+}
+
+#[test]
+fn n137_06_normalization_identity_outside_the_listed_rows() {
+    // `NormalizationTest.txt` conformance clause 2: every assigned code point that Part 1 does not list
+    // is a normalization identity. This is the half of the data the row-by-row case cannot reach.
+    let normalization = corpus_text("NormalizationTest.txt");
+    let listed = part_one_sources(&normalization);
+    assert!(
+        listed.len() > 10_000,
+        "only {} Part 1 sources were found",
+        listed.len()
+    );
+
+    let unicode_data = corpus_text("UnicodeData.txt");
+    let rows = unicode_data_rows(&unicode_data);
+    let mut checks = 0_usize;
+    let mut exempt = 0_usize;
+    for ((start, end), _category, _) in &rows {
+        for value in *start..=*end {
+            if listed.contains(&value) {
+                exempt += 1;
+                continue;
+            }
+            let Some(code) = char::from_u32(value) else {
+                continue;
+            };
+            let source = code.to_string();
+            let actual = pinned_exact_spelling_v1(&source);
+            assert_eq!(
+                actual, source,
+                "U+{value:04X} is not listed in Part 1 and must be an NFC identity"
+            );
+            checks += 1;
+        }
+    }
+    assert!(checks > 120_000, "only {checks} identity checks ran");
+    println!(
+        "n137_nfc_identity_checks={checks} n137_nfc_part1_sources={} n137_nfc_identity_exempt={exempt}",
+        listed.len()
+    );
+    println!("n137_evidence case=06");
+}
+
+#[test]
+fn n137_07_default_fold_identity_for_unmapped_scalars() {
+    // `CaseFolding.txt` lists every scalar whose full default folding is not itself, so a scalar with no
+    // `C` or `F` entry folds to itself. The universe comes from `UnicodeData.txt`, not from the folding
+    // file, so the two are genuinely independent.
+    let folding = corpus_text("CaseFolding.txt");
+    let mut mapped = std::collections::BTreeSet::new();
+    for line in data_rows(&folding) {
+        let parts = fields(line);
+        if parts.len() < 3 || (parts[1] != "C" && parts[1] != "F") {
+            continue;
+        }
+        if let Ok(value) = u32::from_str_radix(parts[0], 16) {
+            mapped.insert(value);
+        }
+    }
+    assert!(mapped.len() > 1_400, "only {} fold sources", mapped.len());
+
+    let unicode_data = corpus_text("UnicodeData.txt");
+    let rows = unicode_data_rows(&unicode_data);
+    let mut checks = 0_usize;
+    for ((start, end), _category, _) in &rows {
+        for value in *start..=*end {
+            if mapped.contains(&value) {
+                continue;
+            }
+            let Some(code) = char::from_u32(value) else {
+                continue;
+            };
+            let source = code.to_string();
+            let actual = pinned_fold_v1(&source);
+            assert_eq!(
+                actual, source,
+                "U+{value:04X} has no full default mapping and must fold to itself"
+            );
+            checks += 1;
+        }
+    }
+    assert!(checks > 150_000, "only {checks} fold identity checks ran");
+    println!(
+        "n137_fold_identity_checks={checks} n137_fold_sources={}",
+        mapped.len()
+    );
+    println!("n137_evidence case=07");
+}
+
+#[test]
+fn n137_08_unassigned_scalars_are_refused() {
+    // `UnicodeData.txt` lists assigned code points, so anything it does not cover is `Cn` and must be
+    // refused. The complement is derived from the data rather than from a hand-written sample.
+    let unicode_data = corpus_text("UnicodeData.txt");
+    let rows = unicode_data_rows(&unicode_data);
+    let mut gaps: Vec<u32> = Vec::new();
+    let mut cursor = 0_u32;
+    for ((start, end), _category, _) in &rows {
+        if *start > cursor {
+            gaps.push(cursor);
+        }
+        cursor = (*end).saturating_add(1);
+    }
+    if cursor <= 0x10FFFF {
+        gaps.push(cursor);
+    }
+    assert!(gaps.len() > 500, "only {} unassigned ranges", gaps.len());
+
+    let mut checks = 0_usize;
+    for value in &gaps {
+        // The surrogate block holds no Unicode scalar at all.
+        if (0xD800..=0xDFFF).contains(value) {
+            continue;
+        }
+        let code = char::from_u32(*value).expect("a non-surrogate scalar");
+        assert!(
+            !pinned_allowed_route_scalar_v1(code),
+            "U+{value:04X} is unassigned (Cn) and must be refused"
+        );
+        checks += 1;
+    }
+    assert!(checks > 500, "only {checks} unassigned checks ran");
+
+    // Noncharacters are `Cn` too, including ones no assigned range covers.
+    // Noncharacters are `Cn` too, including ones no assigned range covers.
+    for noncharacter in ['\u{FDD0}', '\u{FFFE}', '\u{10FFFF}'] {
+        assert!(!pinned_allowed_route_scalar_v1(noncharacter));
+    }
+    println!(
+        "n137_unassigned_ranges={} n137_unassigned_checks={checks}",
+        gaps.len()
+    );
+    println!("n137_evidence case=08");
+}
+
+#[test]
+fn n137_09_unchanged_lowercase_for_unmapped_scalars() {
+    // A scalar with no unconditional `SpecialCasing` lowercase and no simple `UnicodeData` lowercase has
+    // no lowercase mapping at all, so its root lowercase form is itself.
+    let special = corpus_text("SpecialCasing.txt");
+    let mut special_lower = std::collections::BTreeSet::new();
+    for line in data_rows(&special) {
+        let parts = fields(line);
+        if parts.len() < 5 || !parts[4].is_empty() {
+            continue;
+        }
+        let mut scalars = parts[0].split_whitespace();
+        if let (Some(only), None) = (scalars.next(), scalars.next())
+            && let Ok(value) = u32::from_str_radix(only, 16)
+        {
+            special_lower.insert(value);
+        }
+    }
+    assert!(
+        special_lower.len() > 90,
+        "only {} unconditional SpecialCasing sources",
+        special_lower.len()
+    );
+
+    let unicode_data = corpus_text("UnicodeData.txt");
+    let rows = unicode_data_rows(&unicode_data);
+    let mut checks = 0_usize;
+    for ((start, end), _category, simple_lower) in &rows {
+        for value in *start..=*end {
+            if simple_lower.is_some() || special_lower.contains(&value) {
+                continue;
+            }
+            let Some(code) = char::from_u32(value) else {
+                continue;
+            };
+            let source = code.to_string();
+            let actual = pinned_lowercase_v1(&source);
+            assert_eq!(
+                actual, source,
+                "U+{value:04X} has no lowercase mapping and must be unchanged"
+            );
+            checks += 1;
+        }
+    }
+    assert!(
+        checks > 150_000,
+        "only {checks} lowercase identity checks ran"
+    );
+    println!(
+        "n137_lowercase_identity_checks={checks} n137_special_lowercase_sources={}",
+        special_lower.len()
+    );
+    println!("n137_evidence case=09");
+}
+
+#[test]
+fn n137_10_final_sigma_with_case_ignorable_context() {
+    // `SpecialCasing.txt` gives `03A3` one conditional rule: final sigma when a cased letter precedes it
+    // (with only case-ignorable characters in between) and no cased letter follows it. The route profile
+    // uses the root mapping, so this rule is part of the accepted behaviour and is exercised with
+    // case-ignorable characters on both sides, not just with a plain sentence.
+    const GREEK_CAPITAL_SIGMA: char = '\u{03A3}';
+    const COMBINING_ACUTE: char = '\u{0301}'; // Mn, case-ignorable
+    const SOFT_HYPHEN: char = '\u{00AD}'; // Cf, case-ignorable
+    const MODIFIER_SMALL_H: char = '\u{02B0}'; // Lm, case-ignorable
+
+    assert_eq!(pinned_lowercase_v1(&format!("{GREEK_CAPITAL_SIGMA}")), "σ");
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{GREEK_CAPITAL_SIGMA}")),
+        "ας"
+    );
+    // A case-ignorable character after the sigma does not stop it being final.
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{GREEK_CAPITAL_SIGMA}{COMBINING_ACUTE}")),
+        format!("ας{COMBINING_ACUTE}")
+    );
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{GREEK_CAPITAL_SIGMA}{SOFT_HYPHEN}")),
+        format!("ας{SOFT_HYPHEN}")
+    );
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{GREEK_CAPITAL_SIGMA}{MODIFIER_SMALL_H}")),
+        format!("ας{MODIFIER_SMALL_H}")
+    );
+    // A cased letter after the ignorable makes it non-final again.
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{GREEK_CAPITAL_SIGMA}{COMBINING_ACUTE}Α")),
+        format!("ασ{COMBINING_ACUTE}α")
+    );
+    // A case-ignorable character between the cased letter and the sigma still allows final sigma.
+    assert_eq!(
+        pinned_lowercase_v1(&format!("Α{COMBINING_ACUTE}{GREEK_CAPITAL_SIGMA}")),
+        format!("α{COMBINING_ACUTE}ς")
+    );
+    // With nothing cased before it, the sigma is not final at all.
+    assert_eq!(
+        pinned_lowercase_v1(&format!("{COMBINING_ACUTE}{GREEK_CAPITAL_SIGMA}")),
+        format!("{COMBINING_ACUTE}σ")
+    );
+
+    println!("n137_final_sigma_contexts=8 n137_case_ignorable=true");
+    println!("n137_evidence case=10");
+}
+
+#[test]
+fn n137_11_composed_route_keys_against_the_data() {
+    // The composed key the ledger actually compares on is NFC(fold(NFC(x))). Each expectation below is
+    // read off the pinned tables by hand — `CaseFolding.txt` for the mapping, `NormalizationTest.txt`
+    // for the normalization — rather than produced by calling the composed function itself.
+    assert_eq!(pinned_fold_key_v1("Straße"), "strasse");
+    assert_eq!(pinned_fold_key_v1("STRASSE"), "strasse");
+    assert_eq!(pinned_fold_key_v1("ẞ"), "ss");
+
+    // `0130; F; 0069 0307`: the folding keeps the combining dot, and NFC cannot recompose it.
+    assert_eq!(pinned_fold_key_v1("\u{0130}"), "i\u{0307}");
+    assert_eq!(pinned_fold_v1("\u{0130}"), "i\u{0307}");
+
+    // `01C5; C; 01C6`.
+    assert_eq!(pinned_fold_key_v1("\u{01C5}"), "\u{01C6}");
+
+    // Greek: folding maps every sigma to `03C3`, so the *fold key* of a word ending in sigma ends in `σ`.
+    // The *lowercase* form of the same word ends in final `ς`. Two different operations, two different
+    // correct answers — folding is not lowercasing.
+    let odysseus = "ΣΊΣΥΦΟΣ";
+    assert_eq!(pinned_fold_key_v1(odysseus), "σίσυφοσ");
+    assert_eq!(pinned_lowercase_v1(odysseus), "σίσυφος");
+    assert_ne!(pinned_fold_key_v1(odysseus), pinned_lowercase_v1(odysseus));
+
+    // Normalization runs on both sides, so a decomposed and a precomposed spelling share one key.
+    assert_eq!(
+        pinned_fold_key_v1("e\u{0301}"),
+        pinned_fold_key_v1("\u{00E9}")
+    );
+    assert_eq!(pinned_fold_key_v1("\u{00E9}"), "é");
+
+    // The composition itself, on every one of these: the key is exactly NFC applied to the folding.
+    for sample in [
+        "Straße",
+        "STRASSE",
+        "ẞ",
+        "\u{0130}",
+        odysseus,
+        "e\u{0301}",
+        "p\u{0430}ypal",
+    ] {
+        assert_eq!(
+            pinned_fold_key_v1(sample),
+            pinned_exact_spelling_v1(&pinned_fold_v1(sample)),
+            "the route key must be exactly NFC of the full default folding for {sample:?}"
+        );
+    }
+
+    // And it is not the canonical spelling: `Straße` and `STRASSE` share a key and not a spelling, which
+    // is exactly why the ledger keeps the two keys separate.
+    assert_eq!(pinned_fold_key_v1("Straße"), pinned_fold_key_v1("STRASSE"));
+    assert_ne!(
+        pinned_exact_spelling_v1(&pinned_lowercase_v1("Straße")),
+        pinned_exact_spelling_v1(&pinned_lowercase_v1("STRASSE"))
+    );
+
+    println!("n137_composed_key_goldens=7 n137_key_is_nfc_of_fold=true");
+    println!("n137_evidence case=11");
 }
