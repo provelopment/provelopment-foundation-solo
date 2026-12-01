@@ -51,6 +51,7 @@ mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
 mod manifest_route_visibility_policy;
+mod manifest_unicode_route_literals;
 mod manifest_visibility_bridge;
 mod media_worker_host;
 // One reserved process-native file, available on both hosts. The `any(..)` gates *module
@@ -128,6 +129,12 @@ pub use manifest_route_visibility_policy::{
     ManifestRoutePolicyRefusalV1, ManifestRouteVisibilityPolicyV1, MissingTranslationPolicyV1,
     PageRoutePolicyV1, RepresentationRoutePolicyV1, RouteComparisonIntentV1,
     build_manifest_route_visibility_policy_v1,
+};
+pub use manifest_unicode_route_literals::{
+    CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE, MAX_PAGE_SEGMENT_SCALARS_V1,
+    MAX_PAGE_SEGMENTS_V1, MAX_PAGE_TOKEN_SCALARS_V1, RouteLiteralKindV1, RouteLiteralRefusalKindV1,
+    RouteLiteralRefusalV1, UNICODE_DATA_VERSION_V1, ValidatedManifestRouteLiteralsV1,
+    ValidatedRouteLiteralV1, validate_manifest_unicode_route_literals_v1,
 };
 pub use manifest_visibility_bridge::{
     MANIFEST_VISIBILITY_GRANTS_PUBLICATION_AUTHORITY, MANIFEST_VISIBILITY_LOCALE_PROFILE,

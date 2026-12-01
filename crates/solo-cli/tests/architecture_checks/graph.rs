@@ -38,8 +38,18 @@ pub const APPROVED_DEV_OWNER: &str = "solo-cli";
 /// only for `cfg(target_os = "linux")` and `windows-sys` only for `cfg(windows)` — so a
 /// single host never compiles both, and the locked graph therefore carries exactly one
 /// `windows-sys`, which is what keeps `multiple-versions = "deny"` satisfied.
-pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 10] = [
+///
+/// The five `icu_*` roots are the pinned ICU4X 2.4.0 Unicode 18 / CLDR 49 data roots approved
+/// by `SOLO-WO-118 R23` for the nonpublishing locale and route-literal preflight. They are
+/// ordinary safe data/string APIs of the outer adapter: no I/O, no native library and no
+/// second Unicode version enters the graph through them.
+pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 15] = [
     "gif",
+    "icu_casemap",
+    "icu_locale",
+    "icu_locale_core",
+    "icu_normalizer",
+    "icu_properties",
     "image",
     "libc",
     "oxideav-avif",
@@ -59,7 +69,7 @@ pub const APPROVED_ADAPTER_EXTERNAL_OWNER: &str = "solo-adapters";
 ///
 /// It is enumerated rather than computed so that a new transitive component cannot
 /// appear silently: an unlisted node is an unapproved reachability and is refused.
-pub const APPROVED_ADAPTER_CLOSURE: [&str; 53] = [
+pub const APPROVED_ADAPTER_CLOSURE: [&str; 82] = [
     "adler2",
     "arrayvec",
     "autocfg",
@@ -68,17 +78,32 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 53] = [
     "byteorder-lite",
     "cfg-if",
     "crc32fast",
+    "displaydoc",
     "errno",
     "euclid",
     "fdeflate",
     "flate2",
     "gif",
+    "icu_casemap",
+    "icu_casemap_data",
+    "icu_collections",
+    "icu_locale",
+    "icu_locale_core",
+    "icu_locale_data",
+    "icu_locale_fallback",
+    "icu_locale_fallback_data",
+    "icu_normalizer",
+    "icu_normalizer_data",
+    "icu_properties",
+    "icu_properties_data",
+    "icu_provider",
     "image",
     "image-webp",
     "itoa",
     "kurbo",
     "libc",
     "linux-raw-sys",
+    "litemap",
     "memchr",
     "miniz_oxide",
     "moxcms",
@@ -89,6 +114,7 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 53] = [
     "oxideav-heif",
     "png",
     "polycool",
+    "potential_utf",
     "proc-macro2",
     "pxfm",
     "quick-error",
@@ -102,14 +128,27 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 53] = [
     "simd-adler32",
     "siphasher",
     "smallvec",
+    "stable_deref_trait",
     "svgtypes",
     "syn",
+    "synstructure",
     "thiserror",
     "thiserror-impl",
+    "tinystr",
     "unicode-ident",
+    "utf8_iter",
+    "utf_types",
     "weezl",
     "windows-link",
     "windows-sys",
+    "writeable",
+    "yoke",
+    "yoke-derive",
+    "zerofrom",
+    "zerofrom-derive",
+    "zerotrie",
+    "zerovec",
+    "zerovec-derive",
     "zmij",
     "zune-core",
     "zune-jpeg",

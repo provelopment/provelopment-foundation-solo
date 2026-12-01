@@ -2026,3 +2026,748 @@ mod n133_manifest_route_visibility {
         );
     }
 }
+
+// `SOLO-WO-118 R23` acceptance cases for the pinned Unicode 18 / ICU4X locale and route-literal
+// preflight.
+//
+// Every case runs real strict JSON bytes through the accepted R21 bridge, the accepted R22 policy and
+// then the new literal preflight. Nothing here opens a file, reads a root, starts a worker, resolves a
+// route or serves HTTP.
+
+mod n134_manifest_unicode_route_literals {
+    use solo_adapters::{
+        CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE,
+        ManifestRoutePolicyRefusalKindV1, ManifestVisibilityBridgeRefusalKindV1,
+        RouteComparisonIntentV1, RouteLiteralKindV1, RouteLiteralRefusalKindV1,
+        RouteLiteralRefusalV1, UNICODE_DATA_VERSION_V1, ValidatedManifestRouteLiteralsV1,
+        ValidatedRouteLiteralV1, parse_manifest_visibility_snapshot_v1,
+        validate_manifest_unicode_route_literals_v1,
+    };
+    use solo_domain::{EntityIdV1, FacetIdV1, LocaleKeyV1, PageIdV1, QualifiedOwnerV1, SiteIdV1};
+
+    /// One Entity with two sibling Sites that both declare `home`, a mixed Page with authored
+    /// `entryPaths`, one public-sensitive representation, several public-insensitive representations
+    /// carrying two aliases, and one fully unlisted representation.
+    ///
+    /// Every localized path spells its locale segment in the lowercase canonical form, and the Page
+    /// segments carry the real Unicode 18 material these cases measure: `Straße`/`STRASSE`, Greek
+    /// `ΣΟΦΟΣ`, dotted `İstanbul`, `Über-uns` and `关于`.
+    const LITERALS: &str = r#"{
+  "schemaVersion": "1.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "base": { "canonical": "https://example.test" },
+  "entity": {
+    "id": "acme",
+    "label": "Acme",
+    "facets": [
+      { "id": "main", "label": "Main", "sites": [
+        { "id": "bali", "label": "Bali", "defaultLocale": "en-001", "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"], "representations": [
+            { "locale": "en-001",
+              "route": { "path": "/en-001/Straße", "aliases": [
+                { "path": "/en-001/Willkommen" },
+                { "path": "/en-001/Willkommen-Exakt", "caseMatching": "sensitive" } ] },
+              "sourceCandidates": { "json": "pages/bali-home-en-001.json" } },
+            { "locale": "el-GR",
+              "route": { "path": "/el-gr/ΣΟΦΟΣ" },
+              "sourceCandidates": { "json": "pages/bali-home-el-gr.json" } },
+            { "locale": "tr-TR",
+              "route": { "path": "/tr-tr/İstanbul" },
+              "sourceCandidates": { "json": "pages/bali-home-tr-tr.json" } },
+            { "locale": "fr-FR", "route": { "path": "/fr-fr/accueil" }, "visibility": "unlisted",
+              "sourceCandidates": { "json": "pages/bali-home-fr-fr.json" } } ] },
+          { "id": "about", "label": "About", "entryPaths": ["/about", "/a-propos"], "representations": [
+            { "locale": "de-AT",
+              "route": { "path": "/de-at/Über-uns", "caseMatching": "sensitive" },
+              "sourceCandidates": { "json": "pages/bali-about-de-at.json" } },
+            { "locale": "zh-Hans-CN", "route": { "path": "/zh-hans-cn/关于" },
+              "sourceCandidates": { "json": "pages/bali-about-zh-hans-cn.json" } } ] } ] },
+        { "id": "ubud", "label": "Ubud", "defaultLocale": "id-ID", "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/STRASSE" },
+              "sourceCandidates": { "json": "pages/ubud-home-en-001.json" } },
+            { "locale": "id-ID", "route": { "path": "/id-id/beranda" },
+              "sourceCandidates": { "json": "pages/ubud-home-id-id.json" } } ] } ] } ] } ]
+  }
+}"#;
+
+    /// The preflight over the acceptance fixture.
+    fn literals() -> ValidatedManifestRouteLiteralsV1 {
+        let snapshot = parse_manifest_visibility_snapshot_v1(LITERALS.as_bytes())
+            .expect("the fixture converts");
+        validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect("the fixture passes the literal preflight")
+    }
+
+    /// The preflight over one substitution of the fixture's first canonical path.
+    fn literals_over(replacement: &str) -> ValidatedManifestRouteLiteralsV1 {
+        let bytes = LITERALS.replace("/en-001/Stra\u{00df}e", replacement);
+        assert_ne!(bytes, LITERALS, "the substitution must actually apply");
+        let snapshot = parse_manifest_visibility_snapshot_v1(bytes.as_bytes())
+            .expect("the mutated fixture still parses");
+        validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect("the mutated fixture passes the literal preflight")
+    }
+
+    /// The refusal over one substitution of the fixture's first canonical path.
+    fn refusal_over(replacement: &str) -> RouteLiteralRefusalV1 {
+        let bytes = LITERALS.replace("/en-001/Stra\u{00df}e", replacement);
+        assert_ne!(bytes, LITERALS, "the substitution must actually apply");
+        let snapshot = parse_manifest_visibility_snapshot_v1(bytes.as_bytes())
+            .expect("the mutated fixture still parses");
+        validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("the mutated fixture is refused")
+    }
+
+    /// One exact representation owner inside the acceptance Entity.
+    fn rep_owner(site: &str, page: &str, locale: &str) -> QualifiedOwnerV1 {
+        QualifiedOwnerV1::representation(
+            EntityIdV1::parse("acme").expect("canonical Entity"),
+            FacetIdV1::parse("main").expect("canonical Facet"),
+            SiteIdV1::parse(site).expect("canonical Site"),
+            PageIdV1::parse(page).expect("canonical Page"),
+            LocaleKeyV1::from_already_canonical(locale).expect("canonical locale"),
+        )
+    }
+
+    /// One exact Page owner inside the acceptance Entity.
+    fn page_owner(site: &str, page: &str) -> QualifiedOwnerV1 {
+        QualifiedOwnerV1::page(
+            EntityIdV1::parse("acme").expect("canonical Entity"),
+            FacetIdV1::parse("main").expect("canonical Facet"),
+            SiteIdV1::parse(site).expect("canonical Site"),
+            PageIdV1::parse(page).expect("canonical Page"),
+        )
+    }
+
+    /// The single literal declared by one owner of one kind.
+    fn literal_of<'a>(
+        set: &'a ValidatedManifestRouteLiteralsV1,
+        owner: &QualifiedOwnerV1,
+        kind: RouteLiteralKindV1,
+    ) -> &'a ValidatedRouteLiteralV1 {
+        let matching: Vec<&ValidatedRouteLiteralV1> = set
+            .literals()
+            .iter()
+            .filter(|literal| literal.owner() == owner && literal.kind() == kind)
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "exactly one {kind:?} literal is expected"
+        );
+        matching[0]
+    }
+
+    /// Every literal of one owner, in authored order.
+    fn literals_of_owner<'a>(
+        set: &'a ValidatedManifestRouteLiteralsV1,
+        owner: &QualifiedOwnerV1,
+    ) -> Vec<&'a ValidatedRouteLiteralV1> {
+        set.literals()
+            .iter()
+            .filter(|literal| literal.owner() == owner)
+            .collect()
+    }
+
+    /// `N134_01` — Unicode 18 normalization, distinct canonical and fold keys.
+    #[test]
+    fn n134_01_unicode18_fold_and_lowercase_keys_differ() {
+        let set = literals();
+
+        // Every claim of the fixture, in authored containment order, with dense ordinals.
+        assert_eq!(set.len(), 13);
+        for (index, literal) in set.literals().iter().enumerate() {
+            assert_eq!(literal.ordinal(), index, "ordinals follow authored order");
+        }
+        assert_eq!(set.unicode_data_version(), UNICODE_DATA_VERSION_V1);
+        assert_eq!(set.unicode_data_version(), "18");
+        assert_eq!(set.cldr_data_version(), CLDR_DATA_VERSION_V1);
+        assert_eq!(set.cldr_data_version(), "49");
+        assert_eq!(set.locale_profile(), MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE);
+
+        // `Straße` and `STRASSE` are two authored spellings on two sibling Sites. Full default case
+        // folding gives them one compare key; the root-lowercase canonical spelling still separates
+        // them, which is exactly why the two keys are distinct fields.
+        let sharp_s = literal_of(
+            &set,
+            &rep_owner("bali", "home", "en-001"),
+            RouteLiteralKindV1::Canonical,
+        );
+        let upper = literal_of(
+            &set,
+            &rep_owner("ubud", "home", "en-001"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(sharp_s.nfc(), "/en-001/Stra\u{00df}e");
+        assert_eq!(upper.nfc(), "/en-001/STRASSE");
+        assert_eq!(sharp_s.intent(), RouteComparisonIntentV1::PublicInsensitive);
+        assert_eq!(sharp_s.compare_key(), upper.compare_key());
+        assert_eq!(sharp_s.compare_key(), "/en-001/strasse");
+        assert_eq!(sharp_s.canonical(), Some("/en-001/stra\u{00df}e"));
+        assert_eq!(upper.canonical(), Some("/en-001/strasse"));
+        assert_ne!(
+            sharp_s.canonical(),
+            upper.canonical(),
+            "a shared fold key must not collapse the canonical spelling"
+        );
+        assert_ne!(sharp_s.nfc(), upper.nfc(), "authored case is retained");
+
+        // Greek capital sigma: full folding maps the final sigma to sigma, root lowercase keeps it.
+        let greek = literal_of(
+            &set,
+            &rep_owner("bali", "home", "el-GR"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(
+            greek.nfc(),
+            "/el-gr/\u{03a3}\u{039f}\u{03a6}\u{039f}\u{03a3}"
+        );
+        assert_eq!(
+            greek.compare_key(),
+            "/el-gr/\u{03c3}\u{03bf}\u{03c6}\u{03bf}\u{03c3}"
+        );
+        assert_eq!(
+            greek.canonical(),
+            Some("/el-gr/\u{03c3}\u{03bf}\u{03c6}\u{03bf}\u{03c2}"),
+            "root lowercase keeps the final sigma"
+        );
+        assert_ne!(greek.canonical(), Some(greek.compare_key()));
+        assert!(greek.compare_key().ends_with('\u{03c3}'));
+        assert!(
+            greek
+                .canonical()
+                .expect("insensitive")
+                .ends_with('\u{03c2}')
+        );
+
+        // Dotted capital I uses the default (non-Turkic) mapping: i plus combining dot above.
+        let dotted = literal_of(
+            &set,
+            &rep_owner("bali", "home", "tr-TR"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(dotted.nfc(), "/tr-tr/\u{0130}stanbul");
+        assert_eq!(dotted.canonical(), Some("/tr-tr/i\u{307}stanbul"));
+        assert_eq!(dotted.compare_key(), "/tr-tr/i\u{307}stanbul");
+
+        // A sensitive public claim keeps the authored capitalisation and gains no lowercased form.
+        let sensitive = literal_of(
+            &set,
+            &rep_owner("bali", "about", "de-AT"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(sensitive.intent(), RouteComparisonIntentV1::PublicSensitive);
+        assert_eq!(sensitive.nfc(), "/de-at/\u{00dc}ber-uns");
+        assert_eq!(sensitive.compare_key(), sensitive.nfc());
+        assert_eq!(sensitive.canonical(), None);
+
+        // An unlisted claim compares on the exact NFC key too, and never gains a public spelling.
+        let unlisted = literal_of(
+            &set,
+            &rep_owner("bali", "home", "fr-FR"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(unlisted.intent(), RouteComparisonIntentV1::ExactUnlisted);
+        assert_eq!(unlisted.compare_key(), unlisted.nfc());
+        assert_eq!(unlisted.canonical(), None);
+
+        // No URL, no serving surface and no authority left this preflight.
+        let rendered = format!("{set:?}");
+        assert!(!rendered.contains("https://"));
+        assert!(!set.grants_publication_authority());
+        assert!(!set.grants_public_route_authority());
+        assert!(!set.serves_http());
+
+        println!(
+            "n134_evidence case=01 unicode_data=18 cldr=49 fold_not_lower=true \
+             sensitive_exact=true exact_case_retained=true fold_key_shared=true \
+             canonical_spelling_distinct=true greek_final_sigma=true dotted_i_default=true \
+             literals=13 url=false serving=false publication=false route=false http=false"
+        );
+    }
+
+    /// One minimal manifest: one Site, one Page, one representation.
+    fn single_locale_manifest(site_default: &str, locale: &str, path: &str) -> String {
+        format!(
+            r#"{{
+  "schemaVersion": "1.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "base": {{ "canonical": "https://example.test" }},
+  "entity": {{
+    "id": "acme",
+    "label": "Acme",
+    "facets": [
+      {{ "id": "main", "label": "Main", "sites": [
+        {{ "id": "bali", "label": "Bali", "defaultLocale": "{site_default}", "pages": [
+          {{ "id": "home", "label": "Home", "representations": [
+            {{ "locale": "{locale}", "route": {{ "path": "{path}" }},
+              "sourceCandidates": {{ "json": "pages/home.json" }} }} ] }} ] }} ] }} ]
+  }}
+}}"#
+        )
+    }
+
+    /// `N134_02` — the full-locale authored contract at the real declarations.
+    #[test]
+    fn n134_02_full_locale_authored_contract() {
+        // The accepted authored profile: lowercase language, optional Title-cased script, explicit
+        // region, and a path whose locale segment is the lowercase spelling of that same key.
+        for (locale, path) in [
+            ("en-001", "/en-001/home"),
+            ("de-DE", "/de-de/home"),
+            ("id-ID", "/id-id/home"),
+            ("zh-Hans-CN", "/zh-hans-cn/home"),
+        ] {
+            let bytes = single_locale_manifest(locale, locale, path);
+            let snapshot = parse_manifest_visibility_snapshot_v1(bytes.as_bytes())
+                .unwrap_or_else(|_| panic!("{locale} is accepted by the source gate"));
+            let set = validate_manifest_unicode_route_literals_v1(&snapshot)
+                .unwrap_or_else(|refusal| panic!("{locale} is accepted: {refusal}"));
+            // Exactly one literal: the representation's own path. The Site `defaultLocale` is
+            // validated as identity but never becomes a claim, so nothing is inferred from it.
+            assert_eq!(set.len(), 1, "{locale} declares exactly one claim");
+            assert_eq!(set.literals()[0].nfc(), path);
+            assert_eq!(
+                set.literals()[0].kind(),
+                RouteLiteralKindV1::Canonical,
+                "{locale} produces a canonical claim only"
+            );
+        }
+
+        // A deprecated language alias passes the accepted source gate's *shape* profile but is not an
+        // authored-canonical identity: ICU4X canonicalizes `iw` to `he`, so the authored spelling is
+        // refused rather than silently rewritten into an apparently authored member.
+        let aliased = single_locale_manifest("en-001", "iw-IL", "/iw-il/home");
+        let snapshot = parse_manifest_visibility_snapshot_v1(aliased.as_bytes())
+            .expect("the shape profile still admits the deprecated alias");
+        let refusal = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("a deprecated alias is not an authored identity");
+        assert_eq!(
+            refusal.kind(),
+            RouteLiteralRefusalKindV1::LocaleNonCanonical
+        );
+        assert!(refusal.location().ends_with(".representations[0].locale"));
+        assert_eq!(refusal.detail(), "locale-non-canonical");
+
+        // The Site `defaultLocale` is authored identity too and is refused at its own location.
+        let bad_default = single_locale_manifest("iw-IL", "en-001", "/en-001/home");
+        let snapshot = parse_manifest_visibility_snapshot_v1(bad_default.as_bytes())
+            .expect("the shape profile still admits the default");
+        let refusal = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("a deprecated default alias is refused");
+        assert_eq!(
+            refusal.kind(),
+            RouteLiteralRefusalKindV1::LocaleNonCanonical
+        );
+        assert!(refusal.location().ends_with(".sites[0].defaultLocale"));
+
+        // Everything the accepted source gate already refuses never reaches this boundary at all.
+        // Each of these is a *valid* BCP47 form outside the first-release profile (or a non-canonical
+        // spelling), refused as an unsupported profile — never as a claim that BCP47 forbids it.
+        for (locale, path) in [
+            ("de-de", "/de-de/home"),
+            ("EN-001", "/en-001/home"),
+            ("en", "/en/home"),
+            ("de-DE-1901", "/de-de/home"),
+            ("en-US-u-ca-buddhist", "/en-us/home"),
+        ] {
+            let bytes = single_locale_manifest(locale, locale, path);
+            let refusal = parse_manifest_visibility_snapshot_v1(bytes.as_bytes())
+                .expect_err("the source gate refuses this authored tag");
+            assert_eq!(
+                refusal.kind(),
+                ManifestVisibilityBridgeRefusalKindV1::LocaleProfileRefused,
+                "{locale} is refused as an unsupported profile, not as invalid BCP47"
+            );
+            assert_eq!(refusal.detail(), "locale-not-yet-validated");
+        }
+
+        println!(
+            "n134_evidence case=02 accepted=4 locales_checked=true lowercase_path_segment=true \
+             unsupported_profile=refused deprecated_alias=refused site_default_checked=true \
+             no_inferred_default=true no_inferred_region=true source_profile_unchanged=true \
+             publication=false route=false http=false"
+        );
+    }
+
+    /// `N134_03` — the route-segment grammar and every unsafe input shape.
+    #[test]
+    fn n134_03_route_grammar_and_unsafe_inputs() {
+        let long_segment = "a".repeat(61);
+        let over_budget = format!("/en-001/{}/{}", "a".repeat(60), "b".repeat(101));
+
+        // Every refusable shape, with the exact closed cause it must produce.
+        let refusals: Vec<(String, RouteLiteralRefusalKindV1)> = vec![
+            // Structure: missing, doubled and trailing separators, or no Page segment at all.
+            (
+                "en-001/Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::RouteShapeInvalid,
+            ),
+            (
+                "/en-001//Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::RouteShapeInvalid,
+            ),
+            (
+                "/en-001/Stra\u{00df}e/".to_owned(),
+                RouteLiteralRefusalKindV1::RouteShapeInvalid,
+            ),
+            (
+                "/en-001".to_owned(),
+                RouteLiteralRefusalKindV1::RouteShapeInvalid,
+            ),
+            (
+                "/en-001/a/b/c/d/e/f/g/h/i".to_owned(),
+                RouteLiteralRefusalKindV1::RouteShapeInvalid,
+            ),
+            // The locale segment must be the lowercase canonical spelling of its own locale.
+            (
+                "/EN-001/Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::LocalePathMismatch,
+            ),
+            (
+                "/de-de/Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::LocalePathMismatch,
+            ),
+            // Length budgets, counted in Unicode scalar values.
+            (
+                format!("/en-001/{long_segment}"),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (over_budget, RouteLiteralRefusalKindV1::RouteSegmentInvalid),
+            // Hyphen and underscore are internal only.
+            (
+                "/en-001/-Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (
+                "/en-001/Stra\u{00df}e-".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (
+                "/en-001/_Stra\u{00df}e".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (
+                "/en-001/Stra\u{00df}e_".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            // Never decoded here: percent material and dot segments are refused, not interpreted.
+            (
+                "/en-001/%2e%2e".to_owned(),
+                RouteLiteralRefusalKindV1::RouteEncodingUnsafe,
+            ),
+            (
+                "/en-001/a%2fb".to_owned(),
+                RouteLiteralRefusalKindV1::RouteEncodingUnsafe,
+            ),
+            (
+                "/en-001/a%20b".to_owned(),
+                RouteLiteralRefusalKindV1::RouteEncodingUnsafe,
+            ),
+            // JSON `\\` is one authored backslash.
+            (
+                "/en-001/a\\\\b".to_owned(),
+                RouteLiteralRefusalKindV1::RouteEncodingUnsafe,
+            ),
+            // Controls, bidi format characters and symbols are not route-token characters.
+            (
+                "/en-001/a\\u0007b".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (
+                "/en-001/a\\u200eb".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+            (
+                "/en-001/a\u{1f383}b".to_owned(),
+                RouteLiteralRefusalKindV1::RouteSegmentInvalid,
+            ),
+        ];
+        let mut refused = 0;
+        for (path, expected) in &refusals {
+            let refusal = refusal_over(path);
+            assert_eq!(refusal.kind(), *expected, "unexpected cause for {path:?}");
+            assert_eq!(
+                refusal.location(),
+                "entity.facets[0].sites[0].pages[0].representations[0].route.path"
+            );
+            // The diagnostic is a fixed ASCII token plus a structural location, never authored text.
+            let rendered = refusal.to_string();
+            assert!(!rendered.contains("en-001"), "{rendered}");
+            assert!(!rendered.contains('\u{00df}'), "{rendered}");
+            assert_eq!(
+                refusal.code(),
+                "PREFLIGHT_MANIFEST_UNICODE_ROUTE_LITERAL_INVALID"
+            );
+            refused += 1;
+        }
+        assert_eq!(refused, refusals.len());
+
+        // What the pinned property data does admit: internal `-`/`_`, Devanagari letters and marks,
+        // Japanese, decimal digits in any script, and a legitimately decomposed (NFD) authored path.
+        for accepted in [
+            "/en-001/a_b-c",
+            "/en-001/\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940}",
+            "/en-001/\u{65e5}\u{672c}\u{8a9e}",
+            "/en-001/a\u{966}\u{967}",
+        ] {
+            let set = literals_over(accepted);
+            let literal = literal_of(
+                &set,
+                &rep_owner("bali", "home", "en-001"),
+                RouteLiteralKindV1::Canonical,
+            );
+            assert_eq!(literal.nfc(), accepted, "{accepted} is accepted verbatim");
+        }
+
+        // A decomposed authored path is accepted and its validated spelling is the composed form.
+        let decomposed = "/en-001/e\u{301}cole";
+        let set = literals_over(decomposed);
+        let literal = literal_of(
+            &set,
+            &rep_owner("bali", "home", "en-001"),
+            RouteLiteralKindV1::Canonical,
+        );
+        assert_eq!(literal.nfc(), "/en-001/\u{e9}cole");
+        assert_ne!(literal.nfc(), decomposed);
+        assert_eq!(literal.compare_key(), "/en-001/\u{e9}cole");
+
+        println!(
+            "n134_evidence case=03 refused={} accepted=4 invalid_route=refused \
+             whole_input_refusal=true no_partial_result=true safe_location=true \
+             percent_not_decoded=true nfd_accepted=true nfc_derived=true \
+             publication=false route_ledger=false http=false",
+            refusals.len()
+        );
+    }
+
+    /// `N134_04` — entire manifest ownership, aliases and Page entries.
+    #[test]
+    fn n134_04_ownership_aliases_and_page_entries() {
+        let set = literals();
+        assert_eq!(set.len(), 13);
+
+        // Every claim is present exactly once, with all three kinds represented.
+        let canonical = set
+            .literals()
+            .iter()
+            .filter(|literal| literal.kind() == RouteLiteralKindV1::Canonical)
+            .count();
+        let aliases = set
+            .literals()
+            .iter()
+            .filter(|literal| literal.kind() == RouteLiteralKindV1::Alias)
+            .count();
+        let entries = set
+            .literals()
+            .iter()
+            .filter(|literal| literal.kind() == RouteLiteralKindV1::PageEntry)
+            .count();
+        assert_eq!((canonical, aliases, entries), (8, 2, 3));
+
+        // Two sibling Sites each declare a Page called `home`. The owners stay distinct and each keeps
+        // its own literal: no identifier coincidence, no prefix match and no cross-Site substitution.
+        let bali = rep_owner("bali", "home", "en-001");
+        let ubud = rep_owner("ubud", "home", "en-001");
+        assert_ne!(bali, ubud);
+        let bali_home = literal_of(&set, &bali, RouteLiteralKindV1::Canonical);
+        let ubud_home = literal_of(&set, &ubud, RouteLiteralKindV1::Canonical);
+        assert_ne!(bali_home.nfc(), ubud_home.nfc());
+        assert_eq!(
+            bali_home.location(),
+            "entity.facets[0].sites[0].pages[0].representations[0].route.path"
+        );
+        assert_eq!(
+            ubud_home.location(),
+            "entity.facets[0].sites[1].pages[0].representations[0].route.path"
+        );
+
+        // Both authored aliases belong to exactly their containing public representation, and each keeps
+        // its own authored case policy: the unmarked alias is a future insensitive claim, the marked one
+        // is a future sensitive claim on the same insensitive parent.
+        let owned = literals_of_owner(&set, &bali);
+        assert_eq!(owned.len(), 3, "one canonical claim plus two aliases");
+        assert_eq!(owned[0].kind(), RouteLiteralKindV1::Canonical);
+        let plain = owned[1];
+        let exact = owned[2];
+        assert_eq!(plain.kind(), RouteLiteralKindV1::Alias);
+        assert_eq!(plain.owner(), &bali);
+        assert_eq!(plain.intent(), RouteComparisonIntentV1::PublicInsensitive);
+        assert_eq!(plain.nfc(), "/en-001/Willkommen");
+        assert_eq!(plain.canonical(), Some("/en-001/willkommen"));
+        assert_eq!(plain.compare_key(), "/en-001/willkommen");
+        assert_eq!(exact.kind(), RouteLiteralKindV1::Alias);
+        assert_eq!(exact.owner(), &bali);
+        assert_eq!(exact.intent(), RouteComparisonIntentV1::PublicSensitive);
+        assert_eq!(exact.canonical(), None);
+        assert_eq!(exact.compare_key(), exact.nfc());
+        assert_eq!(
+            exact.location(),
+            "entity.facets[0].sites[0].pages[0].representations[0].route.aliases[1]"
+        );
+        assert!(owned[0].ordinal() < plain.ordinal());
+        assert!(plain.ordinal() < exact.ordinal());
+
+        // A Page entry is locale-less and owned by its Page, never promoted to a representation.
+        let home = page_owner("bali", "home");
+        let entry = literal_of(&set, &home, RouteLiteralKindV1::PageEntry);
+        assert_eq!(entry.kind(), RouteLiteralKindV1::PageEntry);
+        assert_eq!(entry.owner(), &home);
+        assert_eq!(entry.owner().locale(), None, "an entry names no locale");
+        assert_eq!(entry.owner().page_id(), home.page_id());
+        assert_eq!(entry.nfc(), "/home");
+        assert_eq!(entry.intent(), RouteComparisonIntentV1::PublicInsensitive);
+        assert_eq!(
+            entry.location(),
+            "entity.facets[0].sites[0].pages[0].entryPaths[0]"
+        );
+        let about = page_owner("bali", "about");
+        assert_eq!(
+            literals_of_owner(&set, &about).len(),
+            2,
+            "the Page owner holds its two locale-less entries, not its representations"
+        );
+
+        // A malformed alias is refused as an alias, under the same locale and Unicode grammar.
+        let bad_alias = LITERALS.replace("/en-001/Willkommen\"", "/de-de/Willkommen\"");
+        assert_ne!(bad_alias, LITERALS);
+        let snapshot = parse_manifest_visibility_snapshot_v1(bad_alias.as_bytes())
+            .expect("the mutated fixture still parses");
+        let refusal = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("an alias in another locale is refused");
+        assert_eq!(refusal.kind(), RouteLiteralRefusalKindV1::AliasInvalid);
+        assert_eq!(
+            refusal.location(),
+            "entity.facets[0].sites[0].pages[0].representations[0].route.aliases[0]"
+        );
+
+        // A Page entry may never claim a reserved full-locale first segment.
+        let reserved_entry =
+            LITERALS.replace(r#""entryPaths": ["/home"]"#, r#""entryPaths": ["/en-001"]"#);
+        assert_ne!(reserved_entry, LITERALS);
+        let snapshot = parse_manifest_visibility_snapshot_v1(reserved_entry.as_bytes())
+            .expect("the mutated fixture still parses");
+        let refusal = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("a localized entry claim is refused");
+        assert_eq!(refusal.kind(), RouteLiteralRefusalKindV1::EntryPathInvalid);
+        assert_eq!(
+            refusal.location(),
+            "entity.facets[0].sites[0].pages[0].entryPaths[0]"
+        );
+
+        // The whole preflight ran before any source could be read: none of the declared candidates
+        // exists on disk, yet every case above produced a literal or a route-literal refusal rather
+        // than a source error, and nothing was created.
+        for candidate in [
+            "pages/bali-home-en-001.json",
+            "pages/ubud-home-id-id.json",
+            "pages/bali-about-zh-hans-cn.json",
+        ] {
+            assert!(
+                !std::path::Path::new(candidate).exists(),
+                "{candidate} must not exist for this proof"
+            );
+        }
+
+        println!(
+            "n134_evidence case=04 literals=13 sibling_isolated=true aliases_bound=true \
+             alias_intent_authored=true entry_locale_less=true entry_not_representation=true \
+             authored_order=true reserved_entry=refused invalid_alias=refused before_read=true \
+             source_bytes=0 publication=false route_ledger=false http=false"
+        );
+    }
+
+    /// `N134_05` — determinism, the nonpublishing boundary and regression.
+    #[test]
+    fn n134_05_deterministic_and_nonauthority_boundary() {
+        // Identical bytes produce an identical digest and an identical record set, order included.
+        let first = literals();
+        let second = literals();
+        assert_eq!(first, second);
+        assert_eq!(first.manifest_sha256(), second.manifest_sha256());
+        assert_eq!(first.literals(), second.literals());
+        assert_eq!(first.manifest_sha256().len(), 64);
+
+        // A label-only change moves the digest and not one governed key.
+        let relabelled = LITERALS.replace(r#""label": "Acme""#, r#""label": "Acme Renamed""#);
+        assert_ne!(relabelled, LITERALS);
+        let snapshot = parse_manifest_visibility_snapshot_v1(relabelled.as_bytes())
+            .expect("the relabelled manifest converts");
+        let third = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect("the relabelled manifest still passes");
+        assert_ne!(third.manifest_sha256(), first.manifest_sha256());
+        assert_eq!(third.len(), first.len());
+        for (a, b) in third.literals().iter().zip(first.literals()) {
+            assert_eq!(a.owner(), b.owner());
+            assert_eq!(a.kind(), b.kind());
+            assert_eq!(a.intent(), b.intent());
+            assert_eq!(a.ordinal(), b.ordinal());
+            assert_eq!(a.nfc(), b.nfc());
+            assert_eq!(a.canonical(), b.canonical());
+            assert_eq!(a.compare_key(), b.compare_key());
+        }
+
+        // This is a literal preflight, not the collision ledger: two claims whose compare keys are
+        // identical are *both* retained in authored order, with no first-match-wins, no deduplication
+        // and no implicit priority.
+        let colliding: Vec<&ValidatedRouteLiteralV1> = first
+            .literals()
+            .iter()
+            .filter(|literal| literal.compare_key() == "/en-001/strasse")
+            .collect();
+        assert_eq!(colliding.len(), 2, "the overlap is preserved, not resolved");
+        assert_ne!(colliding[0].owner(), colliding[1].owner());
+        assert!(colliding[0].ordinal() < colliding[1].ordinal());
+
+        // The accepted R22 policy is unchanged and still refuses what it refused before this module
+        // existed: an unlisted alias never becomes a literal.
+        let unlisted_alias = LITERALS.replace(
+            r#""route": { "path": "/fr-fr/accueil" }"#,
+            r#""route": { "path": "/fr-fr/accueil", "aliases": [ { "path": "/fr-fr/presentation" } ] }"#,
+        );
+        assert_ne!(unlisted_alias, LITERALS);
+        let snapshot = parse_manifest_visibility_snapshot_v1(unlisted_alias.as_bytes())
+            .expect("the mutated fixture converts");
+        let refusal = validate_manifest_unicode_route_literals_v1(&snapshot)
+            .expect_err("an unlisted alias is still refused");
+        assert_eq!(
+            refusal.kind(),
+            RouteLiteralRefusalKindV1::Policy(ManifestRoutePolicyRefusalKindV1::UnlistedAliases)
+        );
+        assert_eq!(refusal.detail(), "unlisted-aliases");
+
+        // A path the accepted parser happily carries as a string cannot be promoted to a validated
+        // literal: the unsafe route is refused as a whole.
+        let unsafe_path = refusal_over("/en-001/../secret");
+        assert_eq!(
+            unsafe_path.kind(),
+            RouteLiteralRefusalKindV1::RouteEncodingUnsafe
+        );
+
+        // The boundary publishes and serves nothing, and its debug form leaks neither.
+        assert!(!first.grants_publication_authority());
+        assert!(!first.grants_public_route_authority());
+        assert!(!first.serves_http());
+        assert!(!first.publishes_derived_output());
+        assert!(!first.grants_release_authority());
+        assert!(!first.grants_deployment_authority());
+        let rendered = format!("{:?}", first.literals()[0]);
+        for forbidden in ["Stra", "/en-001", "http", "Willkommen"] {
+            assert!(!rendered.contains(forbidden), "must not expose {forbidden}");
+        }
+        assert!(
+            !std::path::Path::new("manifest-route-literals.json").exists(),
+            "this preflight writes no output artifact"
+        );
+
+        println!(
+            "n134_evidence case=05 deterministic=true label_sha_changed=true keys_stable=true \
+             collision_preserved=true route_ledger=false unlisted_alias=refused \
+             unsafe_route=refused zero_partial=true debug_redacted=true publication=false \
+             public_route_authority=false http=false release=false deployment=false"
+        );
+    }
+}
