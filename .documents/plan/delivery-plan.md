@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete official Unicode normalization, default folding, root lowercase and property conformance; correct reserved namespace comparison and integrate UTS #39 confusable handling.
+- Integrate pinned UTS #39 confusable handling and close residual Unicode conformance coverage (unassigned scalars, unmapped identity and applicable contextual rules).
 - Complete IDNA/UTS #46 and applicable WHATWG/WPT host conformance, then implement request resolution, locale negotiation and canonical response rules. Preserve the accepted Site snapshot and route-claim collision ledger.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
