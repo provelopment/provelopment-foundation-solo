@@ -1,8 +1,8 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Reconcile concurrent Site host/path contract before complete collision-ledger implementation; preserve qualified identity, explicit default, host trust, scoped routes, aliases and discovery.
-- Finish the bounded Unicode locale/route validation increment, official corpus/UTS #39 proof, IDNA, route collision ledger, locale negotiation, visibility and canonical response rules.
+- Implement the [concurrent Site addressing contract](../site-addressing.md), including manifest version transition, IDNA and binding collision checks before the route ledger.
+- Complete Unicode official corpus/UTS #39 proof, route collision ledger, locale negotiation, visibility and canonical response rules.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 

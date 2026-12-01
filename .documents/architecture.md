@@ -7,7 +7,7 @@ Build a first-class Rust implementation of Uno's applicable single-Entity websit
 ## Invariants
 
 - Exactly one Entity; one or more Facets, Sites, Pages and explicitly authored region-qualified localized representations. No Hub/Spoke, tenancy or implicit publisher.
-- Independently addressable, concurrently active Sites; an explicit default is entry preference only. Stable qualified EFS identity is separate from location, locale and addressing. The detailed new host/path binding grammar and collision rules must be settled before implementing the complete route ledger; no inferred Host authority.
+- Independently addressable, concurrently active Sites; an explicit default is entry preference only. Stable qualified EFS identity is separate from location, locale and addressing. The [Site addressing contract](site-addressing.md) governs independent address bindings; no inferred Host authority.
 - Typed governed properties with ancestry-only resolution, provenance, suppression, explicit exposure and role cardinality. Additive contact and location facts; no private leakage or automatic graphic fallback. No location-derived route or locale.
 - Explicit manifest authority, strict JSON, deterministic JSON-first source selection (only absent JSON permits Markdown), confined sources, whole-candidate validation, safe diagnostics, no authored executable code.
 - Full locale identity, pinned Unicode NFC/full default case folding versus root lowercase canonical spelling, independent locale path normalization, explicit sensitive claims, exact-case unlisted claims, no unlisted discovery, no cross-Page fallback. Unlisted is not privacy.
@@ -20,6 +20,8 @@ Build a first-class Rust implementation of Uno's applicable single-Entity websit
 - Portable establishment, preview, update, upgrade and recovery; immutable versioned release, separate authored content and secrets. Support explicit Uno-to-Solo migration outside the runtime, with loss/refusal reporting.
 
 ## Detailed technical reference
+
+The newer accepted technical-branch charter (including media refinements) is also retained as an immutable reference: [technical charter at T31.0](https://github.com/provelopment/provelopment-foundation-solo/blob/eca36d0a7da73d8aacce4b5b18682231daaf0971/.documents/Architecture/ARCHITECTURE.md). Where it adds accepted technical refinements, preserve them; new live contracts supersede conflicting older addressing requirements.
 
 The previously accepted physical grammar, twenty-two module contracts, exact toolchain selections, validation/refusal ledgers, A1 security and quality requirements, and lifecycle contracts remain binding technical references except where the Owner's new direction above supersedes them. They are preserved in Git history rather than duplicated as hundreds of kilobytes of live documentation:
 
