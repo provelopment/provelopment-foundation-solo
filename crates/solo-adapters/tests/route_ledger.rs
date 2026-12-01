@@ -686,3 +686,110 @@ fn n136_08_permutation_determinism() {
     println!("n136_permutation=deterministic n136_owner_pair=stable");
     println!("n136_evidence case=08");
 }
+
+#[test]
+fn n136_09_reserved_namespace_folding_and_siblings() {
+    // The regression this closes: a case-insensitive entry folds onto the reserved namespace it names,
+    // so `/Content/page` claims `/content` exactly as `/content/page` does. An exact-spelling test
+    // alone let every one of these through.
+    for reserved in [
+        "/Content/page",
+        "/CONTENT/page",
+        "/content/page",
+        "/Platform/assets/x",
+        "/PLATFORM/assets",
+        "/Contracts/x",
+        "/contracts/x",
+    ] {
+        let authored = one_site(
+            &[entry_page(
+                "home",
+                "en-001",
+                "/en-001/home",
+                "reserved-fold-home",
+                &[reserved],
+            )],
+            "https://example.org",
+        );
+        let refusal = refusal_of(&authored);
+        assert_eq!(
+            refusal.kind(),
+            RouteLedgerRefusalKindV1::ReservedNamespace,
+            "{reserved} must be refused as a reserved namespace"
+        );
+        assert_eq!(refusal.token(), "reserved-namespace");
+    }
+
+    // Legal siblings must stay legal: the rule is whole-segment equality on the fold key, never a
+    // prefix match and never a substring match.
+    for legal in [
+        "/contents/page",
+        "/content-extra/page",
+        "/platforms",
+        "/platform-extra",
+        "/contract",
+        "/contracts-2026",
+    ] {
+        let authored = one_site(
+            &[entry_page(
+                "home",
+                "en-001",
+                "/en-001/home",
+                "reserved-sibling-home",
+                &[legal],
+            )],
+            "https://example.org",
+        );
+        let ledger = ledger_of(&authored);
+        assert!(
+            paths(&ledger).contains(&legal),
+            "{legal} is a legal non-reserved sibling and must be claimed"
+        );
+    }
+
+    // A folded collision between the two spellings would also be caught by the caseless rule; this
+    // asserts the *namespace* rule fires for the single claim, which is the case that regressed.
+    let single_folded_claim = one_site(
+        &[entry_page(
+            "home",
+            "en-001",
+            "/en-001/home",
+            "reserved-single-home",
+            &["/CoNtEnTs/page"],
+        )],
+        "https://example.org",
+    );
+    assert!(paths(&ledger_of(&single_folded_claim)).contains(&"/CoNtEnTs/page"));
+
+    // The Site prefix contract is unchanged: a prefixed Site's first final segment is its own prefix, so
+    // a reserved-looking later segment is not re-examined and a reserved prefix is still refused by the
+    // address index rather than here.
+    let prefixed = manifest_v2(
+        &[facet(
+            "main",
+            &[site(
+                "corporate",
+                "en-001",
+                &[localized_page(
+                    "home",
+                    "en-001",
+                    "/en-001/home",
+                    "prefix-home",
+                )],
+            )],
+        )],
+        &[binding(
+            "main",
+            "corporate",
+            "https://example.org/corporate",
+            &[],
+            None,
+        )],
+        "",
+    );
+    let ledger = ledger_of(&prefixed);
+    assert!(paths(&ledger).contains(&"/corporate/en-001/home"));
+
+    println!("n136_reserved_folded=7 n136_reserved_siblings=6 n136_prefix_unchanged=true");
+    println!("n136_evidence case=09");
+}

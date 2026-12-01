@@ -153,7 +153,9 @@ pub use manifest_unicode_route_literals::{
     CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE, MAX_PAGE_SEGMENT_SCALARS_V1,
     MAX_PAGE_SEGMENTS_V1, MAX_PAGE_TOKEN_SCALARS_V1, RouteLiteralKindV1, RouteLiteralRefusalKindV1,
     RouteLiteralRefusalV1, UNICODE_DATA_VERSION_V1, ValidatedManifestRouteLiteralsV1,
-    ValidatedRouteLiteralV1, pinned_fold_key_v1, validate_manifest_unicode_route_literals_v1,
+    ValidatedRouteLiteralV1, pinned_allowed_route_scalar_v1, pinned_exact_spelling_v1,
+    pinned_fold_key_v1, pinned_fold_v1, pinned_lowercase_v1,
+    validate_manifest_unicode_route_literals_v1,
 };
 pub use manifest_visibility_bridge::{
     MANIFEST_VISIBILITY_GRANTS_PUBLICATION_AUTHORITY, MANIFEST_VISIBILITY_LOCALE_PROFILE,

@@ -491,6 +491,51 @@ pub fn pinned_fold_key_v1(text: &str) -> String {
     context.insensitive_key(&exact)
 }
 
+/// The pinned **exact spelling** of any already-validated authored text: NFC only.
+///
+/// This is the first of the three distinct operations the charter keeps apart, exposed so the pinned
+/// Unicode 18 conformance corpus can compare the production derivation against the official data
+/// rather than against a second implementation. It is never an acceptance decision on its own.
+#[must_use]
+pub fn pinned_exact_spelling_v1(text: &str) -> String {
+    UnicodeContextV1::pinned().exact_spelling(text)
+}
+
+/// The pinned **full default case folding** alone: no normalization is applied afterwards.
+///
+/// Exposed for the same reason as [`pinned_exact_spelling_v1`]. `CaseFolding.txt` tabulates the folding
+/// step and only that step, while [`pinned_fold_key_v1`] is the composed route key — folding *then* NFC.
+#[must_use]
+pub fn pinned_fold_v1(text: &str) -> String {
+    UnicodeContextV1::pinned()
+        .casemap
+        .fold_string(text)
+        .into_owned()
+}
+
+/// The pinned **root lowercase mapping** alone: no normalization is applied afterwards.
+///
+/// Lowercasing and folding are different operations: `Straße` folds to `strasse` and lowercases to
+/// `straße`. This is the lowercase step only, which is what `SpecialCasing.txt` and `UnicodeData.txt`
+/// tabulate.
+#[must_use]
+pub fn pinned_lowercase_v1(text: &str) -> String {
+    let context = UnicodeContextV1::pinned();
+    context
+        .casemap
+        .lowercase_to_string(text, &context.root)
+        .into_owned()
+}
+
+/// Whether the pinned Unicode 18 `General_Category` data permits one scalar in a route token.
+///
+/// The same predicate the route grammar enforces, exposed so the pinned property corpus can compare it
+/// against `UnicodeData.txt` instead of trusting a summary of it.
+#[must_use]
+pub fn pinned_allowed_route_scalar_v1(scalar: char) -> bool {
+    UnicodeContextV1::pinned().is_allowed_scalar(scalar)
+}
+
 /// One authored locale identity that is already exactly its own canonical serialization.
 struct AuthoredLocaleV1 {
     /// The canonical authored key, for example `zh-Hans-CN`.

@@ -546,6 +546,19 @@ fn base_claim(
     }
 }
 
+/// Whether one claim segment is a reserved product namespace.
+///
+/// The authored segment is compared on the pinned Unicode 18 **fold key** as well as by exact spelling,
+/// so `/Content`, `/CONTENT` and any other folding equivalent of a reserved name are the same namespace
+/// claim. The comparison is per whole segment: `/content-extra` and `/contents` are legal siblings, not
+/// partial matches, and folding never crosses a `/` boundary because each segment is folded on its own.
+fn is_reserved_namespace_segment(segment: &str) -> bool {
+    let folded = pinned_fold_key_v1(segment);
+    RESERVED_PREFIX_NAMESPACES_V1
+        .iter()
+        .any(|reserved| segment == *reserved || folded == pinned_fold_key_v1(reserved))
+}
+
 /// The deterministic structural order of one claim.
 ///
 /// It never depends on authored array order, which is what makes the same set of claims refuse the
@@ -670,13 +683,16 @@ pub fn build_route_claim_ledger_v1(
 
     claims.sort_by_key(order_key);
 
-    // No claim may occupy a reserved product namespace, whatever kind it is. Only a root-prefix Site
-    // can reach this, because the address index already refuses a reserved prefix segment.
+    // No claim may occupy a reserved product namespace, whatever kind it is. The comparison is on the
+    // pinned Unicode 18 fold key as well as the exact spelling, because an insensitive entry such as
+    // `/Content/page` folds onto `/content` and would otherwise claim a reserved namespace by case.
+    // Only a root-prefix Site can reach this, since the address index already refuses a reserved prefix
+    // segment; a Site's own prefix is never re-examined and the prefix contract is unchanged.
     for claim in &claims {
         if claim
             .segments
             .first()
-            .is_some_and(|segment| RESERVED_PREFIX_NAMESPACES_V1.contains(&segment.as_str()))
+            .is_some_and(|segment| is_reserved_namespace_segment(segment))
         {
             return Err(RouteLedgerRefusalV1::at(
                 Kind::ReservedNamespace,
