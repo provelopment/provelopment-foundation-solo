@@ -1,141 +1,172 @@
 # Execution report
 
-**Work item:** the current wip-plan — independent Unicode 18 conformance evidence for the nonpublishing route ledger, and the reserved-namespace matching gap.
+**Work item:** the current wip-plan — the pinned UTS #39 confusable diagnostic and ambiguity boundary, plus the residual Unicode conformance coverage.
 
 ```text
 status=COMPLETE_BOUNDED
-bounded_outcome=R25-UNICODE18-CONFORMANCE-CORPUS-AND-RESERVED-NAMESPACE-FOLDING-V1
+bounded_outcome=R26-UTS39-CONFUSABLE-BOUNDARY-AND-RESIDUAL-CONFORMANCE-V1
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `c53de50dd19d8b9b78e4b0b172d85eb33c9d6c5f` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `130b7b2f897d89c7d1c7758eb4a3754b83d8828b` |
-| Documentation synchronization | `7a19284` |
-| Corpus and namespace correction | `c0d36ab9ee5831b43c47b5ec7e7ceb3d49b88259` |
-| Host-invariant corpus fix | **`52df7a258cd615aca4b36110f4cf6b04656a36dc`** |
+| `origin/main` at run start | `6833094665e70ef55eff94929976e9fe7693aa04` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `52df7a258cd615aca4b36110f4cf6b04656a36dc` |
+| Implementation | **`a976fb083fb25c728d3e1da2e606ac9da785b325`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. The vendored corpus, and how its version is verified independently
+## 2. The pinned UTS #39 data, and how its version is established
 
-`crates/solo-adapters/tests/data/unicode18/` now holds five **unmodified** upstream files from `https://www.unicode.org/Public/18.0.0/ucd/`, with a `README.md` recording each URL, byte count, digest, licence and provenance:
+`crates/solo-adapters/tests/data/unicode18/confusables.txt` is the **unmodified** upstream file: 763,128 bytes, SHA-256 `6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92`, from `https://www.unicode.org/Public/security/latest/confusables.txt`, with its terms-of-use pointer and the release `ReadMe.txt` already beside it.
 
-| File | Bytes | SHA-256 |
-|---|---|---|
-| `NormalizationTest.txt` | 2 863 708 | `25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3` |
-| `CaseFolding.txt` | 88 776 | `a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d` |
-| `SpecialCasing.txt` | 17 422 | `8538dea57c184f1ef3783885ea79677b10f6efa06423717157e63712f14d1ad2` |
-| `UnicodeData.txt` | 2 243 593 | `0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950` |
-| `ReadMe.txt` | 729 | `b0ea442f29dee90584aacd3665a6e1ce87ffc917a4d31f34e1916d2d6f7f9205` |
+One provenance detail matters and is recorded rather than smoothed over: **UTS #39 has no versioned directory**. `Public/security/18.0.0/`, `17.0.0/` and `16.0.0/` all return HTTP 404; the data is republished in place under `security/latest`. The release is therefore established by the file's own `# Version: 18.0.0` header — which the suite asserts — and pinned by its digest. That is the strongest provenance this publication channel allows, and the report says so instead of implying a path that does not exist.
 
-Version is established independently of the production crates, and the suite asserts it: three files carry their own `-18.0.0.txt` header, and `UnicodeData.txt` carries **no version header at all**, so the release `ReadMe.txt` from the same directory — which states *"final data files for version 18.0.0"* — is vendored beside it for exactly that purpose. The five digests are the pin: a substituted, older or edited file cannot pass. I re-hashed the **committed blobs** (`git show HEAD:…`) rather than the working copies, and they match the upstream digests byte for byte, so a fresh clone verifies.
+I re-hashed the **committed blob** rather than the working copy, and the `-text` attribute added in the previous increment kept it byte-identical through the Windows checkout: the first hosted run of this increment passed, with no repeat of the CRLF substitution.
 
-## 3. What the corpus actually proved
+## 3. The skeleton, and what it is not
 
-Expected values come from the files; the production derivation is the thing under test. Every count below is what was exercised, with zero failures:
+`manifest_route_confusables.rs` implements UTS #39 §4 `skeleton(X) = NFD(toCaseFold(NFD(map(X))))`. The 6,712 non-identity mappings are a **generated, committed, versioned and hashed Rust constant** (`manifest_route_confusable_table_v1.rs`), so production lookup opens no file and reaches no network location; the vendored `confusables.txt` is read only by the test that re-derives the table entry by entry and fails on any difference.
+
+A skeleton is a **diagnostic**. It is never a route key, a comparison key, a redirect target or an ownership claim, and `n138_09` proves that directly: two lookalike claims keep distinct owners, distinct exact keys, distinct folded keys and their own canonical spellings.
+
+## 4. The ambiguity policy, stated rather than implied
+
+The charter leaves a real choice here, so this is the choice and its reasoning:
+
+| Pair on one origin, equal skeletons, different exact **and** folded paths | Action |
+|---|---|
+| a public claim impersonating a **reserved namespace** by skeleton (`/сontent/x`, Cyrillic es) | **refused** (`confusable-ambiguity`) |
+| one **public** claim and one **unlisted** claim | **refused** — typing the public one reaches the unlisted shape, which is discovery of unlisted content |
+| two **public** claims | **warned** — both stay claimed exactly as authored |
+| two **unlisted** claims | **silent** — neither is publicly discoverable, and recording the pair could only spread unlisted material |
+
+Exact and folded equality are **not** lookalike findings: the accepted collision matrix decides those first, including the sensitive/sensitive and unlisted/unlisted pairs that coexist and the public/unlisted pair it already refuses (`n138_07` pins all three, including that the public/unlisted pair still reports `route-collision`, not the new token).
+
+Nothing else changed. Mixed-script text is not rejected as such — a single mixed-script claim is accepted, and two public lookalikes are accepted with a warning. Ownership, matching, canonical paths and the Site prefix contract are untouched, and the refusal carries **structural locations only**, never authored path text, so it cannot disclose the unlisted spelling it protects.
+
+A refusal in this pass is **whole-candidate**: no partial ledger, no repaired path, no first-match winner, identical in either authored order (`n138_10`).
+
+## 5. What the conformance suite measured
+
+**UTS #39 (`tests/confusables.rs`, 10 cases, all passing):**
 
 | Case | Evidence |
 |---|---|
-| `n137_01` | 5 files, digests verified, Unicode `18.0.0`, production `UNICODE_DATA_VERSION_V1 = "18"` |
-| `n137_02` | **20 171** normalization rows × 5 = **100 855** NFC assertions — the complete NFC conformance data |
-| `n137_03` | **1 606** full default fold mappings (1 501 `C` + 105 `F`), **105** multi-scalar expansions, **32** cases where the simple `S` mapping differs and is correctly not used, both `T` Turkic entries correctly unapplied |
-| `n137_04` | **310 341** lowercase checks: 104 unconditional `SpecialCasing` mappings, 1 480 simple `UnicodeData` mappings, 16 conditional entries excluded by construction, and `Final_Sigma` proven contextually (`Σ`→`σ`, `ΑΣ`→`ας`, `ΑΣΑ`→`ασα`, `ΑΣ.`→`ας.`) |
-| `n137_05` | **310 341** route-character checks across **28** general categories: **161 522** allowed, **148 819** refused, exactly the nine-category rule |
+| `n138_01` | all 6,712 committed entries re-derived from the vendored file and compared one by one, plus ordering and version |
+| `n138_02` | 18 algorithm goldens, and the data's own invariants over all 6,712 entries |
+| `n138_03` | 3 reserved-namespace impersonations refused; the exact rule keeps its own token; a lookalike **below a locale** stays legal |
+| `n138_04` | cross-visibility refusal, both authored orders, structural locations only |
+| `n138_05` | both public claims kept, one warning, no canonical rewrite |
+| `n138_06` | two unlisted lookalikes, zero diagnostics |
+| `n138_07` | the accepted case/visibility matrix unchanged in all three of its branches |
+| `n138_08` | disjoint origins silent; the same pair on one origin refused |
+| `n138_09` | skeleton is not a key: distinct owners and keys, canonical spelling unchanged |
+| `n138_10` | order-independent findings, identical ledger on repeat, whole-candidate refusal |
 
-Two substantive facts fell out of doing this properly. First, the NFC conformance invariant is *not* "`toNFC(c4) == c2`" — reading the vendored header shows it is `c2 == toNFC(c1) == toNFC(c2) == toNFC(c3)` and `c4 == toNFC(c4) == toNFC(c5)`, which is why compatibility composites such as `U+01C4` legitimately differ between `c2` and `c4`. My first draft asserted the wrong clause and failed on row 27; the file was right and I corrected the test, not the data. Second, `SpecialCasing` final-sigma behaviour is conditional and locale-free in the root mapping, and ICU4X 2.4.0's root lowercase agrees with it exactly.
+**Residual N137 (`tests/unicode_conformance.rs`, now 11 cases):**
 
-Three new evidence accessors expose the production derivations so the corpus compares against them directly rather than through a copy: `pinned_exact_spelling_v1`, `pinned_fold_v1`, `pinned_lowercase_v1`, plus `pinned_allowed_route_scalar_v1`. They are the same code the validator runs, and none of them is an acceptance decision on its own.
+| Case | Evidence |
+|---|---|
+| `n137_06` | **293,187** NFC identity checks — every assigned code point outside Part 1, with the 17,154 Part 1 sources exempted from the file's own header |
+| `n137_07` | **308,735** fold-identity checks — every assigned scalar with no `C`/`F` entry |
+| `n137_08` | **735** unassigned `Cn` gap starts plus noncharacters, all refused |
+| `n137_09` | **308,757** lowercase-identity checks for scalars with no mapping |
+| `n137_10` | **8** Final_Sigma contexts, including case-ignorable characters (Mn `U+0301`, Cf `U+00AD`, Lm `U+02B0`) before and after the sigma |
+| `n137_11` | 7 composed-key goldens, and the structural claim that the key is exactly NFC of the folding — `ΣΊΣΥΦΟΣ` keys to `σίσυφοσ` while its canonical spelling is `σίσυφος` |
 
-## 4. The reserved-namespace gap
-
-The regression the work order names was real: the reserved check compared the first final segment by **exact spelling**, so an insensitive entry `/Content/page` claimed the `content` namespace through case alone. The check now compares the whole first final segment on the pinned Unicode 18 **fold key** as well as by exact spelling, so `content`, `platform` and `contracts` are all protected against folding equivalents — `/Content/page`, `/CONTENT/page`, `/Platform/assets`, `/PLATFORM/assets`, `/Contracts/x` — while the legal siblings `/contents/page`, `/content-extra/page`, `/platforms`, `/platform-extra`, `/contract` and `/contracts-2026` remain claimable. It is whole-segment equality on a per-segment fold, never a prefix or substring match, so folding can never cross a `/` boundary.
-
-The **Site prefix contract is unchanged**: a prefixed Site's first final segment is its own prefix, which the address index already validates against the same three names, so the ledger does not re-examine it and no new provider endpoint name was guessed. `n136_07` and `n136_09` both assert a prefixed Site still claims `/corporate/en-001/home`.
-
-## 5. Two-host verification
-
-Technical run **`46631579562`** at `52df7a2`, attempt 1 — **all three jobs success**:
-
-| Job | ID | Result |
-|---|---|---|
-| `verify (ubuntu-24.04)` | `142587201335` | success |
-| `verify (windows-2025)` | `142587201748` | success |
-| `avif-reference-oracle` | `142587202083` | success |
-
-Steps on both hosts: `Test (workspace, all targets, locked)` 17 (where all five conformance cases and all nine ledger cases run), N135 gate 52 / 54, N134 51 / 53, real-tree architecture 58 / 59, deny 9 / 10, Ubuntu byte-for-byte release comparison 68. The suite prints its counts only under `--nocapture`, so the table in §3 is the measured local figure; the hosted proof is that the identical assertions pass on both hosts.
-
-**A real defect the first hosted run caught.** Run `46630248203` at `c0d36ab` passed Linux and the oracle but failed Windows step 17: every conformance case aborted with *"does not hash to its pinned Unicode 18.0.0 digest"*. The repository's `.gitattributes` sets `* text=auto`, and the Windows checkout converted the vendored data to CRLF, changing the bytes. Declaring `crates/solo-adapters/tests/data/unicode18/** -text` makes the corpus byte-identical on every host; the stored blobs were already LF and are unchanged. This is exactly the class of silent data substitution the digest pin exists to catch, and it caught it.
+Two facts came out of doing this properly, and both are now asserted rather than assumed. First, **every
+mapping source in `confusables.txt` is NFC- and NFD-stable, but not every mapping target is canonically
+ordered** — `U+FDF2` maps to a sequence that is out of order. That is exactly why the skeleton normalizes
+after mapping, so the trailing step is load-bearing rather than decorative. Second, the two normalization
+steps are each *individually* redundant on this data: removing either one alone leaves the suite green,
+because whichever remains repairs the other's omission. Removing **both** fails immediately. I report that
+rather than claiming two clean mutation kills I did not get.
 
 ## 6. The assertions are proven, not assumed
 
 | Defect re-introduced | Result |
 |---|---|
-| Reserved namespace compared by exact spelling only (the regression) | `n136_09_reserved_namespace_folding_and_siblings … FAILED` |
-| Root lowercase substituted for full case folding | `n137_03_full_default_folding_every_mapping … FAILED` |
-| Normalization replaced by a no-op (no NFC) | `n137_02_nfc_conformance_every_row … FAILED` |
-
-The third mutation initially appeared to pass; inspection showed the substitution had not applied at all, because the working copy carried CRLF and the edit pattern did not match. Re-run with a line-ending-agnostic substitution, it fails as it must. A mutation that did not apply is not evidence, and reporting it as one would have been false.
-
-## 7. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
-
-`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `unicode_conformance` **5 passed / 0 failed**; `route_ledger` **9 passed / 0 failed**; `site_addressing` **11 passed / 0 failed**; `publication_manifest` **29 passed / 0 failed**; `check-architecture` **legal** at `packages=4 targets=42 files=88 edges=198` (one new suite plus the accessor group; **edges unchanged**, so no new cross-crate direction); `cargo build --workspace --release --locked` success; `cargo-deny 0.20.2` advisories/bans/licenses/sources all ok; the Linux N135 gate step extracted from the workflow and run unmodified gave `authentic=accepted`, `mutation=rejected`, exit 0.
-
-No dependency was added: the corpus uses `std::fs` and the existing `sha256_media_worker_bytes_v1`. No new log-verifier machinery was added; the corpus is a normal `cargo test` suite on both hosts. The N135 gate tokens and the accepted R24 collision matrix are untouched.
-
-## 8. Residual — explicitly still open
-
-A coherent **UTS #39 confusable** implementation (versioned, hashed skeleton table plus the ambiguity refusals and warnings §6.2J requires) and the **IDNA/WHATWG corpus** run remain the next active work, not waived by this increment: `IdnaTestV2.txt` status mapping onto the accepted non-transitional STD3 host profile, and the upstream `urltestdata.json` host cases in place of the current `n135_10` case set. Also still absent by design: request matching, locale negotiation, canonical-URL generation, rendering, publication, activation and deployment.
+| Reserved-namespace impersonation pass disabled | `n138_03 … FAILED` |
+| Cross-visibility refusal downgraded to a warning | `n138_04 … FAILED` |
+| Confusable mapping ignored | `n138_02 … FAILED` |
+| Case-folding step removed | `n138_02 … FAILED` |
+| Both normalization steps removed | `n138_02 … FAILED` (expected `a\u{301}`, got the precomposed form) |
+| One normalization step removed | **passes** — individually redundant, as disclosed above |
 
 
-## 9. Changed paths
+## 7. Two-host verification
 
-**Technical branch (`130b7b2..52df7a2`)** — added `crates/solo-adapters/tests/unicode_conformance.rs` and the five vendored Unicode files with their `README.md`; edited `crates/solo-adapters/src/manifest_unicode_route_literals.rs` (four evidence accessors), `crates/solo-adapters/src/manifest_route_ledger.rs` (fold-aware reserved check), `crates/solo-adapters/src/lib.rs` (re-exports), `crates/solo-adapters/tests/route_ledger.rs` (`n136_09`), `.gitattributes` (the corpus is `-text`), `.documents/**`.
+Technical run **`46638592374`** at `a976fb0`, attempt 1 — **all three jobs success**:
+
+| Job | ID | Result |
+|---|---|---|
+| `verify (ubuntu-24.04)` | `142611522485` | success |
+| `verify (windows-2025)` | `142611522403` | success |
+| `avif-reference-oracle` | `142611522496` | success |
+
+Both hosts: format check 15, strict lint 16, workspace tests 17 (all 10 confusable cases and all 11 conformance cases run here), N134 gate 51 / 53, N135 gate 52 / 54, real-tree architecture 58 / 59, deny 9 / 10, Ubuntu byte-for-byte release comparison 68. The counts in §5 are the measured local figures under `--nocapture`; the hosted proof is that the identical assertions pass on both hosts, on the first attempt this time.
+
+## 8. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
+
+`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `confusables` **10 passed**; `unicode_conformance` **11 passed**; `route_ledger` **9 passed**; `site_addressing` **11 passed**; `publication_manifest` **29 passed**; `check-architecture` **legal** at `packages=4 targets=43 files=91 edges=198` (two modules and one suite more; **edges unchanged**, so no new cross-crate direction); `cargo build --workspace --release --locked` success; `cargo-deny 0.20.2` advisories/bans/licenses/sources all ok; the Linux N135 gate step extracted from the workflow and run unmodified gave `authentic=accepted`, `mutation=rejected`, exit 0.
+
+No dependency was added: the skeleton uses the existing `icu_normalizer`, `icu_casemap` and `std::fs` roots. No new log-verifier machinery: the boundary is a normal `cargo test` suite and a normal ledger refusal on both hosts.
+
+One checker finding: `check-architecture` refuses `#[rustfmt::skip]` as an unresolved tool path, so the generated table carries no attribute and stays one entry per line under ordinary formatting.
+
+## 9. Residual — explicitly still open
+
+**IDNA / UTS #46 and the applicable WHATWG/WPT host corpus** remain the next separate active increment, as the work order states: `IdnaTestV2.txt` status mapping onto the accepted non-transitional STD3 host profile, and the upstream `urltestdata.json` host cases in place of the current `n135_10` set. Also still absent by design: request matching, locale negotiation, canonical-URL generation, rendering, publication, activation and deployment.
+
+## 10. Changed paths
+
+**Technical branch (`52df7a2..a976fb0`)** — added `crates/solo-adapters/src/manifest_route_confusables.rs`, `crates/solo-adapters/src/manifest_route_confusable_table_v1.rs` (generated), `crates/solo-adapters/tests/confusables.rs` and `crates/solo-adapters/tests/data/unicode18/confusables.txt`; edited `crates/solo-adapters/src/manifest_route_ledger.rs` (the new refusal kind, the diagnostic type and the pass), `crates/solo-adapters/src/manifest_unicode_route_literals.rs` (the NFD evidence accessor), `crates/solo-adapters/src/lib.rs` (re-exports), `crates/solo-adapters/tests/unicode_conformance.rs` (six cases), `crates/solo-adapters/tests/data/unicode18/README.md`.
 
 `Cargo.toml`, `Cargo.lock`, `deny.toml` and the architecture allowlists are **unchanged**.
 
 **`main`** — this report. Nothing else.
 
-## 10. Outcome facts
+## 11. Outcome facts
 
 ```text
-unicode_corpus_vendored=true
-unicode_corpus_files=5
-unicode_corpus_version=18.0.0
-unicode_corpus_digests_pinned=true
-unicode_corpus_digests_verified_on_committed_blobs=true
-unicode_corpus_offline=true
-unicode_corpus_host_invariant=true
-nfc_rows=20171
-nfc_checks=100855
-fold_mappings=1606
-fold_expansions=105
-fold_simple_only_not_used=32
-turkic_entries_unapplied=2
-lowercase_checks=310341
-lowercase_special=104
-lowercase_simple=1480
-lowercase_conditional_excluded=16
-final_sigma_context_verified=true
-route_scalar_checks=310341
-route_scalars_allowed=161522
-route_scalars_refused=148819
-route_categories=28
-corpus_failures=0
-reserved_namespace_fold_check=true
-reserved_folded_examples_refused=7
-reserved_legal_siblings_accepted=6
+confusables_vendored=true
+confusables_version=18.0.0
+confusables_source_sha256=6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92
+confusables_digest_verified_on_committed_blob=true
+confusables_versioned_directory_upstream=false
+skeleton_table_committed=true
+skeleton_table_entries=6712
+skeleton_table_rederived_by_test=true
+skeleton_algorithm=nfd_casefold_nfd_map
+skeleton_opaque_lookalike_list=false
+production_reads_file_at_runtime=false
+skeleton_is_route_key=false
+reserved_impersonation_refused=true
+cross_visibility_lookalike_refused=true
+public_lookalike_warned=true
+unlisted_lookalike_silent=true
+mixed_script_blanket_refusal=false
+ownership_unchanged=true
+matching_unchanged=true
+canonical_paths_unchanged=true
 site_prefix_contract_unchanged=true
-new_provider_namespaces_guessed=false
-windows_crlf_defect_caught=true
-gitattributes_corpus_binary=true
+refusal_carries_locations_only=true
+whole_candidate_refusal=true
+nfc_identity_checks=293187
+fold_identity_checks=308735
+lowercase_identity_checks=308757
+unassigned_checks=735
+final_sigma_contexts=8
+composed_key_goldens=7
+confusable_cases=10
+conformance_cases=11
+corpus_failures=0
 new_dependencies=0
 new_log_verifier_machinery=false
 architecture_edges=198
-uts39_confusable_implemented=false
 idna_corpus_run=false
 whatwg_wpt_corpus_run=false
 request_matching_implemented=false
