@@ -6,6 +6,6 @@ The Owner sets product direction. The Master Chief Architect (MCA) maintains doc
 
 Before working, fetch origin and synchronize the canonical documentation from main into the actual Solo checkout, including removals. Preserve uncommitted Owner work and existing technical branches; do not reset or merge unrelated source. Confirm repository, branch and starting revision. If synchronization would overwrite unrelated work, report the conflict.
 
-Implement the assigned outcome with sound engineering judgment; keep changes focused, verify actual results, preserve security and architecture gates, and report blockers. Do not self-accept or silently expand product scope. Push verified work on the assigned branch and replace .documents/execution-report.md on main. Documentation-only commits use [skip ci] until path filtering is installed. No release, live deployment, destructive Git operation, provider activation or unrelated repository write without Owner authorization.
+Implement the assigned outcome with sound engineering judgment; keep changes focused, verify actual results, preserve security and architecture gates, and report blockers. Do not self-accept or silently expand product scope. Push verified work on the assigned branch and replace .documents/execution-report.md on main. Documentation-only commits are excluded by CI path filters; never skip technical CI. No release, live deployment, destructive Git operation, provider activation or unrelated repository write without Owner authorization.
 
 MCA procedure: [.documents/mca-sop.md](.documents/mca-sop.md).
