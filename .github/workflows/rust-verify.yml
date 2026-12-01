@@ -2306,14 +2306,14 @@ jobs:
           set -euo pipefail
           check_n135() {
             local log="$1"
-            for name in n135_01_single_site_bare_and_prefixed_origins n135_02_concurrent_sites_are_independently_addressable n135_03_explicit_and_absent_default_site n135_04_aliases_and_same_manifest_binding n135_05_unsafe_addresses_are_refused n135_06_normalised_collisions_and_nesting n135_07_idna_order_migration_and_boundary n135_08_explicit_v1_to_v2_address_migration n135_09_migration_refuses_what_it_cannot_preserve; do
+            for name in n135_01_single_site_bare_and_prefixed_origins n135_02_concurrent_sites_are_independently_addressable n135_03_explicit_and_absent_default_site n135_04_aliases_and_same_manifest_binding n135_05_unsafe_addresses_are_refused n135_06_normalised_collisions_and_nesting n135_07_idna_order_migration_and_boundary n135_08_explicit_v1_to_v2_address_migration n135_09_migration_refuses_what_it_cannot_preserve n135_10_browser_numeric_host_ambiguity n135_11_one_source_binds_address_visibility_and_route_literals; do
               grep -qF "test $name " "$log" || return 1
             done
-            [ "$(grep -Ec '^test n135_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 9 ] || return 1
-            grep -qF 'test result: ok. 9 passed; 0 failed; 0 ignored' "$log" || return 1
+            [ "$(grep -Ec '^test n135_(0[0-9]|1[01])_[A-Za-z0-9_]*( |$)' "$log")" -eq 11 ] || return 1
+            grep -qF 'test result: ok. 11 passed; 0 failed; 0 ignored' "$log" || return 1
             ! grep -qF '... FAILED' "$log" || return 1
             ! grep -qF 'test result: FAILED' "$log" || return 1
-            for case in 01 02 03 04 05 06 07 08 09; do
+            for case in 01 02 03 04 05 06 07 08 09 10 11; do
               [ "$(grep -cF "n135_evidence case=$case" "$log")" -eq 1 ] || return 1
             done
             for token in \
@@ -2333,7 +2333,13 @@ jobs:
               n135_migration_default_absent=true n135_migration_address_accepted=true \
               n135_multi_site=refused n135_landing_locale=refused \
               n135_landing_foreign=refused n135_landing_unresolved=refused \
-              n135_legacy_unsafe=refused ; do
+              n135_legacy_unsafe=refused \
+              n135_numeric_refused=14 n135_numeric_canonical=4 \
+              n135_nonnumeric_dns=6 n135_fullwidth_numeric=refused \
+              n135_snapshot_digest_bound=true n135_snapshot_sites_isolated=true \
+              n135_snapshot_revisions_distinct=true n135_mixed_snapshot=refused \
+              n135_unsafe_claim=refused n135_landing_not_eligible=refused \
+              n135_v1_evidence_preserved=true ; do
               grep -qF "$token" "$log" || return 1
             done
             grep -qF 'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false' "$log" || return 1
@@ -2341,7 +2347,7 @@ jobs:
           log="$RUNNER_TEMP/n135-nine.txt"
           cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
           cat "$log"
-          check_n135 "$log" || { echo 'authentic N135 9/9 run rejected'; exit 1; }
+          check_n135 "$log" || { echo 'authentic N135 11/11 run rejected'; exit 1; }
           echo 'n135_gate authentic=accepted'
           probe="$RUNNER_TEMP/n135-probe.txt"
           cp "$log" "$probe"
@@ -2353,6 +2359,9 @@ jobs:
           cp "$log" "$probe"
           sed -i 's/n135_whole_candidate_refusal=true/n135_whole_candidate_refusal=false/; s/publication=false/publication=true/; s/release=false/release=true/' "$probe"
           if check_n135 "$probe"; then echo 'forged authority or partial claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_numeric_refused=14/n135_numeric_refused=0/; s/n135_fullwidth_numeric=refused/n135_fullwidth_numeric=accepted/; s/n135_mixed_snapshot=refused/n135_mixed_snapshot=accepted/' "$probe"
+          if check_n135 "$probe"; then echo 'forged numeric or mixed-snapshot acceptance accepted'; exit 1; fi
           echo 'n135_gate mutation=rejected'
 
 
@@ -2452,14 +2461,16 @@ jobs:
               'n135_06_normalised_collisions_and_nesting ',
               'n135_07_idna_order_migration_and_boundary ',
               'n135_08_explicit_v1_to_v2_address_migration ',
-              'n135_09_migration_refuses_what_it_cannot_preserve ')) {
+              'n135_09_migration_refuses_what_it_cannot_preserve ',
+              'n135_10_browser_numeric_host_ambiguity ',
+              'n135_11_one_source_binds_address_visibility_and_route_literals ')) {
               if (-not $text.Contains("test $name")) { return $false }
             }
-            if (([regex]::Matches($text, '(?m)^test n135_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 9) { return $false }
-            if (-not $text.Contains('test result: ok. 9 passed; 0 failed; 0 ignored')) { return $false }
+            if (([regex]::Matches($text, '(?m)^test n135_(0[0-9]|1[01])_[A-Za-z0-9_]*( |$)')).Count -ne 11) { return $false }
+            if (-not $text.Contains('test result: ok. 11 passed; 0 failed; 0 ignored')) { return $false }
             if ($text.Contains('... FAILED')) { return $false }
             if ($text.Contains('test result: FAILED')) { return $false }
-            foreach ($case in @('01','02','03','04','05','06','07','08','09')) {
+            foreach ($case in @('01','02','03','04','05','06','07','08','09','10','11')) {
               if (([regex]::Matches($text, [regex]::Escape("n135_evidence case=$case"))).Count -ne 1) { return $false }
             }
             foreach ($token in @(
@@ -2480,6 +2491,12 @@ jobs:
               'n135_multi_site=refused', 'n135_landing_locale=refused',
               'n135_landing_foreign=refused', 'n135_landing_unresolved=refused',
               'n135_legacy_unsafe=refused',
+              'n135_numeric_refused=14', 'n135_numeric_canonical=4',
+              'n135_nonnumeric_dns=6', 'n135_fullwidth_numeric=refused',
+              'n135_snapshot_digest_bound=true', 'n135_snapshot_sites_isolated=true',
+              'n135_snapshot_revisions_distinct=true', 'n135_mixed_snapshot=refused',
+              'n135_unsafe_claim=refused', 'n135_landing_not_eligible=refused',
+              'n135_v1_evidence_preserved=true',
               'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false')) {
               if (-not $text.Contains($token)) { return $false }
             }
@@ -2487,8 +2504,8 @@ jobs:
           }
           $log = Join-Path $env:RUNNER_TEMP 'n135-nine.txt'
           cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
-          if ($LASTEXITCODE -ne 0) { throw 'n135 nine-case run failed' }
-          if (-not (Test-N135 $log)) { throw 'authentic N135 9/9 run rejected' }
+          if ($LASTEXITCODE -ne 0) { throw 'n135 eleven-case run failed' }
+          if (-not (Test-N135 $log)) { throw 'authentic N135 11/11 run rejected' }
           Write-Output 'n135_gate authentic=accepted'
           $probe = Join-Path $env:RUNNER_TEMP 'n135-probe.txt'
           $authentic = Get-Content -Raw -LiteralPath $log
@@ -2501,6 +2518,9 @@ jobs:
           $authority = $authentic.Replace('n135_whole_candidate_refusal=true', 'n135_whole_candidate_refusal=false').Replace('publication=false', 'publication=true').Replace('release=false', 'release=true')
           Set-Content -LiteralPath $probe -NoNewline -Value $authority
           if (Test-N135 $probe) { throw 'forged authority or partial claim accepted' }
+          $numeric = $authentic.Replace('n135_numeric_refused=14', 'n135_numeric_refused=0').Replace('n135_fullwidth_numeric=refused', 'n135_fullwidth_numeric=accepted').Replace('n135_mixed_snapshot=refused', 'n135_mixed_snapshot=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $numeric
+          if (Test-N135 $probe) { throw 'forged numeric or mixed-snapshot acceptance accepted' }
           Write-Output 'n135_gate mutation=rejected'
 
 

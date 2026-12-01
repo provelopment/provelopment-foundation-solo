@@ -6,9 +6,9 @@
 use solo_adapters::{
     CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1, ManifestErrorKind,
     ParsedManifestV2, SiteAddressMigrationRefusalKindV1, SiteAddressRefusalKindV1,
-    SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBindingOwnerV2, ValidatedSiteAddressIndexV1,
-    migrate_v1_single_site_address_v1, parse_manifest_bytes, parse_manifest_v2_bytes,
-    validate_manifest_site_addresses_v1,
+    SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBindingOwnerV2, SiteManifestSourceV2,
+    SiteSnapshotRefusalKindV1, ValidatedSiteAddressIndexV1, migrate_v1_single_site_address_v1,
+    parse_manifest_bytes, parse_manifest_v2_bytes, validate_manifest_site_addresses_v1,
 };
 
 // ---------------------------------------------------------------------------
@@ -1160,4 +1160,325 @@ fn n135_09_migration_refuses_what_it_cannot_preserve() {
     println!("n135_landing_unresolved=refused");
     println!("n135_legacy_unsafe=refused");
     println!("n135_evidence case=09");
+}
+
+// ---------------------------------------------------------------------------
+// N135_10 — browser numeric host ambiguity: a validated origin must be one a browser can reach.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n135_10_browser_numeric_host_ambiguity() {
+    // Every one of these is an IPv4 address to a browser, spelled differently from the address it
+    // denotes. Accepting them as separate DNS origins would let two validated origins collapse.
+    let refused = [
+        "https://127.1",
+        "https://1.2.3",
+        "https://2130706433",
+        "https://0x7f000001",
+        "https://0x7f.0.0.1",
+        "https://0177.0.0.1",
+        "https://1.2.3.04",
+        "https://1.2.3.256",
+        "https://999.1.1.1",
+        "https://1.2.3.4.5",
+        "https://example.999",
+        "https://123",
+        // Authored non-ASCII that canonicalises into an ambiguous numeric host, proving the check is
+        // applied to the normalised IDNA output and not only to the authored spelling.
+        "https://１２７.１",
+        "https://０x７f.0.0.1",
+    ];
+    for authored in refused {
+        let manifest = manifest_v2(
+            &corporate(),
+            &[binding("main", "corporate", authored, &[], None)],
+            "",
+        );
+        let refusal = address_refusal(&manifest);
+        assert_eq!(
+            refusal.kind(),
+            SiteAddressRefusalKindV1::NumericHostAmbiguous,
+            "{authored} must be refused as ambiguous numeric"
+        );
+        assert!(
+            !refusal.location().contains("example"),
+            "the refusal must not echo the authored address"
+        );
+    }
+
+    // Canonical dotted-decimal IPv4 stays an address literal, bracketed IPv6 stays IPv6, and a
+    // genuine non-numeric DNS name stays a name.
+    for (authored, expected) in [
+        ("https://192.0.2.10", "192.0.2.10"),
+        ("https://0.0.0.0", "0.0.0.0"),
+        ("https://1.2.3.4", "1.2.3.4"),
+        ("https://255.255.255.255", "255.255.255.255"),
+    ] {
+        let manifest = manifest_v2(
+            &corporate(),
+            &[binding("main", "corporate", authored, &[], None)],
+            "",
+        );
+        let index = accepts(&manifest);
+        let canonical = index.bindings()[0].canonical();
+        assert!(
+            canonical.host().is_ip_literal(),
+            "{authored} must be a literal"
+        );
+        assert_eq!(canonical.host().text(), expected);
+    }
+    for authored in [
+        "https://example.org",
+        "https://1a.example",
+        "https://a1b2.example",
+        "https://xn--bcher-kva.example",
+        "https://1.2.3.4.example",
+        "http://[2001:db8::1]",
+    ] {
+        let manifest = manifest_v2(
+            &corporate(),
+            &[binding("main", "corporate", authored, &[], None)],
+            "",
+        );
+        let index = accepts(&manifest);
+        let canonical = index.bindings()[0].canonical();
+        assert!(!canonical.host().is_ip_literal() || authored.contains('['));
+        assert!(!canonical.canonical().is_empty());
+    }
+
+    // The one canonical spelling of an address and the ambiguous spellings of the *same* address
+    // never become two origins: the ambiguous one is refused before any index comparison.
+    let ambiguous = manifest_v2(
+        &pair(),
+        &pair_bindings("https://127.0.0.1", "https://127.1"),
+        "",
+    );
+    assert_eq!(
+        address_refusal(&ambiguous).kind(),
+        SiteAddressRefusalKindV1::NumericHostAmbiguous
+    );
+
+    println!("n135_numeric_refused=14");
+    println!("n135_numeric_canonical=4");
+    println!("n135_nonnumeric_dns=6");
+    println!("n135_fullwidth_numeric=refused");
+    println!("n135_evidence case=10");
+}
+
+// ---------------------------------------------------------------------------
+// N135_11 — one immutable source, and the address, ownership, visibility and route-literal facts
+// derived from that same source revision.
+// ---------------------------------------------------------------------------
+
+/// One Page carrying one localized representation with an explicit locale-qualified route.
+fn localized_page(id: &str, locale: &str, route: &str, candidate: &str) -> String {
+    format!(
+        r#"{{ "id": "{id}", "label": "Page", "representations": [
+             {{ "locale": "{locale}", "route": {{ "path": "{route}" }},
+                "sourceCandidates": {{ "json": "pages/{candidate}.json" }} }} ] }}"#
+    )
+}
+
+/// The same Page, declared fully unlisted.
+fn unlisted_page(id: &str, locale: &str, route: &str, candidate: &str) -> String {
+    format!(
+        r#"{{ "id": "{id}", "label": "Page", "visibilityDefault": "unlisted", "representations": [
+             {{ "locale": "{locale}", "route": {{ "path": "{route}" }},
+                "sourceCandidates": {{ "json": "pages/{candidate}.json" }} }} ] }}"#
+    )
+}
+
+/// Two Sites whose local route strings are identical but whose addresses are disjoint.
+fn isolated_facets() -> Vec<String> {
+    vec![facet(
+        "main",
+        &[
+            site(
+                "corporate",
+                "en-001",
+                &[localized_page("home", "en-001", "/en-001/home", "home")],
+            ),
+            site(
+                "services",
+                "en-001",
+                &[localized_page(
+                    "home",
+                    "en-001",
+                    "/en-001/home",
+                    "services-home",
+                )],
+            ),
+        ],
+    )]
+}
+
+#[test]
+fn n135_11_one_source_binds_address_visibility_and_route_literals() {
+    let facets = isolated_facets();
+    let revision_a = manifest_v2(
+        &facets,
+        &pair_bindings("https://example.org/a", "https://example.org/b"),
+        "",
+    );
+    let source = SiteManifestSourceV2::adopt(revision_a.as_bytes()).expect("adopt revision A");
+    let view = source.integrate().expect("integrate revision A");
+
+    // One source: the digest of the adopted bytes, the digest the route literals carry, and the
+    // digest the view reports are the same revision identity.
+    assert_eq!(view.source_digest(), source.source_digest());
+    assert_eq!(
+        view.route_literals().manifest_sha256(),
+        view.source_digest()
+    );
+    assert_eq!(view.byte_len(), revision_a.len());
+    assert_eq!(view.entity().as_str(), "acme");
+
+    // Address, ownership and visibility all came from this revision's own tree.
+    assert_eq!(view.addresses().bindings().len(), 2);
+    assert_eq!(view.addresses().claim_count(), 2);
+    assert_eq!(view.sites().len(), 2);
+    assert_eq!(view.ledger().len(), 2);
+
+    // v2 Site isolation: two Sites carry the *same* local route string on disjoint prefixes, and each
+    // literal stays owned by its own Site instead of being merged across them.
+    let corporate_site = view
+        .site(&owner("main", "corporate"))
+        .expect("corporate view");
+    let services_site = view
+        .site(&owner("main", "services"))
+        .expect("services view");
+    assert_eq!(corporate_site.canonical().prefix(), "/a");
+    assert_eq!(services_site.canonical().prefix(), "/b");
+    assert_eq!(corporate_site.page_count(), 1);
+    assert_eq!(corporate_site.representation_count(), 1);
+    assert_eq!(corporate_site.route_literal_count(), 1);
+    assert_eq!(services_site.route_literal_count(), 1);
+    assert_eq!(view.route_literals().literals().len(), 2);
+
+    // Same Entity, different revision: the digest differs, so the two views may never be combined.
+    let revision_b = manifest_v2(
+        &facets,
+        &pair_bindings("https://example.net/a", "https://example.net/b"),
+        "",
+    );
+    let source_b = SiteManifestSourceV2::adopt(revision_b.as_bytes()).expect("adopt revision B");
+    let view_b = source_b.integrate().expect("integrate revision B");
+    assert_eq!(view_b.entity().as_str(), view.entity().as_str());
+    assert_ne!(view_b.source_digest(), view.source_digest());
+    assert!(view.ensure_same_source(&view.source_digest()).is_ok());
+    let mixed = view
+        .ensure_same_source(&view_b.source_digest())
+        .expect_err("another revision must be refused");
+    assert_eq!(mixed.kind(), SiteSnapshotRefusalKindV1::MixedSnapshot);
+    assert_eq!(mixed.token(), "mixed-snapshot");
+    // Each revision keeps its own address; nothing leaked between them.
+    assert_eq!(
+        view.addresses().bindings()[0].canonical().origin_key(),
+        "https://example.org"
+    );
+    assert_eq!(
+        view_b.addresses().bindings()[0].canonical().origin_key(),
+        "https://example.net"
+    );
+
+    // Malformed or unsafe claims refuse the whole snapshot: no partial view is produced.
+    let unsafe_base = manifest_v2(
+        &isolated_facets(),
+        &pair_bindings("https://exa mple.org/a", "https://example.org/b"),
+        "",
+    );
+    let source_unsafe = SiteManifestSourceV2::adopt(unsafe_base.as_bytes()).expect("shape parses");
+    let refusal = source_unsafe
+        .integrate()
+        .expect_err("an unsafe claim must refuse");
+    assert_eq!(
+        refusal.kind(),
+        SiteSnapshotRefusalKindV1::Address(SiteAddressRefusalKindV1::UnsafeCharacter)
+    );
+    assert_eq!(refusal.token(), "unsafe-character");
+    assert!(refusal.location().contains("facet=main,site=corporate"));
+
+    // A landing that could never be publicly selected is refused rather than becoming a silent
+    // not-found entry.
+    let unlisted = vec![facet(
+        "main",
+        &[
+            site(
+                "corporate",
+                "en-001",
+                &[localized_page("home", "en-001", "/en-001/home", "home")],
+            ),
+            site(
+                "services",
+                "en-001",
+                &[unlisted_page(
+                    "home",
+                    "en-001",
+                    "/en-001/home",
+                    "services-home",
+                )],
+            ),
+        ],
+    )];
+    let bad_landing = manifest_v2(
+        &unlisted,
+        &[
+            binding("main", "corporate", "https://example.org/a", &[], None),
+            binding(
+                "main",
+                "services",
+                "https://example.org/b",
+                &[],
+                Some("home"),
+            ),
+        ],
+        "",
+    );
+    let source_landing = SiteManifestSourceV2::adopt(bad_landing.as_bytes()).expect("shape parses");
+    let refusal = source_landing
+        .integrate()
+        .expect_err("an unselectable landing must refuse");
+    assert_eq!(
+        refusal.kind(),
+        SiteSnapshotRefusalKindV1::LandingNotEligible
+    );
+    assert_eq!(refusal.token(), "landing-not-eligible");
+
+    // The 1.0.0 path is preserved: the accepted snapshot, policy and route-literal entry points and
+    // the explicit migration still produce their facts from v1 bytes.
+    let v1 = manifest_v1(
+        r#"{ "canonical": "https://example.org" }"#,
+        &[site(
+            "corporate",
+            "en-001",
+            &[localized_page("home", "en-001", "/en-001/home", "home")],
+        )],
+    );
+    let v1_snapshot = solo_adapters::parse_manifest_visibility_snapshot_v1(v1.as_bytes())
+        .expect("the v1 snapshot still builds");
+    let v1_literals = solo_adapters::validate_manifest_unicode_route_literals_v1(&v1_snapshot)
+        .expect("the v1 route literals still build");
+    assert_eq!(v1_literals.manifest_sha256(), v1_snapshot.manifest_sha256());
+    assert_eq!(v1_literals.literals().len(), 1);
+    let v1_parsed = parse_manifest_bytes(v1.as_bytes()).expect("the v1 shape still parses");
+    let migrated =
+        migrate_v1_single_site_address_v1(&v1_parsed).expect("the v1 transition still applies");
+    assert!(migrated.validate(v1_parsed.entity().id()).is_ok());
+
+    // Authority is absent, always.
+    assert!(!view.is_publication_authorized());
+    assert!(!view.is_route_ledger());
+    assert!(!view.serves_requests());
+    assert!(!view.produces_canonical_url());
+    assert!(!view.is_release());
+    assert!(!view.is_deployment());
+
+    println!("n135_snapshot_digest_bound=true");
+    println!("n135_snapshot_sites_isolated=true");
+    println!("n135_snapshot_revisions_distinct=true");
+    println!("n135_mixed_snapshot=refused");
+    println!("n135_unsafe_claim=refused");
+    println!("n135_landing_not_eligible=refused");
+    println!("n135_v1_evidence_preserved=true");
+    println!("n135_evidence case=11");
 }

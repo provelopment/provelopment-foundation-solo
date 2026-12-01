@@ -45,8 +45,8 @@ use solo_domain::{
 };
 
 use crate::publication_manifest::{
-    DeclaredVisibility, ManifestError, ManifestErrorKind, ParsedManifestCandidateV1,
-    parse_manifest_bytes,
+    DeclaredVisibility, EntityDeclarationV1, ManifestError, ManifestErrorKind,
+    ParsedManifestCandidateV1, QualifiedTargetV1, parse_manifest_bytes,
 };
 
 /// The restricted locale profile this bridge admits, as a stable diagnostic token.
@@ -291,12 +291,40 @@ impl ManifestEfsScopeV1 {
 pub fn parse_manifest_visibility_snapshot_v1(
     supplied_manifest_bytes: &[u8],
 ) -> Result<ManifestVisibilitySnapshotV1, ManifestVisibilityBridgeRefusalV1> {
-    use ManifestVisibilityBridgeRefusalKindV1 as Kind;
-
     let parsed = parse_manifest_bytes(supplied_manifest_bytes)
         .map_err(|error| from_manifest_error(&error))?;
+    let (graph, ledger) = build_visibility_parts_v1(
+        parsed.entity(),
+        parsed.page_count(),
+        parsed.representation_count(),
+    )?;
+    Ok(ManifestVisibilitySnapshotV1 {
+        parsed,
+        graph,
+        ledger,
+        manifest_sha256: sha256_media_worker_bytes_v1(supplied_manifest_bytes),
+        manifest_bytes: supplied_manifest_bytes.len(),
+    })
+}
 
-    let entity = parsed.entity();
+/// Builds the accepted ownership graph and R20 visibility ledger from **one already-parsed Entity**.
+///
+/// This is the single conversion every manifest shape uses, so a 2.0.0 source is validated by
+/// exactly the same graph and ledger code as a 1.0.0 source rather than by a second implementation.
+/// It never re-parses and never sees bytes, so it cannot become a second source of truth.
+///
+/// # Errors
+///
+/// Returns the accepted bridge refusal for a locale outside the restricted profile, a refused graph,
+/// a refused ledger, or a cardinality/membership inconsistency against the caller's counts.
+pub(crate) fn build_visibility_parts_v1(
+    entity: &EntityDeclarationV1,
+    page_count: usize,
+    representation_count: usize,
+) -> Result<(EfsOwnershipGraph, RepresentationVisibilityLedgerV1), ManifestVisibilityBridgeRefusalV1>
+{
+    use ManifestVisibilityBridgeRefusalKindV1 as Kind;
+
     let mut draft = EfsOwnershipDraft::new(entity.id().clone());
     let mut declarations: Vec<PageVisibilityDeclarationV1> = Vec::new();
 
@@ -376,22 +404,36 @@ pub fn parse_manifest_visibility_snapshot_v1(
         })?;
 
     // The conversion must cover the parsed tree exactly: no silent partial pair, no dropped Page.
-    if ledger.len() != parsed.representation_count()
-        || graph_page_count(&graph) != parsed.page_count()
-    {
+    if ledger.len() != representation_count || graph_page_count(&graph) != page_count {
         return Err(ManifestVisibilityBridgeRefusalV1::at(
             Kind::MembershipInconsistent,
             "entity",
         ));
     }
 
-    Ok(ManifestVisibilitySnapshotV1 {
-        parsed,
-        graph,
-        ledger,
-        manifest_sha256: sha256_media_worker_bytes_v1(supplied_manifest_bytes),
-        manifest_bytes: supplied_manifest_bytes.len(),
-    })
+    Ok((graph, ledger))
+}
+
+/// The shape-neutral facts one parsed manifest source yields to every pre-route preflight.
+///
+/// Both the 1.0.0 and the 2.0.0 boundary build this from **their own** parsed candidate and pass it to
+/// the same R22 policy builder and the same N134 route-literal algorithm, so no preflight can be fed
+/// a graph, ledger or claim set that came from a different source. Revision identity travels with the
+/// facts as the exact source digest, never as an Entity identifier: two revisions of one Entity are
+/// different sources and must never be mixed.
+pub(crate) struct ManifestSourceFactsV1<'a> {
+    /// The one Entity this source declares.
+    pub(crate) entity: &'a EntityDeclarationV1,
+    /// The R20 visibility ledger built from that Entity.
+    pub(crate) ledger: &'a RepresentationVisibilityLedgerV1,
+    /// How many Pages that Entity declared.
+    pub(crate) page_count: usize,
+    /// How many representations that Entity declared.
+    pub(crate) representation_count: usize,
+    /// The checked SHA-256 of the exact supplied bytes of this source revision.
+    pub(crate) source_digest: String,
+    /// The 1.0.0 root `base.landing`, which a 2.0.0 source does not have.
+    pub(crate) global_landing: Option<&'a QualifiedTargetV1>,
 }
 
 /// Checks that one already validated candidate's EFS membership **is** this manifest's membership.

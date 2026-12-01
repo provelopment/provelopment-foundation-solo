@@ -28,6 +28,18 @@
 //! canonicalises to `xn--fa-hia.de`; upper-case and full-width host spellings canonicalise to the
 //! same lowercase ASCII name, which is exactly what makes two authored bases compare equal.
 //!
+//! # A browser must reach the origin this boundary validated
+//!
+//! The canonical ASCII host is exactly the string a browser hands to its IPv4 parser, so that parser
+//! is applied to it here: a special-scheme host that "ends in a number" is an IPv4 address under the
+//! WHATWG URL Standard, and a failure there fails the whole host. `127.1`, `2130706433`,
+//! `0x7f.0.0.1`, `0177.0.0.1`, `1.2.3.4.5` and `example.999` are therefore **refused**, not accepted
+//! as independent DNS origins that no browser could ever visit; only the canonical dotted-decimal
+//! spelling of the address a browser derives — `192.0.2.10` and friends — is accepted, beside
+//! bracketed IPv6 and every genuine non-numeric DNS name. This is checked on the normalised output,
+//! so an authored U-label or full-width spelling that canonicalises into a numeric host is caught by
+//! the same rule.
+//!
 //! # Comparison authority
 //!
 //! The comparison of one normalized authority is its **origin**: scheme, canonical host and
@@ -348,6 +360,8 @@ pub enum SiteAddressRefusalKindV1 {
     UnboundDefaultSite,
     /// An alias named the same address as its own canonical base.
     AliasEqualsCanonical,
+    /// A browser would read the canonical host as a numeric IPv4 address that it does not spell.
+    NumericHostAmbiguous,
 }
 
 impl SiteAddressRefusalKindV1 {
@@ -379,6 +393,7 @@ impl SiteAddressRefusalKindV1 {
             Self::NestedAddress => "nested-address",
             Self::UnboundDefaultSite => "unbound-default-site",
             Self::AliasEqualsCanonical => "alias-equals-canonical",
+            Self::NumericHostAmbiguous => "numeric-host-ambiguous",
         }
     }
 }
@@ -566,6 +581,11 @@ fn parse_port(digits: &str) -> Result<u16, SiteAddressRefusalKindV1> {
 }
 
 /// Canonicalises one authored host through the pinned UTS #46 implementation.
+///
+/// UTS #46 output is exactly the string a browser hands to its IPv4 parser, so the browser
+/// interpretation of the canonical form is checked here and nowhere else: a host a browser would
+/// read as an address must **be** that address in its one canonical dotted-decimal spelling,
+/// otherwise two validated origins could collapse in ordinary navigation.
 fn canonical_host(text: &str) -> Result<CanonicalHostV1, SiteAddressRefusalKindV1> {
     use SiteAddressRefusalKindV1 as Kind;
 
@@ -592,12 +612,117 @@ fn canonical_host(text: &str) -> Result<CanonicalHostV1, SiteAddressRefusalKindV
     if ascii.split('.').any(str::is_empty) {
         return Err(Kind::HostEmptyLabel);
     }
-    // A dotted-quad that `std` accepts is an IPv4 literal; anything else stays a DNS name, so an
-    // all-numeric name such as `999.1.1.1` is never reinterpreted as an address.
-    if let Ok(address) = ascii.parse::<Ipv4Addr>() {
-        return Ok(CanonicalHostV1::Ipv4(address));
+
+    // WHATWG URL Standard: a special-scheme host that "ends in a number" is an IPv4 address, and a
+    // failure there fails the whole host rather than falling back to a name. Only the canonical
+    // dotted-decimal spelling of the resulting address is accepted, so `127.1`, `2130706433`,
+    // `0x7f.0.0.1` and `0177.0.0.1` are refused instead of becoming independent DNS origins that a
+    // browser can never reach.
+    if !ends_in_a_number(ascii) {
+        return Ok(CanonicalHostV1::Dns(ascii.to_owned()));
     }
-    Ok(CanonicalHostV1::Dns(ascii.to_owned()))
+    let address = parse_browser_ipv4(ascii).ok_or(Kind::NumericHostAmbiguous)?;
+    if address.to_string() != ascii {
+        return Err(Kind::NumericHostAmbiguous);
+    }
+    Ok(CanonicalHostV1::Ipv4(address))
+}
+
+/// The WHATWG URL Standard's "ends in a number" test.
+///
+/// The last non-empty part is a number when it is all ASCII digits, or `0x`/`0X` followed by one or
+/// more ASCII hex digits. A single trailing dot is ignored, exactly as the standard ignores it.
+fn ends_in_a_number(host: &str) -> bool {
+    let mut parts: Vec<&str> = host.split('.').collect();
+    if parts.len() > 1 && parts.last() == Some(&"") {
+        parts.pop();
+    }
+    parts.last().is_some_and(|part| is_ipv4_number(part))
+}
+
+/// The WHATWG URL Standard's "IPv4 number" recognition.
+fn is_ipv4_number(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return true;
+    }
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(rest) => !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => false,
+    }
+}
+
+/// The WHATWG URL Standard's "IPv4 parser", returning the address it denotes.
+///
+/// Each part is parsed in the radix its spelling selects — `0x`/`0X` hex, a leading `0` octal,
+/// otherwise decimal — the leading parts must fit in one octet, and fewer than four parts are
+/// widened into the trailing octets. Any overflow, empty part, more than four parts or non-numeric
+/// part fails the whole parse, exactly as a browser fails the whole host.
+fn parse_browser_ipv4(host: &str) -> Option<Ipv4Addr> {
+    let mut parts: Vec<&str> = host.split('.').collect();
+    if parts.len() > 1 && parts.last() == Some(&"") {
+        parts.pop();
+    }
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+
+    let mut numbers: Vec<u64> = Vec::with_capacity(parts.len());
+    for part in &parts {
+        numbers.push(u64::from(ipv4_number_value(part)?));
+    }
+
+    let count = numbers.len();
+    // Widened into `u64` so the single-part limit of 2^32 is expressible without overflow.
+    let mut value: u64 = 0;
+    for (index, number) in numbers.iter().enumerate() {
+        if index + 1 == count {
+            // The final part supplies every octet the leading parts left over.
+            let limit = 256_u64.pow(u32::try_from(4 - (count - 1)).ok()?);
+            if *number >= limit {
+                return None;
+            }
+            value = value.checked_add(*number)?;
+        } else {
+            if *number > 255 {
+                return None;
+            }
+            value = value
+                .checked_add(number.checked_mul(256_u64.pow(u32::try_from(3 - index).ok()?))?)?;
+        }
+    }
+    let value = u32::try_from(value).ok()?;
+    Some(Ipv4Addr::from(value))
+}
+
+/// One "IPv4 number" as a value, in the radix its own spelling selects.
+fn ipv4_number_value(part: &str) -> Option<u32> {
+    if part.is_empty() {
+        return None;
+    }
+    let (digits, radix) =
+        if let Some(rest) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+            (rest, 16)
+        } else if part.len() >= 2 && part.starts_with('0') {
+            (&part[1..], 8)
+        } else {
+            (part, 10)
+        };
+    if digits.is_empty() {
+        // `0` and a bare `0x` are both the value zero in the standard.
+        return Some(0);
+    }
+    let valid = match radix {
+        16 => digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        8 => digits.bytes().all(|byte| (b'0'..=b'7').contains(&byte)),
+        _ => digits.bytes().all(|byte| byte.is_ascii_digit()),
+    };
+    if !valid {
+        return None;
+    }
+    u32::from_str_radix(digits, radix).ok()
 }
 
 /// Validates the optional prefix: `""` or `/seg/seg`, 0–5 segments of `[a-z][a-z0-9-]*`.

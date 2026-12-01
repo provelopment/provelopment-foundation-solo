@@ -52,6 +52,7 @@ mod graphic_image_inspection;
 mod graphic_svg_inspection;
 mod manifest_route_visibility_policy;
 mod manifest_site_addressing;
+mod manifest_site_snapshot;
 mod manifest_unicode_route_literals;
 mod manifest_visibility_bridge;
 mod media_worker_host;
@@ -138,6 +139,10 @@ pub use manifest_site_addressing::{
     SiteAddressRefusalKindV1, SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1,
     ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, migrate_v1_single_site_address_v1,
     validate_manifest_site_addresses_v1, validate_site_address_bindings_v1,
+};
+pub use manifest_site_snapshot::{
+    IntegratedSiteSnapshotV1, IntegratedSiteV1, SITE_SNAPSHOT_PROFILE_V1, SiteManifestSourceV2,
+    SiteSnapshotRefusalKindV1, SiteSnapshotRefusalV1,
 };
 pub use manifest_unicode_route_literals::{
     CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE, MAX_PAGE_SEGMENT_SCALARS_V1,

@@ -67,10 +67,9 @@ use icu_properties::{CodePointMapDataBorrowed, props::GeneralCategory};
 use solo_domain::{LocaleKeyV1, QualifiedOwnerV1};
 
 use crate::manifest_route_visibility_policy::{
-    ManifestRoutePolicyRefusalKindV1, RouteComparisonIntentV1,
-    build_manifest_route_visibility_policy_v1,
+    ManifestRoutePolicyRefusalKindV1, RouteComparisonIntentV1, build_policy_from_manifest_facts_v1,
 };
-use crate::manifest_visibility_bridge::ManifestVisibilitySnapshotV1;
+use crate::manifest_visibility_bridge::{ManifestSourceFactsV1, ManifestVisibilitySnapshotV1};
 use crate::publication_manifest::DeclaredCaseMatching;
 
 /// The Unicode version the pinned `icu_*` 2.4.0 data carries, as a stable token.
@@ -721,16 +720,40 @@ fn push_literal(
 pub fn validate_manifest_unicode_route_literals_v1(
     snapshot: &ManifestVisibilitySnapshotV1,
 ) -> Result<ValidatedManifestRouteLiteralsV1, RouteLiteralRefusalV1> {
+    validate_route_literals_from_manifest_facts_v1(&ManifestSourceFactsV1 {
+        entity: snapshot.parsed().entity(),
+        ledger: snapshot.ledger(),
+        page_count: snapshot.page_count(),
+        representation_count: snapshot.representation_count(),
+        source_digest: snapshot.manifest_sha256(),
+        global_landing: snapshot.parsed().base().landing(),
+    })
+}
+
+/// Runs the same N134 algorithm over one parsed source's shape-neutral facts.
+///
+/// Both manifest shapes reach the literals through this one body, so a 2.0.0 source cannot acquire a
+/// second route-literal implementation and its keys are derived by exactly the accepted Unicode 18
+/// profile. The facts carry the source digest, so the result is bound to this revision's bytes rather
+/// than to an Entity identifier.
+///
+/// # Errors
+///
+/// Returns one [`RouteLiteralRefusalV1`] for the same causes as
+/// [`validate_manifest_unicode_route_literals_v1`].
+pub(crate) fn validate_route_literals_from_manifest_facts_v1(
+    facts: &ManifestSourceFactsV1<'_>,
+) -> Result<ValidatedManifestRouteLiteralsV1, RouteLiteralRefusalV1> {
     use RouteLiteralRefusalKindV1 as Kind;
 
-    let policy = build_manifest_route_visibility_policy_v1(snapshot).map_err(|refusal| {
+    let policy = build_policy_from_manifest_facts_v1(facts).map_err(|refusal| {
         RouteLiteralRefusalV1::at(Kind::Policy(refusal.kind()), refusal.location())
     })?;
 
     let context = UnicodeContextV1::pinned();
     let canonicalizer = LocaleCanonicalizer::new_extended();
 
-    let entity = snapshot.parsed().entity();
+    let entity = facts.entity;
     let entity_id = entity.id().clone();
     let mut literals: Vec<ValidatedRouteLiteralV1> = Vec::new();
     let mut walked_representations: Vec<QualifiedOwnerV1> = Vec::new();
@@ -902,8 +925,8 @@ pub fn validate_manifest_unicode_route_literals_v1(
         .collect::<Vec<&QualifiedOwnerV1>>()
         != policy_representations
         || walked_pages.iter().collect::<Vec<&QualifiedOwnerV1>>() != policy_pages
-        || walked_representations.len() != snapshot.representation_count()
-        || walked_pages.len() != snapshot.page_count()
+        || walked_representations.len() != facts.representation_count
+        || walked_pages.len() != facts.page_count
     {
         return Err(RouteLiteralRefusalV1::at(
             Kind::PolicyMembershipMismatch,
@@ -912,7 +935,7 @@ pub fn validate_manifest_unicode_route_literals_v1(
     }
 
     Ok(ValidatedManifestRouteLiteralsV1 {
-        manifest_sha256: snapshot.manifest_sha256(),
+        manifest_sha256: facts.source_digest.clone(),
         literals,
     })
 }

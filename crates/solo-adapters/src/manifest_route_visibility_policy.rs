@@ -55,7 +55,7 @@ use solo_domain::{
     RepresentationVisibilityOriginV1, RepresentationVisibilityV1,
 };
 
-use crate::manifest_visibility_bridge::ManifestVisibilitySnapshotV1;
+use crate::manifest_visibility_bridge::{ManifestSourceFactsV1, ManifestVisibilitySnapshotV1};
 use crate::publication_manifest::{
     DeclaredCaseMatching, DeclaredMissingTranslation, PageDeclarationV1,
 };
@@ -527,10 +527,34 @@ impl fmt::Display for ManifestRoutePolicyRefusalV1 {
 pub fn build_manifest_route_visibility_policy_v1(
     snapshot: &ManifestVisibilitySnapshotV1,
 ) -> Result<ManifestRouteVisibilityPolicyV1, ManifestRoutePolicyRefusalV1> {
+    build_policy_from_manifest_facts_v1(&ManifestSourceFactsV1 {
+        entity: snapshot.parsed().entity(),
+        ledger: snapshot.ledger(),
+        page_count: snapshot.page_count(),
+        representation_count: snapshot.representation_count(),
+        source_digest: snapshot.manifest_sha256(),
+        global_landing: snapshot.parsed().base().landing(),
+    })
+}
+
+/// Derives the same closed policy plan from one parsed source's shape-neutral facts.
+///
+/// Both manifest shapes reach the plan through this one body, so a 2.0.0 source cannot acquire a
+/// second policy implementation. `global_landing` is the **1.0.0** root landing: a 2.0.0 source has
+/// no root landing at all, because every Site carries its own, and those are validated and recorded
+/// by the address index rather than invented here.
+///
+/// # Errors
+///
+/// Returns one [`ManifestRoutePolicyRefusalV1`] for the same causes as
+/// [`build_manifest_route_visibility_policy_v1`].
+pub(crate) fn build_policy_from_manifest_facts_v1(
+    facts: &ManifestSourceFactsV1<'_>,
+) -> Result<ManifestRouteVisibilityPolicyV1, ManifestRoutePolicyRefusalV1> {
     use ManifestRoutePolicyRefusalKindV1 as Kind;
 
-    let ledger = snapshot.ledger();
-    let entity = snapshot.parsed().entity();
+    let ledger = facts.ledger;
+    let entity = facts.entity;
     let entity_id = entity.id().clone();
 
     let mut representations: Vec<RepresentationRoutePolicyV1> = Vec::new();
@@ -636,7 +660,7 @@ pub fn build_manifest_route_visibility_policy_v1(
                 };
 
                 let missing_translation = resolve_missing_translation(
-                    snapshot,
+                    ledger,
                     page,
                     site.default_locale(),
                     &page_owner,
@@ -655,8 +679,8 @@ pub fn build_manifest_route_visibility_policy_v1(
     }
     // COVERAGE_AND_LANDING
     if representations.len() != ledger.len()
-        || pages.len() != snapshot.page_count()
-        || representations.len() != snapshot.representation_count()
+        || pages.len() != facts.page_count
+        || representations.len() != facts.representation_count
     {
         return Err(ManifestRoutePolicyRefusalV1::at(
             Kind::MembershipInconsistent,
@@ -664,10 +688,10 @@ pub fn build_manifest_route_visibility_policy_v1(
         ));
     }
 
-    let landing = resolve_landing(snapshot, &public_by_page)?;
+    let landing = resolve_landing(facts, &public_by_page)?;
 
     Ok(ManifestRouteVisibilityPolicyV1 {
-        manifest_sha256: snapshot.manifest_sha256(),
+        manifest_sha256: facts.source_digest.clone(),
         representations,
         pages,
         landing,
@@ -683,7 +707,7 @@ pub fn build_manifest_route_visibility_policy_v1(
 /// declared, public representation of this same Page. No other Page, sibling Site or locale is ever
 /// consulted, and no URL, redirect, `Vary` or header is produced.
 fn resolve_missing_translation(
-    snapshot: &ManifestVisibilitySnapshotV1,
+    ledger: &RepresentationVisibilityLedgerV1,
     page: &PageDeclarationV1,
     site_default_locale: &str,
     page_owner: &QualifiedOwnerV1,
@@ -691,7 +715,6 @@ fn resolve_missing_translation(
 ) -> Result<MissingTranslationPolicyV1, ManifestRoutePolicyRefusalV1> {
     use ManifestRoutePolicyRefusalKindV1 as Kind;
 
-    let ledger = snapshot.ledger();
     let fallback_location = format!("{page_location}.missingTranslation.fallbackLocale");
 
     match page.missing_translation() {
@@ -777,19 +800,19 @@ fn effective_of_locale(
 /// canonical address or redirect target is produced. A declared but entirely unlisted Page yields
 /// the honest future base-entry not-found intent, never a sibling substitute.
 fn resolve_landing(
-    snapshot: &ManifestVisibilitySnapshotV1,
+    facts: &ManifestSourceFactsV1<'_>,
     public_by_page: &[(QualifiedOwnerV1, usize)],
 ) -> Result<LandingPolicyV1, ManifestRoutePolicyRefusalV1> {
     use ManifestRoutePolicyRefusalKindV1 as Kind;
 
-    let Some(target) = snapshot.parsed().base().landing() else {
+    let Some(target) = facts.global_landing else {
         return Ok(LandingPolicyV1 {
             availability: LandingAvailabilityV1::Absent,
             page: None,
         });
     };
 
-    let entity = snapshot.parsed().entity();
+    let entity = facts.entity;
     let facet = entity
         .facets()
         .iter()
