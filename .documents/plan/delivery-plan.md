@@ -1,7 +1,8 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete official Unicode/UTS #39 and IDNA conformance, browser host classification conformance (including numeric overflow refusal), then finish the complete route collision ledger, locale negotiation and canonical response rules. Preserve the accepted visibility and Site snapshot foundations.
+- Complete official Unicode normalization, default folding, root lowercase and property conformance; correct reserved namespace comparison and integrate UTS #39 confusable handling.
+- Complete IDNA/UTS #46 and applicable WHATWG/WPT host conformance, then implement request resolution, locale negotiation and canonical response rules. Preserve the accepted Site snapshot and route-claim collision ledger.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
