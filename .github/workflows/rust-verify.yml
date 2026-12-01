@@ -31,10 +31,30 @@
 name: rust-verify
 
 on:
+  # Narrow documentation-only filtering. A push or pull request is skipped only when *every* changed
+  # path is documentation; a change set that also carries source, fixture, manifest, lockfile or
+  # workflow material still runs the whole workflow, so no technical change can be hidden. The
+  # scheduled advisory recheck and manual dispatch are unaffected by path filters.
   push:
     branches: [main, solo-wo-118-avif-v4-r01]
+    paths-ignore:
+      - ".documents/**"
+      - "AGENTS.md"
+      - "README.md"
+      - ".github/CODE_OF_CONDUCT.md"
+      - ".github/CONTRIBUTING.md"
+      - ".github/PULL_REQUEST_TEMPLATE.md"
+      - ".github/SECURITY.md"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".documents/**"
+      - "AGENTS.md"
+      - "README.md"
+      - ".github/CODE_OF_CONDUCT.md"
+      - ".github/CONTRIBUTING.md"
+      - ".github/PULL_REQUEST_TEMPLATE.md"
+      - ".github/SECURITY.md"
   # Recheck advisory data even when no source changed: a new RustSec entry must be able
   # to fail this repository without a commit. Off the top of the hour by design.
   schedule:
@@ -2201,6 +2221,159 @@ jobs:
           Set-Content -LiteralPath $probe -NoNewline -Value $authority
           if (Test-N133 $probe) { throw 'forged authority, partial or digest claim accepted' }
           Write-Output 'n133_gate mutation=rejected'
+
+      # Mandatory `SOLO-WO-118 R23` N134 gate: the pinned Unicode 18 / ICU4X locale and route-literal
+      # preflight. The five focused cases run real strict JSON bytes through the accepted R21 bridge,
+      # the accepted R22 policy and then the new validator. The gate consumes the captured output — it
+      # never echoes its own expectation — and then requires that same verifier to reject four directly
+      # altered copies of it.
+      - name: Manifest Unicode route-literal N134 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n134() {
+            local log="$1"
+            for name in n134_01_unicode18_fold_and_lowercase_keys_differ n134_02_full_locale_authored_contract n134_03_route_grammar_and_unsafe_inputs n134_04_ownership_aliases_and_page_entries n134_05_deterministic_and_nonauthority_boundary; do
+              grep -qF "test n134_manifest_unicode_route_literals::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n134_manifest_unicode_route_literals::n134_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 5 ] || return 1
+            grep -qF 'test result: ok. 5 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05; do
+              [ "$(grep -cF "n134_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'unicode_data=18' "$log" || return 1
+            grep -qF 'cldr=49' "$log" || return 1
+            grep -qF 'fold_not_lower=true' "$log" || return 1
+            grep -qF 'sensitive_exact=true' "$log" || return 1
+            grep -qF 'fold_key_shared=true' "$log" || return 1
+            grep -qF 'canonical_spelling_distinct=true' "$log" || return 1
+            grep -qF 'greek_final_sigma=true' "$log" || return 1
+            grep -qF 'dotted_i_default=true' "$log" || return 1
+            grep -qF 'locales_checked=true' "$log" || return 1
+            grep -qF 'unsupported_profile=refused' "$log" || return 1
+            grep -qF 'deprecated_alias=refused' "$log" || return 1
+            grep -qF 'site_default_checked=true' "$log" || return 1
+            grep -qF 'no_inferred_default=true' "$log" || return 1
+            grep -qF 'invalid_route=refused' "$log" || return 1
+            grep -qF 'refused=20' "$log" || return 1
+            grep -qF 'whole_input_refusal=true' "$log" || return 1
+            grep -qF 'percent_not_decoded=true' "$log" || return 1
+            grep -qF 'nfd_accepted=true' "$log" || return 1
+            grep -qF 'sibling_isolated=true' "$log" || return 1
+            grep -qF 'aliases_bound=true' "$log" || return 1
+            grep -qF 'entry_locale_less=true' "$log" || return 1
+            grep -qF 'entry_not_representation=true' "$log" || return 1
+            grep -qF 'reserved_entry=refused' "$log" || return 1
+            grep -qF 'invalid_alias=refused' "$log" || return 1
+            grep -qF 'before_read=true' "$log" || return 1
+            grep -qF 'deterministic=true' "$log" || return 1
+            grep -qF 'collision_preserved=true' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'debug_redacted=true' "$log" || return 1
+            ! grep -qE '(publication|public_route_authority|route_ledger|http|release|deployment)=(true|yes|1)' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n134-five.txt"
+          cargo test -p solo-adapters --test publication_manifest --locked n134_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n134 "$log" || { echo 'authentic N134 5/5 run rejected'; exit 1; }
+          echo 'n134_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n134-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n134_03_route_grammar_and_unsafe_inputs/d' "$probe"
+          if check_n134 "$probe"; then echo 'missing N134 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/fold_not_lower=true/fold_not_lower=false/; s/sensitive_exact=true/sensitive_exact=false/' "$probe"
+          if check_n134 "$probe"; then echo 'forged fold-or-lowercase equality accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/invalid_route=refused/invalid_route=accepted/; s/unsupported_profile=refused/unsupported_profile=accepted/' "$probe"
+          if check_n134 "$probe"; then echo 'forged route or locale acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/; s/route_ledger=false/route_ledger=true/; s/zero_partial=true/zero_partial=false/' "$probe"
+          if check_n134 "$probe"; then echo 'forged authority, ledger or partial claim accepted'; exit 1; fi
+          echo 'n134_gate mutation=rejected'
+
+      # The same five-case N134 matrix and authentic/mutation gate on the native Windows host. It
+      # consumes the captured run output only, and every assertion mirrors the Linux step exactly.
+      - name: Manifest Unicode route-literal N134 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n134_manifest_unicode_route_literals::n134_01_unicode18_fold_and_lowercase_keys_differ ',
+            'test n134_manifest_unicode_route_literals::n134_02_full_locale_authored_contract ',
+            'test n134_manifest_unicode_route_literals::n134_03_route_grammar_and_unsafe_inputs ',
+            'test n134_manifest_unicode_route_literals::n134_04_ownership_aliases_and_page_entries ',
+            'test n134_manifest_unicode_route_literals::n134_05_deterministic_and_nonauthority_boundary ',
+            'test result: ok. 5 passed; 0 failed; 0 ignored',
+            'n134_evidence case=01',
+            'n134_evidence case=02',
+            'n134_evidence case=03',
+            'n134_evidence case=04',
+            'n134_evidence case=05',
+            'unicode_data=18',
+            'cldr=49',
+            'fold_not_lower=true',
+            'sensitive_exact=true',
+            'fold_key_shared=true',
+            'canonical_spelling_distinct=true',
+            'greek_final_sigma=true',
+            'dotted_i_default=true',
+            'locales_checked=true',
+            'unsupported_profile=refused',
+            'deprecated_alias=refused',
+            'site_default_checked=true',
+            'no_inferred_default=true',
+            'invalid_route=refused',
+            'refused=20',
+            'whole_input_refusal=true',
+            'percent_not_decoded=true',
+            'nfd_accepted=true',
+            'sibling_isolated=true',
+            'aliases_bound=true',
+            'entry_locale_less=true',
+            'entry_not_representation=true',
+            'reserved_entry=refused',
+            'invalid_alias=refused',
+            'before_read=true',
+            'deterministic=true',
+            'collision_preserved=true',
+            'zero_partial=true',
+            'debug_redacted=true')
+          function Test-N134([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n134_evidence case=')).Count -ne 5) { return $false }
+            if (([regex]::Matches($text, '^test n134_manifest_unicode_route_literals::n134_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 5) { return $false }
+            if ($text -match '(publication|public_route_authority|route_ledger|http|release|deployment)=(true|yes|1)') { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n134-five.txt'
+          cargo test -p solo-adapters --test publication_manifest --locked n134_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n134 five-case run failed' }
+          if (-not (Test-N134 $log)) { throw 'authentic N134 5/5 run rejected' }
+          Write-Output 'n134_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n134-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n134_03_route_grammar_and_unsafe_inputs.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N134 $probe) { throw 'missing N134 case accepted' }
+          $folded = $authentic.Replace('fold_not_lower=true', 'fold_not_lower=false').Replace('sensitive_exact=true', 'sensitive_exact=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $folded
+          if (Test-N134 $probe) { throw 'forged fold-or-lowercase equality accepted' }
+          $accepted = $authentic.Replace('invalid_route=refused', 'invalid_route=accepted').Replace('unsupported_profile=refused', 'unsupported_profile=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $accepted
+          if (Test-N134 $probe) { throw 'forged route or locale acceptance accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route_ledger=false', 'route_ledger=true').Replace('zero_partial=true', 'zero_partial=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N134 $probe) { throw 'forged authority, ledger or partial claim accepted' }
+          Write-Output 'n134_gate mutation=rejected'
 
 
 
