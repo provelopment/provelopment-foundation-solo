@@ -1,13 +1,12 @@
-# Current run — validated concurrent Site address bindings
+# Current run — complete Site address safety and v2 snapshot integration
 
-**Outcome:** Establish the versioned manifest-bound Site addressing foundation described in [site-addressing.md](../site-addressing.md), including safe canonical URL/IDNA validation and a global nonoverlapping binding index. This is the prerequisite to the complete route ledger, not an HTTP router.
+**Outcome:** Close the remaining N135 acceptance issues before building the route ledger. The delivered v2 parser, IDNA pins, global binding collision index, migration proposal and hosted N135 evidence are retained; do not rewrite working functionality.
 
-**Start:** existing technical branch `solo-wo-118-avif-v4-r01` at `247ee47f3380a9a243eac1ca9b1386474cd463da`. Synchronize current main documentation; preserve accepted technical work.
+**Start:** technical branch `solo-wo-118-avif-v4-r01` at `92a58af1ed1af43af18d57b03d3ba535acd1769f`. Synchronize main documentation.
 
-Implement the new strict manifest address model and pure validated binding result using the existing parser, qualified EFS ownership and Unicode preflight wherever practical. Keep a single address authority; do not duplicate the parser or silently infer missing bindings. Preserve old fixture evidence and provide the explicit version transition/migration behavior in the contract. If staging is necessary, deliver the largest coherent verified boundary and identify what remains rather than claiming the entire outcome.
+1. Close browser-origin ambiguity in the existing host validator. Refuse noncanonical numeric IPv4 interpretations (abbreviated, integer, octal, hexadecimal, invalid numeric endings and normalized IDNA equivalents) instead of treating them as independent DNS origins. Preserve canonical IPv4, IPv6, valid DNS and U-label/A-label behavior. Use a browser-compatible host parsing reference or vetted algorithm; demonstrate representative browser-equivalence/refusal cases, including legitimate nonnumeric DNS names. See [Site addressing contract](../site-addressing.md).
+2. Integrate the v2 manifest with the existing visibility and Unicode route-literal preflights through one immutable parsed snapshot with exact source digest. Address validation, ownership, visibility and route literals must be derived from that same source; do not accept separately supplied unrelated indexes or equate Entity ID with revision identity. Preserve v1 evidence and explicit migration semantics. Test same-Entity different-manifest revisions, v2 Site isolation, malformed/unsafe claims, and rejection of mixed snapshots. No full route ledger, serving, canonical URL generation or publication yet.
 
-Choose the best vetted compatible URL/IDNA dependencies against the archived charter's exact technical selections; audit and pin them, update the lock and architecture allowlists where justified. If the old selection cannot satisfy the contract, report the actual discrepancy rather than silently weakening the contract. No new runtime framework, external provider, DNS operation or publication authority.
+Run focused positive/refusal tests and existing two-host verification, preserving N134/N135 and all security gates. Do not add redundant CI log-verifier machinery for routine regression tests. If any remaining technical constraint prevents a coherent result, report the concrete issue.
 
-Prove the positive and refusal cases in the Site addressing contract, including IDNA conformance evidence appropriate to the selected profile, same-manifest binding, all-pairs/order-independent alias and prefix collision handling, and preservation of existing N134 behavior. Run the existing full two-host verification; use focused tests instead of additional redundant CI machinery.
-
-Push verified technical work to the existing branch (unmerged). Replace the single execution report on main with exact revision, evidence, outcome and any remaining issues. No other report files.
+Push verified work to the existing technical branch, unmerged; replace .documents/execution-report.md on main and provide exact revisions and CI links.
