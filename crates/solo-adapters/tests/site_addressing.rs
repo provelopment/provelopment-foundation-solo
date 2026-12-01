@@ -1198,6 +1198,19 @@ fn n135_10_browser_numeric_host_ambiguity() {
         "https://１２７.１",
         "https://０x７f.0.0.1",
         "https://０x",
+        // Numeric spellings that do not fit in 32 bits. A browser reads these as numeric hosts and then
+        // fails them, so the ledger must never let them through as DNS names: recognition is lexical,
+        // and the magnitude refusal happens in the parser.
+        "https://0x100000000",
+        "https://0X100000000",
+        "https://example.0x100000000",
+        "https://4294967296",
+        "https://example.4294967296",
+        "https://０x１００００００００",
+        // The largest representable single-part value is numeric and canonicalises to a different
+        // spelling, which the canonical-text rule already refuses without a special case.
+        "https://0xffffffff",
+        "https://4294967295",
     ];
     for authored in refused {
         let manifest = manifest_v2(
@@ -1272,7 +1285,7 @@ fn n135_10_browser_numeric_host_ambiguity() {
         SiteAddressRefusalKindV1::NumericHostAmbiguous
     );
 
-    println!("n135_numeric_refused=22");
+    println!("n135_numeric_refused=30");
     println!("n135_numeric_canonical=4");
     println!("n135_nonnumeric_dns=8");
     println!("n135_fullwidth_numeric=refused");

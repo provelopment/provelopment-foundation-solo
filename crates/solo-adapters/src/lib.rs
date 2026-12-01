@@ -50,6 +50,7 @@ mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
+mod manifest_route_ledger;
 mod manifest_route_visibility_policy;
 mod manifest_site_addressing;
 mod manifest_site_snapshot;
@@ -124,6 +125,10 @@ pub use graphic_svg_inspection::{
     MAX_SVG_FILTER_OPERATIONS_V1, MAX_SVG_NESTING_V1, MAX_SVG_PATH_COMMANDS_V1,
     MAX_SVG_REFERENCES_V1, MAX_SVG_SOURCE_BYTES_V1, SVG_CURRENT_COLOR_V1, SVG_MIME_V1,
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
+};
+pub use manifest_route_ledger::{
+    ROUTE_LEDGER_PROFILE_V1, RouteClaimIntentV1, RouteClaimKindV1, RouteClaimLedgerV1,
+    RouteClaimV1, RouteLedgerRefusalKindV1, RouteLedgerRefusalV1, build_route_claim_ledger_v1,
 };
 pub use manifest_route_visibility_policy::{
     EntryPathsPolicyV1, LandingAvailabilityV1, LandingPolicyV1,

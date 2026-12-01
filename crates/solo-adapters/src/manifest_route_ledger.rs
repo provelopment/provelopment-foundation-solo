@@ -1,0 +1,774 @@
+//! `SOLO-WO-118 R24` — the complete, fail-closed manifest-bound route-claim ledger.
+//!
+//! This is the publication-engine boundary the accepted N134 literal preflight and N135 integrated
+//! snapshot were built for: one deterministic set of **every** claim the manifest makes on the public
+//! address space, checked for collisions across the whole candidate at once.
+//!
+//! # What it derives
+//!
+//! From one [`IntegratedSiteSnapshotV1`] — never from separately supplied indexes — it derives every
+//! claim in §6.2J.6:
+//!
+//! * each canonical localized route, with the bound Site prefix applied **exactly once**;
+//! * each public alias route, on the owning representation's canonical origin;
+//! * each locale-less Page `entryPaths` claim;
+//! * each configured base entry (the Site's canonical root region);
+//! * each base alias (its own origin and prefix region).
+//!
+//! Each claim carries its normalized origin, its final path segments, its exact NFC key, its full-fold
+//! key and its canonical public-insensitive spelling. Keys come from the one pinned Unicode 18 profile
+//! (`pinned_fold_key_v1`), never from a second table, and the prefix is never re-applied: the literal
+//! preflight already refused a path that repeats its own locale segment.
+//!
+//! # Collision rules (§6.2J.5, §6.2J.6)
+//!
+//! Only claims on the **same normalized origin** can collide; different origins may reuse any path.
+//! On one origin:
+//!
+//! * two route claims collide when their final paths are equal and, for a caseless pair, when their
+//!   full-fold keys are equal. An **insensitive** claim overlaps every case variant, a **sensitive**
+//!   claim overlaps only its own exact spelling — unless an insensitive claim is present — and a
+//!   public claim overlaps an unlisted one **caselessly**, because a request must resolve to one of
+//!   them. Two distinct sensitive public paths differing only in case therefore coexist, and so do two
+//!   distinct unlisted paths differing only in exact case, exactly as the charter permits.
+//! * a claim may not be equal to, or nested inside, another **Site's** base region: that region is
+//!   that Site's address space. A Site's own routes are of course inside its own region.
+//! * no claim's first final segment may be a reserved product namespace, so a locale-less entry can
+//!   never occupy `content/`, `platform/` or `contracts/`.
+//!
+//! There is no first-match priority, no longest-prefix rule and no order dependence: any conflict
+//! refuses the **whole** candidate. Claims are kept in a deterministic structural order so the same
+//! authored set refuses the same way whatever order its arrays happened to use.
+//!
+//! # This is not serving
+//!
+//! No request is matched, no locale negotiated, no URL produced, no redirect chosen, nothing is
+//! written, activated, published or deployed. The ledger reports `false` for publication, public route,
+//! HTTP, derived-output, release and deployment authority, always.
+//!
+//! # Known limits
+//!
+//! Base-alias regions are recorded and checked, but the accepted address index already refuses every
+//! equal, ancestor and descendant prefix on one origin, so a route claim cannot reach a foreign base
+//! region through a manifest the index accepts. The check is therefore defence in depth, and this
+//! module says so rather than claiming it is load-bearing. UTS #39 confusable diagnosis, request
+//! matching, locale negotiation, canonical-URL generation and HTTP delivery remain separate work.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use solo_domain::{EntityIdV1, QualifiedOwnerV1};
+
+use crate::manifest_route_visibility_policy::RouteComparisonIntentV1;
+use crate::manifest_site_addressing::{RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1};
+use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
+use crate::manifest_unicode_route_literals::{
+    RouteLiteralKindV1, ValidatedRouteLiteralV1, pinned_fold_key_v1,
+};
+
+/// The complete-ledger profile this module enforces, as a stable token.
+pub const ROUTE_LEDGER_PROFILE_V1: &str = "unicode18-complete-route-claim-ledger";
+
+/// One claim's closed kind in the public address space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RouteClaimKindV1 {
+    /// A canonical localized representation route.
+    CanonicalRoute,
+    /// One public alias route of a representation.
+    PublicAliasRoute,
+    /// One locale-less Page `entryPaths` claim.
+    PageEntry,
+    /// The configured base entry of one Site.
+    BaseRoot,
+    /// One declared base alias of one Site.
+    BaseAliasRoot,
+}
+
+impl RouteClaimKindV1 {
+    /// The stable diagnostic token.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::CanonicalRoute => "canonical-route",
+            Self::PublicAliasRoute => "public-alias-route",
+            Self::PageEntry => "page-entry",
+            Self::BaseRoot => "base-root",
+            Self::BaseAliasRoot => "base-alias-root",
+        }
+    }
+
+    /// Whether this claim is one of the two base **regions** rather than a route.
+    #[must_use]
+    pub const fn is_base_region(self) -> bool {
+        matches!(self, Self::BaseRoot | Self::BaseAliasRoot)
+    }
+
+    /// The kind a validated N134 literal maps onto.
+    #[must_use]
+    const fn of_literal(kind: RouteLiteralKindV1) -> Self {
+        match kind {
+            RouteLiteralKindV1::Canonical => Self::CanonicalRoute,
+            RouteLiteralKindV1::Alias => Self::PublicAliasRoute,
+            RouteLiteralKindV1::PageEntry => Self::PageEntry,
+        }
+    }
+}
+/// How one ledger claim is compared.
+///
+/// This is the ledger's own closed class, derived from the accepted R22 intent plus the two base
+/// regions, so a base region is never described as a "public insensitive route".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RouteClaimIntentV1 {
+    /// Public and case-insensitive: every case variant is the same claim.
+    PublicInsensitive,
+    /// Public and case-sensitive: only this exact spelling, but any insensitive sibling still wins.
+    PublicSensitive,
+    /// Effectively unlisted: exact spelling only, never discoverable, never aliased.
+    ExactUnlisted,
+    /// A base root or base alias region: an exact normalized ASCII origin and prefix.
+    ExactBase,
+}
+
+impl RouteClaimIntentV1 {
+    /// The stable diagnostic token.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::PublicInsensitive => "public-insensitive",
+            Self::PublicSensitive => "public-sensitive",
+            Self::ExactUnlisted => "exact-unlisted",
+            Self::ExactBase => "exact-base",
+        }
+    }
+
+    /// Whether this claim is reachable only by its exact authored spelling.
+    #[must_use]
+    pub const fn is_exact_only(self) -> bool {
+        matches!(
+            self,
+            Self::PublicSensitive | Self::ExactUnlisted | Self::ExactBase
+        )
+    }
+
+    /// Whether this claim is an unlisted one.
+    #[must_use]
+    pub const fn is_unlisted(self) -> bool {
+        matches!(self, Self::ExactUnlisted)
+    }
+
+    /// Whether this claim is a base region.
+    #[must_use]
+    pub const fn is_base(self) -> bool {
+        matches!(self, Self::ExactBase)
+    }
+
+    /// Whether this claim is a public one.
+    #[must_use]
+    pub const fn is_public(self) -> bool {
+        matches!(self, Self::PublicInsensitive | Self::PublicSensitive)
+    }
+}
+
+/// One claim the manifest makes on the public address space.
+///
+/// A claim is a **record**, not a route: it is not registered anywhere, not matched, not redirected
+/// and not served. It carries the normalized origin it belongs to, its final path with the bound
+/// prefix applied exactly once, and the three pinned keys the charter needs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RouteClaimV1 {
+    kind: RouteClaimKindV1,
+    intent: RouteClaimIntentV1,
+    owner: QualifiedOwnerV1,
+    origin: String,
+    segments: Vec<String>,
+    exact_path: String,
+    fold_path: String,
+    canonical_path: Option<String>,
+    location: String,
+}
+
+impl RouteClaimV1 {
+    /// The closed kind of claim.
+    #[must_use]
+    pub const fn kind(&self) -> RouteClaimKindV1 {
+        self.kind
+    }
+
+    /// How this claim is compared.
+    #[must_use]
+    pub const fn intent(&self) -> RouteClaimIntentV1 {
+        self.intent
+    }
+
+    /// The exact qualified owner: representation, Page or Site, never a guessed one.
+    #[must_use]
+    pub const fn owner(&self) -> &QualifiedOwnerV1 {
+        &self.owner
+    }
+
+    /// The normalized origin this claim was bound to.
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The final path segments, prefix applied exactly once. Empty for an origin-root base region.
+    #[must_use]
+    pub fn segments(&self) -> &[String] {
+        &self.segments
+    }
+
+    /// The final path with the prefix applied once, `""` for an origin-root base region.
+    #[must_use]
+    pub fn exact_path(&self) -> &str {
+        &self.exact_path
+    }
+
+    /// The full-fold comparison key of the final path.
+    #[must_use]
+    pub fn fold_path(&self) -> &str {
+        &self.fold_path
+    }
+
+    /// The public-insensitive canonical spelling of the final path, when that intent applies.
+    #[must_use]
+    pub fn canonical_path(&self) -> Option<&str> {
+        self.canonical_path.as_deref()
+    }
+
+    /// The safe structural location this claim was authored at. Indices and identifiers only.
+    #[must_use]
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+}
+
+impl fmt::Debug for RouteClaimV1 {
+    /// Redacts the path text so an accidental log cannot leak authored material.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RouteClaimV1")
+            .field("kind", &self.kind.token())
+            .field("intent", &self.intent.token())
+            .field("owner", &self.owner.describe())
+            .field("location", &self.location)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The complete, nonpublishing route-claim ledger for one accepted manifest revision.
+///
+/// It exists only through [`build_route_claim_ledger_v1`], so a caller can never assemble a ledger from
+/// its own claims, its own indexes or a second parsing of the same manifest. It owns the exact source
+/// digest every claim was derived from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteClaimLedgerV1 {
+    manifest_sha256: String,
+    entity: EntityIdV1,
+    claims: Vec<RouteClaimV1>,
+}
+
+impl RouteClaimLedgerV1 {
+    /// The exact SHA-256 of the source revision every claim came from.
+    #[must_use]
+    pub fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
+    }
+
+    /// The one Entity this ledger describes.
+    #[must_use]
+    pub const fn entity(&self) -> &EntityIdV1 {
+        &self.entity
+    }
+
+    /// Every claim, in deterministic structural order rather than authored order.
+    #[must_use]
+    pub fn claims(&self) -> &[RouteClaimV1] {
+        &self.claims
+    }
+
+    /// How many claims the ledger holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.claims.len()
+    }
+
+    /// Whether the ledger holds no claim at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.claims.is_empty()
+    }
+
+    /// How many claims belong to one bound Site. A Site is fully qualified: Facet **and** Site.
+    #[must_use]
+    pub fn claim_count_for(&self, facet: &str, site: &str) -> usize {
+        self.claims
+            .iter()
+            .filter(|claim| {
+                claim
+                    .owner
+                    .facet_id()
+                    .is_some_and(|id| id.as_str() == facet)
+                    && claim.owner.site_id().is_some_and(|id| id.as_str() == site)
+            })
+            .count()
+    }
+
+    /// The profile this ledger enforced.
+    #[must_use]
+    pub const fn profile(&self) -> &'static str {
+        ROUTE_LEDGER_PROFILE_V1
+    }
+
+    /// This ledger grants no publication authority. Always `false`.
+    #[must_use]
+    pub const fn grants_publication_authority(&self) -> bool {
+        false
+    }
+
+    /// This ledger grants no public route authority. Always `false`.
+    #[must_use]
+    pub const fn grants_public_route_authority(&self) -> bool {
+        false
+    }
+
+    /// This ledger serves no HTTP response. Always `false`.
+    #[must_use]
+    pub const fn serves_http(&self) -> bool {
+        false
+    }
+
+    /// This ledger publishes no derived output. Always `false`.
+    #[must_use]
+    pub const fn publishes_derived_output(&self) -> bool {
+        false
+    }
+
+    /// This ledger authorizes no release. Always `false`.
+    #[must_use]
+    pub const fn grants_release_authority(&self) -> bool {
+        false
+    }
+
+    /// This ledger authorizes no deployment. Always `false`.
+    #[must_use]
+    pub const fn grants_deployment_authority(&self) -> bool {
+        false
+    }
+}
+
+impl From<RouteComparisonIntentV1> for RouteClaimIntentV1 {
+    fn from(intent: RouteComparisonIntentV1) -> Self {
+        match intent {
+            RouteComparisonIntentV1::PublicInsensitive => Self::PublicInsensitive,
+            RouteComparisonIntentV1::PublicSensitive => Self::PublicSensitive,
+            RouteComparisonIntentV1::ExactUnlisted => Self::ExactUnlisted,
+        }
+    }
+}
+
+/// Why one route-claim ledger refused the candidate.
+///
+/// The set is closed and every variant refuses the **whole** candidate: no partial ledger, no repaired
+/// path, no first-match winner and no alternate manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteLedgerRefusalKindV1 {
+    /// The derived parts do not all name the same source revision.
+    MixedSource,
+    /// A claim's Site has no accepted address binding, so no origin could be bound to it.
+    BindingMissing,
+    /// A claim's first final segment is a reserved product namespace.
+    ReservedNamespace,
+    /// Two claims describe one reachable path on one origin.
+    RouteCollision,
+    /// A claim is equal to, or nested inside, another Site's base region.
+    BaseRegionConflict,
+}
+
+impl RouteLedgerRefusalKindV1 {
+    /// The stable diagnostic token.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::MixedSource => "mixed-source",
+            Self::BindingMissing => "binding-missing",
+            Self::ReservedNamespace => "reserved-namespace",
+            Self::RouteCollision => "route-collision",
+            Self::BaseRegionConflict => "base-region-conflict",
+        }
+    }
+}
+
+/// One refusal, naming the two fully qualified owners that cannot both exist.
+///
+/// The owners are carried as their stable structural descriptions (`entity/facet/site/page/…`) rather
+/// than as typed ids: a refusal is a diagnostic, and this keeps the error small enough to return by
+/// value while still naming exactly which two claims conflict, in a form that does not depend on
+/// authored array order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteLedgerRefusalV1 {
+    kind: RouteLedgerRefusalKindV1,
+    owner: Option<String>,
+    conflicting_owner: Option<String>,
+    location: String,
+}
+
+impl RouteLedgerRefusalV1 {
+    /// Builds a refusal from a kind and a safe structural location.
+    fn at(kind: RouteLedgerRefusalKindV1, location: impl Into<String>) -> Self {
+        Self {
+            kind,
+            owner: None,
+            conflicting_owner: None,
+            location: location.into(),
+        }
+    }
+
+    /// Builds a collision refusal naming both claimants.
+    fn between(
+        kind: RouteLedgerRefusalKindV1,
+        owner: &QualifiedOwnerV1,
+        conflicting_owner: &QualifiedOwnerV1,
+        location: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            owner: Some(owner.describe()),
+            conflicting_owner: Some(conflicting_owner.describe()),
+            location: location.into(),
+        }
+    }
+
+    /// The closed cause.
+    #[must_use]
+    pub const fn kind(&self) -> RouteLedgerRefusalKindV1 {
+        self.kind
+    }
+
+    /// The stable diagnostic token.
+    #[must_use]
+    pub const fn token(&self) -> &'static str {
+        self.kind.token()
+    }
+
+    /// The first claimant's qualified structural description, when the refusal names one.
+    #[must_use]
+    pub fn owner(&self) -> Option<&str> {
+        self.owner.as_deref()
+    }
+
+    /// The claimant it conflicts with, when the refusal names one.
+    #[must_use]
+    pub fn conflicting_owner(&self) -> Option<&str> {
+        self.conflicting_owner.as_deref()
+    }
+
+    /// The safe structural location of the refusing claim. Indices and identifiers only.
+    #[must_use]
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+}
+
+impl fmt::Display for RouteLedgerRefusalV1 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} at {}", self.token(), self.location)
+    }
+}
+
+/// The final path text of one segment list: `""` at an origin root, otherwise `/a/b`.
+fn join_segments(segments: &[String]) -> String {
+    if segments.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", segments.join("/"))
+    }
+}
+
+/// The non-empty segments of one already-validated authored path.
+///
+/// The literal preflight has already refused an empty segment and a trailing separator, so this only
+/// drops the leading separator's empty field.
+fn path_segments(path: &str) -> Vec<String> {
+    path.split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// One route claim: a validated literal placed on its Site's canonical origin and prefix.
+fn route_claim(literal: &ValidatedRouteLiteralV1, base: &SiteBaseAddressV1) -> RouteClaimV1 {
+    let mut segments: Vec<String> = base.segments().to_vec();
+    segments.extend(path_segments(literal.nfc()));
+    let exact_path = join_segments(&segments);
+    let fold_path = pinned_fold_key_v1(&exact_path);
+    let canonical_path = literal.canonical().map(|canonical| {
+        let mut canonical_segments: Vec<String> = base.segments().to_vec();
+        canonical_segments.extend(path_segments(canonical));
+        join_segments(&canonical_segments)
+    });
+    RouteClaimV1 {
+        kind: RouteClaimKindV1::of_literal(literal.kind()),
+        intent: RouteClaimIntentV1::from(literal.intent()),
+        owner: literal.owner().clone(),
+        origin: base.origin_key(),
+        segments,
+        exact_path,
+        fold_path,
+        canonical_path,
+        location: literal.location().to_owned(),
+    }
+}
+
+/// One base region claim: the configured entry or one declared alias.
+///
+/// A base region has no case policy at all — its origin and prefix are already canonical ASCII — so it
+/// carries `ExactBase` and no canonical spelling.
+fn base_claim(
+    kind: RouteClaimKindV1,
+    location: String,
+    owner: QualifiedOwnerV1,
+    base: &SiteBaseAddressV1,
+) -> RouteClaimV1 {
+    let segments: Vec<String> = base.segments().to_vec();
+    let exact_path = join_segments(&segments);
+    let fold_path = pinned_fold_key_v1(&exact_path);
+    RouteClaimV1 {
+        kind,
+        intent: RouteClaimIntentV1::ExactBase,
+        owner,
+        origin: base.origin_key(),
+        segments,
+        exact_path,
+        fold_path,
+        canonical_path: None,
+        location,
+    }
+}
+
+/// The deterministic structural order of one claim.
+///
+/// It never depends on authored array order, which is what makes the same set of claims refuse the
+/// same way whatever order the manifest happened to declare them in.
+fn order_key(claim: &RouteClaimV1) -> (String, String, u8, u8, String) {
+    (
+        claim.origin.clone(),
+        claim.exact_path.clone(),
+        claim.kind as u8,
+        claim.intent as u8,
+        claim.owner.describe(),
+    )
+}
+
+/// Whether two claims with equal fold keys describe one reachable path.
+///
+/// Base regions carry no case policy, and an exact-equal base pair is already refused by the exact
+/// pass, so a base is never a caseless conflict here.
+fn caseless_conflict(left: &RouteClaimV1, right: &RouteClaimV1) -> bool {
+    if left.intent.is_base() || right.intent.is_base() {
+        return false;
+    }
+    match (left.intent.is_unlisted(), right.intent.is_unlisted()) {
+        // Two distinct unlisted spellings differing only in exact case may coexist.
+        (true, true) => false,
+        // Two distinct sensitive public spellings may coexist, but any insensitive sibling wins.
+        (false, false) => {
+            !(left.intent == RouteClaimIntentV1::PublicSensitive
+                && right.intent == RouteClaimIntentV1::PublicSensitive)
+        }
+        // One public and one unlisted claim: the stronger caseless rule applies, so a request cannot
+        // reach a public and an unlisted representation at once.
+        _ => true,
+    }
+}
+
+/// Whether both claims belong to the same fully qualified Site.
+fn same_site(left: &RouteClaimV1, right: &RouteClaimV1) -> bool {
+    left.owner.facet_id() == right.owner.facet_id()
+        && left.owner.site_id() == right.owner.site_id()
+        && left.owner.facet_id().is_some()
+}
+
+/// Whether `prefix` is a strict segment-boundary prefix of `path`.
+fn is_strict_segment_prefix(prefix: &[String], path: &[String]) -> bool {
+    prefix.len() < path.len() && path.starts_with(prefix)
+}
+
+/// Builds the complete route-claim ledger for one accepted integrated snapshot.
+///
+/// The snapshot is the only input: there is no parameter for a ledger, an index, a policy, a claim set
+/// or a boolean. Every claim is derived from the same source revision, and the derived digest is
+/// re-asserted, so two revisions of one Entity can never be mixed.
+///
+/// # Errors
+///
+/// Returns one [`RouteLedgerRefusalV1`] when the derived parts belong to different revisions, a claim's
+/// Site has no accepted binding, a claim occupies a reserved product namespace, two claims describe one
+/// reachable path, or a claim reaches into another Site's base region. Each refusal names a fixed token
+/// and a structural location, never an authored path.
+pub fn build_route_claim_ledger_v1(
+    snapshot: &IntegratedSiteSnapshotV1,
+) -> Result<RouteClaimLedgerV1, RouteLedgerRefusalV1> {
+    use RouteLedgerRefusalKindV1 as Kind;
+
+    let digest = snapshot.source_digest();
+    if snapshot.route_literals().manifest_sha256() != digest {
+        return Err(RouteLedgerRefusalV1::at(Kind::MixedSource, "manifest"));
+    }
+
+    let mut bases: BTreeMap<(String, String), &SiteBaseAddressV1> = BTreeMap::new();
+    for binding in snapshot.addresses().bindings() {
+        bases.insert(
+            (
+                binding.owner().facet().as_str().to_owned(),
+                binding.owner().site().as_str().to_owned(),
+            ),
+            binding.canonical(),
+        );
+    }
+
+    let mut claims: Vec<RouteClaimV1> = Vec::new();
+    for literal in snapshot.route_literals().literals() {
+        let (Some(facet), Some(site)) = (literal.owner().facet_id(), literal.owner().site_id())
+        else {
+            return Err(RouteLedgerRefusalV1::at(
+                Kind::BindingMissing,
+                literal.location(),
+            ));
+        };
+        let Some(base) = bases.get(&(facet.as_str().to_owned(), site.as_str().to_owned())) else {
+            return Err(RouteLedgerRefusalV1::at(
+                Kind::BindingMissing,
+                literal.location(),
+            ));
+        };
+        claims.push(route_claim(literal, base));
+    }
+
+    for binding in snapshot.addresses().bindings() {
+        let owner = QualifiedOwnerV1::site(
+            snapshot.entity().clone(),
+            binding.owner().facet().clone(),
+            binding.owner().site().clone(),
+        );
+        let binding_location = binding.owner().location();
+        claims.push(base_claim(
+            RouteClaimKindV1::BaseRoot,
+            format!("{binding_location}.canonical"),
+            owner.clone(),
+            binding.canonical(),
+        ));
+        for (index, alias) in binding.aliases().iter().enumerate() {
+            claims.push(base_claim(
+                RouteClaimKindV1::BaseAliasRoot,
+                format!("{binding_location}.aliases[{index}]"),
+                owner.clone(),
+                alias,
+            ));
+        }
+    }
+
+    claims.sort_by_key(order_key);
+
+    // No claim may occupy a reserved product namespace, whatever kind it is. Only a root-prefix Site
+    // can reach this, because the address index already refuses a reserved prefix segment.
+    for claim in &claims {
+        if claim
+            .segments
+            .first()
+            .is_some_and(|segment| RESERVED_PREFIX_NAMESPACES_V1.contains(&segment.as_str()))
+        {
+            return Err(RouteLedgerRefusalV1::at(
+                Kind::ReservedNamespace,
+                claim.location(),
+            ));
+        }
+    }
+
+    check_collisions(&claims)?;
+
+    Ok(RouteClaimLedgerV1 {
+        manifest_sha256: digest,
+        entity: snapshot.entity().clone(),
+        claims,
+    })
+}
+
+/// Refuses the first conflicting claim pair, in the ledger's deterministic structural order.
+fn check_collisions(claims: &[RouteClaimV1]) -> Result<(), RouteLedgerRefusalV1> {
+    use RouteLedgerRefusalKindV1 as Kind;
+
+    // Two claims on one origin with the same final path can never both be reachable, whatever their
+    // intents: one path is one destination.
+    let mut by_exact: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    let mut by_fold: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    for (index, claim) in claims.iter().enumerate() {
+        by_exact
+            .entry((claim.origin.as_str(), claim.exact_path.as_str()))
+            .or_default()
+            .push(index);
+        by_fold
+            .entry((claim.origin.as_str(), claim.fold_path.as_str()))
+            .or_default()
+            .push(index);
+    }
+
+    if let Some(bucket) = by_exact.values().find(|bucket| bucket.len() > 1) {
+        let (left, right) = (&claims[bucket[0]], &claims[bucket[1]]);
+        return Err(RouteLedgerRefusalV1::between(
+            Kind::RouteCollision,
+            left.owner(),
+            right.owner(),
+            right.location(),
+        ));
+    }
+
+    // A shared folded path is a collision only where the intents overlap caselessly, which is what
+    // lets two sensitive spellings or two exact unlisted spellings that differ by case coexist.
+    for bucket in by_fold.values().filter(|bucket| bucket.len() > 1) {
+        for (position, left_index) in bucket.iter().enumerate() {
+            for right_index in bucket.iter().skip(position + 1) {
+                let (left, right) = (&claims[*left_index], &claims[*right_index]);
+                if caseless_conflict(left, right) {
+                    return Err(RouteLedgerRefusalV1::between(
+                        Kind::RouteCollision,
+                        left.owner(),
+                        right.owner(),
+                        right.location(),
+                    ));
+                }
+            }
+        }
+    }
+
+    // A claim may not be nested in another Site's base region. On the accepted index this cannot
+    // happen, because every prefix on one origin is disjoint from every other; the check is kept so the
+    // ledger does not depend on that guarantee holding forever.
+    let base_claim_indices: Vec<usize> = claims
+        .iter()
+        .enumerate()
+        .filter(|(_, claim)| claim.intent.is_base())
+        .map(|(index, _)| index)
+        .collect();
+    for (index, claim) in claims.iter().enumerate() {
+        for base_index in &base_claim_indices {
+            if *base_index == index {
+                continue;
+            }
+            let base_claim = &claims[*base_index];
+            if base_claim.origin != claim.origin || same_site(base_claim, claim) {
+                continue;
+            }
+            if is_strict_segment_prefix(&base_claim.segments, &claim.segments) {
+                return Err(RouteLedgerRefusalV1::between(
+                    Kind::BaseRegionConflict,
+                    base_claim.owner(),
+                    claim.owner(),
+                    claim.location(),
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}

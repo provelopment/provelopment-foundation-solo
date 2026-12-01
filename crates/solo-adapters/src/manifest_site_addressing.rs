@@ -647,7 +647,9 @@ fn ends_in_a_number(host: &str) -> bool {
     if !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit()) {
         return true;
     }
-    ipv4_number_value(last).is_some()
+    // Any outcome other than a definite non-number counts, so an overflowing numeric part still ends
+    // in a number and therefore still reaches the parser, which fails the host.
+    !matches!(ipv4_number_value(last), Ipv4NumberV1::NotANumber)
 }
 
 /// The WHATWG URL Standard's "IPv4 parser", returning the address it denotes.
@@ -667,7 +669,12 @@ fn parse_browser_ipv4(host: &str) -> Option<Ipv4Addr> {
 
     let mut numbers: Vec<u64> = Vec::with_capacity(parts.len());
     for part in &parts {
-        numbers.push(u64::from(ipv4_number_value(part)?));
+        match ipv4_number_value(part) {
+            Ipv4NumberV1::Value(number) => numbers.push(u64::from(number)),
+            // A non-number or an overflowing number fails the whole host, exactly as a browser fails
+            // `http://0x100000000/` rather than treating it as a name.
+            Ipv4NumberV1::NotANumber | Ipv4NumberV1::Overflow => return None,
+        }
     }
 
     let count = numbers.len();
@@ -698,13 +705,22 @@ fn parse_browser_ipv4(host: &str) -> Option<Ipv4Addr> {
 /// This is the single classifier: [`ends_in_a_number`] and [`parse_browser_ipv4`] both delegate here,
 /// so classification and evaluation cannot disagree. A bare `0x`/`0X` is the standard's zero, and a
 /// leading `0` selects octal, which is why `08` is classified numeric yet fails to parse.
-fn ipv4_number_value(part: &str) -> Option<u32> {
+///
+/// # Recognition and magnitude are separate facts
+///
+/// A spelling is **lexically** a number as soon as its characters are valid in the radix it selects.
+/// Whether that number then fits in 32 bits is a different question, and a browser answers the first
+/// one when it decides the host "ends in a number" and only then attempts the parse. Folding both into
+/// one `Option` made `0x100000000` look like a non-number, so it was accepted as a DNS name even
+/// though every browser reads it as a numeric host and then fails it. [`Ipv4NumberV1`] keeps the two
+/// facts apart, which is why an overflowing numeric part classifies as numeric and still refuses.
+fn ipv4_number_value(part: &str) -> Ipv4NumberV1 {
     if part.is_empty() {
-        return None;
+        return Ipv4NumberV1::NotANumber;
     }
     let (digits, radix) =
         if let Some(rest) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
-            (rest, 16)
+            (rest, 16_u32)
         } else if part.len() >= 2 && part.starts_with('0') {
             (&part[1..], 8)
         } else {
@@ -712,7 +728,7 @@ fn ipv4_number_value(part: &str) -> Option<u32> {
         };
     if digits.is_empty() {
         // `0` and a bare `0x` are both the value zero in the standard.
-        return Some(0);
+        return Ipv4NumberV1::Value(0);
     }
     let valid = match radix {
         16 => digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
@@ -720,9 +736,43 @@ fn ipv4_number_value(part: &str) -> Option<u32> {
         _ => digits.bytes().all(|byte| byte.is_ascii_digit()),
     };
     if !valid {
-        return None;
+        return Ipv4NumberV1::NotANumber;
     }
-    u32::from_str_radix(digits, radix).ok()
+    // Lexically a number from here on. Accumulate in `u64` so a value beyond `u32` is still detected
+    // as numeric, and saturate to `Overflow` rather than discarding that fact.
+    let mut value: u64 = 0;
+    for byte in digits.bytes() {
+        let digit = match (byte as char).to_digit(radix) {
+            Some(digit) => u64::from(digit),
+            // Unreachable after the radix test above, but a refusal beats a panic.
+            None => return Ipv4NumberV1::Overflow,
+        };
+        let Some(next) = value
+            .checked_mul(u64::from(radix))
+            .and_then(|scaled| scaled.checked_add(digit))
+        else {
+            return Ipv4NumberV1::Overflow;
+        };
+        if next > u64::from(u32::MAX) {
+            return Ipv4NumberV1::Overflow;
+        }
+        value = next;
+    }
+    u32::try_from(value).map_or(Ipv4NumberV1::Overflow, Ipv4NumberV1::Value)
+}
+
+/// What one authored part of a numeric-looking host is.
+///
+/// The three outcomes exist so that "is this a number" and "does it fit" stay separate: a browser
+/// treats `0x100000000` as a numeric host and then fails it, which is a refusal, never a DNS name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ipv4NumberV1 {
+    /// Not numeric in its own radix. The only outcome that lets a host be a DNS name.
+    NotANumber,
+    /// Numeric, but larger than 32 bits. Numeric for classification; fatal for the parse.
+    Overflow,
+    /// A representable number.
+    Value(u32),
 }
 
 /// Validates the optional prefix: `""` or `/seg/seg`, 0–5 segments of `[a-z][a-z0-9-]*`.
