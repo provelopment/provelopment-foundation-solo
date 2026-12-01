@@ -59,7 +59,7 @@ use std::fmt;
 
 use solo_domain::{EntityIdV1, QualifiedOwnerV1};
 
-use crate::manifest_route_confusables::confusable_skeleton_v1;
+use crate::manifest_route_confusables::{internal_skeleton_v1, ltr_bidi_inert_v1};
 use crate::manifest_route_visibility_policy::RouteComparisonIntentV1;
 use crate::manifest_site_addressing::{RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1};
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
@@ -379,6 +379,7 @@ impl RouteClaimLedgerV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteConfusableDiagnosticV1 {
     skeleton: String,
+    bidi_inert: bool,
     owner: String,
     conflicting_owner: String,
     location: String,
@@ -386,10 +387,21 @@ pub struct RouteConfusableDiagnosticV1 {
 }
 
 impl RouteConfusableDiagnosticV1 {
-    /// The pinned UTS #39 skeleton the two claims share. A shape, never a route key.
+    /// The pinned UTS #39 `internalSkeleton` the two claims share. A shape, never a route key.
     #[must_use]
     pub fn skeleton(&self) -> &str {
         &self.skeleton
+    }
+
+    /// Whether both claims carry no character the LTR bidi steps could reorder, move or mirror.
+    ///
+    /// When this is `true`, the standard `skeleton(X) = bidiSkeleton(LTR, X)` coincides exactly with the
+    /// `internalSkeleton` this finding was computed from, so the finding is standard-exact. When it is
+    /// `false`, `bidiSkeleton` is not implemented here and the finding is a logical-order approximation;
+    /// see `manifest_route_confusables`.
+    #[must_use]
+    pub const fn bidi_inert(&self) -> bool {
+        self.bidi_inert
     }
 
     /// The first lookalike claim's qualified structural description.
@@ -455,10 +467,10 @@ fn check_confusables(
         let Some(first) = claim.segments.first() else {
             continue;
         };
-        let skeleton = confusable_skeleton_v1(first);
+        let skeleton = internal_skeleton_v1(first);
         if RESERVED_PREFIX_NAMESPACES_V1
             .iter()
-            .any(|reserved| confusable_skeleton_v1(reserved) == skeleton)
+            .any(|reserved| internal_skeleton_v1(reserved) == skeleton)
         {
             return Err(RouteLedgerRefusalV1::at(
                 Kind::ConfusableAmbiguity,
@@ -472,7 +484,7 @@ fn check_confusables(
         by_skeleton
             .entry((
                 claim.origin.as_str(),
-                confusable_skeleton_v1(&claim.exact_path),
+                internal_skeleton_v1(&claim.exact_path),
             ))
             .or_default()
             .push(index);
@@ -504,6 +516,8 @@ fn check_confusables(
                 }
                 warnings.push(RouteConfusableDiagnosticV1 {
                     skeleton: skeleton.clone(),
+                    bidi_inert: ltr_bidi_inert_v1(&left.exact_path)
+                        && ltr_bidi_inert_v1(&right.exact_path),
                     owner: left.owner().describe(),
                     conflicting_owner: right.owner().describe(),
                     location: left.location().to_owned(),

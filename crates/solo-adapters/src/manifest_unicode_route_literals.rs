@@ -545,6 +545,15 @@ pub fn pinned_decomposed_spelling_v1(text: &str) -> String {
     UnicodeContextV1::pinned().decomposed(text)
 }
 
+/// Whether the pinned Unicode 18 data marks one scalar `Default_Ignorable_Code_Point`.
+///
+/// Exposed for the UTS #39 §4 step 2 evidence: the conformance suite compares it with the property as
+/// `DerivedCoreProperties.txt` states it, for every scalar.
+#[must_use]
+pub fn pinned_is_default_ignorable_v1(scalar: char) -> bool {
+    crate::manifest_route_confusables::is_default_ignorable_v1(scalar)
+}
+
 /// Whether the pinned Unicode 18 `General_Category` data permits one scalar in a route token.
 ///
 /// The same predicate the route grammar enforces, exposed so the pinned property corpus can compare it

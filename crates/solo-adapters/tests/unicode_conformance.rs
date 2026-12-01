@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use solo_adapters::{
     UNICODE_DATA_VERSION_V1, pinned_allowed_route_scalar_v1, pinned_exact_spelling_v1,
-    pinned_fold_key_v1, pinned_fold_v1, pinned_lowercase_v1,
+    pinned_fold_key_v1, pinned_fold_v1, pinned_is_default_ignorable_v1, pinned_lowercase_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -28,8 +28,8 @@ struct CorpusFile {
     sha256: &'static str,
 }
 
-/// The five vendored files, each pinned by SHA-256.
-const CORPUS: [CorpusFile; 5] = [
+/// The six vendored files, each pinned by SHA-256.
+const CORPUS: [CorpusFile; 6] = [
     CorpusFile {
         name: "NormalizationTest.txt",
         sha256: "25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3",
@@ -49,6 +49,10 @@ const CORPUS: [CorpusFile; 5] = [
     CorpusFile {
         name: "ReadMe.txt",
         sha256: "b0ea442f29dee90584aacd3665a6e1ce87ffc917a4d31f34e1916d2d6f7f9205",
+    },
+    CorpusFile {
+        name: "DerivedCoreProperties.txt",
+        sha256: "09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9",
     },
 ];
 
@@ -768,4 +772,91 @@ fn n137_11_composed_route_keys_against_the_data() {
 
     println!("n137_composed_key_goldens=7 n137_key_is_nfc_of_fold=true");
     println!("n137_evidence case=11");
+}
+
+/// The `Default_Ignorable_Code_Point` range set, parsed from the vendored `DerivedCoreProperties.txt`.
+fn default_ignorable_ranges(text: &str) -> Vec<(u32, u32)> {
+    let mut ranges = Vec::new();
+    for line in data_rows(text) {
+        let parts = fields(line);
+        if parts.len() < 2 || parts[1] != "Default_Ignorable_Code_Point" {
+            continue;
+        }
+        let span = parts[0];
+        if let Some((low, high)) = span.split_once("..") {
+            ranges.push((
+                u32::from_str_radix(low, 16).expect("a low bound"),
+                u32::from_str_radix(high, 16).expect("a high bound"),
+            ));
+        } else {
+            let only = u32::from_str_radix(span, 16).expect("a scalar");
+            ranges.push((only, only));
+        }
+    }
+    ranges.sort_unstable();
+    ranges
+}
+
+#[test]
+fn n137_12_default_ignorable_property_every_scalar() {
+    // UTS #39 §4 step 2 of `internalSkeleton` removes every character with the
+    // `Default_Ignorable_Code_Point` property. The step is proven here against the standard's own
+    // `DerivedCoreProperties.txt`, not against the property crate that implements it: if the pinned
+    // primitive ever used a different set — `Cf` alone, or `Cf` plus variation selectors, or the old
+    // `Other_Default_Ignorable` approximation — this case would fail on the boundaries.
+    let core = corpus_text("DerivedCoreProperties.txt");
+    let ranges = default_ignorable_ranges(&core);
+    assert!(
+        ranges.len() > 20,
+        "only {} Default_Ignorable ranges",
+        ranges.len()
+    );
+
+    let mut in_property = 0_usize;
+    let mut outside = 0_usize;
+    let mut cursor = 0_usize;
+    for value in 0..=0x10FFFF_u32 {
+        let Some(code) = char::from_u32(value) else {
+            continue;
+        };
+        while cursor < ranges.len() && ranges[cursor].1 < value {
+            cursor += 1;
+        }
+        let expected = ranges
+            .get(cursor)
+            .is_some_and(|(low, high)| (*low..=*high).contains(&value));
+        assert_eq!(
+            pinned_is_default_ignorable_v1(code),
+            expected,
+            "U+{value:04X} disagrees with DerivedCoreProperties.txt"
+        );
+        if expected {
+            in_property += 1;
+        } else {
+            outside += 1;
+        }
+    }
+
+    // The two boundary cases that a plausible shortcut gets wrong: `Cf` characters that are *not*
+    // ignorable, and ignorable characters that are *not* `Cf` (variation selectors are `Mn`).
+    assert!(
+        pinned_is_default_ignorable_v1('\u{FE0F}'),
+        "VS16 is Mn and ignorable"
+    );
+    assert!(
+        pinned_is_default_ignorable_v1('\u{00AD}'),
+        "soft hyphen is Cf and ignorable"
+    );
+    assert!(
+        !pinned_is_default_ignorable_v1('\u{0600}'),
+        "U+0600 is Cf but not Default_Ignorable"
+    );
+    assert!(
+        !pinned_is_default_ignorable_v1('a'),
+        "an ordinary letter is not ignorable"
+    );
+
+    println!("n137_default_ignorable_in={in_property} n137_default_ignorable_out={outside}");
+    println!("n137_default_ignorable_ranges={}", ranges.len());
+    println!("n137_evidence case=12");
 }

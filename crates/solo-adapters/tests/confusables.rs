@@ -15,9 +15,11 @@ use std::path::Path;
 use solo_adapters::{
     CONFUSABLE_DATA_VERSION_V1, CONFUSABLE_MAPPING_COUNT_V1, CONFUSABLE_PROFILE_V1,
     CONFUSABLE_SOURCE_SHA256_V1, RouteClaimLedgerV1, RouteLedgerRefusalKindV1,
-    RouteLedgerRefusalV1, SiteManifestSourceV2, build_route_claim_ledger_v1, confusable_mapping_v1,
-    confusable_skeleton_v1, confusable_with_v1, pinned_confusable_mappings_v1,
-    pinned_decomposed_spelling_v1, pinned_exact_spelling_v1,
+    RouteLedgerRefusalV1, STANDARD_BIDI_SKELETON_IMPLEMENTED_V1, STANDARD_SKELETON_IMPLEMENTED_V1,
+    SiteManifestSourceV2, build_route_claim_ledger_v1, confusable_mapping_v1, confusable_with_v1,
+    internal_skeleton_v1, ltr_bidi_inert_v1, pinned_confusable_mappings_v1,
+    pinned_decomposed_spelling_v1, pinned_exact_spelling_v1, pinned_fold_key_v1,
+    pinned_is_default_ignorable_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -181,7 +183,21 @@ fn n138_01_table_is_the_pinned_upstream_data() {
         .expect("the file declares its version");
     assert_eq!(version, "18.0.0");
     assert_eq!(CONFUSABLE_DATA_VERSION_V1, version);
-    assert_eq!(CONFUSABLE_PROFILE_V1, "uts39-unicode18-skeleton-diagnostic");
+    assert_eq!(
+        CONFUSABLE_PROFILE_V1,
+        "uts39-rev34-internalskeleton-unicode18"
+    );
+    // The two claims this profile makes about itself, as values rather than as constant assertions.
+    let standard_skeleton: bool = STANDARD_SKELETON_IMPLEMENTED_V1;
+    let standard_bidi_skeleton: bool = STANDARD_BIDI_SKELETON_IMPLEMENTED_V1;
+    assert!(
+        standard_skeleton,
+        "the standard internalSkeleton is implemented"
+    );
+    assert!(
+        !standard_bidi_skeleton,
+        "bidiSkeleton is not implemented and must never be claimed"
+    );
 
     // Re-derive the table from the file, exactly as the generator does, and compare it with the
     // committed constant. A single edited, dropped, added or reordered entry fails here.
@@ -255,42 +271,77 @@ fn n138_02_skeleton_algorithm_goldens() {
         "an identity mapping is stored as absent"
     );
 
-    // Cross-script lookalikes collapse to one skeleton.
-    assert_eq!(confusable_skeleton_v1(CYRILLIC_A), "a");
-    assert_eq!(confusable_skeleton_v1("a"), "a");
-    assert_eq!(confusable_skeleton_v1(CYRILLIC_ES), "c");
-    assert_eq!(confusable_skeleton_v1(CYRILLIC_O), "o");
-    assert_eq!(confusable_skeleton_v1(GREEK_OMICRON), "o");
-    assert_eq!(confusable_skeleton_v1("o"), "o");
-    assert_eq!(confusable_skeleton_v1("1"), "l");
-    assert_eq!(confusable_skeleton_v1("l"), "l");
+    // Cross-script lookalikes collapse to one skeleton. Every expectation here is read off the pinned
+    // data by hand, and case is preserved because the standard skeleton does not fold.
+    assert_eq!(internal_skeleton_v1(CYRILLIC_A), "a");
+    assert_eq!(internal_skeleton_v1("a"), "a");
+    assert_eq!(internal_skeleton_v1(CYRILLIC_ES), "c");
+    assert_eq!(internal_skeleton_v1(CYRILLIC_O), "o");
+    assert_eq!(internal_skeleton_v1(GREEK_OMICRON), "o");
+    assert_eq!(internal_skeleton_v1("o"), "o");
+    assert_eq!(internal_skeleton_v1("1"), "l");
+    assert_eq!(internal_skeleton_v1("l"), "l");
     assert!(confusable_with_v1("1", "l"));
     assert!(confusable_with_v1(CYRILLIC_O, GREEK_OMICRON));
 
-    // The full algorithm, not just the mapping: the compatibility fullwidth form maps to `A`, and the
-    // case folding step is what then takes it to `a`.
+    // Step 3 alone: the fullwidth compatibility form maps to `A`, and — because the standard skeleton has
+    // no case-folding step — the result is `A`, not `a`.
     assert_eq!(confusable_mapping_v1('\u{FF21}'), Some("A"));
-    assert_eq!(confusable_skeleton_v1("\u{FF21}"), "a");
+    assert_eq!(internal_skeleton_v1("\u{FF21}"), "A");
 
-    // Normalization runs on both sides of the fold. A decomposed input and its precomposed equivalent
-    // must reach the same skeleton, because the first step is NFD.
-    let decomposed = "a\u{0301}";
-    assert_eq!(
-        confusable_skeleton_v1(decomposed),
-        confusable_skeleton_v1("\u{00E1}")
+    // Standard versus case-folded: the standard skeleton keeps case, which is exactly why case has to be
+    // handled by the accepted fold key rather than by this transform.
+    assert_eq!(internal_skeleton_v1("A"), "A");
+    assert_eq!(internal_skeleton_v1('\u{0410}'.to_string().as_str()), "A");
+    assert_ne!(internal_skeleton_v1("A"), internal_skeleton_v1("a"));
+    assert_eq!(pinned_fold_key_v1("A"), pinned_fold_key_v1("a"));
+    // The complementarity that makes both transforms necessary: Cyrillic capital `А` and Latin `A` share
+    // a standard skeleton but *not* a fold key, so only the skeleton sees this pair.
+    assert_ne!(
+        pinned_fold_key_v1('\u{0410}'.to_string().as_str()),
+        pinned_fold_key_v1("A")
     );
+    assert_eq!(
+        internal_skeleton_v1('\u{0410}'.to_string().as_str()),
+        internal_skeleton_v1("A")
+    );
+    assert!(confusable_with_v1('\u{0410}'.to_string().as_str(), "A"));
+
+    // Step 1 before step 3. `U+03AC` decomposes to `U+03B1 U+0301`, and `U+03B1` has a prototype, so
+    // decomposing first is observable: mapping first would leave `α` in the output.
+    assert_eq!(
+        pinned_decomposed_spelling_v1("\u{03AC}"),
+        "\u{03B1}\u{0301}"
+    );
+    assert_eq!(confusable_mapping_v1('\u{03B1}'), Some("a"));
+    assert_eq!(internal_skeleton_v1("\u{03AC}"), "a\u{0301}");
+    assert_ne!(
+        internal_skeleton_v1("\u{03AC}"),
+        "\u{03B1}\u{0301}",
+        "mapping before decomposing would leave the alpha unmapped"
+    );
+    // A decomposed input and its precomposed equivalent reach the same skeleton, because step 1 is NFD.
+    assert_eq!(
+        internal_skeleton_v1("a\u{0301}"),
+        internal_skeleton_v1("\u{00E1}")
+    );
+
+    // Step 2. `Default_Ignorable_Code_Point` characters are removed before any prototype is looked up,
+    // and variation selectors — which the route grammar accepts as marks — are ignorable.
+    assert!(pinned_is_default_ignorable_v1('\u{FE0F}'));
+    assert_eq!(internal_skeleton_v1("a\u{FE0F}"), "a");
+    assert!(confusable_with_v1("a", "a\u{FE0F}"));
+    assert_eq!(internal_skeleton_v1("co\u{00AD}ntent"), "content");
+    assert!(confusable_with_v1("co\u{00AD}ntent", "content"));
 
     // Distinctness is preserved where the data says the shapes differ: Cyrillic `в` maps to small
     // capital `ʙ`, which is not Latin `b`.
-    assert_ne!(
-        confusable_skeleton_v1("\u{0432}"),
-        confusable_skeleton_v1("b")
-    );
+    assert_ne!(internal_skeleton_v1("\u{0432}"), internal_skeleton_v1("b"));
     assert!(!confusable_with_v1("\u{0432}", "b"));
 
     // Text that merely contains a lookalike keeps its other characters.
-    assert_eq!(confusable_skeleton_v1("p\u{0430}y"), "pay");
-    assert_eq!(confusable_skeleton_v1("p\u{0430}yp\u{0430}l"), "paypal");
+    assert_eq!(internal_skeleton_v1("p\u{0430}y"), "pay");
+    assert_eq!(internal_skeleton_v1("p\u{0430}yp\u{0430}l"), "paypal");
 
     // A skeleton is a shape, never an identity: equal skeletons do not make the inputs equal.
     assert_ne!("p\u{0430}yp\u{0430}l", "paypal");
@@ -339,7 +390,7 @@ fn n138_02_skeleton_algorithm_goldens() {
         fdf2_target,
         "this golden needs a target that is not already ordered"
     );
-    let fdf2_skeleton = confusable_skeleton_v1("\u{FDF2}");
+    let fdf2_skeleton = internal_skeleton_v1("\u{FDF2}");
     assert_eq!(
         pinned_decomposed_spelling_v1(&fdf2_skeleton),
         fdf2_skeleton,
@@ -401,6 +452,24 @@ fn n138_03_reserved_namespace_impersonation_refused() {
     assert!(
         paths(&ledger_of(&below_locale))
             .contains(&format!("/en-001/{CYRILLIC_ES}ontent/x").as_str())
+    );
+
+    // UTS #39 §4 step 2 at the decision level: a variation selector is `Default_Ignorable_Code_Point`
+    // *and* route-eligible as a mark, so it disappears from the skeleton and the segment impersonates the
+    // reserved namespace exactly. The previous, non-standard algorithm could not see this case.
+    let with_selector = one_site(
+        &[entry_page(
+            "home",
+            "en-001",
+            "/en-001/home",
+            "selector-home",
+            &["/conten\u{FE0F}t"],
+        )],
+        "https://example.org",
+    );
+    assert_eq!(
+        refusal_of(&with_selector).kind(),
+        RouteLedgerRefusalKindV1::ConfusableAmbiguity
     );
 
     // The exact and folded rules still own their own cases and still report their own token, so the new
@@ -526,9 +595,10 @@ fn n138_05_same_class_public_lookalike_warns() {
         1,
         "one public lookalike pair is one warning"
     );
-    // The pinned skeleton maps `0` to `o` and `1` to `l`, so a numeric locale prefix is itself
+    // The pinned skeleton maps `0` to `O` and `1` to `l`, so a numeric locale prefix is itself
     // "confusable" — which costs nothing, because a warning is per pair and both claims share the shape.
-    assert_eq!(warnings[0].skeleton(), "/en-ool/paypal");
+    // Note the prototype of `0` is an uppercase `O`: the standard skeleton does not fold case.
+    assert_eq!(warnings[0].skeleton(), "/en-OOl/paypal");
     assert!(warnings[0].owner().contains("latin"));
     assert!(warnings[0].conflicting_owner().contains("cyrillic"));
     assert!(
@@ -536,6 +606,8 @@ fn n138_05_same_class_public_lookalike_warns() {
             .to_string()
             .starts_with("confusable-public-lookalike at ")
     );
+    // Both claims are LTR-inert, so this finding is exactly what the standard `skeleton` would produce.
+    assert!(warnings[0].bidi_inert());
 
     // Distinct routes stay distinct: no canonical path is rewritten to its lookalike, and the two claims
     // keep their own keys.
@@ -730,8 +802,8 @@ fn n138_09_skeleton_never_becomes_a_key() {
     assert_ne!(claim_pair[0].exact_path(), claim_pair[1].exact_path());
     assert_ne!(claim_pair[0].fold_path(), claim_pair[1].fold_path());
     assert_eq!(
-        confusable_skeleton_v1(claim_pair[0].exact_path()),
-        confusable_skeleton_v1(claim_pair[1].exact_path())
+        internal_skeleton_v1(claim_pair[0].exact_path()),
+        internal_skeleton_v1(claim_pair[1].exact_path())
     );
 
     // Every claim's own keys are unchanged by the diagnostic: each public-insensitive canonical
@@ -835,4 +907,141 @@ fn n138_10_deterministic_diagnostics_and_whole_candidate_refusal() {
 
     println!("n138_order_independent=true n138_repeat_identical=true n138_whole_candidate=true");
     println!("n138_evidence case=10");
+}
+
+// ---------------------------------------------------------------------------
+// 11 — the bidi boundary: what is standard-exact, and what is deliberately not claimed.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n138_11_bidi_boundary_is_exact_where_it_claims_to_be() {
+    // The standard is `skeleton(X) = bidiSkeleton(LTR, X)`, and `bidiSkeleton` is the UBA up to L2, then
+    // L3, then L4 mirroring. This module implements `internalSkeleton` and states plainly that it does not
+    // implement `bidiSkeleton`.
+    let standard_skeleton: bool = STANDARD_SKELETON_IMPLEMENTED_V1;
+    let standard_bidi_skeleton: bool = STANDARD_BIDI_SKELETON_IMPLEMENTED_V1;
+    assert!(standard_skeleton);
+    assert!(!standard_bidi_skeleton);
+
+    // Where the claim *is* made: for text with no character the LTR steps could touch, every resolved
+    // level is even, so R = R' = R'' = X and the two definitions coincide. These are the route shapes the
+    // pipeline actually accepts today.
+    for inert in [
+        "/en-001/home",
+        "/en-001/paypal",
+        "/en-001/p\u{0430}ypal",
+        "caf\u{00E9}",
+        "a\u{FE0F}",
+        "co\u{00AD}ntent",
+        "1<2",
+        "",
+    ] {
+        assert!(ltr_bidi_inert_v1(inert), "{inert:?} must be LTR-inert");
+    }
+
+    // Where the claim is *not* made: right-to-left letters, Arabic-direction text, Arabic numbers, and any
+    // embedding, override or isolate control, all of which the UBA could reorder or mirror.
+    for not_inert in [
+        "\u{05E9}",
+        "\u{0627}",
+        "\u{0661}",
+        "\u{202B}abc",
+        "\u{202A}abc",
+        "\u{2067}abc",
+    ] {
+        assert!(
+            !ltr_bidi_inert_v1(not_inert),
+            "{not_inert:?} is not LTR-inert and must not be claimed as standard-exact"
+        );
+    }
+
+    // The specification's own worked example, §4. These two sequences are LTR-confusable:
+    //   S1 = A 1 < HEBREW SHIN HEBREW SIN DOT
+    //   S2 = GREEK ALPHA HEBREW SHIN HEBREW HOLAM HASER > 1
+    // and bidiSkeleton(LTR, .) maps both to (A, l, <, SHIN, COMBINING DOT ABOVE): the reordering brings
+    // the digits and brackets together, and L4 mirrors `>` to `<`.
+    let s1 = "A1<\u{05E9}\u{05C2}";
+    let s2 = "\u{0391}\u{05E9}\u{05B9}>1";
+    assert!(!ltr_bidi_inert_v1(s1) && !ltr_bidi_inert_v1(s2));
+    assert!(
+        !confusable_with_v1(s1, s2),
+        "the specification says these ARE confusable"
+    );
+    assert_ne!(internal_skeleton_v1(s1), internal_skeleton_v1(s2));
+
+    // The two missing steps are visible one at a time, which is what makes this a precise report rather
+    // than a hand-wave. Without reordering, the second sequence keeps its own order; without L4, the
+    // mirrored bracket stays a `>`.
+    assert_eq!(internal_skeleton_v1(s1), "Al<\u{05E9}\u{0307}");
+    assert_eq!(internal_skeleton_v1(s2), "A\u{05E9}\u{0307}>l");
+    assert!(
+        internal_skeleton_v1(s2).contains('>'),
+        "L4 would have mirrored `>` to `<`; this implementation does not apply L4"
+    );
+
+    println!("n138_bidi_inert_samples=8 n138_bidi_non_inert_samples=6");
+    println!("n138_standard_example_detected=false n138_bidi_skeleton_claimed=false");
+    println!("n138_evidence case=11");
+}
+
+// ---------------------------------------------------------------------------
+// 12 — the properties the data itself guarantees, over every entry.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n138_12_data_properties_hold_over_every_entry() {
+    // UTS #39 §4: "Implementations that use the confusable data do not have to recursively apply the
+    // mappings, because the transforms are idempotent." That is asserted here over all 6,712 sources,
+    // which is the whole mapping table.
+    let mut checked = 0_usize;
+    for (source, _target) in pinned_confusable_mappings_v1() {
+        let scalar = char::from_u32(*source).expect("a scalar");
+        let once = internal_skeleton_v1(&scalar.to_string());
+        let twice = internal_skeleton_v1(&once);
+        assert_eq!(
+            once, twice,
+            "internalSkeleton is not idempotent at U+{source:04X}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 6_712);
+
+    // Step 2 precedes step 3, proven by the data rather than asserted: exactly two mapping sources are
+    // themselves `Default_Ignorable_Code_Point`, so their prototypes can never be produced by this
+    // algorithm, and their skeletons are empty.
+    let ignorable_sources: Vec<u32> = pinned_confusable_mappings_v1()
+        .iter()
+        .filter(|(source, _)| {
+            pinned_is_default_ignorable_v1(char::from_u32(*source).expect("a scalar"))
+        })
+        .map(|(source, _)| *source)
+        .collect();
+    assert_eq!(
+        ignorable_sources,
+        vec![0x3164, 0xFFA0],
+        "the two Hangul fillers are the only ignorable mapping sources"
+    );
+    for source in &ignorable_sources {
+        let scalar = char::from_u32(*source).expect("a scalar");
+        assert_eq!(
+            internal_skeleton_v1(&scalar.to_string()),
+            "",
+            "U+{source:04X} is removed by step 2 before its prototype could be used"
+        );
+    }
+
+    // And no non-ignorable source collapses to nothing, which would mean a route could lose its content.
+    for (source, _target) in pinned_confusable_mappings_v1() {
+        let scalar = char::from_u32(*source).expect("a scalar");
+        if pinned_is_default_ignorable_v1(scalar) {
+            continue;
+        }
+        assert!(
+            !internal_skeleton_v1(&scalar.to_string()).is_empty(),
+            "U+{source:04X} vanished from the skeleton"
+        );
+    }
+
+    println!("n138_idempotent_sources={checked} n138_ignorable_sources=2");
+    println!("n138_evidence case=12");
 }
