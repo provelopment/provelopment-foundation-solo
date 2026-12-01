@@ -43,13 +43,22 @@ pub const APPROVED_DEV_OWNER: &str = "solo-cli";
 /// by `SOLO-WO-118 R23` for the nonpublishing locale and route-literal preflight. They are
 /// ordinary safe data/string APIs of the outer adapter: no I/O, no native library and no
 /// second Unicode version enters the graph through them.
-pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 15] = [
+///
+/// `idna` and `idna_adapter` are the two IDNA / UTS #46 roots the archived charter §6A.7 selects by
+/// exact version (`1.1.0` and `1.2.2`) for the concurrent Site address boundary. `idna_adapter` is
+/// declared directly so the locked graph cannot drift onto a different Unicode data source. Their
+/// `icu_normalizer`/`icu_properties` requirement resolves onto the same 2.4.0 family already
+/// listed above, so they add no second ICU4X version, no second Unicode version, no native
+/// library, no I/O and no network access.
+pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 17] = [
     "gif",
     "icu_casemap",
     "icu_locale",
     "icu_locale_core",
     "icu_normalizer",
     "icu_properties",
+    "idna",
+    "idna_adapter",
     "image",
     "libc",
     "oxideav-avif",
@@ -69,7 +78,7 @@ pub const APPROVED_ADAPTER_EXTERNAL_OWNER: &str = "solo-adapters";
 ///
 /// It is enumerated rather than computed so that a new transitive component cannot
 /// appear silently: an unlisted node is an unapproved reachability and is refused.
-pub const APPROVED_ADAPTER_CLOSURE: [&str; 82] = [
+pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
     "adler2",
     "arrayvec",
     "autocfg",
@@ -97,6 +106,8 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 82] = [
     "icu_properties",
     "icu_properties_data",
     "icu_provider",
+    "idna",
+    "idna_adapter",
     "image",
     "image-webp",
     "itoa",

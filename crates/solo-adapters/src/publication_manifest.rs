@@ -42,6 +42,34 @@ pub const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 /// The only accepted value of every declared contract version in this slice (§6.2A.6).
 pub const SUPPORTED_VERSION: &str = "1.0.0";
 
+/// The only accepted value of `schemaVersion` in the manifest whose address section is
+/// `siteBindings` — version 2.0.0 of the [Site addressing contract](../../.documents/site-addressing.md).
+///
+/// [`SUPPORTED_VERSION`] keeps its v1 value. The two root shapes are two versioned entries into
+/// the **same** parser, so a 1.0.0 manifest is never silently read as 2.0.0 and no second parser,
+/// second serving policy or second address authority exists. `propertyRegistryVersion` and
+/// `platformAssetLibraryVersion` stay 1.0.0 in both shapes: the contract changes addressing only.
+pub const SUPPORTED_ADDRESS_VERSION: &str = "2.0.0";
+
+/// The six root keys of a 2.0.0 manifest. `defaultSite` is the only optional one.
+pub const ROOT_KEYS_V2: [&str; 6] = [
+    "schemaVersion",
+    "propertyRegistryVersion",
+    "platformAssetLibraryVersion",
+    "siteBindings",
+    "entity",
+    "defaultSite",
+];
+
+/// The five root keys every 2.0.0 manifest must carry.
+pub const ROOT_KEYS_V2_REQUIRED: [&str; 5] = [
+    "schemaVersion",
+    "propertyRegistryVersion",
+    "platformAssetLibraryVersion",
+    "siteBindings",
+    "entity",
+];
+
 /// Maximum accepted `base.aliases` entries (§6.2J.1).
 pub const MAX_BASE_ALIASES: usize = 8;
 
@@ -117,6 +145,14 @@ pub enum ManifestErrorKind {
     IncompleteTarget,
     /// Two declared representations reserved the same logical candidate path.
     DuplicateSourceClaim,
+    /// A `siteBindings` member named a Facet or Site the one Entity does not declare.
+    UnresolvedOwner,
+    /// An authored Site carried no `siteBindings` member.
+    MissingBinding,
+    /// One authored Site carried two `siteBindings` members.
+    DuplicateBinding,
+    /// A binding's `landing` named a Page its own Site does not declare.
+    UnresolvedLanding,
 }
 
 impl ManifestErrorKind {
@@ -150,6 +186,10 @@ impl ManifestErrorKind {
             Self::PropertiesOutOfBounds => "properties-out-of-bounds",
             Self::IncompleteTarget => "incomplete-target",
             Self::DuplicateSourceClaim => "duplicate-source-claim",
+            Self::UnresolvedOwner => "unresolved-owner",
+            Self::MissingBinding => "missing-binding",
+            Self::DuplicateBinding => "duplicate-binding",
+            Self::UnresolvedLanding => "unresolved-landing",
         }
     }
 }
@@ -330,6 +370,36 @@ impl<'de> Visitor<'de> for DeclaredNodeVisitor {
 /// outside the closed shape, an unsupported version, or a duplicate/unsupported source
 /// declaration. Nothing is normalised into validity.
 pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<ParsedManifestCandidateV1, ManifestError> {
+    let node = read_declared_root(bytes)?;
+    build_candidate(&node)
+}
+
+/// Parses already-supplied **2.0.0** manifest bytes into an inert syntactic candidate.
+///
+/// This is the second versioned root shape of the **same** parser, not a second parser: it uses
+/// the same byte preamble, the same strict `serde_json` reader with its duplicate-member refusal,
+/// the same closed-key helper, the same `DeclaredNode` model and the same `build_entity` tree, so
+/// 1.0.0 and 2.0.0 differ only where the [Site addressing contract](../../.documents/site-addressing.md)
+/// says they differ — the root address section. Only `schemaVersion` moves to 2.0.0;
+/// `propertyRegistryVersion` and `platformAssetLibraryVersion` stay 1.0.0.
+///
+/// # Errors
+///
+/// Returns a [`ManifestError`] for every reason [`parse_manifest_bytes`] refuses, plus a binding
+/// that names an undeclared Facet or Site, a Site with no binding, two bindings for one Site, a
+/// `defaultSite` that is not bound, and a `landing` that is not a Page of its own Site. Nothing is
+/// normalised into validity and no missing binding is inferred.
+pub fn parse_manifest_v2_bytes(bytes: &[u8]) -> Result<ParsedManifestV2, ManifestError> {
+    let node = read_declared_root(bytes)?;
+    build_candidate_v2(&node)
+}
+
+/// The one strict JSON preamble, shared by every versioned root shape.
+///
+/// A single reader is what keeps "one parser" true: empty, oversized, byte-order-marked,
+/// non-UTF-8, non-strict, trailing-content and duplicate-member bytes are refused in exactly one
+/// place, so no version can acquire a laxer reader.
+fn read_declared_root(bytes: &[u8]) -> Result<DeclaredNode, ManifestError> {
     if bytes.is_empty() {
         return Err(ManifestError::new(ManifestErrorKind::Empty, "manifest"));
     }
@@ -347,16 +417,14 @@ pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<ParsedManifestCandidateV1, M
 
     // `from_str` refuses trailing content, comments, NaN/Infinity literals and every
     // non-JSON syntax, so no separate lenient path exists.
-    let node: DeclaredNode = serde_json::from_str(text).map_err(|error| {
+    serde_json::from_str(text).map_err(|error| {
         let message = error.to_string();
         if message.contains(DUPLICATE_KEY_TOKEN) {
             ManifestError::new(ManifestErrorKind::DuplicateKey, "manifest")
         } else {
             ManifestError::new(ManifestErrorKind::MalformedJson, "manifest")
         }
-    })?;
-
-    build_candidate(&node)
+    })
 }
 
 fn build_candidate(node: &DeclaredNode) -> Result<ParsedManifestCandidateV1, ManifestError> {
@@ -411,9 +479,17 @@ impl fmt::Display for DeclaredVersionV1 {
 }
 
 fn version(root: &[(String, DeclaredNode)], key: &str) -> Result<DeclaredVersionV1, ManifestError> {
+    version_exact(root, key, SUPPORTED_VERSION)
+}
+
+fn version_exact(
+    root: &[(String, DeclaredNode)],
+    key: &str,
+    expected: &str,
+) -> Result<DeclaredVersionV1, ManifestError> {
     let value = member(root, key, "manifest")?;
     let text = as_string(value, key)?;
-    if text != SUPPORTED_VERSION {
+    if text != expected {
         return Err(ManifestError::new(
             ManifestErrorKind::UnsupportedVersion,
             key,
@@ -1775,4 +1851,468 @@ fn parse_missing_translation(
             format!("{location}.mode"),
         )),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Versioned address section — 2.0.0 `siteBindings`
+//
+// This is the authored half of the Site addressing contract. It proves only the *closed shape*
+// and *ownership* of each binding: which qualified Site owns it, that every authored Site owns
+// exactly one, that `defaultSite` is bound, and that `landing` is a Page of its own Site. It says
+// nothing about a URL: `crate::manifest_site_addressing` is the one address authority and the
+// place where scheme, host, IDNA, port, prefix and cross-binding collisions are decided. The
+// strings are carried through exactly as authored — never repaired, decoded or normalised here.
+// ---------------------------------------------------------------------------
+
+/// The exact qualified Site one binding owns: a Facet plus a Site within the manifest's one Entity.
+///
+/// An identity, not a location and not a URL. It is the same pair the EFS tree already uses, so a
+/// binding can never name an owner the Entity does not declare.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SiteBindingOwnerV2 {
+    facet: FacetIdV1,
+    site: SiteIdV1,
+}
+
+impl SiteBindingOwnerV2 {
+    /// Builds the pair from two already-validated identifiers.
+    #[must_use]
+    pub fn new(facet: FacetIdV1, site: SiteIdV1) -> Self {
+        Self { facet, site }
+    }
+
+    /// The Facet component.
+    #[must_use]
+    pub fn facet(&self) -> &FacetIdV1 {
+        &self.facet
+    }
+
+    /// The Site component.
+    #[must_use]
+    pub fn site(&self) -> &SiteIdV1 {
+        &self.site
+    }
+
+    /// The safe structural location of this owner, built only from validated identifiers.
+    ///
+    /// It is deliberately **not** an array index, so a refusal that names an owner reads the same
+    /// whatever order the authored array happens to use.
+    #[must_use]
+    pub fn location(&self) -> String {
+        format!(
+            "siteBindings[facet={},site={}]",
+            self.facet.as_str(),
+            self.site.as_str()
+        )
+    }
+}
+
+/// One authored `siteBindings` member: the exact Site, its canonical base and its aliases.
+///
+/// `canonical` and every element of `aliases` are checked here for the `http:`/`https:` prefix
+/// **only** — a closed shape test. Full canonical URL conformance is
+/// `crate::manifest_site_addressing`'s job, which is why this type is a declaration and never a
+/// validated address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteBindingV2 {
+    owner: SiteBindingOwnerV2,
+    canonical: String,
+    aliases: Vec<String>,
+    landing: Option<PageIdV1>,
+}
+
+impl SiteBindingV2 {
+    /// Builds a binding from parts **inside this crate only**.
+    ///
+    /// The explicit 1.0.0 → 2.0.0 migration proves the ownership, landing and coverage facts itself
+    /// and then hands the result to the one address authority, so the migration needs this
+    /// constructor. It is deliberately not public: outside this crate a binding can only come from
+    /// [`parse_manifest_v2_bytes`], which is what keeps "no guessed allocation" true.
+    pub(crate) fn from_parts(
+        owner: SiteBindingOwnerV2,
+        canonical: String,
+        aliases: Vec<String>,
+        landing: Option<PageIdV1>,
+    ) -> Self {
+        Self {
+            owner,
+            canonical,
+            aliases,
+            landing,
+        }
+    }
+
+    /// The qualified Site this binding owns.
+    #[must_use]
+    pub fn owner(&self) -> &SiteBindingOwnerV2 {
+        &self.owner
+    }
+
+    /// The Facet component of the owning Site.
+    #[must_use]
+    pub fn facet(&self) -> &FacetIdV1 {
+        self.owner.facet()
+    }
+
+    /// The Site component of the owning Site.
+    #[must_use]
+    pub fn site(&self) -> &SiteIdV1 {
+        self.owner.site()
+    }
+
+    /// The declared canonical base, exactly as authored.
+    #[must_use]
+    pub fn canonical(&self) -> &str {
+        &self.canonical
+    }
+
+    /// The declared alias bases, in authored order.
+    #[must_use]
+    pub fn aliases(&self) -> &[String] {
+        &self.aliases
+    }
+
+    /// The declared Site-local landing Page, if any.
+    ///
+    /// An entry preference for public locale selection only: it never selects a publication, is
+    /// never a fallback for an unknown host and never creates an address.
+    #[must_use]
+    pub fn landing(&self) -> Option<&PageIdV1> {
+        self.landing.as_ref()
+    }
+}
+
+impl fmt::Display for SiteBindingOwnerV2 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.facet.as_str())?;
+        formatter.write_str("/")?;
+        formatter.write_str(self.site.as_str())
+    }
+}
+
+/// A parsed **2.0.0** manifest: the same inert EFS tree as v1, with authored Site address bindings
+/// in place of the superseded single `base` object.
+///
+/// It holds no address authority. Nothing here has been canonicalised, compared or accepted as a
+/// route, and [`Self::is_publication_authorized`] is always `false`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedManifestV2 {
+    schema_version: DeclaredVersionV1,
+    property_registry_version: DeclaredVersionV1,
+    platform_asset_library_version: DeclaredVersionV1,
+    site_bindings: Vec<SiteBindingV2>,
+    default_site: Option<SiteBindingOwnerV2>,
+    entity: EntityDeclarationV1,
+    node_count: usize,
+    page_count: usize,
+    representation_count: usize,
+}
+
+impl ParsedManifestV2 {
+    /// The sole logical identity these bytes claim: always `content/publication.json`.
+    #[must_use]
+    pub const fn logical_identity(&self) -> &'static str {
+        MANIFEST_LOGICAL_IDENTITY
+    }
+
+    /// The declared manifest schema version.
+    #[must_use]
+    pub fn schema_version(&self) -> &DeclaredVersionV1 {
+        &self.schema_version
+    }
+
+    /// The declared property-registry version.
+    #[must_use]
+    pub fn property_registry_version(&self) -> &DeclaredVersionV1 {
+        &self.property_registry_version
+    }
+
+    /// The declared platform asset library version.
+    #[must_use]
+    pub fn platform_asset_library_version(&self) -> &DeclaredVersionV1 {
+        &self.platform_asset_library_version
+    }
+
+    /// The authored bindings in authored order.
+    #[must_use]
+    pub fn site_bindings(&self) -> &[SiteBindingV2] {
+        &self.site_bindings
+    }
+
+    /// The optional operator entry preference, if any.
+    #[must_use]
+    pub fn default_site(&self) -> Option<&SiteBindingOwnerV2> {
+        self.default_site.as_ref()
+    }
+
+    /// The declared Entity.
+    #[must_use]
+    pub fn entity(&self) -> &EntityDeclarationV1 {
+        &self.entity
+    }
+
+    /// How many EFS nodes were declared, including representations.
+    #[must_use]
+    pub const fn node_count(&self) -> usize {
+        self.node_count
+    }
+
+    /// How many Pages were declared.
+    #[must_use]
+    pub const fn page_count(&self) -> usize {
+        self.page_count
+    }
+
+    /// How many representations were declared.
+    #[must_use]
+    pub const fn representation_count(&self) -> usize {
+        self.representation_count
+    }
+
+    /// Whether anything about these bytes is publication-authorized.
+    ///
+    /// Always `false`; a syntactic parse never authorizes publication.
+    #[must_use]
+    pub const fn is_publication_authorized(&self) -> bool {
+        false
+    }
+}
+
+fn build_candidate_v2(node: &DeclaredNode) -> Result<ParsedManifestV2, ManifestError> {
+    let root = as_object(node, "manifest")?;
+    // Exactly the six 2.0.0 root keys and nothing else, so the superseded single-Site `base`
+    // object is refused here rather than silently accepted beside the new shape.
+    closed_keys(root, &ROOT_KEYS_V2, "manifest")?;
+    for key in ROOT_KEYS_V2_REQUIRED {
+        member(root, key, "manifest")?;
+    }
+
+    let schema_version = version_exact(root, "schemaVersion", SUPPORTED_ADDRESS_VERSION)?;
+    let property_registry_version =
+        version_exact(root, "propertyRegistryVersion", SUPPORTED_VERSION)?;
+    let platform_asset_library_version =
+        version_exact(root, "platformAssetLibraryVersion", SUPPORTED_VERSION)?;
+
+    let (entity, counts) = build_entity(member(root, "entity", "manifest")?)?;
+    if counts.nodes > MAX_EFS_NODES {
+        return Err(ManifestError::new(
+            ManifestErrorKind::BudgetExceeded,
+            "entity",
+        ));
+    }
+
+    let site_bindings = build_site_bindings(member(root, "siteBindings", "manifest")?, &entity)?;
+    let default_site = match optional(root, "defaultSite") {
+        Some(value) => Some(build_default_site(value, "defaultSite", &entity)?),
+        None => None,
+    };
+
+    verify_binding_cardinality(&site_bindings, &entity)?;
+
+    // `defaultSite` must name a *bound* Site. Coverage above already proves that every authored Site
+    // carries exactly one binding and that `build_default_site` only accepts an authored Site, so this
+    // is a structural consequence rather than a second, weaker rule; the address authority
+    // (`SiteAddressRefusalKindV1::UnboundDefaultSite`) is where the same rule is enforced and tested
+    // for a binding set that arrives from anywhere else.
+    if let Some(default) = &default_site
+        && !site_bindings
+            .iter()
+            .any(|binding| binding.owner() == default)
+    {
+        return Err(ManifestError::new(
+            ManifestErrorKind::UnresolvedOwner,
+            "defaultSite",
+        ));
+    }
+
+    Ok(ParsedManifestV2 {
+        schema_version,
+        property_registry_version,
+        platform_asset_library_version,
+        site_bindings,
+        default_site,
+        entity,
+        node_count: counts.nodes,
+        page_count: counts.pages,
+        representation_count: counts.representations,
+    })
+}
+
+fn build_site_bindings(
+    node: &DeclaredNode,
+    entity: &EntityDeclarationV1,
+) -> Result<Vec<SiteBindingV2>, ManifestError> {
+    let items = as_array(node, "siteBindings")?;
+    if items.is_empty() {
+        return Err(ManifestError::new(
+            ManifestErrorKind::EmptyCollection,
+            "siteBindings",
+        ));
+    }
+    let mut bindings: Vec<SiteBindingV2> = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let location = format!("siteBindings[{index}]");
+        bindings.push(build_site_binding(item, &location, entity)?);
+    }
+    Ok(bindings)
+}
+
+fn build_site_binding(
+    node: &DeclaredNode,
+    location: &str,
+    entity: &EntityDeclarationV1,
+) -> Result<SiteBindingV2, ManifestError> {
+    let members = as_object(node, location)?;
+    closed_keys(
+        members,
+        &["facetId", "siteId", "canonical", "aliases", "landing"],
+        location,
+    )?;
+
+    let owner = build_site_owner(members, location, entity)?;
+
+    let canonical_location = format!("{location}.canonical");
+    let canonical = as_string(member(members, "canonical", location)?, &canonical_location)?;
+    // Only the JSON type is proved here. Scheme, host, IDNA, port, prefix and collision rules belong
+    // to the one address authority (`crate::manifest_site_addressing`), so no second, weaker copy of
+    // them exists in the parser and every one of them is reachable through one code path.
+
+    let mut aliases: Vec<String> = Vec::new();
+    if let Some(value) = optional(members, "aliases") {
+        let alias_location = format!("{location}.aliases");
+        let items = as_array(value, &alias_location)?;
+        if items.len() > MAX_BASE_ALIASES {
+            return Err(ManifestError::new(
+                ManifestErrorKind::BudgetExceeded,
+                alias_location,
+            ));
+        }
+        for (index, item) in items.iter().enumerate() {
+            let member_location = format!("{alias_location}[{index}]");
+            let text = as_string(item, &member_location)?;
+            // Authored-exact duplicates are a shape error; every *normalised* equality is the address
+            // authority's decision, made once in the global index.
+            if text == canonical || aliases.iter().any(|seen| seen == text) {
+                return Err(ManifestError::new(
+                    ManifestErrorKind::DuplicateScopedId,
+                    member_location,
+                ));
+            }
+            aliases.push(text.to_owned());
+        }
+    }
+
+    let landing = match optional(members, "landing") {
+        Some(value) => {
+            let landing_location = format!("{location}.landing");
+            let text = as_string(value, &landing_location)?;
+            let page = PageIdV1::parse(text).map_err(|_| {
+                ManifestError::new(ManifestErrorKind::InvalidIdentity, &landing_location)
+            })?;
+            // A landing is a Page of *its own* Site: never of a sibling Site, never guessed.
+            let owned = resolve_site(entity, owner.facet(), owner.site())
+                .is_some_and(|site| site.pages().iter().any(|candidate| candidate.id() == &page));
+            if !owned {
+                return Err(ManifestError::new(
+                    ManifestErrorKind::UnresolvedLanding,
+                    landing_location,
+                ));
+            }
+            Some(page)
+        }
+        None => None,
+    };
+
+    Ok(SiteBindingV2 {
+        owner,
+        canonical: canonical.to_owned(),
+        aliases,
+        landing,
+    })
+}
+
+fn build_default_site(
+    node: &DeclaredNode,
+    location: &str,
+    entity: &EntityDeclarationV1,
+) -> Result<SiteBindingOwnerV2, ManifestError> {
+    let members = as_object(node, location)?;
+    closed_keys(members, &["facetId", "siteId"], location)?;
+    build_site_owner(members, location, entity)
+}
+
+/// Reads `facetId`/`siteId` and proves the pair is an authored Site of the one Entity.
+fn build_site_owner(
+    members: &[(String, DeclaredNode)],
+    location: &str,
+    entity: &EntityDeclarationV1,
+) -> Result<SiteBindingOwnerV2, ManifestError> {
+    let facet_location = format!("{location}.facetId");
+    let site_location = format!("{location}.siteId");
+    let facet = FacetIdV1::parse(as_string(
+        member(members, "facetId", location)?,
+        &facet_location,
+    )?)
+    .map_err(|_| ManifestError::new(ManifestErrorKind::InvalidIdentity, &facet_location))?;
+    let site = SiteIdV1::parse(as_string(
+        member(members, "siteId", location)?,
+        &site_location,
+    )?)
+    .map_err(|_| ManifestError::new(ManifestErrorKind::InvalidIdentity, &site_location))?;
+
+    if resolve_site(entity, &facet, &site).is_none() {
+        return Err(ManifestError::new(
+            ManifestErrorKind::UnresolvedOwner,
+            location,
+        ));
+    }
+    Ok(SiteBindingOwnerV2::new(facet, site))
+}
+
+/// The one authored Site a qualified pair names, if the Entity declares it.
+fn resolve_site<'a>(
+    entity: &'a EntityDeclarationV1,
+    facet: &FacetIdV1,
+    site: &SiteIdV1,
+) -> Option<&'a SiteDeclarationV1> {
+    entity
+        .facets()
+        .iter()
+        .find(|candidate| candidate.id() == facet)
+        .and_then(|candidate| candidate.sites().iter().find(|owned| owned.id() == site))
+}
+
+/// Every authored Site carries exactly one binding, and no binding is duplicated.
+///
+/// Duplicates are found on a sorted owner list, so the refusal names the same owner whatever
+/// order the authored array used and the check stays linearithmic.
+fn verify_binding_cardinality(
+    bindings: &[SiteBindingV2],
+    entity: &EntityDeclarationV1,
+) -> Result<(), ManifestError> {
+    let mut owners: Vec<&SiteBindingOwnerV2> = bindings.iter().map(SiteBindingV2::owner).collect();
+    owners.sort_unstable();
+    for pair in owners.windows(2) {
+        if pair[0] == pair[1] {
+            return Err(ManifestError::new(
+                ManifestErrorKind::DuplicateBinding,
+                pair[1].location(),
+            ));
+        }
+    }
+
+    for facet in entity.facets() {
+        for site in facet.sites() {
+            let bound = bindings
+                .iter()
+                .any(|binding| binding.facet() == facet.id() && binding.site() == site.id());
+            if !bound {
+                return Err(ManifestError::new(
+                    ManifestErrorKind::MissingBinding,
+                    SiteBindingOwnerV2::new(facet.id().clone(), site.id().clone()).location(),
+                ));
+            }
+        }
+    }
+    Ok(())
 }

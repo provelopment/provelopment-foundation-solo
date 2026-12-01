@@ -478,6 +478,20 @@ impl UnicodeContextV1 {
     }
 }
 
+/// The pinned Unicode 18 comparison key for any already-validated authored route or address text.
+///
+/// This is NFC → full **default** Unicode case folding → NFC, computed from the same `icu_*` 2.4.0
+/// compiled data every other key in this crate comes from. It exists so the Site addressing
+/// boundary compares host and prefix spellings through the **one** Unicode authority instead of
+/// instantiating a second profile or transcribing an ASCII lowercase table; it is never a canonical
+/// spelling and never an acceptance decision on its own.
+#[must_use]
+pub fn pinned_fold_key_v1(text: &str) -> String {
+    let context = UnicodeContextV1::pinned();
+    let exact = context.exact_spelling(text);
+    context.insensitive_key(&exact)
+}
+
 /// One authored locale identity that is already exactly its own canonical serialization.
 struct AuthoredLocaleV1 {
     /// The canonical authored key, for example `zh-Hans-CN`.

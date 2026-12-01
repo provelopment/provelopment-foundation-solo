@@ -51,6 +51,7 @@ mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
 mod manifest_route_visibility_policy;
+mod manifest_site_addressing;
 mod manifest_unicode_route_literals;
 mod manifest_visibility_bridge;
 mod media_worker_host;
@@ -130,11 +131,19 @@ pub use manifest_route_visibility_policy::{
     PageRoutePolicyV1, RepresentationRoutePolicyV1, RouteComparisonIntentV1,
     build_manifest_route_visibility_policy_v1,
 };
+pub use manifest_site_addressing::{
+    CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1, MAX_SITE_BINDING_ALIASES_V1,
+    MAX_SITE_PREFIX_SEGMENTS_V1, MigratedSiteAddressV1, RESERVED_PREFIX_NAMESPACES_V1,
+    SITE_ADDRESS_PROFILE_V1, SiteAddressMigrationRefusalKindV1, SiteAddressMigrationRefusalV1,
+    SiteAddressRefusalKindV1, SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1,
+    ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, migrate_v1_single_site_address_v1,
+    validate_manifest_site_addresses_v1, validate_site_address_bindings_v1,
+};
 pub use manifest_unicode_route_literals::{
     CLDR_DATA_VERSION_V1, MANIFEST_ROUTE_LITERAL_LOCALE_PROFILE, MAX_PAGE_SEGMENT_SCALARS_V1,
     MAX_PAGE_SEGMENTS_V1, MAX_PAGE_TOKEN_SCALARS_V1, RouteLiteralKindV1, RouteLiteralRefusalKindV1,
     RouteLiteralRefusalV1, UNICODE_DATA_VERSION_V1, ValidatedManifestRouteLiteralsV1,
-    ValidatedRouteLiteralV1, validate_manifest_unicode_route_literals_v1,
+    ValidatedRouteLiteralV1, pinned_fold_key_v1, validate_manifest_unicode_route_literals_v1,
 };
 pub use manifest_visibility_bridge::{
     MANIFEST_VISIBILITY_GRANTS_PUBLICATION_AUTHORITY, MANIFEST_VISIBILITY_LOCALE_PROFILE,
@@ -172,8 +181,10 @@ pub use publication_manifest::{
     DeclaredVersionV1, DeclaredVisibility, EntityDeclarationV1, FacetDeclarationV1,
     InertPropertiesV1, MANIFEST_LOGICAL_IDENTITY, MAX_BASE_ALIASES, MAX_MANIFEST_BYTES,
     MAX_PROPERTY_DEPTH, MAX_PROPERTY_ENTRIES, ManifestError, ManifestErrorKind, PageDeclarationV1,
-    ParsedManifestCandidateV1, QualifiedTargetV1, ROOT_KEYS, RepresentationDeclarationV1,
-    RouteAliasV1, RouteDeclarationV1, SUPPORTED_VERSION, SiteDeclarationV1, parse_manifest_bytes,
+    ParsedManifestCandidateV1, ParsedManifestV2, QualifiedTargetV1, ROOT_KEYS, ROOT_KEYS_V2,
+    ROOT_KEYS_V2_REQUIRED, RepresentationDeclarationV1, RouteAliasV1, RouteDeclarationV1,
+    SUPPORTED_ADDRESS_VERSION, SUPPORTED_VERSION, SiteBindingOwnerV2, SiteBindingV2,
+    SiteDeclarationV1, parse_manifest_bytes, parse_manifest_v2_bytes,
 };
 pub use source_body_preflight::{
     BODY_CONTENT_VERSION, BODY_ROOT_KEYS, BodyPreflightRefusal, BodyPreflightRefusalKind,

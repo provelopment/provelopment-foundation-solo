@@ -80,6 +80,21 @@ icu_locale_core = { version = "=2.4.0", default-features = false }
 icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 icu_properties = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 
+# The two pinned IDNA / UTS #46 roots the archived charter §6A.7 selects by exact version for
+# base-host canonicalization: `idna` is the UTS #46 implementation and `idna_adapter` is pinned
+# directly so the locked graph cannot drift onto a different Unicode data source than the one
+# this contract is tested against.
+#
+# No default features: `alloc` plus `compiled_data` is the same shape the ICU4X roots above use,
+# so the UTS #46 tables come from the tracked, locked, in-process Unicode 18 / CLDR 49 data and
+# never from a platform ICU library, a data file, an environment table or a network fetch.
+# `idna_adapter` 1.2.2 requires `icu_normalizer`/`icu_properties` 2.2+, which resolve onto the
+# 2.4.0 family already locked, so this adds no second ICU4X version, no second Unicode version
+# and no new transitive package beyond the two named here. Validation performs no DNS, TLS or
+# HTTP lookup, and no IDNA rule is transcribed by hand into this project.
+idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
+idna_adapter = { version = "=1.2.2", default-features = false, features = ["compiled_data"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
 

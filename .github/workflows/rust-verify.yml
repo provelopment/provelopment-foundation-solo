@@ -2295,6 +2295,67 @@ jobs:
           sed -i 's/publication=false/publication=true/; s/route_ledger=false/route_ledger=true/; s/zero_partial=true/zero_partial=false/' "$probe"
           if check_n134 "$probe"; then echo 'forged authority, ledger or partial claim accepted'; exit 1; fi
           echo 'n134_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R24` N135 gate: the concurrent Site addressing foundation. The nine
+      # focused cases run real strict JSON 2.0.0 bytes through the accepted parser and then the one
+      # address authority. The gate consumes the captured output — it never echoes its own
+      # expectation — and then requires that same verifier to reject three directly altered copies.
+      - name: Concurrent Site addressing N135 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n135() {
+            local log="$1"
+            for name in n135_01_single_site_bare_and_prefixed_origins n135_02_concurrent_sites_are_independently_addressable n135_03_explicit_and_absent_default_site n135_04_aliases_and_same_manifest_binding n135_05_unsafe_addresses_are_refused n135_06_normalised_collisions_and_nesting n135_07_idna_order_migration_and_boundary n135_08_explicit_v1_to_v2_address_migration n135_09_migration_refuses_what_it_cannot_preserve; do
+              grep -qF "test $name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n135_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 9 ] || return 1
+            grep -qF 'test result: ok. 9 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05 06 07 08 09; do
+              [ "$(grep -cF "n135_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            for token in \
+              n135_host_canonical=true n135_default_port_collapsed=true \
+              n135_trailing_slash_normalized=true n135_port_preserved=true \
+              n135_sites=3 n135_origins=2 n135_missing_binding=refused \
+              n135_duplicate_binding=refused n135_foreign_owner=refused \
+              n135_default_explicit=true n135_default_absent=true \
+              n135_unbound_default=refused n135_aliases=3 n135_claims=4 \
+              n135_alias_bound=true n135_alias_budget=refused n135_refused=23 \
+              n135_whole_candidate_refusal=true n135_no_authored_text=true \
+              n135_legal_prefix=accepted n135_duplicate=refused n135_nested=refused \
+              n135_root_overlap=refused n135_siblings=accepted n135_cross_origin=accepted \
+              n135_alias_in_index=refused n135_idna_alabel=true n135_idna_deviation=true \
+              n135_idna_nonlatin=true n135_ip_literal=true n135_order_independent=true \
+              n135_deterministic=true n135_pins_locked=true n135_migration_preserved=true \
+              n135_migration_default_absent=true n135_migration_address_accepted=true \
+              n135_multi_site=refused n135_landing_locale=refused \
+              n135_landing_foreign=refused n135_landing_unresolved=refused \
+              n135_legacy_unsafe=refused ; do
+              grep -qF "$token" "$log" || return 1
+            done
+            grep -qF 'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n135-nine.txt"
+          cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n135 "$log" || { echo 'authentic N135 9/9 run rejected'; exit 1; }
+          echo 'n135_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n135-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n135_06_normalised_collisions_and_nesting/d' "$probe"
+          if check_n135 "$probe"; then echo 'missing N135 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_duplicate=refused/n135_duplicate=accepted/; s/n135_nested=refused/n135_nested=accepted/; s/n135_root_overlap=refused/n135_root_overlap=accepted/' "$probe"
+          if check_n135 "$probe"; then echo 'forged collision acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_whole_candidate_refusal=true/n135_whole_candidate_refusal=false/; s/publication=false/publication=true/; s/release=false/release=true/' "$probe"
+          if check_n135 "$probe"; then echo 'forged authority or partial claim accepted'; exit 1; fi
+          echo 'n135_gate mutation=rejected'
+
+
 
       # The same five-case N134 matrix and authentic/mutation gate on the native Windows host. It
       # consumes the captured run output only, and every assertion mirrors the Linux step exactly.
@@ -2374,6 +2435,75 @@ jobs:
           Set-Content -LiteralPath $probe -NoNewline -Value $authority
           if (Test-N134 $probe) { throw 'forged authority, ledger or partial claim accepted' }
           Write-Output 'n134_gate mutation=rejected'
+      # The same nine-case N135 matrix and authentic/mutation gate on the native Windows host. It
+      # consumes the captured run output only, and every assertion mirrors the Linux step exactly.
+      - name: Concurrent Site addressing N135 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Test-N135([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($name in @(
+              'n135_01_single_site_bare_and_prefixed_origins ',
+              'n135_02_concurrent_sites_are_independently_addressable ',
+              'n135_03_explicit_and_absent_default_site ',
+              'n135_04_aliases_and_same_manifest_binding ',
+              'n135_05_unsafe_addresses_are_refused ',
+              'n135_06_normalised_collisions_and_nesting ',
+              'n135_07_idna_order_migration_and_boundary ',
+              'n135_08_explicit_v1_to_v2_address_migration ',
+              'n135_09_migration_refuses_what_it_cannot_preserve ')) {
+              if (-not $text.Contains("test $name")) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n135_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 9) { return $false }
+            if (-not $text.Contains('test result: ok. 9 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            foreach ($case in @('01','02','03','04','05','06','07','08','09')) {
+              if (([regex]::Matches($text, [regex]::Escape("n135_evidence case=$case"))).Count -ne 1) { return $false }
+            }
+            foreach ($token in @(
+              'n135_host_canonical=true', 'n135_default_port_collapsed=true',
+              'n135_trailing_slash_normalized=true', 'n135_port_preserved=true',
+              'n135_sites=3', 'n135_origins=2', 'n135_missing_binding=refused',
+              'n135_duplicate_binding=refused', 'n135_foreign_owner=refused',
+              'n135_default_explicit=true', 'n135_default_absent=true',
+              'n135_unbound_default=refused', 'n135_aliases=3', 'n135_claims=4',
+              'n135_alias_bound=true', 'n135_alias_budget=refused', 'n135_refused=23',
+              'n135_whole_candidate_refusal=true', 'n135_no_authored_text=true',
+              'n135_legal_prefix=accepted', 'n135_duplicate=refused', 'n135_nested=refused',
+              'n135_root_overlap=refused', 'n135_siblings=accepted', 'n135_cross_origin=accepted',
+              'n135_alias_in_index=refused', 'n135_idna_alabel=true', 'n135_idna_deviation=true',
+              'n135_idna_nonlatin=true', 'n135_ip_literal=true', 'n135_order_independent=true',
+              'n135_deterministic=true', 'n135_pins_locked=true', 'n135_migration_preserved=true',
+              'n135_migration_default_absent=true', 'n135_migration_address_accepted=true',
+              'n135_multi_site=refused', 'n135_landing_locale=refused',
+              'n135_landing_foreign=refused', 'n135_landing_unresolved=refused',
+              'n135_legacy_unsafe=refused',
+              'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false')) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n135-nine.txt'
+          cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n135 nine-case run failed' }
+          if (-not (Test-N135 $log)) { throw 'authentic N135 9/9 run rejected' }
+          Write-Output 'n135_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n135-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n135_06_normalised_collisions_and_nesting.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N135 $probe) { throw 'missing N135 case accepted' }
+          $collisions = $authentic.Replace('n135_duplicate=refused', 'n135_duplicate=accepted').Replace('n135_nested=refused', 'n135_nested=accepted').Replace('n135_root_overlap=refused', 'n135_root_overlap=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $collisions
+          if (Test-N135 $probe) { throw 'forged collision acceptance accepted' }
+          $authority = $authentic.Replace('n135_whole_candidate_refusal=true', 'n135_whole_candidate_refusal=false').Replace('publication=false', 'publication=true').Replace('release=false', 'release=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N135 $probe) { throw 'forged authority or partial claim accepted' }
+          Write-Output 'n135_gate mutation=rejected'
+
+
 
 
 
@@ -2492,7 +2622,7 @@ jobs:
           cat "$RUNNER_TEMP/arch-real.txt"
           grep -q 'architecture=legal packages=4' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::unexpected package set in real-tree report"; exit 1; }
-          grep -q 'edges=191' "$RUNNER_TEMP/arch-real.txt" \
+          grep -q 'edges=198' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::approved edge count changed: $(grep -o 'edges=[0-9]*' "$RUNNER_TEMP/arch-real.txt" | head -n 1)"; exit 1; }
 
       - name: Architecture checker on the real checkout (Windows)
@@ -2504,7 +2634,7 @@ jobs:
           if ($code -ne 0) { throw "real-tree architecture check refused (exit $code)" }
           $text = Get-Content "$env:RUNNER_TEMP/arch-real.txt" -Raw
           if ($text -notmatch 'architecture=legal packages=4') { throw "unexpected package set in real-tree report" }
-          if ($text -notmatch 'edges=191') {
+          if ($text -notmatch 'edges=198') {
             $measured = [regex]::Match($text, 'edges=[0-9]+').Value
             throw "approved edge count changed: $measured"
           }
