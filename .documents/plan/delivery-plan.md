@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete IDNA/UTS #46 and applicable WHATWG/WPT host conformance, finish intent-correct reachable-spelling confusable diagnostics and focused L3/L4 evidence, then implement request resolution, locale negotiation and canonical response rules. Preserve the accepted Site snapshot, route-claim collision ledger and Unicode conformance.
+- Implement request resolution, locale negotiation and canonical response rules from the accepted Site snapshot and route-claim ledger. Complete applicable browser URL host cases (including IPv4/IPv6 serialization), WPT provenance/redistribution evidence, and clarify diagnostic coverage of insensitive reachable spellings.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
