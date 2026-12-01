@@ -553,13 +553,27 @@ fn check_confusables(
 
 /// Every spelling the ledger uses to decide whether two claims are the same route.
 ///
-/// The authored path and the folded path are both identities: a router that compares insensitively
-/// reaches the claim by either. A lookalike in either spelling is therefore a real lookalike, so the
-/// pass compares every combination rather than only the authored one.
+/// This is a **bounded security policy, not an enumeration of every case variant.** A claim
+/// contributes exactly the spellings a router can reach it by, and no others:
+///
+/// * Its **exact path** always, because that is the authored identity.
+/// * Its **canonical path** only when the claim is compared insensitively. A case-sensitive claim
+///   (`PublicSensitive`, `ExactUnlisted`, `ExactBase`) is reachable only by its exact spelling, so
+///   inventing a lowercase form for it would report — and, on a cross-visibility pair, *refuse* — a
+///   lookalike between two routes that no user can confuse.
+///
+/// The canonical form is the root-lowercase spelling, deliberately **not** the fold key. Folding
+/// expands: `ß` becomes `ss` and a word-final `Σ` becomes `ς`, so a fold key is a string no authored
+/// spelling of the route can be. `/STRAßE` is reachable as `/straße`; it is not reachable as
+/// `/strasse`. The fold key keeps its accepted job as the collision key — it decides whether two
+/// claims are the same route — but it is not evidence of a spelling anyone can type.
 fn comparison_spellings(claim: &RouteClaimV1) -> Vec<&str> {
     let mut spellings = vec![claim.exact_path.as_str()];
-    if claim.fold_path != claim.exact_path {
-        spellings.push(claim.fold_path.as_str());
+    if !claim.intent.is_exact_only()
+        && let Some(canonical) = claim.canonical_path.as_deref()
+        && canonical != claim.exact_path
+    {
+        spellings.push(canonical);
     }
     spellings
 }

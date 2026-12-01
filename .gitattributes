@@ -24,3 +24,7 @@ platform/assets/** -text
 # The pinned Unicode conformance corpus is byte-identical upstream data and is verified
 # by SHA-256, so it must never be line-ending converted on any host.
 crates/solo-adapters/tests/data/unicode18/** -text
+
+# The pinned IDNA corpus is the same: upstream Unicode and WPT data, digest-verified, so it must
+# stay byte-identical on every host.
+crates/solo-adapters/tests/data/idna/** -text

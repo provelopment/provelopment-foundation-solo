@@ -15,7 +15,8 @@ use solo_adapters::{
     BIDI_DATA_VERSION_V1, BIDI_MIRRORING_COUNT_V1, BIDI_MIRRORING_SOURCE_SHA256_V1,
     BIDI_MIRRORING_V1, BIDI_PROFILE_V1, BidiClassV1, BidiParagraphDirectionV1, SKELETON_PROFILE_V1,
     bidi_class_v1, bidi_mirroring_glyph_v1, bidi_paired_bracket_v1, bidi_skeleton_v1,
-    internal_skeleton_v1, resolve_bidi_paragraph_v1,
+    internal_skeleton_v1, pinned_allowed_route_scalar_v1, pinned_decomposed_spelling_v1,
+    resolve_bidi_paragraph_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -812,4 +813,114 @@ fn n139_07_coverage_is_stated_not_assumed() {
     );
     println!("n139_depth_limit=125 n139_overflow_terminates=true");
     println!("n139_evidence case=07");
+}
+
+#[test]
+fn n139_08_l3_cluster_association_and_mark_classes() {
+    // L3 is not covered by any official corpus, so its expectations are derived from the rule text and
+    // stated as invariants on the *pinned mapping* rather than as magic strings: for a well-formed
+    // cluster inside a right-to-left run, restoring logical order means the skeleton equals the mapping
+    // applied in logical order.
+
+    // Two marks with different combining classes. Canonical reordering would repair this order anyway, so
+    // it is the weaker half of the evidence.
+    let base = '\u{05D1}';
+    let sheva = '\u{05B0}';
+    let hiriq = '\u{05B4}';
+    let distinct = format!("{base}{sheva}{hiriq}");
+    assert_eq!(
+        bidi_skeleton_v1(&distinct),
+        internal_skeleton_v1(&distinct),
+        "marks of different canonical classes keep their logical order after L3"
+    );
+
+    // Two marks with the **same** combining class (U+0591 ETNAHTA and U+0596 TIPEHA are both class 220,
+    // proven here by canonical reordering being unable to separate them in either order). Canonical
+    // reordering cannot repair these, so the order that comes out is the order L3 produced. Reversing the
+    // whole cluster is what makes it right; lifting the base over the marks would leave them swapped.
+    let accent_one = '\u{0591}';
+    let accent_two = '\u{0596}';
+    let forward = pinned_decomposed_spelling_v1(&format!("a{accent_one}{accent_two}"));
+    let backward = pinned_decomposed_spelling_v1(&format!("a{accent_two}{accent_one}"));
+    assert!(
+        forward.ends_with(&format!("{accent_one}{accent_two}"))
+            && backward.ends_with(&format!("{accent_two}{accent_one}")),
+        "the pair must share one combining class, or this case proves nothing"
+    );
+    let equal_class = format!("{base}{accent_one}{accent_two}");
+    let swapped = format!("{base}{accent_two}{accent_one}");
+    assert_eq!(
+        bidi_skeleton_v1(&equal_class),
+        internal_skeleton_v1(&equal_class),
+        "marks of equal combining class keep their logical order after L3"
+    );
+    assert_ne!(
+        bidi_skeleton_v1(&equal_class),
+        internal_skeleton_v1(&swapped),
+        "and are not silently swapped, which canonical reordering could never reveal"
+    );
+
+    // Adjacent clusters in one right-to-left run: each mark follows its own base, and the bases keep the
+    // visual order L2 gave them.
+    let second_base = '\u{05D2}';
+    let adjacent = format!("{base}{sheva}{second_base}{hiriq}");
+    let visual = resolve_bidi_paragraph_v1(&adjacent, BidiParagraphDirectionV1::LeftToRight);
+    assert_eq!(visual.visual_order(), &[3, 2, 1, 0]);
+    assert_eq!(
+        bidi_skeleton_v1(&adjacent),
+        internal_skeleton_v1(&format!("{second_base}{hiriq}{base}{sheva}")),
+        "each mark stays with its own base"
+    );
+
+    // A mark that logically precedes its base needs no reversal: L2 already put the base first.
+    let leading = format!("\u{202B}{sheva}{base}\u{202C}a");
+    assert_eq!(
+        bidi_skeleton_v1(&leading),
+        internal_skeleton_v1(&format!("{base}{sheva}a")),
+        "a leading mark already follows its base in visual order"
+    );
+
+    // A mark run with no base at its own level has nothing to attach to, so it is left in visual order
+    // rather than being moved to a base in another run.
+    let orphan = format!("\u{202B}{accent_one}{accent_two}\u{202C}a");
+    let orphan_paragraph =
+        resolve_bidi_paragraph_v1(&orphan, BidiParagraphDirectionV1::LeftToRight);
+    assert_eq!(orphan_paragraph.visual_order(), &[2, 1, 4]);
+    assert_eq!(
+        bidi_skeleton_v1(&orphan),
+        internal_skeleton_v1(&format!("{accent_two}{accent_one}a")),
+        "an orphaned mark run is not attached to a base in another level run"
+    );
+
+    // Only `NSM` takes its direction from a base, so only `NSM` moves. A spacing mark (Mc) is
+    // route-eligible and has a class of its own: at the same odd level it must be left where L2 put it.
+    let spacing_mark = '\u{093F}';
+    assert_eq!(bidi_class_v1(spacing_mark), BidiClassV1::L);
+    assert!(pinned_allowed_route_scalar_v1(spacing_mark));
+    assert!(
+        pinned_allowed_route_scalar_v1(sheva),
+        "NonspacingMark is route-eligible too"
+    );
+    let overridden_mark = format!("\u{202E}{base}{spacing_mark}\u{202C}");
+    let overridden_nsm = format!("\u{202E}{base}{sheva}\u{202C}");
+    let mark_paragraph =
+        resolve_bidi_paragraph_v1(&overridden_mark, BidiParagraphDirectionV1::LeftToRight);
+    assert_eq!(
+        mark_paragraph.level_at(1),
+        Some(1),
+        "the mark sits at an odd level"
+    );
+    assert_eq!(
+        bidi_skeleton_v1(&overridden_mark),
+        internal_skeleton_v1(&format!("{spacing_mark}{base}")),
+        "a spacing mark is not moved by L3"
+    );
+    assert_eq!(
+        bidi_skeleton_v1(&overridden_nsm),
+        internal_skeleton_v1(&format!("{base}{sheva}")),
+        "a non-spacing mark at the same level is moved by L3"
+    );
+
+    println!("n139_l3_clusters=5 n139_l3_mark_classes=2");
+    println!("n139_evidence case=08");
 }

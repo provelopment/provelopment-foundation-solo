@@ -1003,9 +1003,16 @@ fn reorder_l2(levels: &[u8]) -> Vec<usize> {
 /// Rule L3: combining marks that ended up before their base character move after it.
 ///
 /// In the visual order rule L2 produces, a right-to-left cluster reads as marks then base. L3 restores
-/// the rendering order the platform expects: base first, then its marks. Only clusters whose resolved
-/// level is odd are affected, which is exactly the right-to-left case the rule describes.
-fn apply_l3(visual: &mut Vec<usize>, classes: &[BidiClassV1], levels: &[u8]) {
+/// the rendering order the platform expects: the base first, then its marks **in their logical order**.
+/// Only clusters whose resolved level is odd are affected, which is exactly the right-to-left case the
+/// rule describes, and only `NSM` characters are moved, because they are the only class that takes its
+/// direction from the base. A spacing or enclosing mark has a class of its own and is left alone.
+///
+/// The whole cluster is reversed rather than the base being lifted over the marks: L2 reversed the
+/// cluster as a unit, so reversing it back is what restores logical order. Lifting the base alone would
+/// leave two marks of equal combining class in the wrong order, and because canonical reordering cannot
+/// separate marks that share a combining class, that error would survive into the skeleton.
+fn apply_l3(visual: &mut [usize], classes: &[BidiClassV1], levels: &[u8]) {
     let mut position = 0_usize;
     while position < visual.len() {
         let index = visual[position];
@@ -1022,11 +1029,11 @@ fn apply_l3(visual: &mut Vec<usize>, classes: &[BidiClassV1], levels: &[u8]) {
         {
             position += 1;
         }
+        // A mark run with no base after it inside this level run belongs to nothing here, so it stays.
         if position >= visual.len() || levels[visual[position]] != level {
             continue;
         }
-        let base = visual.remove(position);
-        visual.insert(start, base);
+        visual[start..=position].reverse();
         position += 1;
     }
 }

@@ -18,9 +18,10 @@ use solo_adapters::{
     RouteLedgerRefusalKindV1, RouteLedgerRefusalV1, STANDARD_BIDI_SKELETON_IMPLEMENTED_V1,
     STANDARD_SKELETON_IMPLEMENTED_V1, SiteManifestSourceV2, bidi_mirroring_glyph_v1,
     bidi_skeleton_v1, build_route_claim_ledger_v1, confusable_mapping_v1, confusable_with_v1,
-    internal_skeleton_v1, ltr_bidi_inert_v1, pinned_confusable_mappings_v1,
-    pinned_decomposed_spelling_v1, pinned_exact_spelling_v1, pinned_fold_key_v1,
-    pinned_is_default_ignorable_v1, resolve_bidi_paragraph_v1,
+    internal_skeleton_v1, ltr_bidi_inert_v1, pinned_allowed_route_scalar_v1,
+    pinned_confusable_mappings_v1, pinned_decomposed_spelling_v1, pinned_exact_spelling_v1,
+    pinned_fold_key_v1, pinned_is_default_ignorable_v1, pinned_lowercase_v1,
+    resolve_bidi_paragraph_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -1168,4 +1169,222 @@ fn n138_13_insensitive_spelling_carries_the_impersonation() {
 
     println!("n138_capital_case_refused=true n138_spellings_compared=4");
     println!("n138_evidence case=13");
+}
+
+// ---------------------------------------------------------------------------
+// 14 — the diagnostic spelling set is bounded: canonical, never the fold expansion.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n138_14_only_reachable_spellings_are_compared() {
+    // The canonical spelling of an insensitive claim is the root-lowercase form; its fold key is a
+    // different string, because folding expands `ß` to `ss`. Only the first is a spelling anyone can
+    // type, so only the first is diagnostics evidence.
+    let sharp = "/STRA\u{00DF}E";
+    let canonical = pinned_lowercase_v1(sharp);
+    let folded = pinned_fold_key_v1(sharp);
+    assert_eq!(canonical, "/stra\u{00DF}e");
+    assert_eq!(folded, "/strasse");
+    assert_ne!(canonical, folded, "folding expands, lowercasing does not");
+    assert_ne!(
+        bidi_skeleton_v1(&canonical),
+        bidi_skeleton_v1(&folded),
+        "the two forms are not even the same shape"
+    );
+
+    // A lookalike that only the **canonical** spelling produces: Cyrillic `а` with a real `ß` spells
+    // the same shape as `/straße`, while the fold expansion `/strasse` spells a different one.
+    let cyrillic = "/str\u{0430}\u{00DF}e";
+    assert_eq!(
+        bidi_skeleton_v1(cyrillic),
+        bidi_skeleton_v1(&canonical),
+        "the canonical spelling is what matches"
+    );
+    assert_ne!(
+        bidi_skeleton_v1(cyrillic),
+        bidi_skeleton_v1(&folded),
+        "the fold expansion does not match, so a fold-based pass would miss this pair"
+    );
+
+    let pages = [
+        entry_page("home", "en-001", "/en-001/home", "sharp-home", &[sharp]),
+        entry_page(
+            "shop",
+            "en-001",
+            "/en-001/shop",
+            "cyrillic-shop",
+            &[cyrillic],
+        ),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert_eq!(
+        ledger.confusable_warnings().len(),
+        1,
+        "the canonical spelling must find this pair"
+    );
+    assert_eq!(
+        ledger.confusable_warnings()[0].skeleton(),
+        bidi_skeleton_v1(&canonical)
+    );
+
+    // The negative half: a case-sensitive claim is reachable only by its exact spelling, so its fold
+    // expansion is not a spelling of it and must not create a finding. `/STRAßE` is not reachable as
+    // `/strasse`, so `/strasse`-shaped material is a different route rather than a lookalike of it.
+    let lookalike_of_the_fold = "/str\u{0430}sse";
+    assert_eq!(
+        bidi_skeleton_v1(&folded),
+        bidi_skeleton_v1(lookalike_of_the_fold),
+        "the fold expansion is what would match here"
+    );
+    let pages = [
+        sensitive_page("home", "en-001", "/en-001/home", "sharp-home"),
+        entry_page(
+            "shop",
+            "en-001",
+            "/en-001/shop",
+            "cyrillic-shop",
+            &[lookalike_of_the_fold],
+        ),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert!(
+        ledger.confusable_warnings().is_empty(),
+        "an exact-only claim contributes no lowercase spelling, so this is not a finding"
+    );
+
+    // And the same false finding would have been a false *refusal* across visibility, which is the
+    // reason this matters rather than merely tidying a report.
+    let pages = [
+        sensitive_page("home", "en-001", "/en-001/home", "sharp-home"),
+        unlisted_page("hidden", "en-001", "/en-001/hidden", "hidden-page"),
+        entry_page(
+            "shop",
+            "en-001",
+            "/en-001/shop",
+            "cyrillic-shop",
+            &[lookalike_of_the_fold],
+        ),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert!(
+        ledger.confusable_warnings().is_empty(),
+        "no invented spelling, so no false cross-visibility finding"
+    );
+
+    // The reserved-namespace protection is deliberately *conservative* and is unchanged: it is a
+    // detection rule that refuses on suspicion, not a claim about which spelling is reachable, so a
+    // claim whose folded first segment names a reserved namespace is still refused.
+    let latin_control = "/contracts-panel";
+    let pages = [entry_page(
+        "home",
+        "en-001",
+        "/en-001/home",
+        "panel-home",
+        &[latin_control],
+    )];
+    assert!(
+        ledger_of(&one_site(&pages, "https://example.org"))
+            .confusable_warnings()
+            .is_empty(),
+        "a sibling of a reserved name is not a namespace claim"
+    );
+    let capital = format!("/{0}ontracts", "\u{0421}");
+    let pages = [entry_page(
+        "home",
+        "en-001",
+        "/en-001/home",
+        "capital-home",
+        &[&capital],
+    )];
+    assert_eq!(
+        refusal_of(&one_site(&pages, "https://example.org")).kind(),
+        RouteLedgerRefusalKindV1::ConfusableAmbiguity
+    );
+
+    println!("n138_spellings_exact=1 n138_spellings_canonical=1 n138_fold_expansion_used=false");
+    println!("n138_evidence case=14");
+}
+
+// ---------------------------------------------------------------------------
+// 15 — right-to-left route claims the grammar actually accepts, through the ledger.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n138_15_valid_rtl_route_claims_are_diagnosed() {
+    // The published §4 example uses `<` and `>`, which the route grammar refuses, so it can prove the
+    // algorithm but never reach a claim. These are real route tokens: Hebrew and Arabic letters are
+    // `OtherLetter` and therefore route-eligible, and two of them carry Latin prototypes.
+    let vav = '\u{05D5}';
+    let alef = '\u{0627}';
+    assert_eq!(confusable_mapping_v1(vav), Some("l"));
+    assert_eq!(confusable_mapping_v1(alef), Some("l"));
+    assert!(pinned_allowed_route_scalar_v1(vav) && pinned_allowed_route_scalar_v1(alef));
+
+    let latin = "/paypal";
+    let hebrew = format!("/paypa{vav}");
+    let arabic = format!("/paypa{alef}");
+    for spelling in [&hebrew, &arabic] {
+        assert_eq!(
+            bidi_skeleton_v1(spelling),
+            bidi_skeleton_v1(latin),
+            "{spelling:?} must reach the Latin shape"
+        );
+        assert_ne!(
+            pinned_fold_key_v1(spelling),
+            pinned_fold_key_v1(latin),
+            "and must be a distinct route, not a fold collision"
+        );
+    }
+
+    // Two public claims: both stay claimed, and the finding is recorded with the right skeleton.
+    let pages = [
+        entry_page("home", "en-001", "/en-001/home", "latin-home", &[latin]),
+        entry_page("shop", "en-001", "/en-001/shop", "hebrew-shop", &[&hebrew]),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert_eq!(ledger.confusable_warnings().len(), 1);
+    assert_eq!(
+        ledger.confusable_warnings()[0].skeleton(),
+        bidi_skeleton_v1(latin)
+    );
+    let claimed = paths(&ledger);
+    assert!(
+        claimed.contains(&latin) && claimed.contains(&hebrew.as_str()),
+        "both routes stay claimed: {claimed:?}"
+    );
+
+    // A right-to-left route with no Latin twin is simply a route: no finding, no refusal. This is the
+    // case that keeps the pass from blanket-refusing internationalized content.
+    let solo = "/\u{05D5}\u{05D9}\u{05E7}\u{05D9}";
+    let pages = [entry_page(
+        "home",
+        "en-001",
+        "/en-001/home",
+        "solo-home",
+        &[solo],
+    )];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert!(ledger.confusable_warnings().is_empty());
+    assert!(paths(&ledger).contains(&solo), "the RTL route is claimed");
+
+    // And across visibility the same pair is a refusal, because the unlisted route would be reachable by
+    // typing the public one. Both claims are localized on the same origin so their paths line up.
+    let pages = [
+        localized_page("home", "en-001", "/en-001/paypal", "latin-home"),
+        unlisted_page(
+            "hidden",
+            "en-001",
+            &format!("/en-001/paypa{vav}"),
+            "hidden-page",
+        ),
+    ];
+    assert_eq!(
+        refusal_of(&one_site(&pages, "https://example.org")).kind(),
+        RouteLedgerRefusalKindV1::ConfusableAmbiguity
+    );
+
+    println!(
+        "n138_rtl_route_claims=3 n138_rtl_public_warning=true n138_rtl_cross_visibility_refused=true"
+    );
+    println!("n138_evidence case=15");
 }

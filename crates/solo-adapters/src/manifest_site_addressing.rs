@@ -580,6 +580,42 @@ fn parse_port(digits: &str) -> Result<u16, SiteAddressRefusalKindV1> {
     Ok(value as u16)
 }
 
+/// Canonicalises one authored **host** exactly as the address boundary does.
+///
+/// This is the production function, not a second implementation: [`parse_authority`] reaches it for
+/// every authored base, so what the conformance corpora measure here is what a manifest submission is
+/// judged by. It exists as a public entry so the pinned UTS #46 and WHATWG corpora can exercise the
+/// validator case by case instead of synthesising a manifest per case.
+///
+/// The argument is a host as it appears in an authority: a bracketed IPv6 literal keeps its brackets,
+/// nothing else may carry a colon, and no port, user information, query or fragment is accepted here
+/// because the authority parser deals with those before the host is canonicalised.
+///
+/// # Errors
+///
+/// Every refusal is a [`SiteAddressRefusalKindV1`]: the UTS #46 profile's own refusal
+/// ([`SiteAddressRefusalKindV1::HostNotCanonical`]), a trailing root dot, an empty label, an invalid
+/// bracketed literal, or the browser-numeric rule this profile adds on top of UTS #46. Each is a
+/// deliberate part of the accepted profile rather than an accident of the implementation.
+pub fn canonicalize_host_v1(authored: &str) -> Result<CanonicalHostV1, SiteAddressRefusalKindV1> {
+    use SiteAddressRefusalKindV1 as Kind;
+
+    if let Some(rest) = authored.strip_prefix('[') {
+        let close = rest.find(']').ok_or(Kind::Ipv6LiteralInvalid)?;
+        if close + 1 != rest.len() {
+            return Err(Kind::AmbiguousSeparator);
+        }
+        let address = rest[..close]
+            .parse::<Ipv6Addr>()
+            .map_err(|_| Kind::Ipv6LiteralInvalid)?;
+        return Ok(CanonicalHostV1::Ipv6(address));
+    }
+    if authored.contains(':') {
+        return Err(Kind::PortInvalid);
+    }
+    canonical_host(authored)
+}
+
 /// Canonicalises one authored host through the pinned UTS #46 implementation.
 ///
 /// UTS #46 output is exactly the string a browser hands to its IPv4 parser, so the browser

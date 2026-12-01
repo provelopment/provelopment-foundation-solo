@@ -164,8 +164,9 @@ pub use manifest_site_addressing::{
     MAX_SITE_PREFIX_SEGMENTS_V1, MigratedSiteAddressV1, RESERVED_PREFIX_NAMESPACES_V1,
     SITE_ADDRESS_PROFILE_V1, SiteAddressMigrationRefusalKindV1, SiteAddressMigrationRefusalV1,
     SiteAddressRefusalKindV1, SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1,
-    ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, migrate_v1_single_site_address_v1,
-    validate_manifest_site_addresses_v1, validate_site_address_bindings_v1,
+    ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, canonicalize_host_v1,
+    migrate_v1_single_site_address_v1, validate_manifest_site_addresses_v1,
+    validate_site_address_bindings_v1,
 };
 pub use manifest_site_snapshot::{
     IntegratedSiteSnapshotV1, IntegratedSiteV1, SITE_SNAPSHOT_PROFILE_V1, SiteManifestSourceV2,
