@@ -967,8 +967,13 @@ fn n135_07_idna_order_migration_and_boundary() {
     );
 
     // The pinned IDNA roots really are the locked ones, so "pinned" is evidence and not a comment.
+    //
+    // The checkout's line endings are not part of the evidence: the tracked blob is LF, while a
+    // Windows working copy is CRLF, so the content is normalised before it is compared and the
+    // assertion is about the locked package and version rather than about a host's terminator.
     let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
-        .expect("the tracked lock file must be readable");
+        .expect("the tracked lock file must be readable")
+        .replace("\r\n", "\n");
     assert!(
         lock.contains(&format!(
             "name = \"idna\"\nversion = \"{IDNA_CRATE_VERSION_V1}\""
@@ -981,6 +986,10 @@ fn n135_07_idna_order_migration_and_boundary() {
         )),
         "the lock must pin idna_adapter {IDNA_ADAPTER_VERSION_V1}"
     );
+    // `multiple-versions = "deny"` needs exactly one ICU4X family, so the adapter must not have
+    // pulled a second `icu_normalizer` or `icu_properties` beside the pinned 2.4.0 roots.
+    assert_eq!(lock.matches("name = \"icu_normalizer\"\n").count(), 1);
+    assert_eq!(lock.matches("name = \"icu_properties\"\n").count(), 1);
     assert_eq!(IDNA_CRATE_VERSION_V1, "1.1.0");
     assert_eq!(IDNA_ADAPTER_VERSION_V1, "1.2.2");
 
