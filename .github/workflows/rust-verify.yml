@@ -31,10 +31,30 @@
 name: rust-verify
 
 on:
+  # Narrow documentation-only filtering. A push or pull request is skipped only when *every* changed
+  # path is documentation; a change set that also carries source, fixture, manifest, lockfile or
+  # workflow material still runs the whole workflow, so no technical change can be hidden. The
+  # scheduled advisory recheck and manual dispatch are unaffected by path filters.
   push:
     branches: [main]
+    paths-ignore:
+      - ".documents/**"
+      - "AGENTS.md"
+      - "README.md"
+      - ".github/CODE_OF_CONDUCT.md"
+      - ".github/CONTRIBUTING.md"
+      - ".github/PULL_REQUEST_TEMPLATE.md"
+      - ".github/SECURITY.md"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".documents/**"
+      - "AGENTS.md"
+      - "README.md"
+      - ".github/CODE_OF_CONDUCT.md"
+      - ".github/CONTRIBUTING.md"
+      - ".github/PULL_REQUEST_TEMPLATE.md"
+      - ".github/SECURITY.md"
   # Recheck advisory data even when no source changed: a new RustSec entry must be able
   # to fail this repository without a commit. Off the top of the hour by design.
   schedule:
