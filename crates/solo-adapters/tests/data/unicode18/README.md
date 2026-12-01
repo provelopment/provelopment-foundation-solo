@@ -14,6 +14,11 @@ artifact, and the test suite asserts the recorded SHA-256 of every file it reads
 | `ReadMe.txt` | `https://www.unicode.org/Public/18.0.0/ucd/ReadMe.txt` | 729 | `b0ea442f29dee90584aacd3665a6e1ce87ffc917a4d31f34e1916d2d6f7f9205` |
 | `DerivedCoreProperties.txt` | `https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt` | 1 159 889 | `09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9` |
 | `confusables.txt` | `https://www.unicode.org/Public/security/latest/confusables.txt` | 763 128 | `6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92` |
+| `DerivedBidiClass.txt` | `https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedBidiClass.txt` | 176 412 | `d9e23222522551348ea1ccfbb4f62efbf98982afb95840f8959c08ed992c5607` |
+| `BidiMirroring.txt` | `https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt` | 27 294 | `cd54810ebf52f0e61a730c8b9cb25975de6c85f6d788a559b416afd548923fd6` |
+| `BidiBrackets.txt` | `https://www.unicode.org/Public/18.0.0/ucd/BidiBrackets.txt` | 8 992 | `4b3b62e4a14b84ee752808c810c602534921c09a4a1bf78cfbee566d66c125b3` |
+| `BidiTest.txt` | `https://www.unicode.org/Public/18.0.0/ucd/BidiTest.txt` | 7 959 988 | `9af2f882a4ab50912e388f069a673b94eacd82fa6d07d20a3ff7f3c759e905aa` |
+| `BidiCharacterTest.txt` | `https://www.unicode.org/Public/18.0.0/ucd/BidiCharacterTest.txt` | 6 880 771 | `045b24d2c8ab066951bd32fe8c6b4de34647f72b5b1c7df0265f24ab53573e01` |
 
 Version provenance, independently of the production crates:
 
@@ -37,3 +42,9 @@ Copyright © 2026 Unicode®, Inc. Unicode and the Unicode Logo are registered tr
 Unicode, Inc. in the U.S. and other countries. Redistribution of unmodified Unicode data files is
 permitted under the Unicode Terms of Use; the files are included unmodified and are used here only
 as conformance reference data.
+* `DerivedBidiClass.txt`, `BidiMirroring.txt` and `BidiBrackets.txt` carry the UAX #9 property data.
+  Their version is stated by each file's own `-18.0.0.txt` header, which `tests/bidi_conformance.rs`
+  asserts, and the committed tables are re-derived from them by that suite.
+* `BidiTest.txt` and `BidiCharacterTest.txt` are the official UAX #9 conformance corpora. Both state
+  that they verify conformance through rule L2 inclusively and that rules L3 and L4 are out of scope;
+  those two rules carry their own expectations in the suite.
