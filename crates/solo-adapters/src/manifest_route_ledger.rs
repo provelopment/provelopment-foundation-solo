@@ -54,12 +54,13 @@
 //! module says so rather than claiming it is load-bearing. UTS #39 confusable diagnosis, request
 //! matching, locale negotiation, canonical-URL generation and HTTP delivery remain separate work.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use solo_domain::{EntityIdV1, QualifiedOwnerV1};
 
-use crate::manifest_route_confusables::{internal_skeleton_v1, ltr_bidi_inert_v1};
+use crate::manifest_route_bidi::bidi_skeleton_v1;
+use crate::manifest_route_confusables::internal_skeleton_v1;
 use crate::manifest_route_visibility_policy::RouteComparisonIntentV1;
 use crate::manifest_site_addressing::{RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1};
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
@@ -379,7 +380,7 @@ impl RouteClaimLedgerV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteConfusableDiagnosticV1 {
     skeleton: String,
-    bidi_inert: bool,
+    requires_visual_reordering: bool,
     owner: String,
     conflicting_owner: String,
     location: String,
@@ -393,15 +394,15 @@ impl RouteConfusableDiagnosticV1 {
         &self.skeleton
     }
 
-    /// Whether both claims carry no character the LTR bidi steps could reorder, move or mirror.
+    /// Whether this finding exists only because of visual reordering.
     ///
-    /// When this is `true`, the standard `skeleton(X) = bidiSkeleton(LTR, X)` coincides exactly with the
-    /// `internalSkeleton` this finding was computed from, so the finding is standard-exact. When it is
-    /// `false`, `bidiSkeleton` is not implemented here and the finding is a logical-order approximation;
-    /// see `manifest_route_confusables`.
+    /// `true` means the two spellings have *different* `internalSkeleton`s, so the pinned mapping alone
+    /// does not equate them: only rules L2, L3 or L4 of UAX #9 — reordering, mark placement, mirroring —
+    /// make them one shape. It is the difference between "these characters map to the same prototypes"
+    /// and "these characters are laid out the same way", and a reviewer needs it to judge a warning.
     #[must_use]
-    pub const fn bidi_inert(&self) -> bool {
-        self.bidi_inert
+    pub const fn requires_visual_reordering(&self) -> bool {
+        self.requires_visual_reordering
     }
 
     /// The first lookalike claim's qualified structural description.
@@ -442,14 +443,19 @@ impl fmt::Display for RouteConfusableDiagnosticV1 {
 
 /// Refuses dangerous lookalike ambiguity, or returns the warnings a ledger may carry.
 ///
-/// The policy is deliberately narrow and asymmetric:
+/// The policy is deliberately narrow and asymmetric, and it is unchanged from the accepted revision.
+/// What changed is the *evidence* it is applied to: the comparison now uses the full standard
+/// `skeleton(X) = bidiSkeleton(LTR, X)`, rules L2, L3 and L4 included, and it runs over every spelling
+/// the ledger uses for identity rather than only the authored one.
 ///
 /// * **Reserved namespace impersonation is refused.** A publicly reachable claim whose first final
 ///   segment shares the pinned skeleton of a reserved product name looks like a product endpoint even
-///   when its exact and folded spellings do not, so it is refused rather than warned about.
-/// * **Cross-visibility lookalikes are refused.** A public claim and an unlisted claim whose final paths
-///   share one skeleton but no exact or folded path make the unlisted route reachable by typing the
-///   public one. That is discovery of unlisted content, so it refuses the whole candidate.
+///   when its exact and folded spellings do not, so it is refused rather than warned about. The fold key
+///   is one of the spellings tested, which is what catches a Cyrillic capital `C` in `/Content`: the
+///   authored spelling looks like `/Content`, and the spelling the router compares looks like `/content`.
+/// * **Cross-visibility lookalikes are refused.** A public claim and an unlisted claim whose compared
+///   spellings share one skeleton but no exact or folded path make the unlisted route reachable by
+///   typing the public one. That is discovery of unlisted content, so it refuses the whole candidate.
 /// * **Same-class public lookalikes warn.** Two public claims that merely look alike are kept exactly as
 ///   authored: they are distinct routes, both stay claimed, and the finding is recorded. Refusing them
 ///   would blanket-reject legitimate multilingual routes, which this profile does not do.
@@ -458,6 +464,7 @@ impl fmt::Display for RouteConfusableDiagnosticV1 {
 ///
 /// Exact and folded equality are not lookalike findings at all: the accepted collision matrix has
 /// already decided those, including the sensitive/unlisted pairs that coexist on the same fold key.
+/// A skeleton is never a key: it decides only whether this pass refuses or records.
 fn check_confusables(
     claims: &[RouteClaimV1],
 ) -> Result<Vec<RouteConfusableDiagnosticV1>, RouteLedgerRefusalV1> {
@@ -467,37 +474,49 @@ fn check_confusables(
         let Some(first) = claim.segments.first() else {
             continue;
         };
-        let skeleton = internal_skeleton_v1(first);
-        if RESERVED_PREFIX_NAMESPACES_V1
-            .iter()
-            .any(|reserved| internal_skeleton_v1(reserved) == skeleton)
-        {
-            return Err(RouteLedgerRefusalV1::at(
-                Kind::ConfusableAmbiguity,
-                claim.location(),
-            ));
+        // Both spellings this claim is reachable by: the authored one and the insensitive one the
+        // router compares. A lookalike in either spelling is an impersonation.
+        for spelling in [first.clone(), pinned_fold_key_v1(first)] {
+            let skeleton = bidi_skeleton_v1(&spelling);
+            if RESERVED_PREFIX_NAMESPACES_V1
+                .iter()
+                .any(|reserved| bidi_skeleton_v1(reserved) == skeleton)
+            {
+                return Err(RouteLedgerRefusalV1::at(
+                    Kind::ConfusableAmbiguity,
+                    claim.location(),
+                ));
+            }
         }
     }
 
-    let mut by_skeleton: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
+    let mut buckets: BTreeMap<(&str, String), Vec<(usize, usize)>> = BTreeMap::new();
     for (index, claim) in claims.iter().enumerate() {
-        by_skeleton
-            .entry((
-                claim.origin.as_str(),
-                internal_skeleton_v1(&claim.exact_path),
-            ))
-            .or_default()
-            .push(index);
+        for (slot, spelling) in comparison_spellings(claim).iter().enumerate() {
+            buckets
+                .entry((claim.origin.as_str(), bidi_skeleton_v1(spelling)))
+                .or_default()
+                .push((index, slot));
+        }
     }
 
+    let mut decided: BTreeSet<(usize, usize)> = BTreeSet::new();
     let mut warnings: Vec<RouteConfusableDiagnosticV1> = Vec::new();
-    for ((_origin, skeleton), bucket) in &by_skeleton {
-        if bucket.len() < 2 {
-            continue;
-        }
-        for (position, left_index) in bucket.iter().enumerate() {
-            for right_index in bucket.iter().skip(position + 1) {
-                let (left, right) = (&claims[*left_index], &claims[*right_index]);
+    for ((_origin, skeleton), bucket) in &buckets {
+        for (position, (left_index, left_slot)) in bucket.iter().enumerate() {
+            for (right_index, right_slot) in bucket.iter().skip(position + 1) {
+                if left_index == right_index {
+                    continue;
+                }
+                let pair = if left_index < right_index {
+                    (*left_index, *right_index)
+                } else {
+                    (*right_index, *left_index)
+                };
+                if !decided.insert(pair) {
+                    continue;
+                }
+                let (left, right) = (&claims[pair.0], &claims[pair.1]);
                 if left.exact_path == right.exact_path || left.fold_path == right.fold_path {
                     continue;
                 }
@@ -514,10 +533,12 @@ fn check_confusables(
                         right.location(),
                     ));
                 }
+                let left_spelling = comparison_spellings(left)[*left_slot];
+                let right_spelling = comparison_spellings(right)[*right_slot];
                 warnings.push(RouteConfusableDiagnosticV1 {
                     skeleton: skeleton.clone(),
-                    bidi_inert: ltr_bidi_inert_v1(&left.exact_path)
-                        && ltr_bidi_inert_v1(&right.exact_path),
+                    requires_visual_reordering: internal_skeleton_v1(left_spelling)
+                        != internal_skeleton_v1(right_spelling),
                     owner: left.owner().describe(),
                     conflicting_owner: right.owner().describe(),
                     location: left.location().to_owned(),
@@ -528,6 +549,19 @@ fn check_confusables(
     }
 
     Ok(warnings)
+}
+
+/// Every spelling the ledger uses to decide whether two claims are the same route.
+///
+/// The authored path and the folded path are both identities: a router that compares insensitively
+/// reaches the claim by either. A lookalike in either spelling is therefore a real lookalike, so the
+/// pass compares every combination rather than only the authored one.
+fn comparison_spellings(claim: &RouteClaimV1) -> Vec<&str> {
+    let mut spellings = vec![claim.exact_path.as_str()];
+    if claim.fold_path != claim.exact_path {
+        spellings.push(claim.fold_path.as_str());
+    }
+    spellings
 }
 
 impl From<RouteComparisonIntentV1> for RouteClaimIntentV1 {

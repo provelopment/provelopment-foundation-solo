@@ -13,13 +13,14 @@ use std::fs;
 use std::path::Path;
 
 use solo_adapters::{
-    CONFUSABLE_DATA_VERSION_V1, CONFUSABLE_MAPPING_COUNT_V1, CONFUSABLE_PROFILE_V1,
-    CONFUSABLE_SOURCE_SHA256_V1, RouteClaimLedgerV1, RouteLedgerRefusalKindV1,
-    RouteLedgerRefusalV1, STANDARD_BIDI_SKELETON_IMPLEMENTED_V1, STANDARD_SKELETON_IMPLEMENTED_V1,
-    SiteManifestSourceV2, build_route_claim_ledger_v1, confusable_mapping_v1, confusable_with_v1,
+    BidiParagraphDirectionV1, CONFUSABLE_DATA_VERSION_V1, CONFUSABLE_MAPPING_COUNT_V1,
+    CONFUSABLE_PROFILE_V1, CONFUSABLE_SOURCE_SHA256_V1, RouteClaimLedgerV1,
+    RouteLedgerRefusalKindV1, RouteLedgerRefusalV1, STANDARD_BIDI_SKELETON_IMPLEMENTED_V1,
+    STANDARD_SKELETON_IMPLEMENTED_V1, SiteManifestSourceV2, bidi_mirroring_glyph_v1,
+    bidi_skeleton_v1, build_route_claim_ledger_v1, confusable_mapping_v1, confusable_with_v1,
     internal_skeleton_v1, ltr_bidi_inert_v1, pinned_confusable_mappings_v1,
     pinned_decomposed_spelling_v1, pinned_exact_spelling_v1, pinned_fold_key_v1,
-    pinned_is_default_ignorable_v1,
+    pinned_is_default_ignorable_v1, resolve_bidi_paragraph_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -195,8 +196,8 @@ fn n138_01_table_is_the_pinned_upstream_data() {
         "the standard internalSkeleton is implemented"
     );
     assert!(
-        !standard_bidi_skeleton,
-        "bidiSkeleton is not implemented and must never be claimed"
+        standard_bidi_skeleton,
+        "bidiSkeleton is implemented and proven by the UAX #9 conformance corpora"
     );
 
     // Re-derive the table from the file, exactly as the generator does, and compare it with the
@@ -607,7 +608,7 @@ fn n138_05_same_class_public_lookalike_warns() {
             .starts_with("confusable-public-lookalike at ")
     );
     // Both claims are LTR-inert, so this finding is exactly what the standard `skeleton` would produce.
-    assert!(warnings[0].bidi_inert());
+    assert!(!warnings[0].requires_visual_reordering());
 
     // Distinct routes stay distinct: no canonical path is rewritten to its lookalike, and the two claims
     // keep their own keys.
@@ -910,22 +911,19 @@ fn n138_10_deterministic_diagnostics_and_whole_candidate_refusal() {
 }
 
 // ---------------------------------------------------------------------------
-// 11 — the bidi boundary: what is standard-exact, and what is deliberately not claimed.
+// 11 — the standard `skeleton`, proven positive against the specification's own example.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn n138_11_bidi_boundary_is_exact_where_it_claims_to_be() {
-    // The standard is `skeleton(X) = bidiSkeleton(LTR, X)`, and `bidiSkeleton` is the UBA up to L2, then
-    // L3, then L4 mirroring. This module implements `internalSkeleton` and states plainly that it does not
-    // implement `bidiSkeleton`.
+fn n138_11_standard_skeleton_reaches_the_published_example() {
+    // Both halves of §4's composition are now implemented, and the two flags say so.
     let standard_skeleton: bool = STANDARD_SKELETON_IMPLEMENTED_V1;
     let standard_bidi_skeleton: bool = STANDARD_BIDI_SKELETON_IMPLEMENTED_V1;
     assert!(standard_skeleton);
-    assert!(!standard_bidi_skeleton);
+    assert!(standard_bidi_skeleton);
 
-    // Where the claim *is* made: for text with no character the LTR steps could touch, every resolved
-    // level is even, so R = R' = R'' = X and the two definitions coincide. These are the route shapes the
-    // pipeline actually accepts today.
+    // The map-only half is unchanged, and `ltr_bidi_inert_v1` still separates the two shapes of finding:
+    // text with no character the LTR steps could touch, and text where layout matters.
     for inert in [
         "/en-001/home",
         "/en-001/paypal",
@@ -938,9 +936,6 @@ fn n138_11_bidi_boundary_is_exact_where_it_claims_to_be() {
     ] {
         assert!(ltr_bidi_inert_v1(inert), "{inert:?} must be LTR-inert");
     }
-
-    // Where the claim is *not* made: right-to-left letters, Arabic-direction text, Arabic numbers, and any
-    // embedding, override or isolate control, all of which the UBA could reorder or mirror.
     for not_inert in [
         "\u{05E9}",
         "\u{0627}",
@@ -951,36 +946,39 @@ fn n138_11_bidi_boundary_is_exact_where_it_claims_to_be() {
     ] {
         assert!(
             !ltr_bidi_inert_v1(not_inert),
-            "{not_inert:?} is not LTR-inert and must not be claimed as standard-exact"
+            "{not_inert:?} is not LTR-inert"
         );
     }
 
-    // The specification's own worked example, §4. These two sequences are LTR-confusable:
+    // The specification's own worked example, §4, now as a *positive* proof:
     //   S1 = A 1 < HEBREW SHIN HEBREW SIN DOT
     //   S2 = GREEK ALPHA HEBREW SHIN HEBREW HOLAM HASER > 1
-    // and bidiSkeleton(LTR, .) maps both to (A, l, <, SHIN, COMBINING DOT ABOVE): the reordering brings
-    // the digits and brackets together, and L4 mirrors `>` to `<`.
+    // §4 publishes bidiSkeleton(LTR, .) = (A, l, <, SHIN, COMBINING DOT ABOVE) for both, because the
+    // reordering brings the digit and the bracket together and L4 mirrors `>` to `<`.
     let s1 = "A1<\u{05E9}\u{05C2}";
     let s2 = "\u{0391}\u{05E9}\u{05B9}>1";
-    assert!(!ltr_bidi_inert_v1(s1) && !ltr_bidi_inert_v1(s2));
-    assert!(
-        !confusable_with_v1(s1, s2),
-        "the specification says these ARE confusable"
+    assert_eq!(bidi_skeleton_v1(s1), "Al<\u{05E9}\u{0307}");
+    assert_eq!(
+        bidi_skeleton_v1(s2),
+        bidi_skeleton_v1(s1),
+        "the published example must come out identical"
     );
-    assert_ne!(internal_skeleton_v1(s1), internal_skeleton_v1(s2));
 
-    // The two missing steps are visible one at a time, which is what makes this a precise report rather
-    // than a hand-wave. Without reordering, the second sequence keeps its own order; without L4, the
-    // mirrored bracket stays a `>`.
-    assert_eq!(internal_skeleton_v1(s1), "Al<\u{05E9}\u{0307}");
-    assert_eq!(internal_skeleton_v1(s2), "A\u{05E9}\u{0307}>l");
-    assert!(
-        internal_skeleton_v1(s2).contains('>'),
-        "L4 would have mirrored `>` to `<`; this implementation does not apply L4"
-    );
+    // Which is exactly the pair the map-only transform cannot see. Keeping that fact asserted is what
+    // makes the bidi step demonstrably load-bearing rather than merely present.
+    assert_ne!(internal_skeleton_v1(s1), internal_skeleton_v1(s2));
+    assert!(!confusable_with_v1(s1, s2));
+    assert!(bidi_skeleton_v1(s1) == bidi_skeleton_v1(s2));
+
+    // The two bidi steps the corpora do not test, each shown on its own: L2 reordering moves the digit
+    // and the bracket, and L4 mirrors the `>` that L2 brought to the front.
+    let reordered = resolve_bidi_paragraph_v1(s2, BidiParagraphDirectionV1::LeftToRight);
+    assert_eq!(reordered.visual_order(), &[0, 4, 3, 2, 1]);
+    assert_eq!(bidi_mirroring_glyph_v1('>'), Some('<'));
+    assert!(bidi_skeleton_v1(s2).contains('<'));
 
     println!("n138_bidi_inert_samples=8 n138_bidi_non_inert_samples=6");
-    println!("n138_standard_example_detected=false n138_bidi_skeleton_claimed=false");
+    println!("n138_standard_example_detected=true n138_bidi_skeleton_claimed=true");
     println!("n138_evidence case=11");
 }
 
@@ -1044,4 +1042,130 @@ fn n138_12_data_properties_hold_over_every_entry() {
 
     println!("n138_idempotent_sources={checked} n138_ignorable_sources=2");
     println!("n138_evidence case=12");
+}
+
+// ---------------------------------------------------------------------------
+// 13 — the spellings the router actually compares are part of the evidence.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n138_13_insensitive_spelling_carries_the_impersonation() {
+    // Cyrillic capital `С` in `/Сontent`: the *authored* spelling looks like `/Content`, which is not the
+    // reserved name, so a map of the authored spelling alone finds nothing. The fold key this ledger uses
+    // for insensitive routing is `/сontent`, and that spelling looks like `/content`. The impersonation is
+    // real precisely because a router reaches the claim by either spelling.
+    let capital = "\u{0421}";
+    let lowercase = "\u{0441}";
+    let authored = format!("/{capital}ontent");
+    let folded = format!("/{lowercase}ontent");
+    assert_ne!(
+        bidi_skeleton_v1(&authored),
+        bidi_skeleton_v1("/content"),
+        "the authored spelling does not impersonate the namespace"
+    );
+    assert_eq!(
+        bidi_skeleton_v1(&folded),
+        bidi_skeleton_v1("/content"),
+        "the insensitive spelling does"
+    );
+
+    let pages = [entry_page(
+        "home",
+        "en-001",
+        "/en-001/home",
+        "capital-home",
+        &[&authored],
+    )];
+    let ledger = one_site(&pages, "https://example.org");
+    assert_eq!(
+        refusal_of(&ledger).kind(),
+        RouteLedgerRefusalKindV1::ConfusableAmbiguity,
+        "`{authored}` must be refused through its insensitive spelling"
+    );
+
+    // The lowercase spelling was always caught; keeping both asserted shows the new evidence is what
+    // closed the capital gap rather than a rewrite of the old case.
+    let pages = [entry_page(
+        "home",
+        "en-001",
+        "/en-001/home",
+        "lower-home",
+        &[&folded],
+    )];
+    assert_eq!(
+        refusal_of(&one_site(&pages, "https://example.org")).kind(),
+        RouteLedgerRefusalKindV1::ConfusableAmbiguity
+    );
+
+    // A pair that only looks alike in the insensitive spelling is refused across visibility, in both
+    // authored orders, so the new spelling does not introduce an order-dependent answer.
+    for (public_route, unlisted_route) in [
+        (
+            format!("/{capital}ontracts"),
+            format!("/platf{0}rm", CYRILLIC_O),
+        ),
+        (
+            format!("/platf{0}rm", CYRILLIC_O),
+            format!("/{capital}ontracts"),
+        ),
+    ] {
+        let pages = [
+            entry_page(
+                "home",
+                "en-001",
+                "/en-001/home",
+                "public-home",
+                &[&public_route],
+            ),
+            unlisted_page(
+                "hidden",
+                "en-001",
+                &format!("/en-001{unlisted_route}"),
+                "hidden-page",
+            ),
+        ];
+        assert_eq!(
+            refusal_of(&one_site(&pages, "https://example.org")).kind(),
+            RouteLedgerRefusalKindV1::ConfusableAmbiguity
+        );
+    }
+
+    // The pair comparison needs the insensitive spelling too: `/PAYPAL` and `/pаypal` (Cyrillic `а`) have
+    // different exact skeletons *and* different fold keys, so neither the collision matrix nor an
+    // exact-only lookalike pass would ever put them together. Their folded spellings are one shape, and
+    // that is the finding this pass must produce. Two public claims, so it is a warning and both survive.
+    let upper = "/PAYPAL";
+    let mixed = format!("/p{0}ypal", "\u{0430}");
+    assert_ne!(
+        bidi_skeleton_v1(upper),
+        bidi_skeleton_v1(&mixed),
+        "the authored spellings differ"
+    );
+    assert_ne!(
+        pinned_fold_key_v1(upper),
+        pinned_fold_key_v1(&mixed),
+        "the fold keys differ, so this is not a collision"
+    );
+    assert_eq!(
+        bidi_skeleton_v1(&pinned_fold_key_v1(upper)),
+        bidi_skeleton_v1(&pinned_fold_key_v1(&mixed)),
+        "the insensitive spellings are one shape"
+    );
+    let pages = [
+        entry_page("home", "en-001", "/en-001/home", "upper-home", &[upper]),
+        entry_page("shop", "en-001", "/en-001/shop", "mixed-shop", &[&mixed]),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert_eq!(ledger.confusable_warnings().len(), 1);
+    assert_eq!(
+        ledger.confusable_warnings()[0].skeleton(),
+        bidi_skeleton_v1(&pinned_fold_key_v1(upper))
+    );
+    assert!(
+        !ledger.confusable_warnings()[0].requires_visual_reordering(),
+        "the insensitive spelling already looks alike in logical order"
+    );
+
+    println!("n138_capital_case_refused=true n138_spellings_compared=4");
+    println!("n138_evidence case=13");
 }

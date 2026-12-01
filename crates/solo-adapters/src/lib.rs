@@ -50,6 +50,8 @@ mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
+mod manifest_route_bidi;
+mod manifest_route_bidi_table_v1;
 mod manifest_route_confusable_table_v1;
 mod manifest_route_confusables;
 mod manifest_route_ledger;
@@ -127,6 +129,17 @@ pub use graphic_svg_inspection::{
     MAX_SVG_FILTER_OPERATIONS_V1, MAX_SVG_NESTING_V1, MAX_SVG_PATH_COMMANDS_V1,
     MAX_SVG_REFERENCES_V1, MAX_SVG_SOURCE_BYTES_V1, SVG_CURRENT_COLOR_V1, SVG_MIME_V1,
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
+};
+pub use manifest_route_bidi::{
+    BIDI_PROFILE_V1, BidiClassV1, BidiParagraphDirectionV1, BidiParagraphV1, SKELETON_PROFILE_V1,
+    bidi_class_v1, bidi_mirroring_glyph_v1, bidi_paired_bracket_v1, bidi_skeleton_v1,
+    resolve_bidi_paragraph_v1,
+};
+pub use manifest_route_bidi_table_v1::{
+    BIDI_BRACKET_COUNT_V1, BIDI_BRACKETS_SOURCE_SHA256_V1, BIDI_BRACKETS_V1,
+    BIDI_CLASS_RANGE_COUNT_V1, BIDI_CLASS_RANGES_V1, BIDI_CLASS_SOURCE_SHA256_V1,
+    BIDI_DATA_VERSION_V1, BIDI_MIRRORING_COUNT_V1, BIDI_MIRRORING_SOURCE_SHA256_V1,
+    BIDI_MIRRORING_V1,
 };
 pub use manifest_route_confusables::{
     CONFUSABLE_DATA_VERSION_V1, CONFUSABLE_MAPPING_COUNT_V1, CONFUSABLE_PROFILE_V1,

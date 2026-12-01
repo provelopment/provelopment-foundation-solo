@@ -29,21 +29,18 @@
 //!   the skeleton deliberately keeps case, because `confusables.txt` maps uppercase characters to
 //!   uppercase prototypes and lowercase ones to lowercase prototypes.
 //!
-//! # The part of `skeleton` that is not implemented, and is not claimed
+//! # The part of `skeleton` that is decided elsewhere
 //!
 //! §4 defines `bidiSkeleton(↔, X)` — the UBA up to and including L2 in isolation, then L3, then L4
-//! mirroring — and then `skeleton(X) = bidiSkeleton(LTR, X)`. **This module does not implement
-//! `bidiSkeleton`, and does not claim to.** [`STANDARD_BIDI_SKELETON_IMPLEMENTED_V1`] is `false`.
-//! Implementing the UBA faithfully is a separate coherent increment with its own conformance corpus;
-//! approximating it here would be a silent conformance claim, which is worse than an honest boundary.
+//! mirroring — and then `skeleton(X) = bidiSkeleton(LTR, X)`. This module implements only the mapping and
+//! normalisation half of that composition. The bidi half lives in `manifest_route_bidi`, is proven
+//! against `BidiTest.txt`, `BidiCharacterTest.txt` and the specification's own worked example, and is
+//! what [`STANDARD_BIDI_SKELETON_IMPLEMENTED_V1`] reports.
 //!
-//! What is claimed instead is precise. [`ltr_bidi_inert_v1`] reports whether a string carries any
-//! character the LTR reordering, mark-moving or mirroring steps could touch. When it does not, every
-//! resolved level in an LTR paragraph is even, so L2 reverses nothing, L3 moves nothing and L4 mirrors
-//! nothing: `R = R' = R'' = X`, and therefore
-//! `skeleton(X) = bidiSkeleton(LTR, X) = internalSkeleton(X)` exactly. For such text this module is
-//! standard-conformant, and says so; for other text it is a logical-order approximation, and says that
-//! too. `tests/confusables.rs` proves both halves against the specification's own worked example.
+//! [`ltr_bidi_inert_v1`] remains useful information even now that both halves exist: it says whether a
+//! string carries any character the reordering, mark-moving or mirroring steps could touch, which is the
+//! difference between a lookalike the pinned mapping alone produces and one only the layout produces.
+//! The ledger records that distinction on every finding it emits.
 //!
 //! # Scope
 //!
@@ -82,8 +79,8 @@ pub const CONFUSABLE_MAPPING_COUNT_V1: usize =
 pub const STANDARD_SKELETON_IMPLEMENTED_V1: bool = true;
 
 /// Whether the standard `bidiSkeleton` — and therefore `skeleton(X) = bidiSkeleton(LTR, X)` — is
-/// implemented. Always `false`; see the module documentation for exactly what stands in its place.
-pub const STANDARD_BIDI_SKELETON_IMPLEMENTED_V1: bool = false;
+/// implemented. Always `true`; `manifest_route_bidi` carries the conformance evidence.
+pub const STANDARD_BIDI_SKELETON_IMPLEMENTED_V1: bool = true;
 
 /// The pinned mappings, so the conformance suite can compare them with the vendored file.
 ///
@@ -143,8 +140,11 @@ pub fn internal_skeleton_v1(text: &str) -> String {
 ///
 /// True when the text carries no character the UBA could reorder, move or mirror in an LTR paragraph: no
 /// right-to-left or Arabic-direction character, no Arabic number, and no embedding, override or isolate
-/// control. For such text every resolved level is even, so L2, L3 and L4 are all no-ops and the two
-/// definitions coincide. See the module documentation.
+/// control. For such text every resolved level is even, so L2, L3 and L4 are all no-ops and
+/// `skeleton(X) = internalSkeleton(X)` exactly.
+///
+/// This is information, not a caveat: the ledger records it on every finding so a reviewer can tell a
+/// lookalike the pinned mapping produced from one only the layout produced.
 #[must_use]
 pub fn ltr_bidi_inert_v1(text: &str) -> bool {
     let bidi = CodePointMapDataBorrowed::<BidiClass>::new();

@@ -14,8 +14,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{
-    UNICODE_DATA_VERSION_V1, pinned_allowed_route_scalar_v1, pinned_exact_spelling_v1,
-    pinned_fold_key_v1, pinned_fold_v1, pinned_is_default_ignorable_v1, pinned_lowercase_v1,
+    CONFUSABLE_MAPPING_COUNT_V1, UNICODE_DATA_VERSION_V1, confusable_mapping_v1,
+    internal_skeleton_v1, pinned_allowed_route_scalar_v1, pinned_decomposed_spelling_v1,
+    pinned_exact_spelling_v1, pinned_fold_key_v1, pinned_fold_v1, pinned_is_default_ignorable_v1,
+    pinned_lowercase_v1,
 };
 use solo_application::sha256_media_worker_bytes_v1;
 
@@ -859,4 +861,132 @@ fn n137_12_default_ignorable_property_every_scalar() {
     println!("n137_default_ignorable_in={in_property} n137_default_ignorable_out={outside}");
     println!("n137_default_ignorable_ranges={}", ranges.len());
     println!("n137_evidence case=12");
+}
+
+/// The code points `UnicodeData.txt` lists as assigned, expanded over its `First`/`Last` ranges.
+///
+/// This is the independent statement of what Unicode 18 assigns: nothing else in the crate is consulted,
+/// so the exhaustive refusal check below cannot pass by agreeing with itself.
+fn assigned_scalars(text: &str) -> Vec<bool> {
+    let mut assigned = vec![false; 0x110000];
+    let mut range_start: Option<u32> = None;
+    for line in data_rows(text) {
+        let parts = fields(line);
+        if parts.len() < 2 {
+            continue;
+        }
+        let value = u32::from_str_radix(parts[0], 16).expect("a scalar");
+        let name = parts[1];
+        if let Some(start) = range_start
+            && name.ends_with(", Last>")
+        {
+            for code in start..=value {
+                assigned[code as usize] = true;
+            }
+            range_start = None;
+            continue;
+        }
+        if name.ends_with(", First>") {
+            range_start = Some(value);
+            continue;
+        }
+        assigned[value as usize] = true;
+    }
+    assigned
+}
+
+#[test]
+fn n137_14_every_unassigned_scalar_is_refused_and_every_unmapped_scalar_is_identity() {
+    // Both halves are exhaustive over the whole code space, and both derive their expectations from the
+    // vendored UCD rather than from the crate under test.
+    let assigned = assigned_scalars(&corpus_text("UnicodeData.txt"));
+
+    let mut refused = 0_usize;
+    let mut assigned_scalars_checked = 0_usize;
+    for value in 0..=0x10FFFF_u32 {
+        let Some(scalar) = char::from_u32(value) else {
+            continue;
+        };
+        if assigned[value as usize] {
+            assigned_scalars_checked += 1;
+            continue;
+        }
+        assert!(
+            !pinned_allowed_route_scalar_v1(scalar),
+            "U+{value:04X} is unassigned and must not be route-eligible"
+        );
+        refused += 1;
+    }
+    assert_eq!(assigned_scalars_checked + refused, 1_112_064);
+    assert!(refused > 700_000, "only {refused} unassigned scalars");
+
+    // The mapping table is the whole of the transform's power. Three exhaustive statements, each of which
+    // would fail if a single scalar behaved differently from the pinned data:
+    //   1. an ignorable scalar disappears entirely;
+    //   2. a mapped scalar's skeleton is its target's skeleton (the mapping is applied, then normalised);
+    //   3. an unmapped scalar whose own decomposition is plain maps to exactly that decomposition.
+    let mut mapped = 0_usize;
+    let mut identity = 0_usize;
+    let mut removed = 0_usize;
+    let mut reached_through_decomposition = 0_usize;
+    for value in 0..=0x10FFFF_u32 {
+        let Some(scalar) = char::from_u32(value) else {
+            continue;
+        };
+        let text = scalar.to_string();
+        let skeleton = internal_skeleton_v1(&text);
+        if pinned_is_default_ignorable_v1(scalar) {
+            assert_eq!(skeleton, "", "U+{value:04X} is ignorable and must vanish");
+            removed += 1;
+            continue;
+        }
+        if let Some(prototype) = confusable_mapping_v1(scalar) {
+            assert_eq!(
+                skeleton,
+                internal_skeleton_v1(prototype),
+                "U+{value:04X} does not follow its pinned prototype"
+            );
+            mapped += 1;
+            continue;
+        }
+        let decomposition = pinned_decomposed_spelling_v1(&text);
+        let plain = decomposition.chars().all(|character| {
+            confusable_mapping_v1(character).is_none() && !pinned_is_default_ignorable_v1(character)
+        });
+        if plain {
+            assert_eq!(
+                skeleton, decomposition,
+                "U+{value:04X} has no mapping and must be its own decomposition"
+            );
+            identity += 1;
+        } else {
+            // Reachable through its decomposition: the scalar has no prototype of its own, but one of the
+            // characters it decomposes to does, so the mapping still applies. This is the class that
+            // proves the first NFD has to run before the mapping.
+            assert_eq!(
+                skeleton,
+                internal_skeleton_v1(&decomposition),
+                "U+{value:04X} must map through its decomposition"
+            );
+            reached_through_decomposition += 1;
+        }
+    }
+    // Two of the pinned mapping sources are themselves `Default_Ignorable_Code_Point` — the Hangul
+    // fillers `U+3164` and `U+FFA0` — so step 2 removes them before their prototype could be used, and
+    // the count of reachable mappings is two short of the table.
+    assert_eq!(
+        mapped,
+        CONFUSABLE_MAPPING_COUNT_V1 - 2,
+        "the two ignorable mapping sources are unreachable"
+    );
+    assert_eq!(
+        mapped + identity + removed + reached_through_decomposition,
+        1_112_064,
+        "the four classes must partition the code space"
+    );
+
+    println!("n137_unassigned_refused={refused} n137_assigned={assigned_scalars_checked}");
+    println!("n137_mapped={mapped} n137_identity={identity} n137_removed={removed}");
+    println!("n137_through_decomposition={reached_through_decomposition}");
+    println!("n137_evidence case=14");
 }
