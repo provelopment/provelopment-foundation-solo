@@ -68,7 +68,9 @@ The canonical `.documents/` tree, `AGENTS.md`, `README.md`, `.github/CONTRIBUTIN
 
 One retired path was a **real** dependency, not a stale citation: `crates/solo-cli/tests/media_worker_host_smoke.rs` read `.documents/Reports/platform-library-1.0.0-foundation-candidate.json`. Its exact bytes moved to `crates/solo-cli/tests/fixtures/` (blob `a02db1605bac6cf1b45214a07b452d58895d7742`, unchanged, so the approved catalogue digest is unaffected) and its two references follow it. Two other dangling citations were repaired: the workspace `Cargo.toml` comment now points at `.documents/architecture.md`, and `SECURITY.md`'s support-policy citation names the archived charter through an exact commit link instead of a deleted path. Nothing else in the repository references a retired documentation path.
 
-**Path filtering.** Both `main` and the technical branch now ignore exactly `.documents/**`, `AGENTS.md`, `README.md` and the four `.github` documents on `push` and `pull_request`. Nothing technical is ignored, so a mixed code-and-documentation change set still runs the whole workflow; scheduled advisory rechecks and manual dispatch are unaffected; branch coverage is unchanged. The push that carried this report is documentation-only and was therefore filtered, which is the live proof.
+**Path filtering.** Both `main` and the technical branch now ignore exactly `.documents/**`, `AGENTS.md`, `README.md` and the four `.github` documents on `push` and `pull_request`. Nothing technical is ignored, so a mixed code-and-documentation change set still runs the whole workflow; scheduled advisory rechecks and manual dispatch are unaffected; branch coverage is unchanged.
+
+The filter is proven live on `main`: the push that installed it (`797c3cc`) is a workflow change and therefore ran — run **`46597616141`**, `verify (ubuntu-24.04)` job `142470562169` and `verify (windows-2025)` job `142470562359`, both **success** — while the documentation-only push that carried this report produced **no run at all**.
 
 ## 7. Environmental limits and remaining issues
 
