@@ -36,7 +36,8 @@ use std::fmt;
 
 use solo_application::{MediaWorkerDigestV1, sha256_media_worker_bytes_v1};
 use solo_domain::{
-    EntityIdV1, PageIdV1, RepresentationVisibilityLedgerV1, RepresentationVisibilityV1,
+    EntityIdV1, PageIdV1, QualifiedOwnerV1, RepresentationVisibilityLedgerV1,
+    RepresentationVisibilityV1,
 };
 
 use crate::manifest_route_visibility_policy::ManifestRoutePolicyRefusalKindV1;
@@ -434,14 +435,19 @@ impl SiteManifestSourceV2 {
         }
 
         // A landing is an entry preference that only ever selects a public representation, so a Page
-        // with none is refused instead of becoming a silent not-found entry.
+        // with none is refused instead of becoming a silent not-found entry. The test is the fully
+        // qualified owner — Facet **and** Site **and** Page — because the same Site and Page
+        // identifiers may be declared under several Facets, where a sibling's public representation
+        // says nothing about this one.
         for binding in candidate.site_bindings() {
             let Some(landing) = binding.landing() else {
                 continue;
             };
             let eligible = ledger.entries().iter().any(|entry| {
-                entry.owner().site_id() == Some(binding.site())
-                    && entry.owner().page_id() == Some(landing)
+                let owner = entry.owner();
+                owner.facet_id() == Some(binding.facet())
+                    && owner.site_id() == Some(binding.site())
+                    && owner.page_id() == Some(landing)
                     && entry.effective() == RepresentationVisibilityV1::Public
             });
             if !eligible {
@@ -466,6 +472,35 @@ impl SiteManifestSourceV2 {
     }
 }
 
+/// The fully qualified Site key: the Facet **and** the Site, never the Site identifier alone.
+///
+/// The same Site identifier may be declared under several Facets, so a key of the Site identifier
+/// alone silently merges two different Sites — which is exactly how a wholly unlisted landing could
+/// pass on a sibling Facet's public representation and how two Sites could share one literal count.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct QualifiedSiteKeyV1 {
+    facet: String,
+    site: String,
+}
+
+impl QualifiedSiteKeyV1 {
+    /// The key of one bound Site.
+    fn of_binding(owner: &SiteBindingOwnerV2) -> Self {
+        Self {
+            facet: owner.facet().as_str().to_owned(),
+            site: owner.site().as_str().to_owned(),
+        }
+    }
+
+    /// The key of one ledger or literal owner, which is fully qualified by construction.
+    fn of_owner(owner: &QualifiedOwnerV1) -> Option<Self> {
+        Some(Self {
+            facet: owner.facet_id()?.as_str().to_owned(),
+            site: owner.site_id()?.as_str().to_owned(),
+        })
+    }
+}
+
 /// Builds the per-Site views, attributing every page, representation and route literal to the Site
 /// that owns it through its fully qualified owner.
 fn build_integrated_sites(
@@ -473,18 +508,17 @@ fn build_integrated_sites(
     addresses: &ValidatedSiteAddressIndexV1,
     route_literals: &ValidatedManifestRouteLiteralsV1,
 ) -> Vec<IntegratedSiteV1> {
-    let mut literals_by_site: BTreeMap<String, usize> = BTreeMap::new();
+    let mut literals_by_site: BTreeMap<QualifiedSiteKeyV1, usize> = BTreeMap::new();
     for literal in route_literals.literals() {
-        if let Some(site) = literal.owner().site_id() {
-            *literals_by_site
-                .entry(site.as_str().to_owned())
-                .or_default() += 1;
+        if let Some(key) = QualifiedSiteKeyV1::of_owner(literal.owner()) {
+            *literals_by_site.entry(key).or_default() += 1;
         }
     }
 
     let mut sites: Vec<IntegratedSiteV1> = Vec::new();
     for binding in addresses.bindings() {
         let owner = binding.owner();
+        let key = QualifiedSiteKeyV1::of_binding(owner);
         let (page_count, representation_count) = tree_counts(candidate, owner);
         sites.push(IntegratedSiteV1 {
             owner: owner.clone(),
@@ -493,10 +527,7 @@ fn build_integrated_sites(
             landing: binding.landing().cloned(),
             page_count,
             representation_count,
-            route_literal_count: literals_by_site
-                .get(owner.site().as_str())
-                .copied()
-                .unwrap_or(0),
+            route_literal_count: literals_by_site.get(&key).copied().unwrap_or(0),
         });
     }
     sites

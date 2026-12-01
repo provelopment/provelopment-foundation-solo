@@ -1183,10 +1183,21 @@ fn n135_10_browser_numeric_host_ambiguity() {
         "https://1.2.3.4.5",
         "https://example.999",
         "https://123",
+        // A bare hexadecimal prefix is the standard's zero, so it ends in a number exactly as the
+        // number parser says it does — classification and evaluation share one implementation.
+        "https://0x",
+        "https://0X",
+        "https://example.0x",
+        "https://1.0x",
+        "https://0x0",
+        // Octal-looking spellings: classified numeric by the digit rule, refused by the parser.
+        "https://08",
+        "https://example.08",
         // Authored non-ASCII that canonicalises into an ambiguous numeric host, proving the check is
         // applied to the normalised IDNA output and not only to the authored spelling.
         "https://１２７.１",
         "https://０x７f.0.0.1",
+        "https://０x",
     ];
     for authored in refused {
         let manifest = manifest_v2(
@@ -1233,6 +1244,9 @@ fn n135_10_browser_numeric_host_ambiguity() {
         "https://a1b2.example",
         "https://xn--bcher-kva.example",
         "https://1.2.3.4.example",
+        // A numeric-looking *leading* label is still a name: only the last label decides.
+        "https://0x.example",
+        "https://0123.example",
         "http://[2001:db8::1]",
     ] {
         let manifest = manifest_v2(
@@ -1258,10 +1272,11 @@ fn n135_10_browser_numeric_host_ambiguity() {
         SiteAddressRefusalKindV1::NumericHostAmbiguous
     );
 
-    println!("n135_numeric_refused=14");
+    println!("n135_numeric_refused=22");
     println!("n135_numeric_canonical=4");
-    println!("n135_nonnumeric_dns=6");
+    println!("n135_nonnumeric_dns=8");
     println!("n135_fullwidth_numeric=refused");
+    println!("n135_bare_hex_refused=true");
     println!("n135_evidence case=10");
 }
 
@@ -1443,6 +1458,118 @@ fn n135_11_one_source_binds_address_visibility_and_route_literals() {
         SiteSnapshotRefusalKindV1::LandingNotEligible
     );
     assert_eq!(refusal.token(), "landing-not-eligible");
+    // The same Site and Page identifiers under two different Facets are two different Sites. A
+    // sibling Facet's public representation says nothing about this one, so an unlisted landing there
+    // must refuse even though the identically named sibling is public.
+    let cross_facet_unlisted = vec![
+        facet(
+            "main",
+            &[site(
+                "corporate",
+                "en-001",
+                &[localized_page("home", "en-001", "/en-001/home", "home")],
+            )],
+        ),
+        facet(
+            "regional",
+            &[site(
+                "corporate",
+                "en-001",
+                &[unlisted_page(
+                    "home",
+                    "en-001",
+                    "/en-001/home",
+                    "regional-home",
+                )],
+            )],
+        ),
+    ];
+    let cross_facet_manifest = manifest_v2(
+        &cross_facet_unlisted,
+        &[
+            binding("main", "corporate", "https://example.org/main", &[], None),
+            binding(
+                "regional",
+                "corporate",
+                "https://example.org/regional",
+                &[],
+                Some("home"),
+            ),
+        ],
+        "",
+    );
+    let cross_facet_source =
+        SiteManifestSourceV2::adopt(cross_facet_manifest.as_bytes()).expect("shape parses");
+    let refusal = cross_facet_source
+        .integrate()
+        .expect_err("a sibling Facet's public Page must not make this landing eligible");
+    assert_eq!(
+        refusal.kind(),
+        SiteSnapshotRefusalKindV1::LandingNotEligible,
+        "landing eligibility must use the qualified Facet and Site, not the Site identifier"
+    );
+    assert!(refusal.location().contains("facet=regional,site=corporate"));
+
+    // With both landings public the manifest is accepted, and the two same-named Sites keep their own
+    // independently counted trees and literals instead of sharing one Site identifier's numbers.
+    let cross_facet_public = vec![
+        facet(
+            "main",
+            &[site(
+                "corporate",
+                "en-001",
+                &[localized_page("home", "en-001", "/en-001/home", "home")],
+            )],
+        ),
+        facet(
+            "regional",
+            &[site(
+                "corporate",
+                "en-001",
+                &[
+                    localized_page("home", "en-001", "/en-001/home", "regional-home"),
+                    localized_page("about", "en-001", "/en-001/about", "regional-about"),
+                ],
+            )],
+        ),
+    ];
+    let cross_facet_public_manifest = manifest_v2(
+        &cross_facet_public,
+        &[
+            binding("main", "corporate", "https://example.org/main", &[], None),
+            binding(
+                "regional",
+                "corporate",
+                "https://example.org/regional",
+                &[],
+                Some("home"),
+            ),
+        ],
+        "",
+    );
+    let cross_facet_public_source =
+        SiteManifestSourceV2::adopt(cross_facet_public_manifest.as_bytes()).expect("shape parses");
+    let cross_facet_view = cross_facet_public_source
+        .integrate()
+        .expect("two public same-named Sites integrate");
+    let main_site = cross_facet_view
+        .site(&owner("main", "corporate"))
+        .expect("main Facet view");
+    let regional_site = cross_facet_view
+        .site(&owner("regional", "corporate"))
+        .expect("regional Facet view");
+    assert_eq!(main_site.page_count(), 1);
+    assert_eq!(main_site.route_literal_count(), 1);
+    assert_eq!(regional_site.page_count(), 2);
+    assert_eq!(regional_site.route_literal_count(), 2);
+    assert_ne!(main_site, regional_site);
+    assert_eq!(cross_facet_view.sites().len(), 2);
+    assert_eq!(cross_facet_view.route_literals().literals().len(), 3);
+    assert_eq!(
+        main_site.route_literal_count() + regional_site.route_literal_count(),
+        3,
+        "the two Sites must not both see the merged count"
+    );
 
     // The 1.0.0 path is preserved: the accepted snapshot, policy and route-literal entry points and
     // the explicit migration still produce their facts from v1 bytes.
@@ -1479,6 +1606,8 @@ fn n135_11_one_source_binds_address_visibility_and_route_literals() {
     println!("n135_mixed_snapshot=refused");
     println!("n135_unsafe_claim=refused");
     println!("n135_landing_not_eligible=refused");
+    println!("n135_qualified_landing=refused");
+    println!("n135_facet_isolated_counts=true");
     println!("n135_v1_evidence_preserved=true");
     println!("n135_evidence case=11");
 }

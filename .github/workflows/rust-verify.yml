@@ -2334,11 +2334,13 @@ jobs:
               n135_multi_site=refused n135_landing_locale=refused \
               n135_landing_foreign=refused n135_landing_unresolved=refused \
               n135_legacy_unsafe=refused \
-              n135_numeric_refused=14 n135_numeric_canonical=4 \
-              n135_nonnumeric_dns=6 n135_fullwidth_numeric=refused \
+              n135_numeric_refused=22 n135_numeric_canonical=4 \
+              n135_nonnumeric_dns=8 n135_fullwidth_numeric=refused \
+              n135_bare_hex_refused=true \
               n135_snapshot_digest_bound=true n135_snapshot_sites_isolated=true \
               n135_snapshot_revisions_distinct=true n135_mixed_snapshot=refused \
               n135_unsafe_claim=refused n135_landing_not_eligible=refused \
+              n135_qualified_landing=refused n135_facet_isolated_counts=true \
               n135_v1_evidence_preserved=true ; do
               grep -qF "$token" "$log" || return 1
             done
@@ -2360,7 +2362,7 @@ jobs:
           sed -i 's/n135_whole_candidate_refusal=true/n135_whole_candidate_refusal=false/; s/publication=false/publication=true/; s/release=false/release=true/' "$probe"
           if check_n135 "$probe"; then echo 'forged authority or partial claim accepted'; exit 1; fi
           cp "$log" "$probe"
-          sed -i 's/n135_numeric_refused=14/n135_numeric_refused=0/; s/n135_fullwidth_numeric=refused/n135_fullwidth_numeric=accepted/; s/n135_mixed_snapshot=refused/n135_mixed_snapshot=accepted/' "$probe"
+          sed -i 's/n135_numeric_refused=22/n135_numeric_refused=0/; s/n135_fullwidth_numeric=refused/n135_fullwidth_numeric=accepted/; s/n135_mixed_snapshot=refused/n135_mixed_snapshot=accepted/' "$probe"
           if check_n135 "$probe"; then echo 'forged numeric or mixed-snapshot acceptance accepted'; exit 1; fi
           echo 'n135_gate mutation=rejected'
 
@@ -2491,11 +2493,13 @@ jobs:
               'n135_multi_site=refused', 'n135_landing_locale=refused',
               'n135_landing_foreign=refused', 'n135_landing_unresolved=refused',
               'n135_legacy_unsafe=refused',
-              'n135_numeric_refused=14', 'n135_numeric_canonical=4',
-              'n135_nonnumeric_dns=6', 'n135_fullwidth_numeric=refused',
+              'n135_numeric_refused=22', 'n135_numeric_canonical=4',
+              'n135_nonnumeric_dns=8', 'n135_fullwidth_numeric=refused',
+              'n135_bare_hex_refused=true',
               'n135_snapshot_digest_bound=true', 'n135_snapshot_sites_isolated=true',
               'n135_snapshot_revisions_distinct=true', 'n135_mixed_snapshot=refused',
               'n135_unsafe_claim=refused', 'n135_landing_not_eligible=refused',
+              'n135_qualified_landing=refused', 'n135_facet_isolated_counts=true',
               'n135_v1_evidence_preserved=true',
               'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false')) {
               if (-not $text.Contains($token)) { return $false }
@@ -2518,7 +2522,7 @@ jobs:
           $authority = $authentic.Replace('n135_whole_candidate_refusal=true', 'n135_whole_candidate_refusal=false').Replace('publication=false', 'publication=true').Replace('release=false', 'release=true')
           Set-Content -LiteralPath $probe -NoNewline -Value $authority
           if (Test-N135 $probe) { throw 'forged authority or partial claim accepted' }
-          $numeric = $authentic.Replace('n135_numeric_refused=14', 'n135_numeric_refused=0').Replace('n135_fullwidth_numeric=refused', 'n135_fullwidth_numeric=accepted').Replace('n135_mixed_snapshot=refused', 'n135_mixed_snapshot=accepted')
+          $numeric = $authentic.Replace('n135_numeric_refused=22', 'n135_numeric_refused=0').Replace('n135_fullwidth_numeric=refused', 'n135_fullwidth_numeric=accepted').Replace('n135_mixed_snapshot=refused', 'n135_mixed_snapshot=accepted')
           Set-Content -LiteralPath $probe -NoNewline -Value $numeric
           if (Test-N135 $probe) { throw 'forged numeric or mixed-snapshot acceptance accepted' }
           Write-Output 'n135_gate mutation=rejected'

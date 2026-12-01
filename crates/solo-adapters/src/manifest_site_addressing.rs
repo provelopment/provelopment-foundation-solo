@@ -630,28 +630,24 @@ fn canonical_host(text: &str) -> Result<CanonicalHostV1, SiteAddressRefusalKindV
 
 /// The WHATWG URL Standard's "ends in a number" test.
 ///
-/// The last non-empty part is a number when it is all ASCII digits, or `0x`/`0X` followed by one or
-/// more ASCII hex digits. A single trailing dot is ignored, exactly as the standard ignores it.
+/// The last non-empty part is a number when it is all ASCII digits — which includes an octal-looking
+/// `08` that the number parser would reject — or when the **same** IPv4 number parser accepts it. A
+/// bare `0x`/`0X` is that parser's documented zero, so it ends in a number here too. Both branches are
+/// needed and neither may be a private re-implementation: the digit branch is the standard's step 4,
+/// and the value branch is its step 5, so a spelling the parser rejects but a browser still treats as
+/// numeric cannot slip through as a DNS name.
 fn ends_in_a_number(host: &str) -> bool {
     let mut parts: Vec<&str> = host.split('.').collect();
     if parts.len() > 1 && parts.last() == Some(&"") {
         parts.pop();
     }
-    parts.last().is_some_and(|part| is_ipv4_number(part))
-}
-
-/// The WHATWG URL Standard's "IPv4 number" recognition.
-fn is_ipv4_number(text: &str) -> bool {
-    if text.is_empty() {
+    let Some(last) = parts.last() else {
         return false;
-    }
-    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+    };
+    if !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit()) {
         return true;
     }
-    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        Some(rest) => !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        None => false,
-    }
+    ipv4_number_value(last).is_some()
 }
 
 /// The WHATWG URL Standard's "IPv4 parser", returning the address it denotes.
@@ -698,6 +694,10 @@ fn parse_browser_ipv4(host: &str) -> Option<Ipv4Addr> {
 }
 
 /// One "IPv4 number" as a value, in the radix its own spelling selects.
+///
+/// This is the single classifier: [`ends_in_a_number`] and [`parse_browser_ipv4`] both delegate here,
+/// so classification and evaluation cannot disagree. A bare `0x`/`0X` is the standard's zero, and a
+/// leading `0` selects octal, which is why `08` is classified numeric yet fails to parse.
 fn ipv4_number_value(part: &str) -> Option<u32> {
     if part.is_empty() {
         return None;
