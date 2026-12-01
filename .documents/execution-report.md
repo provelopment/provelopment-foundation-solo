@@ -1,141 +1,147 @@
 # Execution report
 
-**Work item:** the current wip-plan — the complete manifest-bound route-claim ledger, the numeric-host classification boundary, and the conformance-evidence position.
+**Work item:** the current wip-plan — independent Unicode 18 conformance evidence for the nonpublishing route ledger, and the reserved-namespace matching gap.
 
 ```text
 status=COMPLETE_BOUNDED
-bounded_outcome=R24-COMPLETE-ROUTE-CLAIM-LEDGER-AND-NUMERIC-HOST-BOUNDARY-V1
+bounded_outcome=R25-UNICODE18-CONFORMANCE-CORPUS-AND-RESERVED-NAMESPACE-FOLDING-V1
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `6abb6965a8e389ba8561b14cc5125d76304a1c9c` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `0b1c71667697f7d44f168ec0839f292acdfbc06f` |
-| Technical: documentation synchronization | `94a24df` |
-| Technical: ledger and numeric host | **`130b7b2f897d89c7d1c7758eb4a3754b83d8828b`** |
+| `origin/main` at run start | `c53de50dd19d8b9b78e4b0b172d85eb33c9d6c5f` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `130b7b2f897d89c7d1c7758eb4a3754b83d8828b` |
+| Documentation synchronization | `7a19284` |
+| Corpus and namespace correction | `c0d36ab9ee5831b43c47b5ec7e7ceb3d49b88259` |
+| Host-invariant corpus fix | **`52df7a258cd615aca4b36110f4cf6b04656a36dc`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. The complete route-claim ledger (R24.A)
+## 2. The vendored corpus, and how its version is verified independently
 
-New `crates/solo-adapters/src/manifest_route_ledger.rs`. `build_route_claim_ledger_v1` takes **one** `IntegratedSiteSnapshotV1` — no ledger, index, policy, claim set or boolean parameter — and derives every claim §6.2J.6 names:
+`crates/solo-adapters/tests/data/unicode18/` now holds five **unmodified** upstream files from `https://www.unicode.org/Public/18.0.0/ucd/`, with a `README.md` recording each URL, byte count, digest, licence and provenance:
 
-| Claim kind | Source | Owner |
+| File | Bytes | SHA-256 |
 |---|---|---|
-| `canonical-route` | one validated canonical literal | the representation |
-| `public-alias-route` | one validated alias literal | the representation |
-| `page-entry` | one validated locale-less `entryPaths` literal | the Page |
-| `base-root` | the configured base entry | the Site |
-| `base-alias-root` | every declared base alias | the Site |
+| `NormalizationTest.txt` | 2 863 708 | `25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3` |
+| `CaseFolding.txt` | 88 776 | `a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d` |
+| `SpecialCasing.txt` | 17 422 | `8538dea57c184f1ef3783885ea79677b10f6efa06423717157e63712f14d1ad2` |
+| `UnicodeData.txt` | 2 243 593 | `0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950` |
+| `ReadMe.txt` | 729 | `b0ea442f29dee90584aacd3665a6e1ce87ffc917a4d31f34e1916d2d6f7f9205` |
 
-Each claim carries its normalized origin, its final segments, the exact NFC path, the full-fold path and — for a public-insensitive claim only — the canonical public spelling. Every key comes from the accepted `pinned_fold_key_v1`, so the ledger instantiates no second Unicode profile, and the bound prefix is applied **exactly once** as `base.segments() ++ literal.segments()`; a repeated prefix is unrepresentable rather than checked.
+Version is established independently of the production crates, and the suite asserts it: three files carry their own `-18.0.0.txt` header, and `UnicodeData.txt` carries **no version header at all**, so the release `ReadMe.txt` from the same directory — which states *"final data files for version 18.0.0"* — is vendored beside it for exactly that purpose. The five digests are the pin: a substituted, older or edited file cannot pass. I re-hashed the **committed blobs** (`git show HEAD:…`) rather than the working copies, and they match the upstream digests byte for byte, so a fresh clone verifies.
 
-**Collision rules now enforced, and only these.** Different origins never collide. On one origin:
+## 3. What the corpus actually proved
 
-* **identical final path** → refused, whatever the intents, because one path is one destination. This is what catches an alias equal to another Page's canonical path and an alias equal to its own canonical path.
-* **caseless overlap** on the full-fold path → refused when an insensitive claim is present, and refused for any public/unlisted pair even when the public claim is sensitive. Two distinct sensitive spellings differing only in case are **accepted**, and two distinct exact unlisted spellings differing only in case are **accepted**, exactly as the charter permits.
-* **reserved product namespaces** (`content`, `platform`, `contracts`) as the first final segment → refused.
-* **another Site's base region** → refused when a claim equals or nests inside it.
+Expected values come from the files; the production derivation is the thing under test. Every count below is what was exercised, with zero failures:
 
-There is no first-match priority, no longest-prefix rule and no order dependence. Claims are sorted by a structural key — origin, path, kind, intent, qualified owner — so a permuted manifest produces the *same* refusal naming the *same* two owners, which `n136_08` asserts directly. Any conflict refuses the whole candidate; nothing is repaired or partially returned. The ledger carries the source SHA-256, has no public constructor, and reports `false` for publication, public-route, HTTP, derived-output, release and deployment authority.
+| Case | Evidence |
+|---|---|
+| `n137_01` | 5 files, digests verified, Unicode `18.0.0`, production `UNICODE_DATA_VERSION_V1 = "18"` |
+| `n137_02` | **20 171** normalization rows × 5 = **100 855** NFC assertions — the complete NFC conformance data |
+| `n137_03` | **1 606** full default fold mappings (1 501 `C` + 105 `F`), **105** multi-scalar expansions, **32** cases where the simple `S` mapping differs and is correctly not used, both `T` Turkic entries correctly unapplied |
+| `n137_04` | **310 341** lowercase checks: 104 unconditional `SpecialCasing` mappings, 1 480 simple `UnicodeData` mappings, 16 conditional entries excluded by construction, and `Final_Sigma` proven contextually (`Σ`→`σ`, `ΑΣ`→`ας`, `ΑΣΑ`→`ασα`, `ΑΣ.`→`ας.`) |
+| `n137_05` | **310 341** route-character checks across **28** general categories: **161 522** allowed, **148 819** refused, exactly the nine-category rule |
 
-**Stated limit, not a claim.** The base-region rule is defence in depth: the accepted address index already refuses every equal, ancestor and descendant prefix on one origin, so through an accepted manifest no route claim can reach a foreign base region. `n136_07` proves that guarantee is real by showing the index refusing a root plus a nested prefix, and the module documents that the check is not load-bearing today rather than implying it is.
+Two substantive facts fell out of doing this properly. First, the NFC conformance invariant is *not* "`toNFC(c4) == c2`" — reading the vendored header shows it is `c2 == toNFC(c1) == toNFC(c2) == toNFC(c3)` and `c4 == toNFC(c4) == toNFC(c5)`, which is why compatibility composites such as `U+01C4` legitimately differ between `c2` and `c4`. My first draft asserted the wrong clause and failed on row 27; the file was right and I corrected the test, not the data. Second, `SpecialCasing` final-sigma behaviour is conditional and locale-free in the root mapping, and ICU4X 2.4.0's root lowercase agrees with it exactly.
 
-## 3. The numeric-host boundary (R24.B)
+Three new evidence accessors expose the production derivations so the corpus compares against them directly rather than through a copy: `pinned_exact_spelling_v1`, `pinned_fold_v1`, `pinned_lowercase_v1`, plus `pinned_allowed_route_scalar_v1`. They are the same code the validator runs, and none of them is an acceptance decision on its own.
 
-`ipv4_number_value` returned `None` when a lexically numeric hexadecimal or octal part exceeded `u32`, so `ends_in_a_number` classified `0x100000000` as a DNS name — a host every browser reads as numeric and then fails. Recognition and magnitude are now **separate facts of one parser**: `Ipv4NumberV1::{NotANumber, Overflow, Value}`. `Overflow` is numeric for classification and fatal for the parse, so the host is refused, never accepted as a name. The classification still delegates to that one parser plus the standard's all-digits branch, so `08` stays caught.
+## 4. The reserved-namespace gap
 
-Refused: `0x100000000`, `0X100000000`, `example.0x100000000`, `4294967296`, `example.4294967296` and the full-width `０x１００００００００`. Still numeric-but-non-canonical, refused by the canonical-text rule rather than by a special case: `0xffffffff`, `4294967295`. No accepted host syntax was widened.
+The regression the work order names was real: the reserved check compared the first final segment by **exact spelling**, so an insensitive entry `/Content/page` claimed the `content` namespace through case alone. The check now compares the whole first final segment on the pinned Unicode 18 **fold key** as well as by exact spelling, so `content`, `platform` and `contracts` are all protected against folding equivalents — `/Content/page`, `/CONTENT/page`, `/Platform/assets`, `/PLATFORM/assets`, `/Contracts/x` — while the legal siblings `/contents/page`, `/content-extra/page`, `/platforms`, `/platform-extra`, `/contract` and `/contracts-2026` remain claimable. It is whole-segment equality on a per-segment fold, never a prefix or substring match, so folding can never cross a `/` boundary.
 
-## 4. Two-host verification
+The **Site prefix contract is unchanged**: a prefixed Site's first final segment is its own prefix, which the address index already validates against the same three names, so the ledger does not re-examine it and no new provider endpoint name was guessed. `n136_07` and `n136_09` both assert a prefixed Site still claims `/corporate/en-001/home`.
 
-Technical run **`46622475917`** at `130b7b2`, attempt 1 — **all three jobs success**:
+## 5. Two-host verification
+
+Technical run **`46631579562`** at `52df7a2`, attempt 1 — **all three jobs success**:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `142555515794` | success |
-| `verify (windows-2025)` | `142555515914` | success |
-| `avif-reference-oracle` | `142555515915` | success |
+| `verify (ubuntu-24.04)` | `142587201335` | success |
+| `verify (windows-2025)` | `142587201748` | success |
+| `avif-reference-oracle` | `142587202083` | success |
 
-On both hosts: `Test (workspace, all targets, locked)` step 17 success — which is where the eight new ledger cases run — plus the N135 gate (52 / 54), N134 (51 / 53), the real-tree architecture check (58 / 59) and the Ubuntu byte-for-byte reproducible release comparison (68). Both `cargo-deny` gates (9 / 10) passed. No CI step was added or relaxed: the only workflow change is the N135 numeric token moving from `22` to its true `30` in the three places it is asserted, including the mutation probe that forges it.
+Steps on both hosts: `Test (workspace, all targets, locked)` 17 (where all five conformance cases and all nine ledger cases run), N135 gate 52 / 54, N134 51 / 53, real-tree architecture 58 / 59, deny 9 / 10, Ubuntu byte-for-byte release comparison 68. The suite prints its counts only under `--nocapture`, so the table in §3 is the measured local figure; the hosted proof is that the identical assertions pass on both hosts.
 
-## 5. The assertions are proven, not assumed
+**A real defect the first hosted run caught.** Run `46630248203` at `c0d36ab` passed Linux and the oracle but failed Windows step 17: every conformance case aborted with *"does not hash to its pinned Unicode 18.0.0 digest"*. The repository's `.gitattributes` sets `* text=auto`, and the Windows checkout converted the vendored data to CRLF, changing the bytes. Declaring `crates/solo-adapters/tests/data/unicode18/** -text` makes the corpus byte-identical on every host; the stored blobs were already LF and are unchanged. This is exactly the class of silent data substitution the digest pin exists to catch, and it caught it.
 
-Each new rule was disabled in turn and the corresponding case had to fail:
+## 6. The assertions are proven, not assumed
 
 | Defect re-introduced | Result |
 |---|---|
-| `caseless_conflict` never conflicts | `n136_04_caseless_overlap_matrix … FAILED` |
-| Identical final paths are not refused | `n136_03_canonical_route_collision_is_refused … FAILED` |
-| Reserved namespaces are not checked | `n136_06_entry_collisions_and_reserved_namespaces … FAILED` |
-| Overflow classified as a non-number again | `n135_10_browser_numeric_host_ambiguity … FAILED` |
+| Reserved namespace compared by exact spelling only (the regression) | `n136_09_reserved_namespace_folding_and_siblings … FAILED` |
+| Root lowercase substituted for full case folding | `n137_03_full_default_folding_every_mapping … FAILED` |
+| Normalization replaced by a no-op (no NFC) | `n137_02_nfc_conformance_every_row … FAILED` |
 
-The identical-path mutation exposed a genuine gap in the first draft: only the caseless pass caught `n136_03`, so the exact-path pass had no proof of its own. Two cases were added — a sensitive pair and an unlisted pair sharing one spelling — which only the exact rule refuses, and the mutation now fails as it must.
+The third mutation initially appeared to pass; inspection showed the substitution had not applied at all, because the working copy carried CRLF and the edit pattern did not match. Re-run with a line-ending-agnostic substitution, it fails as it must. A mutation that did not apply is not evidence, and reporting it as one would have been false.
 
-## 6. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
+## 7. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
 
-`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `route_ledger` **8 passed / 0 failed**; `site_addressing` **11 passed / 0 failed**; `publication_manifest` **29 passed / 0 failed**; `check-architecture` **legal** at `packages=4 targets=41 files=87 edges=198` (files 85→87 and targets 40→41 for the new module and suite; **edges unchanged**, so no new cross-crate dependency direction); `cargo build --workspace --release --locked` success; `cargo-deny 0.20.2` advisories/bans/licenses/sources all ok; the Linux N135 gate step extracted from the workflow and run unmodified gave `authentic=accepted`, `mutation=rejected`, exit 0.
+`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `unicode_conformance` **5 passed / 0 failed**; `route_ledger` **9 passed / 0 failed**; `site_addressing` **11 passed / 0 failed**; `publication_manifest` **29 passed / 0 failed**; `check-architecture` **legal** at `packages=4 targets=42 files=88 edges=198` (one new suite plus the accessor group; **edges unchanged**, so no new cross-crate direction); `cargo build --workspace --release --locked` success; `cargo-deny 0.20.2` advisories/bans/licenses/sources all ok; the Linux N135 gate step extracted from the workflow and run unmodified gave `authentic=accepted`, `mutation=rejected`, exit 0.
 
-One real finding from the accepted checker: it forbids `region` as a path root because that token is on the dynamic-loading denylist. The local `region` variable was renamed rather than the denylist relaxed.
+No dependency was added: the corpus uses `std::fs` and the existing `sha256_media_worker_bytes_v1`. No new log-verifier machinery was added; the corpus is a normal `cargo test` suite on both hosts. The N135 gate tokens and the accepted R24 collision matrix are untouched.
+
+## 8. Residual — explicitly still open
+
+A coherent **UTS #39 confusable** implementation (versioned, hashed skeleton table plus the ambiguity refusals and warnings §6.2J requires) and the **IDNA/WHATWG corpus** run remain the next active work, not waived by this increment: `IdnaTestV2.txt` status mapping onto the accepted non-transitional STD3 host profile, and the upstream `urltestdata.json` host cases in place of the current `n135_10` case set. Also still absent by design: request matching, locale negotiation, canonical-URL generation, rendering, publication, activation and deployment.
 
 
-## 7. Conformance evidence — exact residual, not a claim
+## 9. Changed paths
 
-The corpora are **not** run in this increment, and the ledger stays nonpublishing. The upstream artifacts are already resolved and digest-pinned, so the next increment can begin without re-deriving anything:
+**Technical branch (`130b7b2..52df7a2`)** — added `crates/solo-adapters/tests/unicode_conformance.rs` and the five vendored Unicode files with their `README.md`; edited `crates/solo-adapters/src/manifest_unicode_route_literals.rs` (four evidence accessors), `crates/solo-adapters/src/manifest_route_ledger.rs` (fold-aware reserved check), `crates/solo-adapters/src/lib.rs` (re-exports), `crates/solo-adapters/tests/route_ledger.rs` (`n136_09`), `.gitattributes` (the corpus is `-text`), `.documents/**`.
 
-| Artifact | Version | SHA-256 | Bytes |
-|---|---|---|---|
-| `NormalizationTest.txt` | `NormalizationTest-18.0.0.txt`, 2026-06-24 | `25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3` | 2 863 708 |
-| `CaseFolding.txt` | `CaseFolding-18.0.0.txt`, 2026-02-03 | `a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d` | 88 776 |
-
-Still to do, each a separate coherent increment: vendor those two files (about 2.9 MB) so the corpus runs hermetically instead of at test time from the network; run the full NFC conformance rows and the complete default-fold mapping including multi-scalar expansions against the file's own expectations, never the production helper's output; pin `IdnaTestV2.txt` and map its non-transitional STD3 status set onto the accepted host profile, distinguishing deliberate stricter policy from data errors; pin UTS #39 `confusables.txt` and build the versioned, hashed skeleton table plus the ambiguity refusals the charter requires. Until then the accepted N134 Unicode evidence remains a representative case set, the WHATWG/WPT host matrix is the `n135_10` case set rather than the upstream `urltestdata.json` corpus, and no conformance claim is made.
-
-## 8. Changed paths
-
-**Technical branch (`0b1c716..130b7b2`)** — created `crates/solo-adapters/src/manifest_route_ledger.rs` and `crates/solo-adapters/tests/route_ledger.rs`; edited `crates/solo-adapters/src/manifest_site_addressing.rs` (one three-state numeric parser), `crates/solo-adapters/src/lib.rs` (module and re-exports), `crates/solo-adapters/tests/site_addressing.rs` (eight numeric-host cases), `.github/workflows/rust-verify.yml` (one token corrected), `.documents/**`.
-
-`Cargo.toml`, `Cargo.lock`, `deny.toml` and the architecture allowlists are **unchanged**: no dependency was added, and the accepted address validator, visibility bridge, route policy, literal preflight and integrated snapshot are untouched beyond the numeric rule.
+`Cargo.toml`, `Cargo.lock`, `deny.toml` and the architecture allowlists are **unchanged**.
 
 **`main`** — this report. Nothing else.
 
-## 9. Outcome facts
+## 10. Outcome facts
 
 ```text
-route_ledger_implemented=true
-route_claims=canonical,alias,page-entry,base-root,base-alias-root
-prefix_applied_once=true
-origin_scoped_collisions=true
-exact_identical_path_refused=true
-insensitive_overlap_refused=true
-public_unlisted_caseless_overlap_refused=true
-sensitive_case_pair_accepted=true
-unlisted_case_pair_accepted=true
-reserved_namespace_refused=true
-base_region_conflict_enforced=true
-base_region_reachable_via_accepted_index=false
-first_match_priority=false
-permutation_deterministic=true
-source_digest_bound=true
-ledger_has_public_constructor=false
-numeric_recognition_separate_from_magnitude=true
-numeric_overflow_refused=true
-accepted_host_syntax_widened=false
+unicode_corpus_vendored=true
+unicode_corpus_files=5
+unicode_corpus_version=18.0.0
+unicode_corpus_digests_pinned=true
+unicode_corpus_digests_verified_on_committed_blobs=true
+unicode_corpus_offline=true
+unicode_corpus_host_invariant=true
+nfc_rows=20171
+nfc_checks=100855
+fold_mappings=1606
+fold_expansions=105
+fold_simple_only_not_used=32
+turkic_entries_unapplied=2
+lowercase_checks=310341
+lowercase_special=104
+lowercase_simple=1480
+lowercase_conditional_excluded=16
+final_sigma_context_verified=true
+route_scalar_checks=310341
+route_scalars_allowed=161522
+route_scalars_refused=148819
+route_categories=28
+corpus_failures=0
+reserved_namespace_fold_check=true
+reserved_folded_examples_refused=7
+reserved_legal_siblings_accepted=6
+site_prefix_contract_unchanged=true
+new_provider_namespaces_guessed=false
+windows_crlf_defect_caught=true
+gitattributes_corpus_binary=true
 new_dependencies=0
+new_log_verifier_machinery=false
 architecture_edges=198
-n135_gate_tokens_corrected=true
-n136_cases=8
-normalization_corpus_run=false
-case_folding_corpus_run=false
+uts39_confusable_implemented=false
 idna_corpus_run=false
-uts39_confusable_policy_implemented=false
 whatwg_wpt_corpus_run=false
 request_matching_implemented=false
 locale_negotiation_implemented=false
 canonical_url_generation_implemented=false
-http_delivery_implemented=false
+rendering_implemented=false
 publication_authority=false
 public_route_authority=false
 release_authority=false
