@@ -20,7 +20,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_solo-cli");
 
 /// The approved Platform library candidate document, relative to this crate.
 const APPROVED_PLATFORM_CANDIDATE: &str =
-    "../../.documents/Reports/platform-library-1.0.0-foundation-candidate.json";
+    "tests/fixtures/platform-library-1.0.0-foundation-candidate.json";
 
 /// The approved catalogue's canonical LF SHA-256.
 const APPROVED_PLATFORM_CATALOGUE_SHA256: &str =
@@ -8454,7 +8454,7 @@ mod n126 {
 
     fn candidate_json_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.documents/Reports/platform-library-1.0.0-foundation-candidate.json")
+            .join("tests/fixtures/platform-library-1.0.0-foundation-candidate.json")
     }
 
     fn read(path: &Path) -> Vec<u8> {

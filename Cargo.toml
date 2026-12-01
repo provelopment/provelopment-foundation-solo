@@ -4,7 +4,7 @@
 #   solo-application  inbound use-case contract and service (solo-domain only)
 #   solo-adapters     external CLI input/output translation (inward only)
 #   solo-cli          single binary and the one composition root
-# See .documents/Architecture/ARCHITECTURE.md §5A for the binding boundaries.
+# See .documents/architecture.md for the binding boundaries.
 
 [workspace]
 members = [

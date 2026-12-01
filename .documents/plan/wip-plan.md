@@ -1,0 +1,17 @@
+# Current run — resume Unicode validation and establish documentation synchronization
+
+**Outcome:** Complete the bounded nonpublishing Unicode locale/route-literal preflight (R04.A1/R04.B1, N134), and install documentation-only CI filtering. The previous attempt stopped because the required dependency allowlists were outside its authorized scope. That restriction is removed.
+
+**Starting point:** existing technical branch `solo-wo-118-avif-v4-r01` at `eca36d0a7da73d8aacce4b5b18682231daaf0971`. Keep its accepted technical work; do not replace it with main. Main is the canonical documentation channel. Fetch and synchronize AGENTS.md, README.md, .documents/ and updated .github documentation from main, including deletion of retired files, without changing unrelated source or overwriting Owner work.
+
+## Work
+
+1. Add narrow documentation-only path ignores to the existing push and pull_request triggers of rust-verify.yml on main and the technical branch. Include .documents/**, root AGENTS.md/README.md and the named .github documentation files; do not ignore source, fixtures, manifests, workflow edits or lockfiles. Preserve scheduled security checks, manual dispatch and existing branch coverage. Keep this as a separate technical CI configuration change, and verify trigger behavior (mixed code/docs must still run). Inspect repository checks for any dependency on retired documentation paths; repair only genuine references as needed.
+2. Implement the previously specified [R23 Unicode preflight](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/workorder-active.md), using its technical requirements and N134 proof, not its superseded procedural rules. Keep the five ICU4X 2.4.0 dependencies, Unicode 18/CLDR 49, exact NFC, default full fold and root-lowercase keys, same-manifest policy binding, strict region-qualified canonical locale identity and closed refusals. It is not a route ledger or publication engine.
+3. Update the exact audited direct-edge and transitive-closure allowlists in crates/solo-cli/tests/architecture_checks/graph.rs for the approved ICU4X graph. Preserve all checker behavior and prove unrelated edges are still refused. The [prior execution report](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/Reports/execution-report.md) identifies the five direct and 29 closure additions and the previously demonstrated local evidence. Recheck actual dependency resolution rather than blindly trusting counts.
+
+## Evidence and handoff
+
+Use the existing locked format, Clippy, dependency/security, architecture, test and reproducibility gates; N134 must execute on Ubuntu and Windows, including authentic-versus-mutated evidence. Report actual failures, environmental limitations and warning dispositions. Do not claim whole Unicode conformance or publication. Do not implement the new multi-Site host binding ledger yet; MCA will define that contract next.
+
+Push verified technical work to the existing branch; do not merge it into main during this run. Replace .documents/execution-report.md on main with a concise report containing outcome (completed/blocked), exact code and CI revisions, commands/results, remaining issues, and changed paths. Use a docs-only commit for the report. Notify the Owner/MCA with the report link and exact revisions. No additional report files.

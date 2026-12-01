@@ -1,0 +1,34 @@
+# Foundation Solo — enduring product and architecture contracts
+
+## Intent
+
+Build a first-class Rust implementation of Uno's applicable single-Entity website authoring and publishing concept. Prefer the best sustainable solution, not a literal TypeScript port. Uno and other projects are read-only functional references; retain attribution and verify rights before adopting assets or source.
+
+## Invariants
+
+- Exactly one Entity; one or more Facets, Sites, Pages and explicitly authored region-qualified localized representations. No Hub/Spoke, tenancy or implicit publisher.
+- Independently addressable, concurrently active Sites; an explicit default is entry preference only. Stable qualified EFS identity is separate from location, locale and addressing. The detailed new host/path binding grammar and collision rules must be settled before implementing the complete route ledger; no inferred Host authority.
+- Typed governed properties with ancestry-only resolution, provenance, suppression, explicit exposure and role cardinality. Additive contact and location facts; no private leakage or automatic graphic fallback. No location-derived route or locale.
+- Explicit manifest authority, strict JSON, deterministic JSON-first source selection (only absent JSON permits Markdown), confined sources, whole-candidate validation, safe diagnostics, no authored executable code.
+- Full locale identity, pinned Unicode NFC/full default case folding versus root lowercase canonical spelling, independent locale path normalization, explicit sensitive claims, exact-case unlisted claims, no unlisted discovery, no cross-Page fallback. Unlisted is not privacy.
+- Four Rust crates with inward-only dependencies: domain, application/ports, adapters, CLI composition root. Preserve safe typed boundaries and executable dependency checks.
+- Publish-time validated content-addressed sealed artifacts, immutable serving snapshots, atomic activation/recovery, transport-neutral request resolver, optional Axum or compatible delivery adapters. Maud structural HTML and minimal TypeScript progressive enhancement; no SPA, React, runtime plugin loading or mandatory server for compatible static delivery.
+- Standard Markdown and declarative JSON; twenty-two existing module IDs, exact contract versions, one registry/validation/rendering authority, trusted extensions, generated schemas, accessible preview and author diagnostics.
+- Responsive design system, navigation, theme/width preferences, complete localized interface dictionaries, RTL, accessible media, responsive images, accurate SEO and structured data, public-only discovery. WCAG 2.2 AA and existing approved performance budgets; prove with real browsers and representative manual checks.
+- Safe mailto and SIMPLE contact only, private delivery independent of public facts, server-side authorization and atomic expiring attempt-token deduplication; no automatic retries, advanced forms or false delivery claims. Optional providers OFF by default.
+- Owned media plus optional consent-gated external video (no provider connection before consent); bounded inspection, safe SVG, captions, keyboard controls and reduced motion. Exact provider grammar and privacy contract to be defined before implementation.
+- Portable establishment, preview, update, upgrade and recovery; immutable versioned release, separate authored content and secrets. Support explicit Uno-to-Solo migration outside the runtime, with loss/refusal reporting.
+
+## Detailed technical reference
+
+The previously accepted physical grammar, twenty-two module contracts, exact toolchain selections, validation/refusal ledgers, A1 security and quality requirements, and lifecycle contracts remain binding technical references except where the Owner's new direction above supersedes them. They are preserved in Git history rather than duplicated as hundreds of kilobytes of live documentation:
+
+- [Previous Architecture Charter — exact technical baseline](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/Architecture/ARCHITECTURE.md)
+- [Previous product definition](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/About/FOUNDATION-SOLO.md)
+- [Previous A1 engineering criteria, Architect SOP §7B](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/SOP/sop-architect.md#7b-a1-engineering-quality--permanent-acceptance-standard)
+
+These links are technical references only; old operational approval gates, WIP slots, reporting paths and IA SOP are retired. New approved technical amendments belong here or in narrowly scoped linked contracts if genuinely necessary. Do not implement unresolved schema changes by guesswork. Current task direction is in the live wip-plan.
+
+## Quality
+
+Keep current supported dependencies, pinned and audited; preserve existing security, architecture, reproducibility and two-host verification. Test positive and negative behavior, mutation sensitivity where relevant, and actual publication/browser outcomes once available. Distinguish specified, implemented, verified and accepted. Never mask a failure or claim unrun evidence. Prefer simple maintainable designs and author-facing value over administrative work.
