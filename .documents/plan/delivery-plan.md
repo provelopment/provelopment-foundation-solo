@@ -1,8 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete UTS #39 bidirectional skeleton and UAX #9 conformance; retain the accepted internal skeleton and Unicode evidence. Finish residual unassigned-scalar coverage and verify diagnostic comparison of case-insensitive reachable spellings.
-- Complete IDNA/UTS #46 and applicable WHATWG/WPT host conformance, then implement request resolution, locale negotiation and canonical response rules. Preserve the accepted Site snapshot and route-claim collision ledger.
+- Complete IDNA/UTS #46 and applicable WHATWG/WPT host conformance, finish intent-correct reachable-spelling confusable diagnostics and focused L3/L4 evidence, then implement request resolution, locale negotiation and canonical response rules. Preserve the accepted Site snapshot, route-claim collision ledger and Unicode conformance.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
