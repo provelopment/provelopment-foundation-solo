@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Finish [concurrent Site addressing](../site-addressing.md): browser-compatible host safety and exact v2 snapshot integration before the route ledger.
+- Close the remaining [Site addressing](../site-addressing.md) regressions: fully qualified Facet/Site ownership in integrated views and bare hexadecimal numeric-host classification before the route ledger.
 - Complete Unicode official corpus/UTS #39 proof, route collision ledger, locale negotiation, visibility and canonical response rules.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.

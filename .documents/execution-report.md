@@ -1,108 +1,106 @@
 # Execution report
 
-**Work item:** the current wip-plan — establish the versioned manifest-bound concurrent Site addressing foundation, with safe canonical URL/IDNA validation and a global nonoverlapping binding index.
+**Work item:** the current wip-plan — close the two N135 acceptance issues before the route ledger: browser-origin ambiguity in the host validator, and one immutable parsed snapshot binding the address, ownership, visibility and route-literal passes.
 
 ```text
 status=COMPLETE
-bounded_outcome=R04AB2-SITE-ADDRESSING-CONCURRENT-BINDINGS-IDNA-GLOBAL-INDEX-N135-TWO-HOST-V1
+bounded_outcome=N135-BROWSER-NUMERIC-HOST-REFUSAL-ONE-SOURCE-DIGEST-BOUND-V1
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `cebaa2342eb357f478ba9abad2e5ec1856698917` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `247ee47f3380a9a243eac1ca9b1386474cd463da` |
-| Technical: documentation synchronization | `ab9ec14` |
-| Technical: Site address foundation and the N135 gate | `398d726` |
-| Technical: line-ending-independent pin evidence (see §5) | **`92a58af1ed1af43af18d57b03d3ba535acd1769f`** |
+| `origin/main` at run start | `84fdb0683e789e778f87c7916465950c883ad1bd` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `92a58af1ed1af43af18d57b03d3ba535acd1769f` |
+| Technical: documentation synchronization | `2879d20` |
+| Technical: both corrections and the extended gate | **`108e2880a11698f3745420e2034d6a841cad18a7`** |
 | `main`: this report | the commit that carries it |
 
-The technical branch is **unmerged**; `main` carries documentation only, with no `crates/`, `Cargo.lock` or asset delta from this run.
+The technical branch is **unmerged**. `main` carries documentation only, with no `crates/`, `Cargo.lock` or asset delta from this run.
 
 ## 2. Two-host verification
 
-Final technical run **`46605808188`** at `92a58af`, attempt 1 — **all three jobs success**:
+Technical run **`46611774097`** at `108e288`, attempt 1 — **all three jobs success**:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `142498171111` | success |
-| `verify (windows-2025)` | `142498171261` | success |
-| `avif-reference-oracle` | `142498170662` | success |
+| `verify (ubuntu-24.04)` | `142518560454` | success |
+| `verify (windows-2025)` | `142518560310` | success |
+| `avif-reference-oracle` | `142518559978` | success |
 
-The new N135 gate — the nine cases plus the authentic-versus-mutated verifier — is **step 52 success on Ubuntu and step 54 success on Windows**. N134 stays step 51 / 53 success. The real-tree architecture step (58 / 59) passed with the measured count re-pinned from `edges=191` to `edges=198`, and the refusal self-test still reports `cases=29` with 23 forbidden and 5 legal fixtures, so no rule was relaxed. The Ubuntu byte-for-byte reproducible release comparison (step 68) and both hosts' `cargo-deny 0.20.2` gates (step 9 / 10) passed.
+The extended N135 gate — eleven cases plus the authentic-versus-mutated verifier — is **step 52 success on Ubuntu and step 54 success on Windows**. N134 stays step 51 / 53, the real-tree architecture step (58 / 59) passed unchanged at `edges=198`, both `cargo-deny` gates (9 / 10) and the Ubuntu byte-for-byte reproducible release comparison (68) passed. No security, architecture or existing gate was relaxed, and no new CI step was added: the existing N135 step was extended in place.
 
-## 3. What was implemented
+## 3. Correction 1 — a browser must reach the origin this boundary validated
 
-**Versioned manifest transition.** `publication_manifest.rs` keeps `1.0.0` byte-for-byte and adds `2.0.0` as a second **versioned root shape of the same parser**: one shared byte preamble and strict `serde_json` reader (`read_declared_root`), one `DeclaredNode` model, one closed-key helper, one `build_entity` tree. Only the root address section differs — root `base` is replaced by `siteBindings` plus an optional `defaultSite`, and only `schemaVersion` moves to `2.0.0`; `propertyRegistryVersion` and `platformAssetLibraryVersion` stay `1.0.0`. A 1.0.0 manifest is never read as 2.0.0, `base` in a 2.0.0 document is an unknown key, and there is no second parser, second serving policy or second address authority.
+The canonical ASCII host is exactly the string a browser hands to its IPv4 parser, so that parser now runs on it: the WHATWG URL Standard's **"ends in a number"** test and **IPv4 parser** are applied to the normalised UTS #46 output, and a host a browser reads as an address is accepted **only** when it already spells that address in canonical dotted-decimal form.
 
-The authored half proves exactly the closed shape and ownership: every binding names an authored Facet/Site, **every authored Site carries exactly one binding**, duplicates are found on a sorted owner list, `defaultSite` names an authored Site, and `landing` is a Page of *its own* Site. Refusals name owners (`siteBindings[facet=main,site=corporate]`), never array indices, so they read the same whatever order the array used. Aliases keep the accepted 0–8 budget.
+* **Refused now** (`numeric-host-ambiguous`): `127.1`, `1.2.3`, `2130706433`, `0x7f000001`, `0x7f.0.0.1`, `0177.0.0.1`, `1.2.3.04`, `1.2.3.256`, `999.1.1.1`, `1.2.3.4.5`, `example.999`, `123` — and the full-width spellings `１２７.１` and `０x７f.0.0.1`, which prove the check runs on the **normalised** output rather than only on authored text. Previously `127.1` and `999.1.1.1` were accepted as independent DNS origins, so two validated origins could collapse in ordinary browser navigation; now there is exactly one spelling per address.
+* **Preserved**: canonical dotted-decimal IPv4 (`192.0.2.10`, `0.0.0.0`, `1.2.3.4`, `255.255.255.255`), bracketed IPv6 (still parsed by `std` and re-rendered compressed), and every genuine non-numeric DNS name (`example.org`, `1a.example`, `a1b2.example`, `xn--bcher-kva.example`, `1.2.3.4.example`).
 
-**`manifest_site_addressing.rs`** (new, 1134 lines) is the one address authority and is pure: no file, socket, DNS lookup, provider, handle or global. It canonicalises every canonical base and every alias with the pinned `idna` UTS #46 implementation — `Uts46::to_ascii` with `AsciiDenyList::STD3`, `Hyphens::Check` and `DnsLength::Verify` — and builds **one global index**. Not one IDNA rule is transcribed by hand.
+The rule is a faithful transcription of the specified algorithm — radix selection by spelling (`0x` hex, leading `0` octal, else decimal), the per-part octet bound, the widening of fewer than four parts into the trailing octets, and a hard failure for overflow, empty parts, more than four parts or a non-numeric part. A failed parse fails the whole host rather than falling back to a name, exactly as a browser fails the whole URL, so no un-visitable origin can be validated. No dependency was added: `idna` still canonicalises, and the address classification stays in-project.
 
-* **Origin identity** is the RFC 6454 origin: scheme, canonical host and effective port, with `:443`/`:80` collapsed into the scheme default and never rendered. Upper-case and full-width host spellings, U-label and A-label spellings, and a trailing slash all collapse into one value, which is why an alias that says the same thing as its canonical base is refused rather than accepted as migration cover.
-* **Prefix grammar** is `[a-z][a-z0-9-]*`, 0–5 segments, no `.`/`..`, no percent escape, no empty segment; the first segment may not be a reserved product namespace. Prefix identity is compared through the same pinned NFC → full default case folding → NFC key the N134 route preflight uses (`pinned_fold_key_v1`), so the address boundary instantiates no second Unicode profile.
-* **Collisions are whole-candidate and order-independent.** Claims are grouped by origin, then sorted by segment vector, owner and alias ordinal, and each is compared with its immediate predecessor. Descendants of a prefix are contiguous in that order, so every identical or ancestor/descendant pair is detected — including the origin root overlapping any prefix — and the refused pair does not depend on the authored order. Sibling disjoint prefixes are allowed and different origins may reuse any path.
-* **Unsafe input is refused, never repaired**: credentials, query, fragment, backslash, control/space/bidi-format characters, percent escapes, dot segments, empty segments, bad ports, trailing-dot hosts, malformed IPv6 literals and non-`http(s)` schemes.
+## 4. Correction 2 — one immutable parsed source, bound by digest
 
-**Explicit migration.** `migrate_v1_single_site_address_v1` turns one 1.0.0 `base` into one binding, preserving the canonical base, every alias in authored order and the landing Page, and inventing **no** `defaultSite`. It refuses what it cannot represent rather than approximating it: more than one authored Site (one legacy base cannot address several, and guessing an allocation is forbidden), a locale-bearing landing (2.0.0 landings are Site-local Page IDs, so dropping the locale would silently change the preferred representation), a foreign Entity and an undeclared Page. The migrated set is a proposal: `validate` runs the same authoritative pass, which is how a legacy `base` that only passed the 1.0.0 shape test is refused after migrating.
+`manifest_site_snapshot.rs` (new) owns the exact supplied bytes, their checked SHA-256 (reusing the accepted `sha256_media_worker_bytes_v1`, no new dependency) and the one candidate parsed from them:
 
-**Dependencies.** Exactly the two roots the archived charter §6A.7 selects by version: `idna =1.1.0` and `idna_adapter =1.2.2`, no default features plus `alloc`/`compiled_data`, so the UTS #46 tables come from the same tracked, locked, in-process ICU4X 2.4.0 Unicode 18 / CLDR 49 data the route preflight already uses. The adapter's `icu_normalizer`/`icu_properties` 2.2+ requirement resolves onto the 2.4.0 family already locked: **no second ICU4X version, no second Unicode version, no native library, no I/O**. `Cargo.lock` grew by exactly 23 lines (two packages and their edges); `smallvec` stayed at its existing single version; `deny.toml` is untouched. The two audited architecture allowlists grew by those two roots (15 → 17 direct, 82 → 84 closure).
+* `SiteManifestSourceV2::adopt` hashes **and** parses once; a parse refusal yields no source at all, so a digest can never exist for bytes that were refused.
+* `SiteManifestSourceV2::integrate` derives the **address index**, the **ownership graph and R20 visibility ledger** and the **N134 route literals** from that one candidate, plus per-Site views.
+* `IntegratedSiteSnapshotV1` has **no public constructor** and no setter, so a caller-supplied index, ledger, page set or digest cannot be combined with it: "separately supplied unrelated indexes" is unrepresentable, not merely refused.
+* Revision identity is the **source digest**, never the Entity identifier. The integration checks that the route literals carry the source digest before returning, `ensure_same_source` refuses any other revision, and two revisions of `acme` are provably distinct.
 
-
-## 4. Evidence
-
-**N135 — nine cases, both hosts.** `n135_01` bare and prefixed origins, `:443`/`:80` collapse, trailing-slash normalization and a preserved non-default port. `n135_02` three concurrent Sites over two origins, sibling prefixes on one host, one Site ID reused under two Facets, and the parser's missing/duplicate/foreign-owner refusals. `n135_03` explicit default, absent default and an unbound default refused at both layers. `n135_04` three aliases over four origins, same-manifest binding lookup, the eight-alias budget and an authored-exact duplicate alias. `n135_05` a 23-entry unsafe table — scheme, missing host, credentials, query, fragment, double slash, dot segments, percent escapes, wrong-case prefix, reserved namespace, space, six segments, port 0 / 70000 / empty, trailing dot, broken IPv6, STD3 underscore, bidi and control characters, backslash — each with its own closed refusal and no echoed authored text, plus a legal prefixed origin accepted so the table is not vacuous. `n135_06` normalized duplicates, root and deeper nesting, `/a` versus `/a-b` siblings, three distinct-origin reuse cases, an alias shadowing another Site's canonical base, and IDNA A-label/U-label duplication. `n135_07` non-transitional IDNA (`bücher` → `xn--bcher-kva.example`, `faß` → `xn--fa-hia.de`, `例え` → `xn--r8jz45g.example`), IPv6 compression and IPv4 literals, declaration-order independence with a stable refused pair, determinism, the locked pins, and six constant-`false` authority claims. `n135_08`/`n135_09` the migration's preserved identity and address, and its four refusals plus the post-migration refusal of an unsafe legacy base.
-
-**Gate authenticity.** On Ubuntu the gate step body was executed locally against the real captured log: `n135_gate authentic=accepted`, `n135_gate mutation=rejected`, exit 0 — a removed case, forged collision acceptance and forged authority/partial claims were all rejected.
-
-**Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`):** `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `cargo test -p solo-adapters --test publication_manifest --locked` **29 passed / 0 failed** (the 24 v1 cases and the five N134 cases, unchanged); `cargo test -p solo-adapters --test site_addressing --locked` **9 passed / 0 failed**; `check-architecture` legal at `packages=4 targets=40 files=84 edges=198`; `check_architecture_fixtures` 35 passed; the CI tripwire 1 passed; `cargo build --workspace --release --locked` success.
-
-**Security gate:** the pinned `cargo-deny 0.20.2` reports `advisories ok`, `bans ok`, `licenses ok`, `sources ok` — 0 errors and 0 warnings in every class — and the hosted jobs re-ran the same gate green on both hosts.
-
-## 5. The one RED run, and what it taught
-
-Run **`46604105504`** at `398d726` was **RED** and is preserved in history rather than rewritten: Ubuntu and the AVIF oracle passed, Windows failed at the workspace test step on **one** case — `n135_07`, `the lock must pin idna 1.1.0`. The cause was a defect in my own evidence, not in the product: the test read `Cargo.lock` and matched `name = "idna"` followed by a newline, and a Windows working copy terminates that file with CRLF while the tracked blob is LF. The repair compares content rather than a host's line terminator, and adds two stronger assertions: that the adapter pulled no second `icu_normalizer` or `icu_properties`, so `multiple-versions = "deny"` still sees a single ICU4X family. The fix was proven under a deliberately all-CRLF working copy (`crlf_lines=826`, case ok, then restored) before it was pushed. Nothing was skipped, silenced, amended or force-pushed.
+**No second implementation.** The accepted R21/R22/N134 bodies were refactored onto one shape-neutral `ManifestSourceFactsV1` view (entity, ledger, counts, digest, and the 1.0.0-only root landing). The 1.0.0 public entry points — `parse_manifest_visibility_snapshot_v1`, `build_manifest_route_visibility_policy_v1`, `validate_manifest_unicode_route_literals_v1` — keep their signatures and results and now delegate to the same bodies, so a 2.0.0 source is validated by the *same* graph, ledger, policy and Unicode algorithms. A 2.0.0 manifest has no root landing (`global_landing: None` is the true v2 fact, not an omission); each binding's landing is validated by the address index and, additionally, a landing Page with no public representation is refused as `landing-not-eligible` instead of becoming a silent not-found entry.
 
 
-## 6. Environmental limits and remaining issues
+## 5. Evidence
 
-* **No local Windows execution.** This checkout has no MSVC linker, so the Windows proof is the hosted `windows-2025` job, not a local claim. Ubuntu was executed locally (WSL, the same pinned `1.99.1` toolchain) as well as hosted.
-* **Pre-existing local-only failures.** `cargo test --workspace` fails here in 113 cases across exactly the seven suites that require the disposable snapshot filesystems the Ubuntu job provisions (`snapshot_proofs`, `graphic_asset_read`, `platform_asset_read`, `r02c_seed`, `source_read`, `source_set_candidate`, `media_worker_host_smoke`), every one of them the documented `SOLO_TEST_SOURCE_FS_ROOT` precondition and none of them in the parser, address, N134/N135, architecture or tripwire targets. They pass in the hosted Ubuntu job.
-* **Not delivered, and not claimed.** The complete route ledger — which scopes every Page, locale, entry and alias claim to its bound Site, applies the prefix once and checks the final address space against reserved product endpoints — request resolution and redirects, canonical-URL and metadata generation, locale negotiation, whole-manifest semantic validation, HTTP delivery, publication, release and deployment all remain open `R04` work. A configured prefix is validated against other prefixes, not yet against Page routes. A 1.0.0 manifest is not silently accepted as 2.0.0; the transition stays explicit.
-* **One documentation nit left alone.** `main`'s `.github/SECURITY.md` still cites the retired `.documents/Architecture/ARCHITECTURE.md` path, which this branch repaired with an exact archived-charter commit link. Repairing it on `main` is outside this run's authorized write and is reported rather than done; it is a one-line change whenever the Owner wants it.
-* **Not merged.** No release, deployment, provider activation, DNS action, branch, tag or pull request was created. The technical branch stays unmerged.
+**N135 — eleven cases, both hosts.** The nine accepted cases are unchanged; two were added:
+
+* `n135_10_browser_numeric_host_ambiguity` — 14 ambiguous numeric spellings refused (including two normalized full-width forms), four canonical IPv4 literals and six legitimate non-numeric DNS names or bracketed IPv6 accepted, and `127.0.0.1` beside `127.1` proves the ambiguous twin is refused before any index comparison.
+* `n135_11_one_source_binds_address_visibility_and_route_literals` — digest, byte length and Entity from one adopted source; route literals carrying that same digest; two Sites with the **same** local route string on disjoint prefixes each keeping their own literal (v2 Site isolation, no cross-Site merge); the same Entity at a different revision with a different digest and `ensure_same_source` refusing it as `mixed-snapshot`; an unsafe claim refusing the whole snapshot as `unsafe-character`; an unselectable landing refused as `landing-not-eligible`; the 1.0.0 snapshot, policy, route literals and explicit migration still building from v1 bytes; and six constant-`false` authority claims.
+
+**Gate authenticity.** The Linux gate step body was extracted from the workflow and executed unmodified against the real captured log: `n135_gate authentic=accepted`, `n135_gate mutation=rejected`, exit 0. Four altered copies were rejected — a removed case, forged collision acceptance, forged authority/partial claims, and forged numeric or mixed-snapshot acceptance.
+
+**Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`):** `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `publication_manifest` **29 passed / 0 failed** (24 v1 cases plus five N134, unchanged); `site_addressing` **11 passed / 0 failed**; `check-architecture` legal at `packages=4 targets=40 files=85 edges=198`; `cargo build --workspace --release --locked` success; `cargo-deny 0.20.2` `advisories ok`, `bans ok`, `licenses ok`, `sources ok`.
+
+## 6. Limits and remaining issues
+
+* **No local Windows execution** — this checkout has no MSVC linker, so the Windows proof is the hosted `windows-2025` job. Ubuntu was executed locally as well as hosted.
+* **Pre-existing local-only failures** — `cargo test --workspace` still fails here only in the suites that require the disposable snapshot filesystems the Ubuntu job provisions, every one at the documented `SOLO_TEST_SOURCE_FS_ROOT` precondition; they pass in the hosted Ubuntu job.
+* **Not delivered, not claimed** — the complete route ledger, request resolution and redirects, canonical-URL and metadata generation, request-locale negotiation, whole-manifest semantic validation, HTTP delivery, publication, release and deployment all remain open `R04` work. A configured prefix is validated against other prefixes, not yet against Page routes. **The IDNA/UTS #46 evidence remains the accepted base-host case set**, not the full `IdnaTestV2.txt` corpus; and the WHATWG IPv4 behaviour is proven by the representative matrix in `n135_10`, not by a corpus conformance run. Both are separate, unproven work and are reported rather than implied.
+* **Not merged** — no release, deployment, provider activation, DNS action, branch, tag or pull request was created.
 
 ## 7. Changed paths
 
-**Technical branch (`247ee47..92a58af`)** — `.documents/**` (the Site addressing contract, updated wip-plan, architecture, delivery plan, accepted ledger and report), `AGENTS.md`, `.github/workflows/rust-verify.yml` (two N135 steps, re-pinned edge count), `Cargo.lock` (+23 lines), `crates/solo-adapters/Cargo.toml`, `crates/solo-adapters/src/lib.rs`, `crates/solo-adapters/src/manifest_site_addressing.rs` (new), `crates/solo-adapters/src/manifest_unicode_route_literals.rs` (the shared fold key), `crates/solo-adapters/src/publication_manifest.rs` (the 2.0.0 shape), `crates/solo-adapters/tests/site_addressing.rs` (new), `crates/solo-cli/tests/architecture_checks/graph.rs`.
+**Technical branch (`92a58af..108e288`)** — `.documents/**` (updated wip-plan, Site addressing contract, delivery plan, report), `.github/SECURITY.md`, `.github/workflows/rust-verify.yml` (N135 step extended to eleven cases and four mutations on both hosts), `crates/solo-adapters/src/lib.rs`, `crates/solo-adapters/src/manifest_site_addressing.rs` (browser numeric host refusal), `crates/solo-adapters/src/manifest_site_snapshot.rs` (new), `crates/solo-adapters/src/manifest_visibility_bridge.rs` (shared parts + facts view), `crates/solo-adapters/src/manifest_route_visibility_policy.rs`, `crates/solo-adapters/src/manifest_unicode_route_literals.rs`, `crates/solo-adapters/tests/site_addressing.rs`.
+
+`Cargo.toml`, `Cargo.lock`, `deny.toml` and the architecture allowlists are **unchanged** by this run: no dependency was added.
 
 **`main`** — this report. Nothing else.
 
 ## 8. Outcome facts
 
 ```text
-site_address_bindings_2_0_0_implemented=true
-single_strict_parser_versioned=true
-global_nonoverlapping_address_index_verified=true
-idna_1_1_0_pinned_and_locked=true
-idna_adapter_1_2_2_pinned_and_locked=true
-uts46_conformance_evidence=accepted_base_host_cases
-explicit_v1_to_v2_migration_implemented=true
-migration_refuses_unrepresentable_legacy_address=true
-n135_nine_cases_two_host_verified=true
+browser_numeric_host_ambiguity_closed=true
+canonical_ipv4_ipv6_and_dns_preserved=true
+normalised_output_checked=true
+one_immutable_parsed_source=true
+source_digest_revision_identity=true
+address_visibility_route_literals_same_source=true
+separately_supplied_indexes_unrepresentable=true
+v1_entry_points_and_migration_preserved=true
+n135_eleven_cases_two_host_verified=true
 n134_preserved=true
-architecture_allowlists_updated_by=2_roots
+dependencies_added=0
+uts46_full_corpus_conformance=false
+whatwg_ipv4_corpus_conformance=false
 route_ledger_implemented=false
 request_resolution_implemented=false
 prefix_versus_page_route_collision_checked=false
 request_locale_negotiation_implemented=false
-whole_manifest_semantic_validation=false
 http_delivery_implemented=false
 publication_authority=false
 public_route_authority=false
-derived_output_publication=false
-redirect_authority=false
 release_authority=false
 deployment_authority=false
 r04a_open=true
