@@ -1,12 +1,12 @@
-# Current run — complete Site address safety and v2 snapshot integration
+# Current run — close two N135 regression defects
 
-**Outcome:** Close the remaining N135 acceptance issues before building the route ledger. The delivered v2 parser, IDNA pins, global binding collision index, migration proposal and hosted N135 evidence are retained; do not rewrite working functionality.
+**Outcome:** Finish N135 acceptance by correcting the two remaining defects identified at MCA review. Preserve the shared v2 digest-bound snapshot, existing address validator, migration and all successful verification.
 
-**Start:** technical branch `solo-wo-118-avif-v4-r01` at `92a58af1ed1af43af18d57b03d3ba535acd1769f`. Synchronize main documentation.
+**Start:** technical branch `solo-wo-118-avif-v4-r01` at `108e2880a11698f3745420e2034d6a841cad18a7`. Synchronize the current main documentation.
 
-1. Close browser-origin ambiguity in the existing host validator. Refuse noncanonical numeric IPv4 interpretations (abbreviated, integer, octal, hexadecimal, invalid numeric endings and normalized IDNA equivalents) instead of treating them as independent DNS origins. Preserve canonical IPv4, IPv6, valid DNS and U-label/A-label behavior. Use a browser-compatible host parsing reference or vetted algorithm; demonstrate representative browser-equivalence/refusal cases, including legitimate nonnumeric DNS names. See [Site addressing contract](../site-addressing.md).
-2. Integrate the v2 manifest with the existing visibility and Unicode route-literal preflights through one immutable parsed snapshot with exact source digest. Address validation, ownership, visibility and route literals must be derived from that same source; do not accept separately supplied unrelated indexes or equate Entity ID with revision identity. Preserve v1 evidence and explicit migration semantics. Test same-Entity different-manifest revisions, v2 Site isolation, malformed/unsafe claims, and rejection of mixed snapshots. No full route ledger, serving, canonical URL generation or publication yet.
+1. In manifest_site_snapshot.rs, landing eligibility and per-Site route-literal counts currently match Site ID without Facet ID. Use fully qualified ownership consistently. Test identical Site and Page IDs under different Facets, including one public and one wholly unlisted landing candidate; the latter must refuse even when its sibling is public. Prove independent counts with unequal numbers of literals, and check the rest of the new integrated views for the same identity mistake.
+2. In manifest_site_addressing.rs, is_ipv4_number excludes a bare 0x/0X whereas ipv4_number_value recognizes it as zero. Align classification with the WHATWG ends-in-a-number and IPv4 number rules, including bare hexadecimal prefixes in final components and normalization equivalents. Refuse ambiguous/noncanonical numeric hosts, preserve legitimate DNS and canonical IP literals. Prefer a shared classification implementation over duplicated inconsistent rules.
 
-Run focused positive/refusal tests and existing two-host verification, preserving N134/N135 and all security gates. Do not add redundant CI log-verifier machinery for routine regression tests. If any remaining technical constraint prevents a coherent result, report the concrete issue.
+Add focused regression assertions to existing tests and run the existing two-host verification. No additional CI gate machinery, dependencies, route-ledger work or unrelated refactor required. Report any genuine blocker rather than guessing.
 
-Push verified work to the existing technical branch, unmerged; replace .documents/execution-report.md on main and provide exact revisions and CI links.
+Push verified work to the existing technical branch, unmerged. Replace .documents/execution-report.md on main and return the exact revision and CI evidence.
