@@ -1,19 +1,7 @@
-## What changes and why
+## Change and rationale
 
-<!-- Concise user-visible change; avoid broad unrelated refactors. -->
+## Verification (actual commands, results and exact revision)
 
-## EFS, localization, property, routing and visibility impact
+## Architecture, security, accessibility and provenance impact
 
-<!-- Say "none" where not applicable. Explain single-Entity scope, location non-inference, base URL, locale and unlisted behavior when relevant. -->
-
-## Validation evidence
-
-<!-- Commands actually run, PASS/FAIL/NOT RUN, exact scope and environment; list test gaps. -->
-
-## Third-party provenance and security
-
-<!-- List borrowed code/assets/licenses and any confidentiality or sensitive data concerns. -->
-
-## Authority boundary
-
-<!-- A public PR does not itself authorize the confined implementation agent, a merge or a release. -->
+## Remaining issues or limitations
