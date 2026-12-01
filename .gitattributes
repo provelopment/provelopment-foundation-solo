@@ -20,3 +20,7 @@
 *.zip binary
 crates/solo-cli/tests/fixtures/foundation-donor-icons/** -text
 platform/assets/** -text
+
+# The pinned Unicode conformance corpus is byte-identical upstream data and is verified
+# by SHA-256, so it must never be line-ending converted on any host.
+crates/solo-adapters/tests/data/unicode18/** -text
