@@ -69,6 +69,9 @@ enum Movement {
     AppearLater,
     /// The member was present on the first pass and is gone afterwards.
     DisappearLater,
+    /// The probe locates the member and the read of that same member, in the same pass, finds nothing. This is
+    /// movement inside one observation window, not a positive absence.
+    VanishOnRead,
 }
 
 /// One in-memory root: a locator map plus per-locator observation state, so a case can make a member move after it was
@@ -92,6 +95,12 @@ impl MapPort {
         }
     }
 
+    /// Declares one member's movement.
+    fn with_movement(mut self, path: &'static str, movement: Movement) -> Self {
+        self.movements.insert(path, movement);
+        self
+    }
+
     /// The movement this member has reached, if any.
     ///
     /// It takes effect once the member has been observed more than once — a first probe and, when it is present, a
@@ -113,6 +122,7 @@ impl MapPort {
             None => self.files.get(path).copied(),
             Some(Movement::AppearLater) => self.files.get(path).copied(),
             Some(Movement::DisappearLater) => None,
+            Some(Movement::VanishOnRead) => self.files.get(path).copied(),
             Some(Movement::SameSizeRewrite) => {
                 // A same-length body with different content.
                 self.files.get(path).map(|bytes| {
@@ -131,6 +141,7 @@ impl MapPort {
     fn present_for(&self, path: &str) -> bool {
         match (self.files.contains_key(path), self.movement(path)) {
             (_, Some(Movement::AppearLater)) => true,
+            (_, Some(Movement::VanishOnRead)) => true,
             (_, Some(Movement::DisappearLater)) => false,
             (present, _) => present,
         }
@@ -140,6 +151,7 @@ impl MapPort {
     fn present_before_movement(&self, path: &str) -> bool {
         match self.movements.get(path) {
             Some(Movement::AppearLater) => false,
+            Some(Movement::VanishOnRead) => true,
             Some(Movement::DisappearLater) => true,
             _ => self.files.contains_key(path),
         }
@@ -236,6 +248,11 @@ impl SourceReadPort for MapPort {
                 solo_application::SourceReadRefusalKind::UnsafeLocation,
                 Some(member),
             ));
+        }
+        // A member that vanishes between its own probe and its own read has already moved inside this pass. The
+        // lookup is direct because the movement is defined by the probe/read pair itself, not by a later pass.
+        if self.movements.get(path) == Some(&Movement::VanishOnRead) {
+            return CandidateBodyV1::ConfirmedAbsent;
         }
         // The first read observes the member as it was authored; the movement takes effect **after** that read, which
         // is exactly the situation the settle pass has to detect.
@@ -817,4 +834,41 @@ fn n147_05_the_seal_reads_through_one_held_content_root_and_no_other() {
 
     println!("n147_native_root=held n147_native_members=5 n147_other_root_distinct=true");
     println!("n147_evidence case=05");
+}
+
+#[test]
+fn n150_01_a_member_that_vanishes_between_its_probe_and_its_read_refuses_the_candidate() {
+    // `pages/notes.en-001.md` is a declared member of a real representation in this snapshot. Its probe locates it and
+    // its read, in the same pass, reports nothing: that is movement inside the observation window, never absence.
+    let vanishing = complete().with_movement("pages/notes.en-001.md", Movement::VanishOnRead);
+    let refused = seal_whole_candidate_v1(&snapshot(), &vanishing)
+        .expect_err("a member vanishing inside one pass must refuse the candidate");
+    assert_eq!(refused.detail(), "read-absent");
+    println!(
+        "n150 probe-located-read-absent -> {:?} / {}",
+        refused.kind(),
+        refused.detail()
+    );
+}
+
+#[test]
+fn n150_02_identical_bytes_or_a_same_size_rewrite_still_refuses_the_candidate() {
+    // Neither a replacement by a different object with identical bytes nor a same-length rewrite is the same member.
+    for (label, movement) in [
+        (
+            "identical-bytes-replacement",
+            Movement::IdenticalBytesReplacement,
+        ),
+        ("same-size-rewrite", Movement::SameSizeRewrite),
+    ] {
+        let moving = complete().with_movement("pages/notes.en-001.md", movement);
+        let refused = seal_whole_candidate_v1(&snapshot(), &moving)
+            .err()
+            .unwrap_or_else(|| panic!("{label}: must refuse"));
+        println!(
+            "n150 {label} -> {:?} / {}",
+            refused.kind(),
+            refused.detail()
+        );
+    }
 }

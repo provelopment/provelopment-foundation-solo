@@ -617,9 +617,16 @@ fn read_member(
         CandidateProbeV1::Located {
             identity,
             byte_length,
-            ..
+            links,
+            changed_nanos,
         } => match port.read_candidate(member, locator) {
-            CandidateBodyV1::ConfirmedAbsent => Ok(MemberEvidenceV1::ConfirmedAbsent),
+            // A probe that located the member followed by a read that finds nothing is **movement inside this one
+            // pass**, not a positive absence: the object existed a moment ago on this very handle. Recording it as
+            // absence would let the candidate settle on a state no observation ever saw.
+            CandidateBodyV1::ConfirmedAbsent => Err(CandidateSealRefusalV1::new(
+                CandidateSealRefusalKindV1::ChangedDuringSeal,
+                "read-absent",
+            )),
             CandidateBodyV1::Refused(refusal) => Err(CandidateSealRefusalV1::new(
                 CandidateSealRefusalKindV1::ReadRefused,
                 refusal.code(),
@@ -632,12 +639,27 @@ fn read_member(
                 fingerprint,
                 ..
             } => {
+                // Identity, length, link count and both timestamps must agree between the probe and the read of the
+                // same member, so a rewrite that preserves length, a link-count change and a timestamp-only change are
+                // all refused inside the pass rather than merely compared at settle.
                 if read_identity != identity
                     || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != byte_length
                 {
                     return Err(CandidateSealRefusalV1::new(
                         CandidateSealRefusalKindV1::ChangedDuringSeal,
                         "read",
+                    ));
+                }
+                if read_links != links {
+                    return Err(CandidateSealRefusalV1::new(
+                        CandidateSealRefusalKindV1::ChangedDuringSeal,
+                        "read-links",
+                    ));
+                }
+                if read_changed != changed_nanos {
+                    return Err(CandidateSealRefusalV1::new(
+                        CandidateSealRefusalKindV1::ChangedDuringSeal,
+                        "read-stamps",
                     ));
                 }
                 if fingerprint_of(&bytes) != fingerprint {

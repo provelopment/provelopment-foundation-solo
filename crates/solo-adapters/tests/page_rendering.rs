@@ -202,7 +202,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
         page.facts().visibility(),
         solo_domain::RepresentationVisibilityV1::Public
     );
-    assert_eq!(page.facts().declared_inert_property_count(), 0);
+    assert_eq!(page.facts().effective_fact_count(), 0);
     assert_eq!(page.facts().effective_fact_count(), 0);
     const { assert!(PAGE_PROJECTION_PROJECTS_PROPERTIES_V1) };
 

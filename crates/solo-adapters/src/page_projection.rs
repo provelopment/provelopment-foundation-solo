@@ -138,11 +138,11 @@ pub struct QualifiedPageFactsV1 {
     locale: String,
     canonical_url: String,
     visibility: RepresentationVisibilityV1,
-    declared_inert_property_count: usize,
     seo_title: Option<String>,
     seo_description: Option<String>,
     contact_email: Option<String>,
-    graphics: Vec<(solo_domain::PropertyKey, String)>,
+    graphics: Vec<ProjectedGraphicV1>,
+    locations: Vec<ProjectedLocationFactV1>,
 }
 
 impl QualifiedPageFactsV1 {
@@ -182,12 +182,6 @@ impl QualifiedPageFactsV1 {
         self.visibility
     }
 
-    /// How many authored property entries this representation and its ancestors declare.
-    #[must_use]
-    pub const fn declared_inert_property_count(&self) -> usize {
-        self.declared_inert_property_count
-    }
-
     /// The validated effective public SEO title, when the governed catalogue yields one.
     #[must_use]
     pub fn seo_title(&self) -> Option<&str> {
@@ -208,8 +202,14 @@ impl QualifiedPageFactsV1 {
 
     /// The validated effective public graphic selections, by role, with their Entity asset references.
     #[must_use]
-    pub fn graphics(&self) -> &[(solo_domain::PropertyKey, String)] {
+    pub fn graphics(&self) -> &[ProjectedGraphicV1] {
         &self.graphics
+    }
+
+    /// The validated effective public location facts, in effective order.
+    #[must_use]
+    pub fn locations(&self) -> &[ProjectedLocationFactV1] {
+        &self.locations
     }
 
     /// The number of validated effective public facts this projection carries.
@@ -222,6 +222,7 @@ impl QualifiedPageFactsV1 {
             + usize::from(self.seo_description.is_some())
             + usize::from(self.contact_email.is_some())
             + self.graphics.len()
+            + self.locations.len()
     }
 }
 
@@ -445,14 +446,17 @@ pub fn project_sealed_page_v1(
         locale: sealed.declared_locale().to_owned(),
         canonical_url: canonical_url.clone(),
         visibility: RepresentationVisibilityV1::Public,
-        declared_inert_property_count: inert_property_count(snapshot, &owner),
         seo_title: facts_of.seo_title,
         seo_description: facts_of.seo_description,
         contact_email: facts_of.contact_email,
         graphics: facts_of.graphics,
+        locations: facts_of.locations,
     };
     let lang = facts.locale.clone();
-    let title = rendered.title().to_owned();
+    let title = facts
+        .seo_title
+        .clone()
+        .unwrap_or_else(|| rendered.title().to_owned());
     let html = document_shell(
         &lang,
         &title,
@@ -502,7 +506,71 @@ struct EffectivePropertyFactsV1 {
     seo_title: Option<String>,
     seo_description: Option<String>,
     contact_email: Option<String>,
-    graphics: Vec<(solo_domain::PropertyKey, String)>,
+    graphics: Vec<ProjectedGraphicV1>,
+    locations: Vec<ProjectedLocationFactV1>,
+}
+
+/// One validated effective public graphic selection.
+///
+/// The typed namespace is kept with the reference: the same relative path may name an Entity asset or a Platform
+/// library asset, and a projection that dropped the namespace would have to guess which library to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedGraphicV1 {
+    role: solo_domain::PropertyKey,
+    namespace: solo_domain::AssetNamespace,
+    reference: String,
+}
+
+impl ProjectedGraphicV1 {
+    /// The graphic role this selection satisfies.
+    #[must_use]
+    pub const fn role(&self) -> solo_domain::PropertyKey {
+        self.role
+    }
+
+    /// The typed asset namespace (`entity` or `platform`).
+    #[must_use]
+    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
+        self.namespace
+    }
+
+    /// The validated portable relative reference, exactly as authored.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+}
+
+/// One validated effective public location fact.
+///
+/// The identifier and kind are the catalogue's own typing, and the ordered field names are the set fields the
+/// accepted domain exposes. The values themselves stay inside the domain fact: no Page surface consumes them yet, and
+/// inventing a display form here would be a projection the charter does not authorize.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedLocationFactV1 {
+    fact_id: String,
+    kind: solo_domain::LocationKind,
+    field_names: Vec<&'static str>,
+}
+
+impl ProjectedLocationFactV1 {
+    /// The stable authored fact identifier.
+    #[must_use]
+    pub fn fact_id(&self) -> &str {
+        &self.fact_id
+    }
+
+    /// The authored location kind.
+    #[must_use]
+    pub const fn kind(&self) -> solo_domain::LocationKind {
+        self.kind
+    }
+
+    /// The ordered names of the fields this fact sets.
+    #[must_use]
+    pub fn field_names(&self) -> &[&'static str] {
+        &self.field_names
+    }
 }
 
 /// Reads one owner's effective public facts from the governed property projection.
@@ -539,7 +607,7 @@ fn effective_property_facts(
                 _ => None,
             })
         });
-    let mut graphics: Vec<(PropertyKey, String)> = Vec::new();
+    let mut graphics: Vec<ProjectedGraphicV1> = Vec::new();
     for key in [
         PropertyKey::GraphicLogo,
         PropertyKey::GraphicFavicon,
@@ -547,10 +615,32 @@ fn effective_property_facts(
         PropertyKey::GraphicBackground,
         PropertyKey::GraphicSocialPreview,
     ] {
-        if let Some(record) = public.property(key)
-            && let Some(solo_domain::PropertyValueV1::Graphic(reference)) = record.values().first()
-        {
-            graphics.push((key, reference.reference().to_owned()));
+        let Some(record) = public.property(key) else {
+            continue;
+        };
+        // Every ordered effective public value is kept. Taking only the first would silently drop the second to
+        // fourth accepted background layers, and dropping the namespace would make an Entity reference and a
+        // Platform reference indistinguishable.
+        for value in record.values() {
+            if let solo_domain::PropertyValueV1::Graphic(reference) = value {
+                graphics.push(ProjectedGraphicV1 {
+                    role: key,
+                    namespace: reference.namespace(),
+                    reference: reference.reference().to_owned(),
+                });
+            }
+        }
+    }
+    let mut locations: Vec<ProjectedLocationFactV1> = Vec::new();
+    if let Some(record) = public.property(PropertyKey::Location) {
+        for value in record.values() {
+            if let solo_domain::PropertyValueV1::Location(fact) = value {
+                locations.push(ProjectedLocationFactV1 {
+                    fact_id: fact.fact_id().as_str().to_owned(),
+                    kind: fact.kind(),
+                    field_names: fact.fields().set_field_names(),
+                });
+            }
         }
     }
     Ok(EffectivePropertyFactsV1 {
@@ -558,6 +648,7 @@ fn effective_property_facts(
         seo_description: text_of(PropertyKey::SeoDescription),
         contact_email: mailbox,
         graphics,
+        locations,
     })
 }
 
@@ -605,44 +696,6 @@ fn authorised_paths(
         }
     }
     paths
-}
-
-/// The declared inert property count for one owner chain, which is a fact and never a value.
-fn inert_property_count(snapshot: &IntegratedSiteSnapshotV1, owner: &QualifiedOwnerV1) -> usize {
-    let entity = snapshot.candidate().entity();
-    let mut count = entity.properties().map_or(0, |properties| properties.len());
-    let (Some(facet_id), Some(site_id), Some(page_id)) =
-        (owner.facet_id(), owner.site_id(), owner.page_id())
-    else {
-        return count;
-    };
-    for facet in entity.facets() {
-        if facet.id() != facet_id {
-            continue;
-        }
-        count += facet.properties().map_or(0, |properties| properties.len());
-        for site in facet.sites() {
-            if site.id() != site_id {
-                continue;
-            }
-            count += site.properties().map_or(0, |properties| properties.len());
-            for page in site.pages() {
-                if page.id() != page_id {
-                    continue;
-                }
-                count += page.properties().map_or(0, |properties| properties.len());
-                for representation in page.representations() {
-                    if Some(representation.locale()) == owner.locale().map(|locale| locale.as_str())
-                    {
-                        count += representation
-                            .properties()
-                            .map_or(0, |properties| properties.len());
-                    }
-                }
-            }
-        }
-    }
-    count
 }
 
 /// The declared Site and Page labels for one owner.
@@ -748,7 +801,6 @@ pub fn project_provisional_page_v1(
     })?;
 
     let facts_of = effective_property_facts(snapshot, &owner)?;
-    let inert_count = inert_property_count(snapshot, &owner);
     let facts = QualifiedPageFactsV1 {
         owner,
         site_label,
@@ -756,14 +808,17 @@ pub fn project_provisional_page_v1(
         locale: preparation.target().declared_locale().to_owned(),
         canonical_url: canonical_url.clone(),
         visibility: RepresentationVisibilityV1::Public,
-        declared_inert_property_count: inert_count,
         seo_title: facts_of.seo_title,
         seo_description: facts_of.seo_description,
         contact_email: facts_of.contact_email,
         graphics: facts_of.graphics,
+        locations: facts_of.locations,
     };
     let lang = facts.locale.clone();
-    let title = rendered.title().to_owned();
+    let title = facts
+        .seo_title
+        .clone()
+        .unwrap_or_else(|| rendered.title().to_owned());
     let html = document_shell(
         &lang,
         &title,
