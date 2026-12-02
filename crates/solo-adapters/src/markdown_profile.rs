@@ -65,6 +65,10 @@ pub enum MarkdownRefusalKindV1 {
     UnknownInternalTarget,
     /// A fragment-carrying link named an anchor that is not generated.
     UnknownFragment,
+    /// A fragment named a target Page whose anchors this adapter cannot see, so it is refused rather than guessed.
+    UnverifiableFragment,
+    /// A destination carried a raw control character.
+    ControlCharacter,
     /// An image was not a safe `images/…` Entity asset path.
     UnsafeImage,
     /// An image referenced a remote URL, which is never fetched.
@@ -91,6 +95,8 @@ impl MarkdownRefusalKindV1 {
             Self::OutOfBaseLink => "out-of-base-link",
             Self::UnknownInternalTarget => "unknown-internal-target",
             Self::UnknownFragment => "unknown-fragment",
+            Self::UnverifiableFragment => "unverifiable-fragment",
+            Self::ControlCharacter => "control-character",
             Self::UnsafeImage => "unsafe-image",
             Self::RemoteImage => "remote-image",
             Self::UnsafeMailto => "unsafe-mailto",
@@ -266,21 +272,37 @@ fn visible_text<'a>(node: &'a AstNode<'a>) -> String {
     text
 }
 
-/// The accepted anchor algorithm (§6.2D.4).
+/// The accepted anchor algorithm (§6.2D.4), computed from the **pinned Unicode 18 data**.
 ///
 /// Visible heading text → NFC → Unicode lowercase → keep Unicode letters, numbers and hyphens → collapse each
 /// whitespace run to one `-` → strip other punctuation → trim hyphens. An empty result becomes `section`, and a
 /// repeat takes `-2`, `-3`, … in document order.
+///
+/// Both primitives come from the same `icu_*` 2.4.0 compiled data every other Unicode decision in this crate uses:
+/// `icu_casemap`'s full root lowercase and `icu_properties`' general categories. A Rust `char::to_lowercase` or
+/// `char::is_alphanumeric` would silently follow the compiler's own Unicode version instead of the pinned one, so
+/// neither is used here.
 pub fn anchor_of_v1(visible: &str) -> String {
     let normalised = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(visible);
+    let casemap = icu_casemap::CaseMapperBorrowed::new();
+    let root = icu_locale_core::LanguageIdentifier::UNKNOWN;
+    let categories =
+        icu_properties::CodePointMapDataBorrowed::<icu_properties::props::GeneralCategory>::new();
     // Pass one keeps only the accepted characters, so punctuation is stripped **before** whitespace is collapsed:
     // `Details & more` therefore becomes `details-more`, not `details--more`.
     let mut kept = String::with_capacity(normalised.len());
-    for character in normalised.chars().flat_map(char::to_lowercase) {
-        if character.is_alphanumeric() || character == '-' || character == '_' {
-            kept.push(character);
-        } else if character.is_whitespace() {
-            kept.push(' ');
+    for scalar in normalised.chars() {
+        let mut single = String::with_capacity(4);
+        single.push(scalar);
+        let lowered = casemap.lowercase_to_string(&single, &root);
+        for character in lowered.chars() {
+            if is_anchor_letter_or_number(categories.get(character))
+                || matches!(character, '-' | '_')
+            {
+                kept.push(character);
+            } else if character.is_whitespace() {
+                kept.push(' ');
+            }
         }
     }
     // Pass two collapses each whitespace run to one `-` and trims the result.
@@ -303,6 +325,23 @@ pub fn anchor_of_v1(visible: &str) -> String {
     } else {
         trimmed
     }
+}
+
+/// Whether one pinned general category is a letter or a number for anchor purposes.
+fn is_anchor_letter_or_number(category: icu_properties::props::GeneralCategory) -> bool {
+    use icu_properties::props::GeneralCategory as Category;
+    matches!(
+        category,
+        Category::UppercaseLetter
+            | Category::LowercaseLetter
+            | Category::TitlecaseLetter
+            | Category::ModifierLetter
+            | Category::OtherLetter
+            | Category::NonspacingMark
+            | Category::SpacingMark
+            | Category::EnclosingMark
+            | Category::DecimalNumber
+    )
 }
 
 /// Whether one percent escape sequence in a destination is well formed.
@@ -346,25 +385,83 @@ fn scheme_of(destination: &str) -> Option<(&str, &str)> {
     Some((scheme, &rest[1..]))
 }
 
+/// Decodes `%XX` escapes, returning `None` for a malformed sequence.
+///
+/// A decoded byte must be ASCII for the governed parameters below; anything else is refused rather than guessed at.
+fn decode_percent(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return None;
+            }
+            let high = (bytes[index + 1] as char).to_digit(16)?;
+            let low = (bytes[index + 2] as char).to_digit(16)?;
+            decoded.push(u8::try_from(high * 16 + low).ok()?);
+            index += 3;
+            continue;
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8(decoded).ok()
+}
+
+/// The longest governed `mailto:` subject this profile admits.
+const MAX_MAILTO_SUBJECT_BYTES_V1: usize = 256;
+
 /// One validated `mailto:` destination: exactly one addr-spec and an optional governed `subject`.
+///
+/// The recipient is a single plain addr-spec: no separators, encoded or raw, and no scheme-internal delimiters. The
+/// subject is decoded before it is judged, so an encoded line break, control character or separator cannot smuggle
+/// anything past the check, and it is bounded.
 fn mailto_is_safe(rest: &str) -> bool {
-    if rest.contains('\r') || rest.contains('\n') || rest.contains('/') {
+    if rest.chars().any(char::is_control)
+        || rest.contains('/')
+        || rest.contains('\\')
+        || rest.contains('#')
+    {
         return false;
     }
-    let mut parts = rest.split('?');
+    let Some(decoded_rest) = decode_percent(rest) else {
+        return false;
+    };
+    if decoded_rest.chars().any(char::is_control)
+        || decoded_rest.contains(',')
+        || decoded_rest.contains(';')
+        || decoded_rest.contains('&')
+        || decoded_rest.contains('<')
+        || decoded_rest.contains('>')
+    {
+        return false;
+    }
+    let mut parts = decoded_rest.split('?');
     let recipient = parts.next().unwrap_or("");
-    if recipient.is_empty() || recipient.contains(',') || !recipient.contains('@') {
+    let (local, domain) = match recipient.split_once('@') {
+        Some(parts) => parts,
+        None => return false,
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || recipient.matches('@').count() != 1
+        || recipient.contains(':')
+        || recipient.contains('%')
+    {
         return false;
     }
+    let mut parameters = 0usize;
     for parameter in parts {
+        parameters += 1;
         let Some(value) = parameter.strip_prefix("subject=") else {
             return false;
         };
-        if value.is_empty() {
+        if value.is_empty() || value.len() > MAX_MAILTO_SUBJECT_BYTES_V1 {
             return false;
         }
     }
-    true
+    parameters <= 1
 }
 
 /// Resolves `.` and `..` inside one already-safe candidate path.
@@ -387,19 +484,14 @@ fn normalise_segments(candidate: &str) -> String {
 /// The author-friendly base is `content/assets/`, so the reference is always `images/…`: no scheme, no leading
 /// slash, no `..`, no backslash and no remote fetch. Anything else is refused rather than reinterpreted.
 fn image_is_safe(destination: &str) -> bool {
-    if destination.is_empty() || !percent_escapes_are_well_formed(destination) {
+    // The **accepted** typed asset grammar decides: it refuses percent escapes, query and fragment delimiters,
+    // separators, control characters, dot segments, leading/trailing dots, non-ASCII bytes and any extension outside
+    // the admitted image set. A literal prefix test alone would have permitted percent-encoded separators and
+    // dot segments, so it is not used as an ownership claim anywhere.
+    if !destination.starts_with("images/") {
         return false;
     }
-    if scheme_of(destination).is_some()
-        || destination.starts_with("//")
-        || destination.starts_with('/')
-    {
-        return false;
-    }
-    if destination.contains("..") || destination.contains('\\') {
-        return false;
-    }
-    destination.starts_with("images/") && destination.len() > "images/".len()
+    solo_domain::AssetReferenceV1::parse(solo_domain::AssetNamespace::Entity, destination).is_ok()
 }
 
 /// Rewrites one validated link destination to the form the renderer emits.
@@ -447,9 +539,20 @@ fn checked_link_target(
         if authority.contains('@') {
             return Err(MarkdownRefusalV1::at(Kind::Userinfo, line, column));
         }
-        // An `http`/`https` destination must at least name a host.
+        // An `http`/`https` destination must name a host, and its authority may not smuggle a delimiter: a percent
+        // escape, a backslash (which a browser may treat as a separator) or a control character inside the authority
+        // is refused rather than normalised into something else.
         if authority.is_empty() {
             return Err(MarkdownRefusalV1::at(Kind::EmptyDestination, line, column));
+        }
+        if authority.contains('%')
+            || authority.contains('\\')
+            || authority.chars().any(char::is_control)
+        {
+            return Err(MarkdownRefusalV1::at(Kind::ControlCharacter, line, column));
+        }
+        if destination.chars().any(char::is_control) {
+            return Err(MarkdownRefusalV1::at(Kind::ControlCharacter, line, column));
         }
         return Ok(destination.to_owned());
     }
@@ -460,24 +563,32 @@ fn checked_link_target(
         Some((path, fragment)) => (path, Some(fragment)),
         None => (destination, None),
     };
-    if let Some(fragment) = fragment
-        && !anchors.iter().any(|anchor| anchor == fragment)
-    {
-        return Err(MarkdownRefusalV1::at(Kind::UnknownFragment, line, column));
-    }
     if path.is_empty() {
-        // A fragment-only reference is same-Page, and its anchor was just checked.
+        // A fragment-only reference is same-Page, so it must name one of **this** body's generated anchors.
+        let Some(fragment) = fragment else {
+            return Err(MarkdownRefusalV1::at(Kind::EmptyDestination, line, column));
+        };
+        if !anchors.iter().any(|anchor| anchor == fragment) {
+            return Err(MarkdownRefusalV1::at(Kind::UnknownFragment, line, column));
+        }
         return Ok(destination.to_owned());
     }
+    if path.chars().any(char::is_control) || path.contains('\\') {
+        return Err(MarkdownRefusalV1::at(Kind::ControlCharacter, line, column));
+    }
     let prefix = context.base_prefix().trim_end_matches('/');
-    let resolved = if let Some(root) = path.strip_prefix('/') {
+    let resolved = if path.starts_with('/') {
+        // **Normalise first, then scope.** Checking the authored prefix before resolving `.` and `..` would let
+        // `/base/../elsewhere` pass a prefix test and still leave the base.
+        let normalised = normalise_segments(path);
+        let trimmed = prefix.trim_start_matches('/');
         let in_base = prefix.is_empty()
-            || root == prefix.trim_start_matches('/')
-            || root.starts_with(&format!("{}/", prefix.trim_start_matches('/')));
+            || normalised == format!("/{trimmed}")
+            || normalised.starts_with(&format!("/{trimmed}/"));
         if !in_base {
             return Err(MarkdownRefusalV1::at(Kind::OutOfBaseLink, line, column));
         }
-        normalise_segments(root)
+        normalised
     } else {
         // A relative reference resolves against the page's own directory, then must stay inside the base.
         let directory = context.canonical_path().rsplit_once('/').map_or_else(
@@ -510,10 +621,17 @@ fn checked_link_target(
             column,
         ));
     }
-    Ok(match fragment {
-        Some(fragment) => format!("{resolved}#{fragment}"),
-        None => resolved,
-    })
+    if fragment.is_some() {
+        // The target Page's own anchors are not visible at this boundary, so a cross-Page fragment cannot be proven
+        // to name a generated anchor. It is refused rather than compared against this Page's anchors, which would be
+        // a guess: verifying it needs the target representation's rendered anchor set.
+        return Err(MarkdownRefusalV1::at(
+            Kind::UnverifiableFragment,
+            line,
+            column,
+        ));
+    }
+    Ok(resolved)
 }
 
 /// Whether one heading is the document's first semantic block.

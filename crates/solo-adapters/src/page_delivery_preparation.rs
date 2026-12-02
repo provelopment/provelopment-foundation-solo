@@ -381,12 +381,25 @@ fn frame(field: &[u8], into: &mut Vec<u8>) {
     into.extend_from_slice(field);
 }
 
+/// One length-framed digest over an ordered field list.
+///
+/// Lengths are part of the framing, so no two different field lists can produce the same byte string: a field
+/// ending in `x` followed by one beginning with `y` can never collide with a single field named `xy`.
+#[must_use]
+pub(crate) fn framed_digest_v1(fields: &[&[u8]]) -> String {
+    let mut framing: Vec<u8> = Vec::new();
+    for field in fields {
+        frame(field, &mut framing);
+    }
+    sha256_media_worker_bytes_v1(&framing).to_hex()
+}
+
 /// The declaration this revision makes for one qualified representation owner.
 ///
 /// The lookup is exact: Entity, Facet, Site, Page and locale must all be the resolved owner's own. There is no
 /// search by Page id alone, no cross-Site scan and no first-match winner, so a source declared for another Page,
 /// Site or locale can never be substituted for this one.
-fn declaration_of<'a>(
+pub(crate) fn declaration_of<'a>(
     snapshot: &'a IntegratedSiteSnapshotV1,
     owner: &QualifiedOwnerV1,
 ) -> Option<(&'a PageDeclarationV1, &'a RepresentationDeclarationV1)> {

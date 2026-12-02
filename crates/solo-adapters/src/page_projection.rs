@@ -296,14 +296,24 @@ fn escape_html(value: &str) -> String {
     escaped
 }
 
-/// Every canonical path the ledger claims on one origin, in ledger order.
+/// Every canonical path the ledger claims for **one Page's own Facet and Site** on one origin, in ledger order.
 ///
-/// These are the internal targets a Markdown link may name: nothing here derives a slug, and an unlisted claim is
-/// included only because the ledger's own identity says it is a real route — a link to it still has to be authored.
-fn authorised_paths(ledger: &RouteClaimLedgerV1, origin: &str) -> Vec<String> {
+/// These are the internal targets a Markdown link may name. The filter is exact and owner-qualified: a claim of
+/// another Site on the same origin is not this Page's scope, so its path is never authorised here. Nothing derives a
+/// slug, and a link to a real route still has to be authored.
+fn authorised_paths(
+    ledger: &RouteClaimLedgerV1,
+    origin: &str,
+    owner: &QualifiedOwnerV1,
+) -> Vec<String> {
     let mut paths: Vec<String> = Vec::new();
     for claim in ledger.claims() {
         if claim.origin() != origin || claim.kind().is_base_region() {
+            continue;
+        }
+        if claim.owner().facet_id() != owner.facet_id()
+            || claim.owner().site_id() != owner.site_id()
+        {
             continue;
         }
         let path = claim
@@ -447,7 +457,7 @@ pub fn project_page_v1(
         origin.clone(),
         base_prefix,
         canonical_path,
-        authorised_paths(ledger, &origin),
+        authorised_paths(ledger, &origin, &owner),
     );
     let rendered = render_markdown_v1(preparation.body().bytes(), &context).map_err(|refusal| {
         PageProjectionRefusalV1::new(Kind::MarkdownRefused, refusal.to_string())

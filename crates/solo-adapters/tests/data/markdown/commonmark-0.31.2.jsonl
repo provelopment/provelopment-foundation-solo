@@ -1,0 +1,652 @@
+{"html": "<pre><code>foo\tbaz\t\tbim\n</code></pre>\n", "md": "\tfoo\tbaz\t\tbim\n", "n": 1, "section": "Tabs"}
+{"html": "<pre><code>foo\tbaz\t\tbim\n</code></pre>\n", "md": "  \tfoo\tbaz\t\tbim\n", "n": 2, "section": "Tabs"}
+{"html": "<pre><code>a\ta\nὐ\ta\n</code></pre>\n", "md": "    a\ta\n    ὐ\ta\n", "n": 3, "section": "Tabs"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n", "md": "  - foo\n\n\tbar\n", "n": 4, "section": "Tabs"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<pre><code>  bar\n</code></pre>\n</li>\n</ul>\n", "md": "- foo\n\n\t\tbar\n", "n": 5, "section": "Tabs"}
+{"html": "<blockquote>\n<pre><code>  foo\n</code></pre>\n</blockquote>\n", "md": ">\t\tfoo\n", "n": 6, "section": "Tabs"}
+{"html": "<ul>\n<li>\n<pre><code>  foo\n</code></pre>\n</li>\n</ul>\n", "md": "-\t\tfoo\n", "n": 7, "section": "Tabs"}
+{"html": "<pre><code>foo\nbar\n</code></pre>\n", "md": "    foo\n\tbar\n", "n": 8, "section": "Tabs"}
+{"html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>baz</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n", "md": " - foo\n   - bar\n\t - baz\n", "n": 9, "section": "Tabs"}
+{"html": "<h1>Foo</h1>\n", "md": "#\tFoo\n", "n": 10, "section": "Tabs"}
+{"html": "<hr />\n", "md": "*\t*\t*\t\n", "n": 11, "section": "Tabs"}
+{"html": "<p>!&quot;#$%&amp;'()*+,-./:;&lt;=&gt;?@[\\]^_`{|}~</p>\n", "md": "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n", "n": 12, "section": "Backslash escapes"}
+{"html": "<p>\\\t\\A\\a\\ \\3\\φ\\«</p>\n", "md": "\\\t\\A\\a\\ \\3\\φ\\«\n", "n": 13, "section": "Backslash escapes"}
+{"html": "<p>*not emphasized*\n&lt;br/&gt; not a tag\n[not a link](/foo)\n`not code`\n1. not a list\n* not a list\n# not a heading\n[foo]: /url &quot;not a reference&quot;\n&amp;ouml; not a character entity</p>\n", "md": "\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n", "n": 14, "section": "Backslash escapes"}
+{"html": "<p>\\<em>emphasis</em></p>\n", "md": "\\\\*emphasis*\n", "n": 15, "section": "Backslash escapes"}
+{"html": "<p>foo<br />\nbar</p>\n", "md": "foo\\\nbar\n", "n": 16, "section": "Backslash escapes"}
+{"html": "<p><code>\\[\\`</code></p>\n", "md": "`` \\[\\` ``\n", "n": 17, "section": "Backslash escapes"}
+{"html": "<pre><code>\\[\\]\n</code></pre>\n", "md": "    \\[\\]\n", "n": 18, "section": "Backslash escapes"}
+{"html": "<pre><code>\\[\\]\n</code></pre>\n", "md": "~~~\n\\[\\]\n~~~\n", "n": 19, "section": "Backslash escapes"}
+{"html": "<p><a href=\"https://example.com?find=%5C*\">https://example.com?find=\\*</a></p>\n", "md": "<https://example.com?find=\\*>\n", "n": 20, "section": "Backslash escapes"}
+{"html": "<a href=\"/bar\\/)\">\n", "md": "<a href=\"/bar\\/)\">\n", "n": 21, "section": "Backslash escapes"}
+{"html": "<p><a href=\"/bar*\" title=\"ti*tle\">foo</a></p>\n", "md": "[foo](/bar\\* \"ti\\*tle\")\n", "n": 22, "section": "Backslash escapes"}
+{"html": "<p><a href=\"/bar*\" title=\"ti*tle\">foo</a></p>\n", "md": "[foo]\n\n[foo]: /bar\\* \"ti\\*tle\"\n", "n": 23, "section": "Backslash escapes"}
+{"html": "<pre><code class=\"language-foo+bar\">foo\n</code></pre>\n", "md": "``` foo\\+bar\nfoo\n```\n", "n": 24, "section": "Backslash escapes"}
+{"html": "<p>  &amp; © Æ Ď\n¾ ℋ ⅆ\n∲ ≧̸</p>\n", "md": "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n", "n": 25, "section": "Entity and numeric character references"}
+{"html": "<p># Ӓ Ϡ �</p>\n", "md": "&#35; &#1234; &#992; &#0;\n", "n": 26, "section": "Entity and numeric character references"}
+{"html": "<p>&quot; ആ ಫ</p>\n", "md": "&#X22; &#XD06; &#xcab;\n", "n": 27, "section": "Entity and numeric character references"}
+{"html": "<p>&amp;nbsp &amp;x; &amp;#; &amp;#x;\n&amp;#87654321;\n&amp;#abcdef0;\n&amp;ThisIsNotDefined; &amp;hi?;</p>\n", "md": "&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n", "n": 28, "section": "Entity and numeric character references"}
+{"html": "<p>&amp;copy</p>\n", "md": "&copy\n", "n": 29, "section": "Entity and numeric character references"}
+{"html": "<p>&amp;MadeUpEntity;</p>\n", "md": "&MadeUpEntity;\n", "n": 30, "section": "Entity and numeric character references"}
+{"html": "<a href=\"&ouml;&ouml;.html\">\n", "md": "<a href=\"&ouml;&ouml;.html\">\n", "n": 31, "section": "Entity and numeric character references"}
+{"html": "<p><a href=\"/f%C3%B6%C3%B6\" title=\"föö\">foo</a></p>\n", "md": "[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n", "n": 32, "section": "Entity and numeric character references"}
+{"html": "<p><a href=\"/f%C3%B6%C3%B6\" title=\"föö\">foo</a></p>\n", "md": "[foo]\n\n[foo]: /f&ouml;&ouml; \"f&ouml;&ouml;\"\n", "n": 33, "section": "Entity and numeric character references"}
+{"html": "<pre><code class=\"language-föö\">foo\n</code></pre>\n", "md": "``` f&ouml;&ouml;\nfoo\n```\n", "n": 34, "section": "Entity and numeric character references"}
+{"html": "<p><code>f&amp;ouml;&amp;ouml;</code></p>\n", "md": "`f&ouml;&ouml;`\n", "n": 35, "section": "Entity and numeric character references"}
+{"html": "<pre><code>f&amp;ouml;f&amp;ouml;\n</code></pre>\n", "md": "    f&ouml;f&ouml;\n", "n": 36, "section": "Entity and numeric character references"}
+{"html": "<p>*foo*\n<em>foo</em></p>\n", "md": "&#42;foo&#42;\n*foo*\n", "n": 37, "section": "Entity and numeric character references"}
+{"html": "<p>* foo</p>\n<ul>\n<li>foo</li>\n</ul>\n", "md": "&#42; foo\n\n* foo\n", "n": 38, "section": "Entity and numeric character references"}
+{"html": "<p>foo\n\nbar</p>\n", "md": "foo&#10;&#10;bar\n", "n": 39, "section": "Entity and numeric character references"}
+{"html": "<p>\tfoo</p>\n", "md": "&#9;foo\n", "n": 40, "section": "Entity and numeric character references"}
+{"html": "<p>[a](url &quot;tit&quot;)</p>\n", "md": "[a](url &quot;tit&quot;)\n", "n": 41, "section": "Entity and numeric character references"}
+{"html": "<ul>\n<li>`one</li>\n<li>two`</li>\n</ul>\n", "md": "- `one\n- two`\n", "n": 42, "section": "Precedence"}
+{"html": "<hr />\n<hr />\n<hr />\n", "md": "***\n---\n___\n", "n": 43, "section": "Thematic breaks"}
+{"html": "<p>+++</p>\n", "md": "+++\n", "n": 44, "section": "Thematic breaks"}
+{"html": "<p>===</p>\n", "md": "===\n", "n": 45, "section": "Thematic breaks"}
+{"html": "<p>--\n**\n__</p>\n", "md": "--\n**\n__\n", "n": 46, "section": "Thematic breaks"}
+{"html": "<hr />\n<hr />\n<hr />\n", "md": " ***\n  ***\n   ***\n", "n": 47, "section": "Thematic breaks"}
+{"html": "<pre><code>***\n</code></pre>\n", "md": "    ***\n", "n": 48, "section": "Thematic breaks"}
+{"html": "<p>Foo\n***</p>\n", "md": "Foo\n    ***\n", "n": 49, "section": "Thematic breaks"}
+{"html": "<hr />\n", "md": "_____________________________________\n", "n": 50, "section": "Thematic breaks"}
+{"html": "<hr />\n", "md": " - - -\n", "n": 51, "section": "Thematic breaks"}
+{"html": "<hr />\n", "md": " **  * ** * ** * **\n", "n": 52, "section": "Thematic breaks"}
+{"html": "<hr />\n", "md": "-     -      -      -\n", "n": 53, "section": "Thematic breaks"}
+{"html": "<hr />\n", "md": "- - - -    \n", "n": 54, "section": "Thematic breaks"}
+{"html": "<p>_ _ _ _ a</p>\n<p>a------</p>\n<p>---a---</p>\n", "md": "_ _ _ _ a\n\na------\n\n---a---\n", "n": 55, "section": "Thematic breaks"}
+{"html": "<p><em>-</em></p>\n", "md": " *-*\n", "n": 56, "section": "Thematic breaks"}
+{"html": "<ul>\n<li>foo</li>\n</ul>\n<hr />\n<ul>\n<li>bar</li>\n</ul>\n", "md": "- foo\n***\n- bar\n", "n": 57, "section": "Thematic breaks"}
+{"html": "<p>Foo</p>\n<hr />\n<p>bar</p>\n", "md": "Foo\n***\nbar\n", "n": 58, "section": "Thematic breaks"}
+{"html": "<h2>Foo</h2>\n<p>bar</p>\n", "md": "Foo\n---\nbar\n", "n": 59, "section": "Thematic breaks"}
+{"html": "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n<ul>\n<li>Bar</li>\n</ul>\n", "md": "* Foo\n* * *\n* Bar\n", "n": 60, "section": "Thematic breaks"}
+{"html": "<ul>\n<li>Foo</li>\n<li>\n<hr />\n</li>\n</ul>\n", "md": "- Foo\n- * * *\n", "n": 61, "section": "Thematic breaks"}
+{"html": "<h1>foo</h1>\n<h2>foo</h2>\n<h3>foo</h3>\n<h4>foo</h4>\n<h5>foo</h5>\n<h6>foo</h6>\n", "md": "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n", "n": 62, "section": "ATX headings"}
+{"html": "<p>####### foo</p>\n", "md": "####### foo\n", "n": 63, "section": "ATX headings"}
+{"html": "<p>#5 bolt</p>\n<p>#hashtag</p>\n", "md": "#5 bolt\n\n#hashtag\n", "n": 64, "section": "ATX headings"}
+{"html": "<p>## foo</p>\n", "md": "\\## foo\n", "n": 65, "section": "ATX headings"}
+{"html": "<h1>foo <em>bar</em> *baz*</h1>\n", "md": "# foo *bar* \\*baz\\*\n", "n": 66, "section": "ATX headings"}
+{"html": "<h1>foo</h1>\n", "md": "#                  foo                     \n", "n": 67, "section": "ATX headings"}
+{"html": "<h3>foo</h3>\n<h2>foo</h2>\n<h1>foo</h1>\n", "md": " ### foo\n  ## foo\n   # foo\n", "n": 68, "section": "ATX headings"}
+{"html": "<pre><code># foo\n</code></pre>\n", "md": "    # foo\n", "n": 69, "section": "ATX headings"}
+{"html": "<p>foo\n# bar</p>\n", "md": "foo\n    # bar\n", "n": 70, "section": "ATX headings"}
+{"html": "<h2>foo</h2>\n<h3>bar</h3>\n", "md": "## foo ##\n  ###   bar    ###\n", "n": 71, "section": "ATX headings"}
+{"html": "<h1>foo</h1>\n<h5>foo</h5>\n", "md": "# foo ##################################\n##### foo ##\n", "n": 72, "section": "ATX headings"}
+{"html": "<h3>foo</h3>\n", "md": "### foo ###     \n", "n": 73, "section": "ATX headings"}
+{"html": "<h3>foo ### b</h3>\n", "md": "### foo ### b\n", "n": 74, "section": "ATX headings"}
+{"html": "<h1>foo#</h1>\n", "md": "# foo#\n", "n": 75, "section": "ATX headings"}
+{"html": "<h3>foo ###</h3>\n<h2>foo ###</h2>\n<h1>foo #</h1>\n", "md": "### foo \\###\n## foo #\\##\n# foo \\#\n", "n": 76, "section": "ATX headings"}
+{"html": "<hr />\n<h2>foo</h2>\n<hr />\n", "md": "****\n## foo\n****\n", "n": 77, "section": "ATX headings"}
+{"html": "<p>Foo bar</p>\n<h1>baz</h1>\n<p>Bar foo</p>\n", "md": "Foo bar\n# baz\nBar foo\n", "n": 78, "section": "ATX headings"}
+{"html": "<h2></h2>\n<h1></h1>\n<h3></h3>\n", "md": "## \n#\n### ###\n", "n": 79, "section": "ATX headings"}
+{"html": "<h1>Foo <em>bar</em></h1>\n<h2>Foo <em>bar</em></h2>\n", "md": "Foo *bar*\n=========\n\nFoo *bar*\n---------\n", "n": 80, "section": "Setext headings"}
+{"html": "<h1>Foo <em>bar\nbaz</em></h1>\n", "md": "Foo *bar\nbaz*\n====\n", "n": 81, "section": "Setext headings"}
+{"html": "<h1>Foo <em>bar\nbaz</em></h1>\n", "md": "  Foo *bar\nbaz*\t\n====\n", "n": 82, "section": "Setext headings"}
+{"html": "<h2>Foo</h2>\n<h1>Foo</h1>\n", "md": "Foo\n-------------------------\n\nFoo\n=\n", "n": 83, "section": "Setext headings"}
+{"html": "<h2>Foo</h2>\n<h2>Foo</h2>\n<h1>Foo</h1>\n", "md": "   Foo\n---\n\n  Foo\n-----\n\n  Foo\n  ===\n", "n": 84, "section": "Setext headings"}
+{"html": "<pre><code>Foo\n---\n\nFoo\n</code></pre>\n<hr />\n", "md": "    Foo\n    ---\n\n    Foo\n---\n", "n": 85, "section": "Setext headings"}
+{"html": "<h2>Foo</h2>\n", "md": "Foo\n   ----      \n", "n": 86, "section": "Setext headings"}
+{"html": "<p>Foo\n---</p>\n", "md": "Foo\n    ---\n", "n": 87, "section": "Setext headings"}
+{"html": "<p>Foo\n= =</p>\n<p>Foo</p>\n<hr />\n", "md": "Foo\n= =\n\nFoo\n--- -\n", "n": 88, "section": "Setext headings"}
+{"html": "<h2>Foo</h2>\n", "md": "Foo  \n-----\n", "n": 89, "section": "Setext headings"}
+{"html": "<h2>Foo\\</h2>\n", "md": "Foo\\\n----\n", "n": 90, "section": "Setext headings"}
+{"html": "<h2>`Foo</h2>\n<p>`</p>\n<h2>&lt;a title=&quot;a lot</h2>\n<p>of dashes&quot;/&gt;</p>\n", "md": "`Foo\n----\n`\n\n<a title=\"a lot\n---\nof dashes\"/>\n", "n": 91, "section": "Setext headings"}
+{"html": "<blockquote>\n<p>Foo</p>\n</blockquote>\n<hr />\n", "md": "> Foo\n---\n", "n": 92, "section": "Setext headings"}
+{"html": "<blockquote>\n<p>foo\nbar\n===</p>\n</blockquote>\n", "md": "> foo\nbar\n===\n", "n": 93, "section": "Setext headings"}
+{"html": "<ul>\n<li>Foo</li>\n</ul>\n<hr />\n", "md": "- Foo\n---\n", "n": 94, "section": "Setext headings"}
+{"html": "<h2>Foo\nBar</h2>\n", "md": "Foo\nBar\n---\n", "n": 95, "section": "Setext headings"}
+{"html": "<hr />\n<h2>Foo</h2>\n<h2>Bar</h2>\n<p>Baz</p>\n", "md": "---\nFoo\n---\nBar\n---\nBaz\n", "n": 96, "section": "Setext headings"}
+{"html": "<p>====</p>\n", "md": "\n====\n", "n": 97, "section": "Setext headings"}
+{"html": "<hr />\n<hr />\n", "md": "---\n---\n", "n": 98, "section": "Setext headings"}
+{"html": "<ul>\n<li>foo</li>\n</ul>\n<hr />\n", "md": "- foo\n-----\n", "n": 99, "section": "Setext headings"}
+{"html": "<pre><code>foo\n</code></pre>\n<hr />\n", "md": "    foo\n---\n", "n": 100, "section": "Setext headings"}
+{"html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<hr />\n", "md": "> foo\n-----\n", "n": 101, "section": "Setext headings"}
+{"html": "<h2>&gt; foo</h2>\n", "md": "\\> foo\n------\n", "n": 102, "section": "Setext headings"}
+{"html": "<p>Foo</p>\n<h2>bar</h2>\n<p>baz</p>\n", "md": "Foo\n\nbar\n---\nbaz\n", "n": 103, "section": "Setext headings"}
+{"html": "<p>Foo\nbar</p>\n<hr />\n<p>baz</p>\n", "md": "Foo\nbar\n\n---\n\nbaz\n", "n": 104, "section": "Setext headings"}
+{"html": "<p>Foo\nbar</p>\n<hr />\n<p>baz</p>\n", "md": "Foo\nbar\n* * *\nbaz\n", "n": 105, "section": "Setext headings"}
+{"html": "<p>Foo\nbar\n---\nbaz</p>\n", "md": "Foo\nbar\n\\---\nbaz\n", "n": 106, "section": "Setext headings"}
+{"html": "<pre><code>a simple\n  indented code block\n</code></pre>\n", "md": "    a simple\n      indented code block\n", "n": 107, "section": "Indented code blocks"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n", "md": "  - foo\n\n    bar\n", "n": 108, "section": "Indented code blocks"}
+{"html": "<ol>\n<li>\n<p>foo</p>\n<ul>\n<li>bar</li>\n</ul>\n</li>\n</ol>\n", "md": "1.  foo\n\n    - bar\n", "n": 109, "section": "Indented code blocks"}
+{"html": "<pre><code>&lt;a/&gt;\n*hi*\n\n- one\n</code></pre>\n", "md": "    <a/>\n    *hi*\n\n    - one\n", "n": 110, "section": "Indented code blocks"}
+{"html": "<pre><code>chunk1\n\nchunk2\n\n\n\nchunk3\n</code></pre>\n", "md": "    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n", "n": 111, "section": "Indented code blocks"}
+{"html": "<pre><code>chunk1\n  \n  chunk2\n</code></pre>\n", "md": "    chunk1\n      \n      chunk2\n", "n": 112, "section": "Indented code blocks"}
+{"html": "<p>Foo\nbar</p>\n", "md": "Foo\n    bar\n\n", "n": 113, "section": "Indented code blocks"}
+{"html": "<pre><code>foo\n</code></pre>\n<p>bar</p>\n", "md": "    foo\nbar\n", "n": 114, "section": "Indented code blocks"}
+{"html": "<h1>Heading</h1>\n<pre><code>foo\n</code></pre>\n<h2>Heading</h2>\n<pre><code>foo\n</code></pre>\n<hr />\n", "md": "# Heading\n    foo\nHeading\n------\n    foo\n----\n", "n": 115, "section": "Indented code blocks"}
+{"html": "<pre><code>    foo\nbar\n</code></pre>\n", "md": "        foo\n    bar\n", "n": 116, "section": "Indented code blocks"}
+{"html": "<pre><code>foo\n</code></pre>\n", "md": "\n    \n    foo\n    \n\n", "n": 117, "section": "Indented code blocks"}
+{"html": "<pre><code>foo  \n</code></pre>\n", "md": "    foo  \n", "n": 118, "section": "Indented code blocks"}
+{"html": "<pre><code>&lt;\n &gt;\n</code></pre>\n", "md": "```\n<\n >\n```\n", "n": 119, "section": "Fenced code blocks"}
+{"html": "<pre><code>&lt;\n &gt;\n</code></pre>\n", "md": "~~~\n<\n >\n~~~\n", "n": 120, "section": "Fenced code blocks"}
+{"html": "<p><code>foo</code></p>\n", "md": "``\nfoo\n``\n", "n": 121, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n~~~\n</code></pre>\n", "md": "```\naaa\n~~~\n```\n", "n": 122, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n```\n</code></pre>\n", "md": "~~~\naaa\n```\n~~~\n", "n": 123, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n```\n</code></pre>\n", "md": "````\naaa\n```\n``````\n", "n": 124, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n~~~\n</code></pre>\n", "md": "~~~~\naaa\n~~~\n~~~~\n", "n": 125, "section": "Fenced code blocks"}
+{"html": "<pre><code></code></pre>\n", "md": "```\n", "n": 126, "section": "Fenced code blocks"}
+{"html": "<pre><code>\n```\naaa\n</code></pre>\n", "md": "`````\n\n```\naaa\n", "n": 127, "section": "Fenced code blocks"}
+{"html": "<blockquote>\n<pre><code>aaa\n</code></pre>\n</blockquote>\n<p>bbb</p>\n", "md": "> ```\n> aaa\n\nbbb\n", "n": 128, "section": "Fenced code blocks"}
+{"html": "<pre><code>\n  \n</code></pre>\n", "md": "```\n\n  \n```\n", "n": 129, "section": "Fenced code blocks"}
+{"html": "<pre><code></code></pre>\n", "md": "```\n```\n", "n": 130, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\naaa\n</code></pre>\n", "md": " ```\n aaa\naaa\n```\n", "n": 131, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\naaa\naaa\n</code></pre>\n", "md": "  ```\naaa\n  aaa\naaa\n  ```\n", "n": 132, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n aaa\naaa\n</code></pre>\n", "md": "   ```\n   aaa\n    aaa\n  aaa\n   ```\n", "n": 133, "section": "Fenced code blocks"}
+{"html": "<pre><code>```\naaa\n```\n</code></pre>\n", "md": "    ```\n    aaa\n    ```\n", "n": 134, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n</code></pre>\n", "md": "```\naaa\n  ```\n", "n": 135, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n</code></pre>\n", "md": "   ```\naaa\n  ```\n", "n": 136, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n    ```\n</code></pre>\n", "md": "```\naaa\n    ```\n", "n": 137, "section": "Fenced code blocks"}
+{"html": "<p><code> </code>\naaa</p>\n", "md": "``` ```\naaa\n", "n": 138, "section": "Fenced code blocks"}
+{"html": "<pre><code>aaa\n~~~ ~~\n</code></pre>\n", "md": "~~~~~~\naaa\n~~~ ~~\n", "n": 139, "section": "Fenced code blocks"}
+{"html": "<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n", "md": "foo\n```\nbar\n```\nbaz\n", "n": 140, "section": "Fenced code blocks"}
+{"html": "<h2>foo</h2>\n<pre><code>bar\n</code></pre>\n<h1>baz</h1>\n", "md": "foo\n---\n~~~\nbar\n~~~\n# baz\n", "n": 141, "section": "Fenced code blocks"}
+{"html": "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n", "md": "```ruby\ndef foo(x)\n  return 3\nend\n```\n", "n": 142, "section": "Fenced code blocks"}
+{"html": "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n", "md": "~~~~    ruby startline=3 $%@#$\ndef foo(x)\n  return 3\nend\n~~~~~~~\n", "n": 143, "section": "Fenced code blocks"}
+{"html": "<pre><code class=\"language-;\"></code></pre>\n", "md": "````;\n````\n", "n": 144, "section": "Fenced code blocks"}
+{"html": "<p><code>aa</code>\nfoo</p>\n", "md": "``` aa ```\nfoo\n", "n": 145, "section": "Fenced code blocks"}
+{"html": "<pre><code class=\"language-aa\">foo\n</code></pre>\n", "md": "~~~ aa ``` ~~~\nfoo\n~~~\n", "n": 146, "section": "Fenced code blocks"}
+{"html": "<pre><code>``` aaa\n</code></pre>\n", "md": "```\n``` aaa\n```\n", "n": 147, "section": "Fenced code blocks"}
+{"html": "<table><tr><td>\n<pre>\n**Hello**,\n<p><em>world</em>.\n</pre></p>\n</td></tr></table>\n", "md": "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n", "n": 148, "section": "HTML blocks"}
+{"html": "<table>\n  <tr>\n    <td>\n           hi\n    </td>\n  </tr>\n</table>\n<p>okay.</p>\n", "md": "<table>\n  <tr>\n    <td>\n           hi\n    </td>\n  </tr>\n</table>\n\nokay.\n", "n": 149, "section": "HTML blocks"}
+{"html": " <div>\n  *hello*\n         <foo><a>\n", "md": " <div>\n  *hello*\n         <foo><a>\n", "n": 150, "section": "HTML blocks"}
+{"html": "</div>\n*foo*\n", "md": "</div>\n*foo*\n", "n": 151, "section": "HTML blocks"}
+{"html": "<DIV CLASS=\"foo\">\n<p><em>Markdown</em></p>\n</DIV>\n", "md": "<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n", "n": 152, "section": "HTML blocks"}
+{"html": "<div id=\"foo\"\n  class=\"bar\">\n</div>\n", "md": "<div id=\"foo\"\n  class=\"bar\">\n</div>\n", "n": 153, "section": "HTML blocks"}
+{"html": "<div id=\"foo\" class=\"bar\n  baz\">\n</div>\n", "md": "<div id=\"foo\" class=\"bar\n  baz\">\n</div>\n", "n": 154, "section": "HTML blocks"}
+{"html": "<div>\n*foo*\n<p><em>bar</em></p>\n", "md": "<div>\n*foo*\n\n*bar*\n", "n": 155, "section": "HTML blocks"}
+{"html": "<div id=\"foo\"\n*hi*\n", "md": "<div id=\"foo\"\n*hi*\n", "n": 156, "section": "HTML blocks"}
+{"html": "<div class\nfoo\n", "md": "<div class\nfoo\n", "n": 157, "section": "HTML blocks"}
+{"html": "<div *???-&&&-<---\n*foo*\n", "md": "<div *???-&&&-<---\n*foo*\n", "n": 158, "section": "HTML blocks"}
+{"html": "<div><a href=\"bar\">*foo*</a></div>\n", "md": "<div><a href=\"bar\">*foo*</a></div>\n", "n": 159, "section": "HTML blocks"}
+{"html": "<table><tr><td>\nfoo\n</td></tr></table>\n", "md": "<table><tr><td>\nfoo\n</td></tr></table>\n", "n": 160, "section": "HTML blocks"}
+{"html": "<div></div>\n``` c\nint x = 33;\n```\n", "md": "<div></div>\n``` c\nint x = 33;\n```\n", "n": 161, "section": "HTML blocks"}
+{"html": "<a href=\"foo\">\n*bar*\n</a>\n", "md": "<a href=\"foo\">\n*bar*\n</a>\n", "n": 162, "section": "HTML blocks"}
+{"html": "<Warning>\n*bar*\n</Warning>\n", "md": "<Warning>\n*bar*\n</Warning>\n", "n": 163, "section": "HTML blocks"}
+{"html": "<i class=\"foo\">\n*bar*\n</i>\n", "md": "<i class=\"foo\">\n*bar*\n</i>\n", "n": 164, "section": "HTML blocks"}
+{"html": "</ins>\n*bar*\n", "md": "</ins>\n*bar*\n", "n": 165, "section": "HTML blocks"}
+{"html": "<del>\n*foo*\n</del>\n", "md": "<del>\n*foo*\n</del>\n", "n": 166, "section": "HTML blocks"}
+{"html": "<del>\n<p><em>foo</em></p>\n</del>\n", "md": "<del>\n\n*foo*\n\n</del>\n", "n": 167, "section": "HTML blocks"}
+{"html": "<p><del><em>foo</em></del></p>\n", "md": "<del>*foo*</del>\n", "n": 168, "section": "HTML blocks"}
+{"html": "<pre language=\"haskell\"><code>\nimport Text.HTML.TagSoup\n\nmain :: IO ()\nmain = print $ parseTags tags\n</code></pre>\n<p>okay</p>\n", "md": "<pre language=\"haskell\"><code>\nimport Text.HTML.TagSoup\n\nmain :: IO ()\nmain = print $ parseTags tags\n</code></pre>\nokay\n", "n": 169, "section": "HTML blocks"}
+{"html": "<script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n</script>\n<p>okay</p>\n", "md": "<script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n</script>\nokay\n", "n": 170, "section": "HTML blocks"}
+{"html": "<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n", "md": "<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n", "n": 171, "section": "HTML blocks"}
+{"html": "<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n</style>\n<p>okay</p>\n", "md": "<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n</style>\nokay\n", "n": 172, "section": "HTML blocks"}
+{"html": "<style\n  type=\"text/css\">\n\nfoo\n", "md": "<style\n  type=\"text/css\">\n\nfoo\n", "n": 173, "section": "HTML blocks"}
+{"html": "<blockquote>\n<div>\nfoo\n</blockquote>\n<p>bar</p>\n", "md": "> <div>\n> foo\n\nbar\n", "n": 174, "section": "HTML blocks"}
+{"html": "<ul>\n<li>\n<div>\n</li>\n<li>foo</li>\n</ul>\n", "md": "- <div>\n- foo\n", "n": 175, "section": "HTML blocks"}
+{"html": "<style>p{color:red;}</style>\n<p><em>foo</em></p>\n", "md": "<style>p{color:red;}</style>\n*foo*\n", "n": 176, "section": "HTML blocks"}
+{"html": "<!-- foo -->*bar*\n<p><em>baz</em></p>\n", "md": "<!-- foo -->*bar*\n*baz*\n", "n": 177, "section": "HTML blocks"}
+{"html": "<script>\nfoo\n</script>1. *bar*\n", "md": "<script>\nfoo\n</script>1. *bar*\n", "n": 178, "section": "HTML blocks"}
+{"html": "<!-- Foo\n\nbar\n   baz -->\n<p>okay</p>\n", "md": "<!-- Foo\n\nbar\n   baz -->\nokay\n", "n": 179, "section": "HTML blocks"}
+{"html": "<?php\n\n  echo '>';\n\n?>\n<p>okay</p>\n", "md": "<?php\n\n  echo '>';\n\n?>\nokay\n", "n": 180, "section": "HTML blocks"}
+{"html": "<!DOCTYPE html>\n", "md": "<!DOCTYPE html>\n", "n": 181, "section": "HTML blocks"}
+{"html": "<![CDATA[\nfunction matchwo(a,b)\n{\n  if (a < b && a < 0) then {\n    return 1;\n\n  } else {\n\n    return 0;\n  }\n}\n]]>\n<p>okay</p>\n", "md": "<![CDATA[\nfunction matchwo(a,b)\n{\n  if (a < b && a < 0) then {\n    return 1;\n\n  } else {\n\n    return 0;\n  }\n}\n]]>\nokay\n", "n": 182, "section": "HTML blocks"}
+{"html": "  <!-- foo -->\n<pre><code>&lt;!-- foo --&gt;\n</code></pre>\n", "md": "  <!-- foo -->\n\n    <!-- foo -->\n", "n": 183, "section": "HTML blocks"}
+{"html": "  <div>\n<pre><code>&lt;div&gt;\n</code></pre>\n", "md": "  <div>\n\n    <div>\n", "n": 184, "section": "HTML blocks"}
+{"html": "<p>Foo</p>\n<div>\nbar\n</div>\n", "md": "Foo\n<div>\nbar\n</div>\n", "n": 185, "section": "HTML blocks"}
+{"html": "<div>\nbar\n</div>\n*foo*\n", "md": "<div>\nbar\n</div>\n*foo*\n", "n": 186, "section": "HTML blocks"}
+{"html": "<p>Foo\n<a href=\"bar\">\nbaz</p>\n", "md": "Foo\n<a href=\"bar\">\nbaz\n", "n": 187, "section": "HTML blocks"}
+{"html": "<div>\n<p><em>Emphasized</em> text.</p>\n</div>\n", "md": "<div>\n\n*Emphasized* text.\n\n</div>\n", "n": 188, "section": "HTML blocks"}
+{"html": "<div>\n*Emphasized* text.\n</div>\n", "md": "<div>\n*Emphasized* text.\n</div>\n", "n": 189, "section": "HTML blocks"}
+{"html": "<table>\n<tr>\n<td>\nHi\n</td>\n</tr>\n</table>\n", "md": "<table>\n\n<tr>\n\n<td>\nHi\n</td>\n\n</tr>\n\n</table>\n", "n": 190, "section": "HTML blocks"}
+{"html": "<table>\n  <tr>\n<pre><code>&lt;td&gt;\n  Hi\n&lt;/td&gt;\n</code></pre>\n  </tr>\n</table>\n", "md": "<table>\n\n  <tr>\n\n    <td>\n      Hi\n    </td>\n\n  </tr>\n\n</table>\n", "n": 191, "section": "HTML blocks"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "[foo]: /url \"title\"\n\n[foo]\n", "n": 192, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url\" title=\"the title\">foo</a></p>\n", "md": "   [foo]: \n      /url  \n           'the title'  \n\n[foo]\n", "n": 193, "section": "Link reference definitions"}
+{"html": "<p><a href=\"my_(url)\" title=\"title (with parens)\">Foo*bar]</a></p>\n", "md": "[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n", "n": 194, "section": "Link reference definitions"}
+{"html": "<p><a href=\"my%20url\" title=\"title\">Foo bar</a></p>\n", "md": "[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n", "n": 195, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url\" title=\"\ntitle\nline1\nline2\n\">foo</a></p>\n", "md": "[foo]: /url '\ntitle\nline1\nline2\n'\n\n[foo]\n", "n": 196, "section": "Link reference definitions"}
+{"html": "<p>[foo]: /url 'title</p>\n<p>with blank line'</p>\n<p>[foo]</p>\n", "md": "[foo]: /url 'title\n\nwith blank line'\n\n[foo]\n", "n": 197, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url\">foo</a></p>\n", "md": "[foo]:\n/url\n\n[foo]\n", "n": 198, "section": "Link reference definitions"}
+{"html": "<p>[foo]:</p>\n<p>[foo]</p>\n", "md": "[foo]:\n\n[foo]\n", "n": 199, "section": "Link reference definitions"}
+{"html": "<p><a href=\"\">foo</a></p>\n", "md": "[foo]: <>\n\n[foo]\n", "n": 200, "section": "Link reference definitions"}
+{"html": "<p>[foo]: <bar>(baz)</p>\n<p>[foo]</p>\n", "md": "[foo]: <bar>(baz)\n\n[foo]\n", "n": 201, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url%5Cbar*baz\" title=\"foo&quot;bar\\baz\">foo</a></p>\n", "md": "[foo]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[foo]\n", "n": 202, "section": "Link reference definitions"}
+{"html": "<p><a href=\"url\">foo</a></p>\n", "md": "[foo]\n\n[foo]: url\n", "n": 203, "section": "Link reference definitions"}
+{"html": "<p><a href=\"first\">foo</a></p>\n", "md": "[foo]\n\n[foo]: first\n[foo]: second\n", "n": 204, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url\">Foo</a></p>\n", "md": "[FOO]: /url\n\n[Foo]\n", "n": 205, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/%CF%86%CE%BF%CF%85\">αγω</a></p>\n", "md": "[ΑΓΩ]: /φου\n\n[αγω]\n", "n": 206, "section": "Link reference definitions"}
+{"html": "", "md": "[foo]: /url\n", "n": 207, "section": "Link reference definitions"}
+{"html": "<p>bar</p>\n", "md": "[\nfoo\n]: /url\nbar\n", "n": 208, "section": "Link reference definitions"}
+{"html": "<p>[foo]: /url &quot;title&quot; ok</p>\n", "md": "[foo]: /url \"title\" ok\n", "n": 209, "section": "Link reference definitions"}
+{"html": "<p>&quot;title&quot; ok</p>\n", "md": "[foo]: /url\n\"title\" ok\n", "n": 210, "section": "Link reference definitions"}
+{"html": "<pre><code>[foo]: /url &quot;title&quot;\n</code></pre>\n<p>[foo]</p>\n", "md": "    [foo]: /url \"title\"\n\n[foo]\n", "n": 211, "section": "Link reference definitions"}
+{"html": "<pre><code>[foo]: /url\n</code></pre>\n<p>[foo]</p>\n", "md": "```\n[foo]: /url\n```\n\n[foo]\n", "n": 212, "section": "Link reference definitions"}
+{"html": "<p>Foo\n[bar]: /baz</p>\n<p>[bar]</p>\n", "md": "Foo\n[bar]: /baz\n\n[bar]\n", "n": 213, "section": "Link reference definitions"}
+{"html": "<h1><a href=\"/url\">Foo</a></h1>\n<blockquote>\n<p>bar</p>\n</blockquote>\n", "md": "# [Foo]\n[foo]: /url\n> bar\n", "n": 214, "section": "Link reference definitions"}
+{"html": "<h1>bar</h1>\n<p><a href=\"/url\">foo</a></p>\n", "md": "[foo]: /url\nbar\n===\n[foo]\n", "n": 215, "section": "Link reference definitions"}
+{"html": "<p>===\n<a href=\"/url\">foo</a></p>\n", "md": "[foo]: /url\n===\n[foo]\n", "n": 216, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/foo-url\" title=\"foo\">foo</a>,\n<a href=\"/bar-url\" title=\"bar\">bar</a>,\n<a href=\"/baz-url\">baz</a></p>\n", "md": "[foo]: /foo-url \"foo\"\n[bar]: /bar-url\n  \"bar\"\n[baz]: /baz-url\n\n[foo],\n[bar],\n[baz]\n", "n": 217, "section": "Link reference definitions"}
+{"html": "<p><a href=\"/url\">foo</a></p>\n<blockquote>\n</blockquote>\n", "md": "[foo]\n\n> [foo]: /url\n", "n": 218, "section": "Link reference definitions"}
+{"html": "<p>aaa</p>\n<p>bbb</p>\n", "md": "aaa\n\nbbb\n", "n": 219, "section": "Paragraphs"}
+{"html": "<p>aaa\nbbb</p>\n<p>ccc\nddd</p>\n", "md": "aaa\nbbb\n\nccc\nddd\n", "n": 220, "section": "Paragraphs"}
+{"html": "<p>aaa</p>\n<p>bbb</p>\n", "md": "aaa\n\n\nbbb\n", "n": 221, "section": "Paragraphs"}
+{"html": "<p>aaa\nbbb</p>\n", "md": "  aaa\n bbb\n", "n": 222, "section": "Paragraphs"}
+{"html": "<p>aaa\nbbb\nccc</p>\n", "md": "aaa\n             bbb\n                                       ccc\n", "n": 223, "section": "Paragraphs"}
+{"html": "<p>aaa\nbbb</p>\n", "md": "   aaa\nbbb\n", "n": 224, "section": "Paragraphs"}
+{"html": "<pre><code>aaa\n</code></pre>\n<p>bbb</p>\n", "md": "    aaa\nbbb\n", "n": 225, "section": "Paragraphs"}
+{"html": "<p>aaa<br />\nbbb</p>\n", "md": "aaa     \nbbb     \n", "n": 226, "section": "Paragraphs"}
+{"html": "<p>aaa</p>\n<h1>aaa</h1>\n", "md": "  \n\naaa\n  \n\n# aaa\n\n  \n", "n": 227, "section": "Blank lines"}
+{"html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n", "md": "> # Foo\n> bar\n> baz\n", "n": 228, "section": "Block quotes"}
+{"html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n", "md": "># Foo\n>bar\n> baz\n", "n": 229, "section": "Block quotes"}
+{"html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n", "md": "   > # Foo\n   > bar\n > baz\n", "n": 230, "section": "Block quotes"}
+{"html": "<pre><code>&gt; # Foo\n&gt; bar\n&gt; baz\n</code></pre>\n", "md": "    > # Foo\n    > bar\n    > baz\n", "n": 231, "section": "Block quotes"}
+{"html": "<blockquote>\n<h1>Foo</h1>\n<p>bar\nbaz</p>\n</blockquote>\n", "md": "> # Foo\n> bar\nbaz\n", "n": 232, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>bar\nbaz\nfoo</p>\n</blockquote>\n", "md": "> bar\nbaz\n> foo\n", "n": 233, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<hr />\n", "md": "> foo\n---\n", "n": 234, "section": "Block quotes"}
+{"html": "<blockquote>\n<ul>\n<li>foo</li>\n</ul>\n</blockquote>\n<ul>\n<li>bar</li>\n</ul>\n", "md": "> - foo\n- bar\n", "n": 235, "section": "Block quotes"}
+{"html": "<blockquote>\n<pre><code>foo\n</code></pre>\n</blockquote>\n<pre><code>bar\n</code></pre>\n", "md": ">     foo\n    bar\n", "n": 236, "section": "Block quotes"}
+{"html": "<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<p>foo</p>\n<pre><code></code></pre>\n", "md": "> ```\nfoo\n```\n", "n": 237, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo\n- bar</p>\n</blockquote>\n", "md": "> foo\n    - bar\n", "n": 238, "section": "Block quotes"}
+{"html": "<blockquote>\n</blockquote>\n", "md": ">\n", "n": 239, "section": "Block quotes"}
+{"html": "<blockquote>\n</blockquote>\n", "md": ">\n>  \n> \n", "n": 240, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo</p>\n</blockquote>\n", "md": ">\n> foo\n>  \n", "n": 241, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo</p>\n</blockquote>\n<blockquote>\n<p>bar</p>\n</blockquote>\n", "md": "> foo\n\n> bar\n", "n": 242, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo\nbar</p>\n</blockquote>\n", "md": "> foo\n> bar\n", "n": 243, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>foo</p>\n<p>bar</p>\n</blockquote>\n", "md": "> foo\n>\n> bar\n", "n": 244, "section": "Block quotes"}
+{"html": "<p>foo</p>\n<blockquote>\n<p>bar</p>\n</blockquote>\n", "md": "foo\n> bar\n", "n": 245, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>aaa</p>\n</blockquote>\n<hr />\n<blockquote>\n<p>bbb</p>\n</blockquote>\n", "md": "> aaa\n***\n> bbb\n", "n": 246, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>bar\nbaz</p>\n</blockquote>\n", "md": "> bar\nbaz\n", "n": 247, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>bar</p>\n</blockquote>\n<p>baz</p>\n", "md": "> bar\n\nbaz\n", "n": 248, "section": "Block quotes"}
+{"html": "<blockquote>\n<p>bar</p>\n</blockquote>\n<p>baz</p>\n", "md": "> bar\n>\nbaz\n", "n": 249, "section": "Block quotes"}
+{"html": "<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar</p>\n</blockquote>\n</blockquote>\n</blockquote>\n", "md": "> > > foo\nbar\n", "n": 250, "section": "Block quotes"}
+{"html": "<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar\nbaz</p>\n</blockquote>\n</blockquote>\n</blockquote>\n", "md": ">>> foo\n> bar\n>>baz\n", "n": 251, "section": "Block quotes"}
+{"html": "<blockquote>\n<pre><code>code\n</code></pre>\n</blockquote>\n<blockquote>\n<p>not code</p>\n</blockquote>\n", "md": ">     code\n\n>    not code\n", "n": 252, "section": "Block quotes"}
+{"html": "<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n", "md": "A paragraph\nwith two lines.\n\n    indented code\n\n> A block quote.\n", "n": 253, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n", "md": "1.  A paragraph\n    with two lines.\n\n        indented code\n\n    > A block quote.\n", "n": 254, "section": "List items"}
+{"html": "<ul>\n<li>one</li>\n</ul>\n<p>two</p>\n", "md": "- one\n\n two\n", "n": 255, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n", "md": "- one\n\n  two\n", "n": 256, "section": "List items"}
+{"html": "<ul>\n<li>one</li>\n</ul>\n<pre><code> two\n</code></pre>\n", "md": " -    one\n\n     two\n", "n": 257, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n", "md": " -    one\n\n      two\n", "n": 258, "section": "List items"}
+{"html": "<blockquote>\n<blockquote>\n<ol>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ol>\n</blockquote>\n</blockquote>\n", "md": "   > > 1.  one\n>>\n>>     two\n", "n": 259, "section": "List items"}
+{"html": "<blockquote>\n<blockquote>\n<ul>\n<li>one</li>\n</ul>\n<p>two</p>\n</blockquote>\n</blockquote>\n", "md": ">>- one\n>>\n  >  > two\n", "n": 260, "section": "List items"}
+{"html": "<p>-one</p>\n<p>2.two</p>\n", "md": "-one\n\n2.two\n", "n": 261, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n", "md": "- foo\n\n\n  bar\n", "n": 262, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n<blockquote>\n<p>bam</p>\n</blockquote>\n</li>\n</ol>\n", "md": "1.  foo\n\n    ```\n    bar\n    ```\n\n    baz\n\n    > bam\n", "n": 263, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>Foo</p>\n<pre><code>bar\n\n\nbaz\n</code></pre>\n</li>\n</ul>\n", "md": "- Foo\n\n      bar\n\n\n      baz\n", "n": 264, "section": "List items"}
+{"html": "<ol start=\"123456789\">\n<li>ok</li>\n</ol>\n", "md": "123456789. ok\n", "n": 265, "section": "List items"}
+{"html": "<p>1234567890. not ok</p>\n", "md": "1234567890. not ok\n", "n": 266, "section": "List items"}
+{"html": "<ol start=\"0\">\n<li>ok</li>\n</ol>\n", "md": "0. ok\n", "n": 267, "section": "List items"}
+{"html": "<ol start=\"3\">\n<li>ok</li>\n</ol>\n", "md": "003. ok\n", "n": 268, "section": "List items"}
+{"html": "<p>-1. not ok</p>\n", "md": "-1. not ok\n", "n": 269, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n</li>\n</ul>\n", "md": "- foo\n\n      bar\n", "n": 270, "section": "List items"}
+{"html": "<ol start=\"10\">\n<li>\n<p>foo</p>\n<pre><code>bar\n</code></pre>\n</li>\n</ol>\n", "md": "  10.  foo\n\n           bar\n", "n": 271, "section": "List items"}
+{"html": "<pre><code>indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n", "md": "    indented code\n\nparagraph\n\n    more code\n", "n": 272, "section": "List items"}
+{"html": "<ol>\n<li>\n<pre><code>indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n</li>\n</ol>\n", "md": "1.     indented code\n\n   paragraph\n\n       more code\n", "n": 273, "section": "List items"}
+{"html": "<ol>\n<li>\n<pre><code> indented code\n</code></pre>\n<p>paragraph</p>\n<pre><code>more code\n</code></pre>\n</li>\n</ol>\n", "md": "1.      indented code\n\n   paragraph\n\n       more code\n", "n": 274, "section": "List items"}
+{"html": "<p>foo</p>\n<p>bar</p>\n", "md": "   foo\n\nbar\n", "n": 275, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n</ul>\n<p>bar</p>\n", "md": "-    foo\n\n  bar\n", "n": 276, "section": "List items"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n", "md": "-  foo\n\n   bar\n", "n": 277, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n<li>\n<pre><code>bar\n</code></pre>\n</li>\n<li>\n<pre><code>baz\n</code></pre>\n</li>\n</ul>\n", "md": "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n", "n": 278, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n</ul>\n", "md": "-   \n  foo\n", "n": 279, "section": "List items"}
+{"html": "<ul>\n<li></li>\n</ul>\n<p>foo</p>\n", "md": "-\n\n  foo\n", "n": 280, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ul>\n", "md": "- foo\n-\n- bar\n", "n": 281, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ul>\n", "md": "- foo\n-   \n- bar\n", "n": 282, "section": "List items"}
+{"html": "<ol>\n<li>foo</li>\n<li></li>\n<li>bar</li>\n</ol>\n", "md": "1. foo\n2.\n3. bar\n", "n": 283, "section": "List items"}
+{"html": "<ul>\n<li></li>\n</ul>\n", "md": "*\n", "n": 284, "section": "List items"}
+{"html": "<p>foo\n*</p>\n<p>foo\n1.</p>\n", "md": "foo\n*\n\nfoo\n1.\n", "n": 285, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n", "md": " 1.  A paragraph\n     with two lines.\n\n         indented code\n\n     > A block quote.\n", "n": 286, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n", "md": "  1.  A paragraph\n      with two lines.\n\n          indented code\n\n      > A block quote.\n", "n": 287, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n", "md": "   1.  A paragraph\n       with two lines.\n\n           indented code\n\n       > A block quote.\n", "n": 288, "section": "List items"}
+{"html": "<pre><code>1.  A paragraph\n    with two lines.\n\n        indented code\n\n    &gt; A block quote.\n</code></pre>\n", "md": "    1.  A paragraph\n        with two lines.\n\n            indented code\n\n        > A block quote.\n", "n": 289, "section": "List items"}
+{"html": "<ol>\n<li>\n<p>A paragraph\nwith two lines.</p>\n<pre><code>indented code\n</code></pre>\n<blockquote>\n<p>A block quote.</p>\n</blockquote>\n</li>\n</ol>\n", "md": "  1.  A paragraph\nwith two lines.\n\n          indented code\n\n      > A block quote.\n", "n": 290, "section": "List items"}
+{"html": "<ol>\n<li>A paragraph\nwith two lines.</li>\n</ol>\n", "md": "  1.  A paragraph\n    with two lines.\n", "n": 291, "section": "List items"}
+{"html": "<blockquote>\n<ol>\n<li>\n<blockquote>\n<p>Blockquote\ncontinued here.</p>\n</blockquote>\n</li>\n</ol>\n</blockquote>\n", "md": "> 1. > Blockquote\ncontinued here.\n", "n": 292, "section": "List items"}
+{"html": "<blockquote>\n<ol>\n<li>\n<blockquote>\n<p>Blockquote\ncontinued here.</p>\n</blockquote>\n</li>\n</ol>\n</blockquote>\n", "md": "> 1. > Blockquote\n> continued here.\n", "n": 293, "section": "List items"}
+{"html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>baz\n<ul>\n<li>boo</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n", "md": "- foo\n  - bar\n    - baz\n      - boo\n", "n": 294, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n<li>bar</li>\n<li>baz</li>\n<li>boo</li>\n</ul>\n", "md": "- foo\n - bar\n  - baz\n   - boo\n", "n": 295, "section": "List items"}
+{"html": "<ol start=\"10\">\n<li>foo\n<ul>\n<li>bar</li>\n</ul>\n</li>\n</ol>\n", "md": "10) foo\n    - bar\n", "n": 296, "section": "List items"}
+{"html": "<ol start=\"10\">\n<li>foo</li>\n</ol>\n<ul>\n<li>bar</li>\n</ul>\n", "md": "10) foo\n   - bar\n", "n": 297, "section": "List items"}
+{"html": "<ul>\n<li>\n<ul>\n<li>foo</li>\n</ul>\n</li>\n</ul>\n", "md": "- - foo\n", "n": 298, "section": "List items"}
+{"html": "<ol>\n<li>\n<ul>\n<li>\n<ol start=\"2\">\n<li>foo</li>\n</ol>\n</li>\n</ul>\n</li>\n</ol>\n", "md": "1. - 2. foo\n", "n": 299, "section": "List items"}
+{"html": "<ul>\n<li>\n<h1>Foo</h1>\n</li>\n<li>\n<h2>Bar</h2>\nbaz</li>\n</ul>\n", "md": "- # Foo\n- Bar\n  ---\n  baz\n", "n": 300, "section": "List items"}
+{"html": "<ul>\n<li>foo</li>\n<li>bar</li>\n</ul>\n<ul>\n<li>baz</li>\n</ul>\n", "md": "- foo\n- bar\n+ baz\n", "n": 301, "section": "Lists"}
+{"html": "<ol>\n<li>foo</li>\n<li>bar</li>\n</ol>\n<ol start=\"3\">\n<li>baz</li>\n</ol>\n", "md": "1. foo\n2. bar\n3) baz\n", "n": 302, "section": "Lists"}
+{"html": "<p>Foo</p>\n<ul>\n<li>bar</li>\n<li>baz</li>\n</ul>\n", "md": "Foo\n- bar\n- baz\n", "n": 303, "section": "Lists"}
+{"html": "<p>The number of windows in my house is\n14.  The number of doors is 6.</p>\n", "md": "The number of windows in my house is\n14.  The number of doors is 6.\n", "n": 304, "section": "Lists"}
+{"html": "<p>The number of windows in my house is</p>\n<ol>\n<li>The number of doors is 6.</li>\n</ol>\n", "md": "The number of windows in my house is\n1.  The number of doors is 6.\n", "n": 305, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n</li>\n<li>\n<p>bar</p>\n</li>\n<li>\n<p>baz</p>\n</li>\n</ul>\n", "md": "- foo\n\n- bar\n\n\n- baz\n", "n": 306, "section": "Lists"}
+{"html": "<ul>\n<li>foo\n<ul>\n<li>bar\n<ul>\n<li>\n<p>baz</p>\n<p>bim</p>\n</li>\n</ul>\n</li>\n</ul>\n</li>\n</ul>\n", "md": "- foo\n  - bar\n    - baz\n\n\n      bim\n", "n": 307, "section": "Lists"}
+{"html": "<ul>\n<li>foo</li>\n<li>bar</li>\n</ul>\n<!-- -->\n<ul>\n<li>baz</li>\n<li>bim</li>\n</ul>\n", "md": "- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n", "n": 308, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<p>notcode</p>\n</li>\n<li>\n<p>foo</p>\n</li>\n</ul>\n<!-- -->\n<pre><code>code\n</code></pre>\n", "md": "-   foo\n\n    notcode\n\n-   foo\n\n<!-- -->\n\n    code\n", "n": 309, "section": "Lists"}
+{"html": "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d</li>\n<li>e</li>\n<li>f</li>\n<li>g</li>\n</ul>\n", "md": "- a\n - b\n  - c\n   - d\n  - e\n - f\n- g\n", "n": 310, "section": "Lists"}
+{"html": "<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ol>\n", "md": "1. a\n\n  2. b\n\n   3. c\n", "n": 311, "section": "Lists"}
+{"html": "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d\n- e</li>\n</ul>\n", "md": "- a\n - b\n  - c\n   - d\n    - e\n", "n": 312, "section": "Lists"}
+{"html": "<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ol>\n<pre><code>3. c\n</code></pre>\n", "md": "1. a\n\n  2. b\n\n    3. c\n", "n": 313, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ul>\n", "md": "- a\n- b\n\n- c\n", "n": 314, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li></li>\n<li>\n<p>c</p>\n</li>\n</ul>\n", "md": "* a\n*\n\n* c\n", "n": 315, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n", "md": "- a\n- b\n\n  c\n- d\n", "n": 316, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n", "md": "- a\n- b\n\n  [ref]: /url\n- d\n", "n": 317, "section": "Lists"}
+{"html": "<ul>\n<li>a</li>\n<li>\n<pre><code>b\n\n\n</code></pre>\n</li>\n<li>c</li>\n</ul>\n", "md": "- a\n- ```\n  b\n\n\n  ```\n- c\n", "n": 318, "section": "Lists"}
+{"html": "<ul>\n<li>a\n<ul>\n<li>\n<p>b</p>\n<p>c</p>\n</li>\n</ul>\n</li>\n<li>d</li>\n</ul>\n", "md": "- a\n  - b\n\n    c\n- d\n", "n": 319, "section": "Lists"}
+{"html": "<ul>\n<li>a\n<blockquote>\n<p>b</p>\n</blockquote>\n</li>\n<li>c</li>\n</ul>\n", "md": "* a\n  > b\n  >\n* c\n", "n": 320, "section": "Lists"}
+{"html": "<ul>\n<li>a\n<blockquote>\n<p>b</p>\n</blockquote>\n<pre><code>c\n</code></pre>\n</li>\n<li>d</li>\n</ul>\n", "md": "- a\n  > b\n  ```\n  c\n  ```\n- d\n", "n": 321, "section": "Lists"}
+{"html": "<ul>\n<li>a</li>\n</ul>\n", "md": "- a\n", "n": 322, "section": "Lists"}
+{"html": "<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>\n", "md": "- a\n  - b\n", "n": 323, "section": "Lists"}
+{"html": "<ol>\n<li>\n<pre><code>foo\n</code></pre>\n<p>bar</p>\n</li>\n</ol>\n", "md": "1. ```\n   foo\n   ```\n\n   bar\n", "n": 324, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>foo</p>\n<ul>\n<li>bar</li>\n</ul>\n<p>baz</p>\n</li>\n</ul>\n", "md": "* foo\n  * bar\n\n  baz\n", "n": 325, "section": "Lists"}
+{"html": "<ul>\n<li>\n<p>a</p>\n<ul>\n<li>b</li>\n<li>c</li>\n</ul>\n</li>\n<li>\n<p>d</p>\n<ul>\n<li>e</li>\n<li>f</li>\n</ul>\n</li>\n</ul>\n", "md": "- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n", "n": 326, "section": "Lists"}
+{"html": "<p><code>hi</code>lo`</p>\n", "md": "`hi`lo`\n", "n": 327, "section": "Inlines"}
+{"html": "<p><code>foo</code></p>\n", "md": "`foo`\n", "n": 328, "section": "Code spans"}
+{"html": "<p><code>foo ` bar</code></p>\n", "md": "`` foo ` bar ``\n", "n": 329, "section": "Code spans"}
+{"html": "<p><code>``</code></p>\n", "md": "` `` `\n", "n": 330, "section": "Code spans"}
+{"html": "<p><code> `` </code></p>\n", "md": "`  ``  `\n", "n": 331, "section": "Code spans"}
+{"html": "<p><code> a</code></p>\n", "md": "` a`\n", "n": 332, "section": "Code spans"}
+{"html": "<p><code> b </code></p>\n", "md": "` b `\n", "n": 333, "section": "Code spans"}
+{"html": "<p><code> </code>\n<code>  </code></p>\n", "md": "` `\n`  `\n", "n": 334, "section": "Code spans"}
+{"html": "<p><code>foo bar   baz</code></p>\n", "md": "``\nfoo\nbar  \nbaz\n``\n", "n": 335, "section": "Code spans"}
+{"html": "<p><code>foo </code></p>\n", "md": "``\nfoo \n``\n", "n": 336, "section": "Code spans"}
+{"html": "<p><code>foo   bar  baz</code></p>\n", "md": "`foo   bar \nbaz`\n", "n": 337, "section": "Code spans"}
+{"html": "<p><code>foo\\</code>bar`</p>\n", "md": "`foo\\`bar`\n", "n": 338, "section": "Code spans"}
+{"html": "<p><code>foo`bar</code></p>\n", "md": "``foo`bar``\n", "n": 339, "section": "Code spans"}
+{"html": "<p><code>foo `` bar</code></p>\n", "md": "` foo `` bar `\n", "n": 340, "section": "Code spans"}
+{"html": "<p>*foo<code>*</code></p>\n", "md": "*foo`*`\n", "n": 341, "section": "Code spans"}
+{"html": "<p>[not a <code>link](/foo</code>)</p>\n", "md": "[not a `link](/foo`)\n", "n": 342, "section": "Code spans"}
+{"html": "<p><code>&lt;a href=&quot;</code>&quot;&gt;`</p>\n", "md": "`<a href=\"`\">`\n", "n": 343, "section": "Code spans"}
+{"html": "<p><a href=\"`\">`</p>\n", "md": "<a href=\"`\">`\n", "n": 344, "section": "Code spans"}
+{"html": "<p><code>&lt;https://foo.bar.</code>baz&gt;`</p>\n", "md": "`<https://foo.bar.`baz>`\n", "n": 345, "section": "Code spans"}
+{"html": "<p><a href=\"https://foo.bar.%60baz\">https://foo.bar.`baz</a>`</p>\n", "md": "<https://foo.bar.`baz>`\n", "n": 346, "section": "Code spans"}
+{"html": "<p>```foo``</p>\n", "md": "```foo``\n", "n": 347, "section": "Code spans"}
+{"html": "<p>`foo</p>\n", "md": "`foo\n", "n": 348, "section": "Code spans"}
+{"html": "<p>`foo<code>bar</code></p>\n", "md": "`foo``bar``\n", "n": 349, "section": "Code spans"}
+{"html": "<p><em>foo bar</em></p>\n", "md": "*foo bar*\n", "n": 350, "section": "Emphasis and strong emphasis"}
+{"html": "<p>a * foo bar*</p>\n", "md": "a * foo bar*\n", "n": 351, "section": "Emphasis and strong emphasis"}
+{"html": "<p>a*&quot;foo&quot;*</p>\n", "md": "a*\"foo\"*\n", "n": 352, "section": "Emphasis and strong emphasis"}
+{"html": "<p>* a *</p>\n", "md": "* a *\n", "n": 353, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*$*alpha.</p>\n<p>*£*bravo.</p>\n<p>*€*charlie.</p>\n", "md": "*$*alpha.\n\n*£*bravo.\n\n*€*charlie.\n", "n": 354, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo<em>bar</em></p>\n", "md": "foo*bar*\n", "n": 355, "section": "Emphasis and strong emphasis"}
+{"html": "<p>5<em>6</em>78</p>\n", "md": "5*6*78\n", "n": 356, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo bar</em></p>\n", "md": "_foo bar_\n", "n": 357, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_ foo bar_</p>\n", "md": "_ foo bar_\n", "n": 358, "section": "Emphasis and strong emphasis"}
+{"html": "<p>a_&quot;foo&quot;_</p>\n", "md": "a_\"foo\"_\n", "n": 359, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo_bar_</p>\n", "md": "foo_bar_\n", "n": 360, "section": "Emphasis and strong emphasis"}
+{"html": "<p>5_6_78</p>\n", "md": "5_6_78\n", "n": 361, "section": "Emphasis and strong emphasis"}
+{"html": "<p>пристаням_стремятся_</p>\n", "md": "пристаням_стремятся_\n", "n": 362, "section": "Emphasis and strong emphasis"}
+{"html": "<p>aa_&quot;bb&quot;_cc</p>\n", "md": "aa_\"bb\"_cc\n", "n": 363, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo-<em>(bar)</em></p>\n", "md": "foo-_(bar)_\n", "n": 364, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_foo*</p>\n", "md": "_foo*\n", "n": 365, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*foo bar *</p>\n", "md": "*foo bar *\n", "n": 366, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*foo bar\n*</p>\n", "md": "*foo bar\n*\n", "n": 367, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*(*foo)</p>\n", "md": "*(*foo)\n", "n": 368, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>(<em>foo</em>)</em></p>\n", "md": "*(*foo*)*\n", "n": 369, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo</em>bar</p>\n", "md": "*foo*bar\n", "n": 370, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_foo bar _</p>\n", "md": "_foo bar _\n", "n": 371, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_(_foo)</p>\n", "md": "_(_foo)\n", "n": 372, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>(<em>foo</em>)</em></p>\n", "md": "_(_foo_)_\n", "n": 373, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_foo_bar</p>\n", "md": "_foo_bar\n", "n": 374, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_пристаням_стремятся</p>\n", "md": "_пристаням_стремятся\n", "n": 375, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo_bar_baz</em></p>\n", "md": "_foo_bar_baz_\n", "n": 376, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>(bar)</em>.</p>\n", "md": "_(bar)_.\n", "n": 377, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo bar</strong></p>\n", "md": "**foo bar**\n", "n": 378, "section": "Emphasis and strong emphasis"}
+{"html": "<p>** foo bar**</p>\n", "md": "** foo bar**\n", "n": 379, "section": "Emphasis and strong emphasis"}
+{"html": "<p>a**&quot;foo&quot;**</p>\n", "md": "a**\"foo\"**\n", "n": 380, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo<strong>bar</strong></p>\n", "md": "foo**bar**\n", "n": 381, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo bar</strong></p>\n", "md": "__foo bar__\n", "n": 382, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__ foo bar__</p>\n", "md": "__ foo bar__\n", "n": 383, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__\nfoo bar__</p>\n", "md": "__\nfoo bar__\n", "n": 384, "section": "Emphasis and strong emphasis"}
+{"html": "<p>a__&quot;foo&quot;__</p>\n", "md": "a__\"foo\"__\n", "n": 385, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo__bar__</p>\n", "md": "foo__bar__\n", "n": 386, "section": "Emphasis and strong emphasis"}
+{"html": "<p>5__6__78</p>\n", "md": "5__6__78\n", "n": 387, "section": "Emphasis and strong emphasis"}
+{"html": "<p>пристаням__стремятся__</p>\n", "md": "пристаням__стремятся__\n", "n": 388, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo, <strong>bar</strong>, baz</strong></p>\n", "md": "__foo, __bar__, baz__\n", "n": 389, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo-<strong>(bar)</strong></p>\n", "md": "foo-__(bar)__\n", "n": 390, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**foo bar **</p>\n", "md": "**foo bar **\n", "n": 391, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**(**foo)</p>\n", "md": "**(**foo)\n", "n": 392, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>(<strong>foo</strong>)</em></p>\n", "md": "*(**foo**)*\n", "n": 393, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>Gomphocarpus (<em>Gomphocarpus physocarpus</em>, syn.\n<em>Asclepias physocarpa</em>)</strong></p>\n", "md": "**Gomphocarpus (*Gomphocarpus physocarpus*, syn.\n*Asclepias physocarpa*)**\n", "n": 394, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo &quot;<em>bar</em>&quot; foo</strong></p>\n", "md": "**foo \"*bar*\" foo**\n", "n": 395, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo</strong>bar</p>\n", "md": "**foo**bar\n", "n": 396, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__foo bar __</p>\n", "md": "__foo bar __\n", "n": 397, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__(__foo)</p>\n", "md": "__(__foo)\n", "n": 398, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>(<strong>foo</strong>)</em></p>\n", "md": "_(__foo__)_\n", "n": 399, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__foo__bar</p>\n", "md": "__foo__bar\n", "n": 400, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__пристаням__стремятся</p>\n", "md": "__пристаням__стремятся\n", "n": 401, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo__bar__baz</strong></p>\n", "md": "__foo__bar__baz__\n", "n": 402, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>(bar)</strong>.</p>\n", "md": "__(bar)__.\n", "n": 403, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <a href=\"/url\">bar</a></em></p>\n", "md": "*foo [bar](/url)*\n", "n": 404, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo\nbar</em></p>\n", "md": "*foo\nbar*\n", "n": 405, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <strong>bar</strong> baz</em></p>\n", "md": "_foo __bar__ baz_\n", "n": 406, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <em>bar</em> baz</em></p>\n", "md": "_foo _bar_ baz_\n", "n": 407, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><em>foo</em> bar</em></p>\n", "md": "__foo_ bar_\n", "n": 408, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <em>bar</em></em></p>\n", "md": "*foo *bar**\n", "n": 409, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <strong>bar</strong> baz</em></p>\n", "md": "*foo **bar** baz*\n", "n": 410, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo<strong>bar</strong>baz</em></p>\n", "md": "*foo**bar**baz*\n", "n": 411, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo**bar</em></p>\n", "md": "*foo**bar*\n", "n": 412, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><strong>foo</strong> bar</em></p>\n", "md": "***foo** bar*\n", "n": 413, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <strong>bar</strong></em></p>\n", "md": "*foo **bar***\n", "n": 414, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo<strong>bar</strong></em></p>\n", "md": "*foo**bar***\n", "n": 415, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo<em><strong>bar</strong></em>baz</p>\n", "md": "foo***bar***baz\n", "n": 416, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo<strong><strong><strong>bar</strong></strong></strong>***baz</p>\n", "md": "foo******bar*********baz\n", "n": 417, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <strong>bar <em>baz</em> bim</strong> bop</em></p>\n", "md": "*foo **bar *baz* bim** bop*\n", "n": 418, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <a href=\"/url\"><em>bar</em></a></em></p>\n", "md": "*foo [*bar*](/url)*\n", "n": 419, "section": "Emphasis and strong emphasis"}
+{"html": "<p>** is not an empty emphasis</p>\n", "md": "** is not an empty emphasis\n", "n": 420, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**** is not an empty strong emphasis</p>\n", "md": "**** is not an empty strong emphasis\n", "n": 421, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <a href=\"/url\">bar</a></strong></p>\n", "md": "**foo [bar](/url)**\n", "n": 422, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo\nbar</strong></p>\n", "md": "**foo\nbar**\n", "n": 423, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <em>bar</em> baz</strong></p>\n", "md": "__foo _bar_ baz__\n", "n": 424, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <strong>bar</strong> baz</strong></p>\n", "md": "__foo __bar__ baz__\n", "n": 425, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong><strong>foo</strong> bar</strong></p>\n", "md": "____foo__ bar__\n", "n": 426, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <strong>bar</strong></strong></p>\n", "md": "**foo **bar****\n", "n": 427, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <em>bar</em> baz</strong></p>\n", "md": "**foo *bar* baz**\n", "n": 428, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo<em>bar</em>baz</strong></p>\n", "md": "**foo*bar*baz**\n", "n": 429, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong><em>foo</em> bar</strong></p>\n", "md": "***foo* bar**\n", "n": 430, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <em>bar</em></strong></p>\n", "md": "**foo *bar***\n", "n": 431, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <em>bar <strong>baz</strong>\nbim</em> bop</strong></p>\n", "md": "**foo *bar **baz**\nbim* bop**\n", "n": 432, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo <a href=\"/url\"><em>bar</em></a></strong></p>\n", "md": "**foo [*bar*](/url)**\n", "n": 433, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__ is not an empty emphasis</p>\n", "md": "__ is not an empty emphasis\n", "n": 434, "section": "Emphasis and strong emphasis"}
+{"html": "<p>____ is not an empty strong emphasis</p>\n", "md": "____ is not an empty strong emphasis\n", "n": 435, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo ***</p>\n", "md": "foo ***\n", "n": 436, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <em>*</em></p>\n", "md": "foo *\\**\n", "n": 437, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <em>_</em></p>\n", "md": "foo *_*\n", "n": 438, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo *****</p>\n", "md": "foo *****\n", "n": 439, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <strong>*</strong></p>\n", "md": "foo **\\***\n", "n": 440, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <strong>_</strong></p>\n", "md": "foo **_**\n", "n": 441, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*<em>foo</em></p>\n", "md": "**foo*\n", "n": 442, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo</em>*</p>\n", "md": "*foo**\n", "n": 443, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*<strong>foo</strong></p>\n", "md": "***foo**\n", "n": 444, "section": "Emphasis and strong emphasis"}
+{"html": "<p>***<em>foo</em></p>\n", "md": "****foo*\n", "n": 445, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo</strong>*</p>\n", "md": "**foo***\n", "n": 446, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo</em>***</p>\n", "md": "*foo****\n", "n": 447, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo ___</p>\n", "md": "foo ___\n", "n": 448, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <em>_</em></p>\n", "md": "foo _\\__\n", "n": 449, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <em>*</em></p>\n", "md": "foo _*_\n", "n": 450, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo _____</p>\n", "md": "foo _____\n", "n": 451, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <strong>_</strong></p>\n", "md": "foo __\\___\n", "n": 452, "section": "Emphasis and strong emphasis"}
+{"html": "<p>foo <strong>*</strong></p>\n", "md": "foo __*__\n", "n": 453, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_<em>foo</em></p>\n", "md": "__foo_\n", "n": 454, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo</em>_</p>\n", "md": "_foo__\n", "n": 455, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_<strong>foo</strong></p>\n", "md": "___foo__\n", "n": 456, "section": "Emphasis and strong emphasis"}
+{"html": "<p>___<em>foo</em></p>\n", "md": "____foo_\n", "n": 457, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo</strong>_</p>\n", "md": "__foo___\n", "n": 458, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo</em>___</p>\n", "md": "_foo____\n", "n": 459, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo</strong></p>\n", "md": "**foo**\n", "n": 460, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><em>foo</em></em></p>\n", "md": "*_foo_*\n", "n": 461, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong>foo</strong></p>\n", "md": "__foo__\n", "n": 462, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><em>foo</em></em></p>\n", "md": "_*foo*_\n", "n": 463, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong><strong>foo</strong></strong></p>\n", "md": "****foo****\n", "n": 464, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong><strong>foo</strong></strong></p>\n", "md": "____foo____\n", "n": 465, "section": "Emphasis and strong emphasis"}
+{"html": "<p><strong><strong><strong>foo</strong></strong></strong></p>\n", "md": "******foo******\n", "n": 466, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><strong>foo</strong></em></p>\n", "md": "***foo***\n", "n": 467, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em><strong><strong>foo</strong></strong></em></p>\n", "md": "_____foo_____\n", "n": 468, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo _bar</em> baz_</p>\n", "md": "*foo _bar* baz_\n", "n": 469, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>foo <strong>bar *baz bim</strong> bam</em></p>\n", "md": "*foo __bar *baz bim__ bam*\n", "n": 470, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**foo <strong>bar baz</strong></p>\n", "md": "**foo **bar baz**\n", "n": 471, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*foo <em>bar baz</em></p>\n", "md": "*foo *bar baz*\n", "n": 472, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*<a href=\"/url\">bar*</a></p>\n", "md": "*[bar*](/url)\n", "n": 473, "section": "Emphasis and strong emphasis"}
+{"html": "<p>_foo <a href=\"/url\">bar_</a></p>\n", "md": "_foo [bar_](/url)\n", "n": 474, "section": "Emphasis and strong emphasis"}
+{"html": "<p>*<img src=\"foo\" title=\"*\"/></p>\n", "md": "*<img src=\"foo\" title=\"*\"/>\n", "n": 475, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**<a href=\"**\"></p>\n", "md": "**<a href=\"**\">\n", "n": 476, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__<a href=\"__\"></p>\n", "md": "__<a href=\"__\">\n", "n": 477, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>a <code>*</code></em></p>\n", "md": "*a `*`*\n", "n": 478, "section": "Emphasis and strong emphasis"}
+{"html": "<p><em>a <code>_</code></em></p>\n", "md": "_a `_`_\n", "n": 479, "section": "Emphasis and strong emphasis"}
+{"html": "<p>**a<a href=\"https://foo.bar/?q=**\">https://foo.bar/?q=**</a></p>\n", "md": "**a<https://foo.bar/?q=**>\n", "n": 480, "section": "Emphasis and strong emphasis"}
+{"html": "<p>__a<a href=\"https://foo.bar/?q=__\">https://foo.bar/?q=__</a></p>\n", "md": "__a<https://foo.bar/?q=__>\n", "n": 481, "section": "Emphasis and strong emphasis"}
+{"html": "<p><a href=\"/uri\" title=\"title\">link</a></p>\n", "md": "[link](/uri \"title\")\n", "n": 482, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link</a></p>\n", "md": "[link](/uri)\n", "n": 483, "section": "Links"}
+{"html": "<p><a href=\"./target.md\"></a></p>\n", "md": "[](./target.md)\n", "n": 484, "section": "Links"}
+{"html": "<p><a href=\"\">link</a></p>\n", "md": "[link]()\n", "n": 485, "section": "Links"}
+{"html": "<p><a href=\"\">link</a></p>\n", "md": "[link](<>)\n", "n": 486, "section": "Links"}
+{"html": "<p><a href=\"\"></a></p>\n", "md": "[]()\n", "n": 487, "section": "Links"}
+{"html": "<p>[link](/my uri)</p>\n", "md": "[link](/my uri)\n", "n": 488, "section": "Links"}
+{"html": "<p><a href=\"/my%20uri\">link</a></p>\n", "md": "[link](</my uri>)\n", "n": 489, "section": "Links"}
+{"html": "<p>[link](foo\nbar)</p>\n", "md": "[link](foo\nbar)\n", "n": 490, "section": "Links"}
+{"html": "<p>[link](<foo\nbar>)</p>\n", "md": "[link](<foo\nbar>)\n", "n": 491, "section": "Links"}
+{"html": "<p><a href=\"b)c\">a</a></p>\n", "md": "[a](<b)c>)\n", "n": 492, "section": "Links"}
+{"html": "<p>[link](&lt;foo&gt;)</p>\n", "md": "[link](<foo\\>)\n", "n": 493, "section": "Links"}
+{"html": "<p>[a](&lt;b)c\n[a](&lt;b)c&gt;\n[a](<b>c)</p>\n", "md": "[a](<b)c\n[a](<b)c>\n[a](<b>c)\n", "n": 494, "section": "Links"}
+{"html": "<p><a href=\"(foo)\">link</a></p>\n", "md": "[link](\\(foo\\))\n", "n": 495, "section": "Links"}
+{"html": "<p><a href=\"foo(and(bar))\">link</a></p>\n", "md": "[link](foo(and(bar)))\n", "n": 496, "section": "Links"}
+{"html": "<p>[link](foo(and(bar))</p>\n", "md": "[link](foo(and(bar))\n", "n": 497, "section": "Links"}
+{"html": "<p><a href=\"foo(and(bar)\">link</a></p>\n", "md": "[link](foo\\(and\\(bar\\))\n", "n": 498, "section": "Links"}
+{"html": "<p><a href=\"foo(and(bar)\">link</a></p>\n", "md": "[link](<foo(and(bar)>)\n", "n": 499, "section": "Links"}
+{"html": "<p><a href=\"foo):\">link</a></p>\n", "md": "[link](foo\\)\\:)\n", "n": 500, "section": "Links"}
+{"html": "<p><a href=\"#fragment\">link</a></p>\n<p><a href=\"https://example.com#fragment\">link</a></p>\n<p><a href=\"https://example.com?foo=3#frag\">link</a></p>\n", "md": "[link](#fragment)\n\n[link](https://example.com#fragment)\n\n[link](https://example.com?foo=3#frag)\n", "n": 501, "section": "Links"}
+{"html": "<p><a href=\"foo%5Cbar\">link</a></p>\n", "md": "[link](foo\\bar)\n", "n": 502, "section": "Links"}
+{"html": "<p><a href=\"foo%20b%C3%A4\">link</a></p>\n", "md": "[link](foo%20b&auml;)\n", "n": 503, "section": "Links"}
+{"html": "<p><a href=\"%22title%22\">link</a></p>\n", "md": "[link](\"title\")\n", "n": 504, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">link</a>\n<a href=\"/url\" title=\"title\">link</a>\n<a href=\"/url\" title=\"title\">link</a></p>\n", "md": "[link](/url \"title\")\n[link](/url 'title')\n[link](/url (title))\n", "n": 505, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title &quot;&quot;\">link</a></p>\n", "md": "[link](/url \"title \\\"&quot;\")\n", "n": 506, "section": "Links"}
+{"html": "<p><a href=\"/url%C2%A0%22title%22\">link</a></p>\n", "md": "[link](/url \"title\")\n", "n": 507, "section": "Links"}
+{"html": "<p>[link](/url &quot;title &quot;and&quot; title&quot;)</p>\n", "md": "[link](/url \"title \"and\" title\")\n", "n": 508, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title &quot;and&quot; title\">link</a></p>\n", "md": "[link](/url 'title \"and\" title')\n", "n": 509, "section": "Links"}
+{"html": "<p><a href=\"/uri\" title=\"title\">link</a></p>\n", "md": "[link](   /uri\n  \"title\"  )\n", "n": 510, "section": "Links"}
+{"html": "<p>[link] (/uri)</p>\n", "md": "[link] (/uri)\n", "n": 511, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link [foo [bar]]</a></p>\n", "md": "[link [foo [bar]]](/uri)\n", "n": 512, "section": "Links"}
+{"html": "<p>[link] bar](/uri)</p>\n", "md": "[link] bar](/uri)\n", "n": 513, "section": "Links"}
+{"html": "<p>[link <a href=\"/uri\">bar</a></p>\n", "md": "[link [bar](/uri)\n", "n": 514, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link [bar</a></p>\n", "md": "[link \\[bar](/uri)\n", "n": 515, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>\n", "md": "[link *foo **bar** `#`*](/uri)\n", "n": 516, "section": "Links"}
+{"html": "<p><a href=\"/uri\"><img src=\"moon.jpg\" alt=\"moon\" /></a></p>\n", "md": "[![moon](moon.jpg)](/uri)\n", "n": 517, "section": "Links"}
+{"html": "<p>[foo <a href=\"/uri\">bar</a>](/uri)</p>\n", "md": "[foo [bar](/uri)](/uri)\n", "n": 518, "section": "Links"}
+{"html": "<p>[foo <em>[bar <a href=\"/uri\">baz</a>](/uri)</em>](/uri)</p>\n", "md": "[foo *[bar [baz](/uri)](/uri)*](/uri)\n", "n": 519, "section": "Links"}
+{"html": "<p><img src=\"uri3\" alt=\"[foo](uri2)\" /></p>\n", "md": "![[[foo](uri1)](uri2)](uri3)\n", "n": 520, "section": "Links"}
+{"html": "<p>*<a href=\"/uri\">foo*</a></p>\n", "md": "*[foo*](/uri)\n", "n": 521, "section": "Links"}
+{"html": "<p><a href=\"baz*\">foo *bar</a></p>\n", "md": "[foo *bar](baz*)\n", "n": 522, "section": "Links"}
+{"html": "<p><em>foo [bar</em> baz]</p>\n", "md": "*foo [bar* baz]\n", "n": 523, "section": "Links"}
+{"html": "<p>[foo <bar attr=\"](baz)\"></p>\n", "md": "[foo <bar attr=\"](baz)\">\n", "n": 524, "section": "Links"}
+{"html": "<p>[foo<code>](/uri)</code></p>\n", "md": "[foo`](/uri)`\n", "n": 525, "section": "Links"}
+{"html": "<p>[foo<a href=\"https://example.com/?search=%5D(uri)\">https://example.com/?search=](uri)</a></p>\n", "md": "[foo<https://example.com/?search=](uri)>\n", "n": 526, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "[foo][bar]\n\n[bar]: /url \"title\"\n", "n": 527, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link [foo [bar]]</a></p>\n", "md": "[link [foo [bar]]][ref]\n\n[ref]: /uri\n", "n": 528, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link [bar</a></p>\n", "md": "[link \\[bar][ref]\n\n[ref]: /uri\n", "n": 529, "section": "Links"}
+{"html": "<p><a href=\"/uri\">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>\n", "md": "[link *foo **bar** `#`*][ref]\n\n[ref]: /uri\n", "n": 530, "section": "Links"}
+{"html": "<p><a href=\"/uri\"><img src=\"moon.jpg\" alt=\"moon\" /></a></p>\n", "md": "[![moon](moon.jpg)][ref]\n\n[ref]: /uri\n", "n": 531, "section": "Links"}
+{"html": "<p>[foo <a href=\"/uri\">bar</a>]<a href=\"/uri\">ref</a></p>\n", "md": "[foo [bar](/uri)][ref]\n\n[ref]: /uri\n", "n": 532, "section": "Links"}
+{"html": "<p>[foo <em>bar <a href=\"/uri\">baz</a></em>]<a href=\"/uri\">ref</a></p>\n", "md": "[foo *bar [baz][ref]*][ref]\n\n[ref]: /uri\n", "n": 533, "section": "Links"}
+{"html": "<p>*<a href=\"/uri\">foo*</a></p>\n", "md": "*[foo*][ref]\n\n[ref]: /uri\n", "n": 534, "section": "Links"}
+{"html": "<p><a href=\"/uri\">foo *bar</a>*</p>\n", "md": "[foo *bar][ref]*\n\n[ref]: /uri\n", "n": 535, "section": "Links"}
+{"html": "<p>[foo <bar attr=\"][ref]\"></p>\n", "md": "[foo <bar attr=\"][ref]\">\n\n[ref]: /uri\n", "n": 536, "section": "Links"}
+{"html": "<p>[foo<code>][ref]</code></p>\n", "md": "[foo`][ref]`\n\n[ref]: /uri\n", "n": 537, "section": "Links"}
+{"html": "<p>[foo<a href=\"https://example.com/?search=%5D%5Bref%5D\">https://example.com/?search=][ref]</a></p>\n", "md": "[foo<https://example.com/?search=][ref]>\n\n[ref]: /uri\n", "n": 538, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "[foo][BaR]\n\n[bar]: /url \"title\"\n", "n": 539, "section": "Links"}
+{"html": "<p><a href=\"/url\">ẞ</a></p>\n", "md": "[ẞ]\n\n[SS]: /url\n", "n": 540, "section": "Links"}
+{"html": "<p><a href=\"/url\">Baz</a></p>\n", "md": "[Foo\n  bar]: /url\n\n[Baz][Foo bar]\n", "n": 541, "section": "Links"}
+{"html": "<p>[foo] <a href=\"/url\" title=\"title\">bar</a></p>\n", "md": "[foo] [bar]\n\n[bar]: /url \"title\"\n", "n": 542, "section": "Links"}
+{"html": "<p>[foo]\n<a href=\"/url\" title=\"title\">bar</a></p>\n", "md": "[foo]\n[bar]\n\n[bar]: /url \"title\"\n", "n": 543, "section": "Links"}
+{"html": "<p><a href=\"/url1\">bar</a></p>\n", "md": "[foo]: /url1\n\n[foo]: /url2\n\n[bar][foo]\n", "n": 544, "section": "Links"}
+{"html": "<p>[bar][foo!]</p>\n", "md": "[bar][foo\\!]\n\n[foo!]: /url\n", "n": 545, "section": "Links"}
+{"html": "<p>[foo][ref[]</p>\n<p>[ref[]: /uri</p>\n", "md": "[foo][ref[]\n\n[ref[]: /uri\n", "n": 546, "section": "Links"}
+{"html": "<p>[foo][ref[bar]]</p>\n<p>[ref[bar]]: /uri</p>\n", "md": "[foo][ref[bar]]\n\n[ref[bar]]: /uri\n", "n": 547, "section": "Links"}
+{"html": "<p>[[[foo]]]</p>\n<p>[[[foo]]]: /url</p>\n", "md": "[[[foo]]]\n\n[[[foo]]]: /url\n", "n": 548, "section": "Links"}
+{"html": "<p><a href=\"/uri\">foo</a></p>\n", "md": "[foo][ref\\[]\n\n[ref\\[]: /uri\n", "n": 549, "section": "Links"}
+{"html": "<p><a href=\"/uri\">bar\\</a></p>\n", "md": "[bar\\\\]: /uri\n\n[bar\\\\]\n", "n": 550, "section": "Links"}
+{"html": "<p>[]</p>\n<p>[]: /uri</p>\n", "md": "[]\n\n[]: /uri\n", "n": 551, "section": "Links"}
+{"html": "<p>[\n]</p>\n<p>[\n]: /uri</p>\n", "md": "[\n ]\n\n[\n ]: /uri\n", "n": 552, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "[foo][]\n\n[foo]: /url \"title\"\n", "n": 553, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\"><em>foo</em> bar</a></p>\n", "md": "[*foo* bar][]\n\n[*foo* bar]: /url \"title\"\n", "n": 554, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">Foo</a></p>\n", "md": "[Foo][]\n\n[foo]: /url \"title\"\n", "n": 555, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a>\n[]</p>\n", "md": "[foo] \n[]\n\n[foo]: /url \"title\"\n", "n": 556, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "[foo]\n\n[foo]: /url \"title\"\n", "n": 557, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\"><em>foo</em> bar</a></p>\n", "md": "[*foo* bar]\n\n[*foo* bar]: /url \"title\"\n", "n": 558, "section": "Links"}
+{"html": "<p>[<a href=\"/url\" title=\"title\"><em>foo</em> bar</a>]</p>\n", "md": "[[*foo* bar]]\n\n[*foo* bar]: /url \"title\"\n", "n": 559, "section": "Links"}
+{"html": "<p>[[bar <a href=\"/url\">foo</a></p>\n", "md": "[[bar [foo]\n\n[foo]: /url\n", "n": 560, "section": "Links"}
+{"html": "<p><a href=\"/url\" title=\"title\">Foo</a></p>\n", "md": "[Foo]\n\n[foo]: /url \"title\"\n", "n": 561, "section": "Links"}
+{"html": "<p><a href=\"/url\">foo</a> bar</p>\n", "md": "[foo] bar\n\n[foo]: /url\n", "n": 562, "section": "Links"}
+{"html": "<p>[foo]</p>\n", "md": "\\[foo]\n\n[foo]: /url \"title\"\n", "n": 563, "section": "Links"}
+{"html": "<p>*<a href=\"/url\">foo*</a></p>\n", "md": "[foo*]: /url\n\n*[foo*]\n", "n": 564, "section": "Links"}
+{"html": "<p><a href=\"/url2\">foo</a></p>\n", "md": "[foo][bar]\n\n[foo]: /url1\n[bar]: /url2\n", "n": 565, "section": "Links"}
+{"html": "<p><a href=\"/url1\">foo</a></p>\n", "md": "[foo][]\n\n[foo]: /url1\n", "n": 566, "section": "Links"}
+{"html": "<p><a href=\"\">foo</a></p>\n", "md": "[foo]()\n\n[foo]: /url1\n", "n": 567, "section": "Links"}
+{"html": "<p><a href=\"/url1\">foo</a>(not a link)</p>\n", "md": "[foo](not a link)\n\n[foo]: /url1\n", "n": 568, "section": "Links"}
+{"html": "<p>[foo]<a href=\"/url\">bar</a></p>\n", "md": "[foo][bar][baz]\n\n[baz]: /url\n", "n": 569, "section": "Links"}
+{"html": "<p><a href=\"/url2\">foo</a><a href=\"/url1\">baz</a></p>\n", "md": "[foo][bar][baz]\n\n[baz]: /url1\n[bar]: /url2\n", "n": 570, "section": "Links"}
+{"html": "<p>[foo]<a href=\"/url1\">bar</a></p>\n", "md": "[foo][bar][baz]\n\n[baz]: /url1\n[foo]: /url2\n", "n": 571, "section": "Links"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n", "md": "![foo](/url \"title\")\n", "n": 572, "section": "Images"}
+{"html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n", "md": "![foo *bar*]\n\n[foo *bar*]: train.jpg \"train & tracks\"\n", "n": 573, "section": "Images"}
+{"html": "<p><img src=\"/url2\" alt=\"foo bar\" /></p>\n", "md": "![foo ![bar](/url)](/url2)\n", "n": 574, "section": "Images"}
+{"html": "<p><img src=\"/url2\" alt=\"foo bar\" /></p>\n", "md": "![foo [bar](/url)](/url2)\n", "n": 575, "section": "Images"}
+{"html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n", "md": "![foo *bar*][]\n\n[foo *bar*]: train.jpg \"train & tracks\"\n", "n": 576, "section": "Images"}
+{"html": "<p><img src=\"train.jpg\" alt=\"foo bar\" title=\"train &amp; tracks\" /></p>\n", "md": "![foo *bar*][foobar]\n\n[FOOBAR]: train.jpg \"train & tracks\"\n", "n": 577, "section": "Images"}
+{"html": "<p><img src=\"train.jpg\" alt=\"foo\" /></p>\n", "md": "![foo](train.jpg)\n", "n": 578, "section": "Images"}
+{"html": "<p>My <img src=\"/path/to/train.jpg\" alt=\"foo bar\" title=\"title\" /></p>\n", "md": "My ![foo bar](/path/to/train.jpg  \"title\"   )\n", "n": 579, "section": "Images"}
+{"html": "<p><img src=\"url\" alt=\"foo\" /></p>\n", "md": "![foo](<url>)\n", "n": 580, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"\" /></p>\n", "md": "![](/url)\n", "n": 581, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" /></p>\n", "md": "![foo][bar]\n\n[bar]: /url\n", "n": 582, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" /></p>\n", "md": "![foo][bar]\n\n[BAR]: /url\n", "n": 583, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n", "md": "![foo][]\n\n[foo]: /url \"title\"\n", "n": 584, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo bar\" title=\"title\" /></p>\n", "md": "![*foo* bar][]\n\n[*foo* bar]: /url \"title\"\n", "n": 585, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"Foo\" title=\"title\" /></p>\n", "md": "![Foo][]\n\n[foo]: /url \"title\"\n", "n": 586, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" />\n[]</p>\n", "md": "![foo] \n[]\n\n[foo]: /url \"title\"\n", "n": 587, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo\" title=\"title\" /></p>\n", "md": "![foo]\n\n[foo]: /url \"title\"\n", "n": 588, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"foo bar\" title=\"title\" /></p>\n", "md": "![*foo* bar]\n\n[*foo* bar]: /url \"title\"\n", "n": 589, "section": "Images"}
+{"html": "<p>![[foo]]</p>\n<p>[[foo]]: /url &quot;title&quot;</p>\n", "md": "![[foo]]\n\n[[foo]]: /url \"title\"\n", "n": 590, "section": "Images"}
+{"html": "<p><img src=\"/url\" alt=\"Foo\" title=\"title\" /></p>\n", "md": "![Foo]\n\n[foo]: /url \"title\"\n", "n": 591, "section": "Images"}
+{"html": "<p>![foo]</p>\n", "md": "!\\[foo]\n\n[foo]: /url \"title\"\n", "n": 592, "section": "Images"}
+{"html": "<p>!<a href=\"/url\" title=\"title\">foo</a></p>\n", "md": "\\![foo]\n\n[foo]: /url \"title\"\n", "n": 593, "section": "Images"}
+{"html": "<p><a href=\"http://foo.bar.baz\">http://foo.bar.baz</a></p>\n", "md": "<http://foo.bar.baz>\n", "n": 594, "section": "Autolinks"}
+{"html": "<p><a href=\"https://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean\">https://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean</a></p>\n", "md": "<https://foo.bar.baz/test?q=hello&id=22&boolean>\n", "n": 595, "section": "Autolinks"}
+{"html": "<p><a href=\"irc://foo.bar:2233/baz\">irc://foo.bar:2233/baz</a></p>\n", "md": "<irc://foo.bar:2233/baz>\n", "n": 596, "section": "Autolinks"}
+{"html": "<p><a href=\"MAILTO:FOO@BAR.BAZ\">MAILTO:FOO@BAR.BAZ</a></p>\n", "md": "<MAILTO:FOO@BAR.BAZ>\n", "n": 597, "section": "Autolinks"}
+{"html": "<p><a href=\"a+b+c:d\">a+b+c:d</a></p>\n", "md": "<a+b+c:d>\n", "n": 598, "section": "Autolinks"}
+{"html": "<p><a href=\"made-up-scheme://foo,bar\">made-up-scheme://foo,bar</a></p>\n", "md": "<made-up-scheme://foo,bar>\n", "n": 599, "section": "Autolinks"}
+{"html": "<p><a href=\"https://../\">https://../</a></p>\n", "md": "<https://../>\n", "n": 600, "section": "Autolinks"}
+{"html": "<p><a href=\"localhost:5001/foo\">localhost:5001/foo</a></p>\n", "md": "<localhost:5001/foo>\n", "n": 601, "section": "Autolinks"}
+{"html": "<p>&lt;https://foo.bar/baz bim&gt;</p>\n", "md": "<https://foo.bar/baz bim>\n", "n": 602, "section": "Autolinks"}
+{"html": "<p><a href=\"https://example.com/%5C%5B%5C\">https://example.com/\\[\\</a></p>\n", "md": "<https://example.com/\\[\\>\n", "n": 603, "section": "Autolinks"}
+{"html": "<p><a href=\"mailto:foo@bar.example.com\">foo@bar.example.com</a></p>\n", "md": "<foo@bar.example.com>\n", "n": 604, "section": "Autolinks"}
+{"html": "<p><a href=\"mailto:foo+special@Bar.baz-bar0.com\">foo+special@Bar.baz-bar0.com</a></p>\n", "md": "<foo+special@Bar.baz-bar0.com>\n", "n": 605, "section": "Autolinks"}
+{"html": "<p>&lt;foo+@bar.example.com&gt;</p>\n", "md": "<foo\\+@bar.example.com>\n", "n": 606, "section": "Autolinks"}
+{"html": "<p>&lt;&gt;</p>\n", "md": "<>\n", "n": 607, "section": "Autolinks"}
+{"html": "<p>&lt; https://foo.bar &gt;</p>\n", "md": "< https://foo.bar >\n", "n": 608, "section": "Autolinks"}
+{"html": "<p>&lt;m:abc&gt;</p>\n", "md": "<m:abc>\n", "n": 609, "section": "Autolinks"}
+{"html": "<p>&lt;foo.bar.baz&gt;</p>\n", "md": "<foo.bar.baz>\n", "n": 610, "section": "Autolinks"}
+{"html": "<p>https://example.com</p>\n", "md": "https://example.com\n", "n": 611, "section": "Autolinks"}
+{"html": "<p>foo@bar.example.com</p>\n", "md": "foo@bar.example.com\n", "n": 612, "section": "Autolinks"}
+{"html": "<p><a><bab><c2c></p>\n", "md": "<a><bab><c2c>\n", "n": 613, "section": "Raw HTML"}
+{"html": "<p><a/><b2/></p>\n", "md": "<a/><b2/>\n", "n": 614, "section": "Raw HTML"}
+{"html": "<p><a  /><b2\ndata=\"foo\" ></p>\n", "md": "<a  /><b2\ndata=\"foo\" >\n", "n": 615, "section": "Raw HTML"}
+{"html": "<p><a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 /></p>\n", "md": "<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\n", "n": 616, "section": "Raw HTML"}
+{"html": "<p>Foo <responsive-image src=\"foo.jpg\" /></p>\n", "md": "Foo <responsive-image src=\"foo.jpg\" />\n", "n": 617, "section": "Raw HTML"}
+{"html": "<p>&lt;33&gt; &lt;__&gt;</p>\n", "md": "<33> <__>\n", "n": 618, "section": "Raw HTML"}
+{"html": "<p>&lt;a h*#ref=&quot;hi&quot;&gt;</p>\n", "md": "<a h*#ref=\"hi\">\n", "n": 619, "section": "Raw HTML"}
+{"html": "<p>&lt;a href=&quot;hi'&gt; &lt;a href=hi'&gt;</p>\n", "md": "<a href=\"hi'> <a href=hi'>\n", "n": 620, "section": "Raw HTML"}
+{"html": "<p>&lt; a&gt;&lt;\nfoo&gt;&lt;bar/ &gt;\n&lt;foo bar=baz\nbim!bop /&gt;</p>\n", "md": "< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n", "n": 621, "section": "Raw HTML"}
+{"html": "<p>&lt;a href='bar'title=title&gt;</p>\n", "md": "<a href='bar'title=title>\n", "n": 622, "section": "Raw HTML"}
+{"html": "<p></a></foo ></p>\n", "md": "</a></foo >\n", "n": 623, "section": "Raw HTML"}
+{"html": "<p>&lt;/a href=&quot;foo&quot;&gt;</p>\n", "md": "</a href=\"foo\">\n", "n": 624, "section": "Raw HTML"}
+{"html": "<p>foo <!-- this is a --\ncomment - with hyphens --></p>\n", "md": "foo <!-- this is a --\ncomment - with hyphens -->\n", "n": 625, "section": "Raw HTML"}
+{"html": "<p>foo <!--> foo --&gt;</p>\n<p>foo <!---> foo --&gt;</p>\n", "md": "foo <!--> foo -->\n\nfoo <!---> foo -->\n", "n": 626, "section": "Raw HTML"}
+{"html": "<p>foo <?php echo $a; ?></p>\n", "md": "foo <?php echo $a; ?>\n", "n": 627, "section": "Raw HTML"}
+{"html": "<p>foo <!ELEMENT br EMPTY></p>\n", "md": "foo <!ELEMENT br EMPTY>\n", "n": 628, "section": "Raw HTML"}
+{"html": "<p>foo <![CDATA[>&<]]></p>\n", "md": "foo <![CDATA[>&<]]>\n", "n": 629, "section": "Raw HTML"}
+{"html": "<p>foo <a href=\"&ouml;\"></p>\n", "md": "foo <a href=\"&ouml;\">\n", "n": 630, "section": "Raw HTML"}
+{"html": "<p>foo <a href=\"\\*\"></p>\n", "md": "foo <a href=\"\\*\">\n", "n": 631, "section": "Raw HTML"}
+{"html": "<p>&lt;a href=&quot;&quot;&quot;&gt;</p>\n", "md": "<a href=\"\\\"\">\n", "n": 632, "section": "Raw HTML"}
+{"html": "<p>foo<br />\nbaz</p>\n", "md": "foo  \nbaz\n", "n": 633, "section": "Hard line breaks"}
+{"html": "<p>foo<br />\nbaz</p>\n", "md": "foo\\\nbaz\n", "n": 634, "section": "Hard line breaks"}
+{"html": "<p>foo<br />\nbaz</p>\n", "md": "foo       \nbaz\n", "n": 635, "section": "Hard line breaks"}
+{"html": "<p>foo<br />\nbar</p>\n", "md": "foo  \n     bar\n", "n": 636, "section": "Hard line breaks"}
+{"html": "<p>foo<br />\nbar</p>\n", "md": "foo\\\n     bar\n", "n": 637, "section": "Hard line breaks"}
+{"html": "<p><em>foo<br />\nbar</em></p>\n", "md": "*foo  \nbar*\n", "n": 638, "section": "Hard line breaks"}
+{"html": "<p><em>foo<br />\nbar</em></p>\n", "md": "*foo\\\nbar*\n", "n": 639, "section": "Hard line breaks"}
+{"html": "<p><code>code   span</code></p>\n", "md": "`code  \nspan`\n", "n": 640, "section": "Hard line breaks"}
+{"html": "<p><code>code\\ span</code></p>\n", "md": "`code\\\nspan`\n", "n": 641, "section": "Hard line breaks"}
+{"html": "<p><a href=\"foo  \nbar\"></p>\n", "md": "<a href=\"foo  \nbar\">\n", "n": 642, "section": "Hard line breaks"}
+{"html": "<p><a href=\"foo\\\nbar\"></p>\n", "md": "<a href=\"foo\\\nbar\">\n", "n": 643, "section": "Hard line breaks"}
+{"html": "<p>foo\\</p>\n", "md": "foo\\\n", "n": 644, "section": "Hard line breaks"}
+{"html": "<p>foo</p>\n", "md": "foo  \n", "n": 645, "section": "Hard line breaks"}
+{"html": "<h3>foo\\</h3>\n", "md": "### foo\\\n", "n": 646, "section": "Hard line breaks"}
+{"html": "<h3>foo</h3>\n", "md": "### foo  \n", "n": 647, "section": "Hard line breaks"}
+{"html": "<p>foo\nbaz</p>\n", "md": "foo\nbaz\n", "n": 648, "section": "Soft line breaks"}
+{"html": "<p>foo\nbaz</p>\n", "md": "foo \n baz\n", "n": 649, "section": "Soft line breaks"}
+{"html": "<p>hello $.;'there</p>\n", "md": "hello $.;'there\n", "n": 650, "section": "Textual content"}
+{"html": "<p>Foo χρῆν</p>\n", "md": "Foo χρῆν\n", "n": 651, "section": "Textual content"}
+{"html": "<p>Multiple     spaces</p>\n", "md": "Multiple     spaces\n", "n": 652, "section": "Textual content"}

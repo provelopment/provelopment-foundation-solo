@@ -66,6 +66,7 @@ mod media_worker_host;
 // availability* only; it is never a proof of the scope of an `unsafe` expression, and every
 // process-native `unsafe` inside the file still sits in its own positive `#[cfg(target_os =
 // "linux")]` or `#[cfg(windows)]` item, which is what the AST checker proves from real text.
+mod candidate_seal;
 mod markdown_profile;
 #[cfg(any(target_os = "linux", windows))]
 #[cfg_attr(target_os = "linux", allow(unsafe_code))]
@@ -88,6 +89,12 @@ mod source_set_staging;
 pub use bootstrap_cli::{
     CliOutcome, CliRefusal, CliRefusalCode, EXIT_INTERNAL, EXIT_OK, EXIT_REFUSED, FLAG_BASE_URL,
     FLAG_ENTITY_ID, SUBCOMMAND, parse_request, run,
+};
+pub use candidate_seal::{
+    CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY, CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY,
+    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROFILE_V1, CandidateSealRefusalKindV1,
+    CandidateSealRefusalV1, MemberEvidenceV1, RepresentationSealV1, SealedCandidateV1,
+    SealedPageDeliveryV1, prepare_from_seal_v1, seal_whole_candidate_v1,
 };
 pub use graphic_avif_inspection::{AVIF_WORKER_TOKEN_V1, ConfinedAvifInspectAdapterV1};
 pub use graphic_gif_inspection::{

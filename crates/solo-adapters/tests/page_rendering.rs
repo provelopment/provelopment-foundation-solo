@@ -23,8 +23,9 @@ const MANIFEST: &str = r#"{
   "propertyRegistryVersion": "1.0.0",
   "platformAssetLibraryVersion": "1.0.0",
   "siteBindings": [
-    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
-      "landing": "home" }
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org/corporate",
+      "landing": "home" },
+    { "facetId": "main", "siteId": "blog", "canonical": "https://example.org/blog" }
   ],
   "entity": { "id": "acme", "label": "Acme", "facets": [
     { "id": "main", "label": "Main", "sites": [
@@ -35,13 +36,18 @@ const MANIFEST: &str = r#"{
               "sourceCandidates": { "json": "pages/home.en-001.json" } } ] },
           { "id": "notes", "label": "Notes", "representations": [
             { "locale": "en-001", "route": { "path": "/en-001/notes" },
-              "sourceCandidates": { "markdown": "pages/notes.en-001.md" } } ] } ] } ] } ] }
+              "sourceCandidates": { "markdown": "pages/notes.en-001.md" } } ] } ] },
+      { "id": "blog", "label": "Blog", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "diary", "label": "Diary", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/diary" },
+              "sourceCandidates": { "markdown": "pages/diary.en-001.md" } } ] } ] } ] } ] }
 }"#;
 
 /// A complete, ordinary Markdown body with an H1, structure, a link, an image, a table and inert code.
 const PAGE_MARKDOWN: &[u8] = b"# Notes & jottings\n\n\
 An *ordinary* paragraph with an [external link](https://example.com/notes) and an \
-[internal link](/en-001/home).\n\n\
+[internal link](/corporate/en-001/home).\n\n\
 ## Details & more\n\n\
 - one\n- two\n\n\
 | a | b |\n|---|---|\n| 1 | 2 |\n\n\
@@ -156,9 +162,12 @@ fn evidence(
 fn notes_context() -> MarkdownRenderContextV1 {
     MarkdownRenderContextV1::new(
         "https://example.org",
-        "",
-        "/en-001/notes",
-        vec!["/en-001/home".to_owned(), "/en-001/notes".to_owned()],
+        "/corporate",
+        "/corporate/en-001/notes",
+        vec![
+            "/corporate/en-001/home".to_owned(),
+            "/corporate/en-001/notes".to_owned(),
+        ],
     )
 }
 
@@ -166,7 +175,7 @@ fn notes_context() -> MarkdownRenderContextV1 {
 fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     let snapshot = snapshot();
     let resolver = resolver();
-    let served = resolver.resolve(&get("/en-001/notes"));
+    let served = resolver.resolve(&get("/corporate/en-001/notes"));
     assert_eq!(served.code(), 200);
 
     let page = project_page_v1(
@@ -187,7 +196,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     assert_eq!(page.facts().locale(), "en-001");
     assert_eq!(
         page.facts().canonical_url(),
-        "https://example.org/en-001/notes"
+        "https://example.org/corporate/en-001/notes"
     );
     assert_eq!(
         page.facts().visibility(),
@@ -203,8 +212,9 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     );
     assert!(page.html().contains("<meta charset=\"utf-8\">"));
     assert!(
-        page.html()
-            .contains("<link rel=\"canonical\" href=\"https://example.org/en-001/notes\">")
+        page.html().contains(
+            "<link rel=\"canonical\" href=\"https://example.org/corporate/en-001/notes\">"
+        )
     );
     assert!(page.html().ends_with("</html>\n"));
     assert_eq!(page.lang(), "en-001");
@@ -228,7 +238,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     assert!(page.html().contains("<del>") || page.html().contains("<em>"));
     // Links were rebuilt from validated targets, and the fragment link names a real anchor.
     assert!(page.html().contains("href=\"https://example.com/notes\""));
-    assert!(page.html().contains("href=\"/en-001/home\""));
+    assert!(page.html().contains("href=\"/corporate/en-001/home\""));
     assert!(page.html().contains("href=\"#details-more\""));
     assert!(
         page.html()
@@ -289,7 +299,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     assert_ne!(edited.rendered_sha256(), page.rendered_sha256());
 
     // A JSON representation is prepared but not rendered: the module catalogue is later work.
-    let home = resolver.resolve(&get("/en-001/home"));
+    let home = resolver.resolve(&get("/corporate/en-001/home"));
     let refused = project_page_v1(
         &snapshot,
         resolver.ledger(),
@@ -334,7 +344,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
 #[test]
 fn n146_02_the_accepted_profile_refuses_unsafe_markdown() {
     let context = notes_context();
-    let cases: [(&[u8], MarkdownRefusalKindV1); 18] = [
+    let cases: [(&[u8], MarkdownRefusalKindV1); 19] = [
         (
             b"# Title\n\n<div>raw block</div>\n",
             MarkdownRefusalKindV1::RawHtml,
@@ -369,10 +379,14 @@ fn n146_02_the_accepted_profile_refuses_unsafe_markdown() {
         ),
         (
             b"# Title\n\n[x](/not-here)\n",
-            MarkdownRefusalKindV1::UnknownInternalTarget,
+            MarkdownRefusalKindV1::OutOfBaseLink,
         ),
         (
             b"# Title\n\n[x](/en-001/unknown)\n",
+            MarkdownRefusalKindV1::OutOfBaseLink,
+        ),
+        (
+            b"# Title\n\n[x](/corporate/en-001/unknown)\n",
             MarkdownRefusalKindV1::UnknownInternalTarget,
         ),
         (
@@ -419,7 +433,7 @@ fn n146_02_the_accepted_profile_refuses_unsafe_markdown() {
         }
     }
     // A refused body emits nothing at all: refusal happens before rendering.
-    println!("n146_unsafe_refusals=18 n146_refusal_precedes_rendering=true");
+    println!("n146_unsafe_refusals=19 n146_refusal_precedes_rendering=true");
     println!("n146_evidence case=02");
 }
 
@@ -520,4 +534,155 @@ fn n146_03_safe_markdown_renders_inert_and_accessible() {
     println!("n146_tasklist=inert n146_mailto=governed n146_relative=resolved");
     println!("n146_anchors=suffixed n146_gfm=admitted n146_encoding=refused");
     println!("n146_evidence case=03");
+}
+#[test]
+fn n146_04_destinations_are_scoped_normalised_and_bound_to_the_typed_asset_grammar() {
+    let context = notes_context();
+
+    // 1. Normalise **before** scoping: a path that looks in-base and resolves out of it is refused, while a path that
+    //    looks odd and resolves in-base is accepted.
+    assert_eq!(
+        render_markdown_v1(b"# T\n\n[x](/corporate/../elsewhere)\n", &context)
+            .expect_err("a path that normalises out of the base is refused")
+            .kind(),
+        MarkdownRefusalKindV1::OutOfBaseLink
+    );
+    assert!(
+        render_markdown_v1(b"# T\n\n[x](/corporate/en-001/../en-001/home)\n", &context)
+            .expect("a path that normalises inside the base renders")
+            .html()
+            .contains("href=\"/corporate/en-001/../en-001/home\"")
+    );
+
+    // 2. Images are the accepted typed Entity asset reference, so a percent escape, a query, a fragment, a dot
+    //    segment or an unadmitted extension is refused instead of being treated as an owned file.
+    for body in [
+        b"# T\n\n![a](images/a%2Fb.png)\n".as_slice(),
+        b"# T\n\n![a](images/..%2Fx.png)\n",
+        b"# T\n\n![a](images/x.png?v=1)\n",
+        b"# T\n\n![a](images/x.png#f)\n",
+        b"# T\n\n![a](images/x.exe)\n",
+        b"# T\n\n![a](images/.hidden.png)\n",
+        b"# T\n\n![a](images/./x.png)\n",
+    ] {
+        assert_eq!(
+            render_markdown_v1(body, &context)
+                .expect_err("an unowned asset form is refused")
+                .kind(),
+            MarkdownRefusalKindV1::UnsafeImage,
+            "{:?}",
+            String::from_utf8_lossy(body)
+        );
+    }
+    assert!(
+        render_markdown_v1(b"# T\n\n![a](images/deep/x.avif)\n", &context)
+            .expect("an admitted asset renders")
+            .html()
+            .contains("src=\"content/assets/images/deep/x.avif\"")
+    );
+
+    // 3. An absolute destination's authority may not smuggle a delimiter or a control character.
+    // A raw control character cannot even reach the destination (CommonMark ends the link there), so the cases are
+    // the two forms that do: an encoded delimiter in the authority and a backslash, which a browser may read as one.
+    for body in [
+        b"# T\n\n[x](https://exa%2Fmple.org/x)\n".as_slice(),
+        b"# T\n\n[x](https://example.org\\evil)\n",
+    ] {
+        assert_eq!(
+            render_markdown_v1(body, &context)
+                .expect_err("an ambiguous authority is refused")
+                .kind(),
+            MarkdownRefusalKindV1::ControlCharacter,
+            "{:?}",
+            String::from_utf8_lossy(body)
+        );
+    }
+
+    // 4. `mailto:` is one validated addr-spec and one bounded, decoded, control-free subject.
+    for body in [
+        b"# T\n\n[m](mailto:a@example.org?subject=hi%0d%0aBcc:x@y.org)\n".as_slice(),
+        b"# T\n\n[m](mailto:a@example.org?bcc=x@y.org)\n",
+        b"# T\n\n[m](mailto:a@example.org,b@example.org)\n",
+        b"# T\n\n[m](mailto:a%2Cb@example.org)\n",
+        b"# T\n\n[m](mailto:a@example.org?subject=one&subject=two)\n",
+    ] {
+        assert_eq!(
+            render_markdown_v1(body, &context)
+                .expect_err("an ungoverned mailto is refused")
+                .kind(),
+            MarkdownRefusalKindV1::UnsafeMailto,
+            "{:?}",
+            String::from_utf8_lossy(body)
+        );
+    }
+
+    // An encoded `@` is the addr-spec's own separator, so it is decoded and accepted rather than refused.
+    assert!(
+        render_markdown_v1(b"# T\n\n[m](mailto:a%40example.org)\n", &context)
+            .expect("an encoded at-sign decodes to one valid addr-spec")
+            .html()
+            .contains("href=\"mailto:a%40example.org\"")
+    );
+
+    // 5. Fragments follow the charter: a fragment-only reference must name a generated anchor, and a cross-Page
+    //    fragment cannot be verified here, so it is refused rather than compared against this Page's anchors.
+    assert_eq!(
+        render_markdown_v1(b"# T\n\n[x](/corporate/en-001/home#top)\n", &context)
+            .expect_err("a cross-Page fragment is unverifiable here")
+            .kind(),
+        MarkdownRefusalKindV1::UnverifiableFragment
+    );
+
+    println!("n146_normalise_then_scope=true n146_asset_grammar=typed");
+    println!("n146_authority=strict n146_mailto=governed n146_cross_page_fragment=refused");
+    println!("n146_evidence case=04");
+}
+
+#[test]
+fn n146_05_a_link_into_another_site_on_the_same_origin_is_not_authorised() {
+    let snapshot = snapshot();
+    let resolver = resolver();
+    let served = resolver.resolve(&get("/corporate/en-001/notes"));
+    // The Journal-style body links into another Site that shares this origin. Its path is a real route, but not this
+    // Page's scope, so the projection must refuse it while authorising the own-Site link beside it.
+    const WITH_OTHER_SITE: &[u8] =
+        b"# Notes\n\n[own](/corporate/en-001/home) and [other](/blog/en-001/diary).\n";
+    let refused = project_page_v1(
+        &snapshot,
+        resolver.ledger(),
+        &served,
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            WITH_OTHER_SITE,
+        ),
+    )
+    .expect_err("another Site's route is outside this Page's authorised scope");
+    assert_eq!(refused.kind(), PageProjectionRefusalKindV1::MarkdownRefused);
+    // Two independent barriers refuse it: the base-prefix scope of this Page, and the owner-qualified claim filter
+    // that never even offers another Site's path as a known internal target. Either refusal is a refusal.
+    assert!(
+        refused.detail().contains("out-of-base-link")
+            || refused.detail().contains("unknown-internal-target"),
+        "{}",
+        refused.detail()
+    );
+
+    // The own-Site link alone is authorised, so the refusal above is the scope and not the link itself.
+    const OWN_ONLY: &[u8] = b"# Notes\n\n[own](/corporate/en-001/home).\n";
+    let page = project_page_v1(
+        &snapshot,
+        resolver.ledger(),
+        &served,
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            OWN_ONLY,
+        ),
+    )
+    .expect("an own-Site link projects");
+    assert!(page.html().contains("href=\"/corporate/en-001/home\""));
+
+    println!("n146_cross_site_link=refused n146_own_site_link=authorised");
+    println!("n146_evidence case=05");
 }
