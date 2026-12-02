@@ -1,179 +1,181 @@
 # Execution report
 
-**Work item:** seal whole-candidate content from one held root, harden every Markdown destination, and execute the
-pinned conformance corpus.
+**Work item:** candidate-wide source consistency, sealed rendering integration, corrected C1 evidence, and the
+authorized v2 property bridge.
 
 ```text
-status=COMPLETE_BOUNDED
-bounded_outcome=R34-WHOLE-CANDIDATE-SEAL-MARKDOWN-DESTINATION-SAFETY-AND-C1-CORPUS-V1
-supersedes=R33-REVISION-BOUND-PAGE-DELIVERY-MINIMAL-PROJECTION-AND-SAFE-MARKDOWN-V1
+status=COMPLETE_BOUNDED_WITH_REPORTED_GAP
+bounded_outcome=R35-CANDIDATE-SETTLE-SEALED-RENDER-AND-HONEST-C1-V1
+supersedes=R34-WHOLE-CANDIDATE-SEAL-MARKDOWN-DESTINATION-SAFETY-AND-C1-CORPUS-V1
+reported_gap=v2-effective-property-bridge-not-implemented
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `7477039e02659f3ca007f87a8380a2b19a2df5f5` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `8e1d6b9ce5411cd24d3172db09ef0246decd6840` |
-| Documentation synchronized from `main` | `46f680e` |
-| **Implementation and verified head** | **`4d93f5db87fab1ebebeb7fa39689d0cc90ef4796`** |
+| `origin/main` at run start | `b54059c877a6c862230a0217ae9a89be38c619b0` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `4d93f5db87fab1ebebeb7fa39689d0cc90ef4796` |
+| Documentation synchronized from `main` | `c55159d` |
+| **Implementation and verified head** | **`a5cb94eb0745db93d97289b8f017601727f2da01`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. Whole-candidate sealing from one held root
+## 2. The seal is now candidate-consistent, and honest about what that means
 
-R33 bound one representation to one revision, but the *evidence* was a single chosen read that a caller could obtain
-anywhere. `candidate_seal` closes both halves of that.
+The R34 defect was structural: comparing a member with itself a millisecond later is not candidate-wide consistency,
+and a member that vanishes after its own check looked exactly like "confirmed absent".
 
-| Requirement | How it is met |
+| Correction | How |
 |---|---|
-| one held root | `seal_whole_candidate_v1(snapshot, port)` takes a single `SourceReadPort`. In production that is the one `ContentRootCapability` adopted from the operator-designated content root, whose identity, length, link count and change stamps come from the handle it opened. `n147_05` seals real files on both hosts through it and proves a **second** root holding different bytes produces a different digest. |
-| declarations from the snapshot | every representation owner is enumerated from the snapshot's own tree and matched with `declaration_of`, so the members and locators are the authored ones. |
-| both members recorded | each declared member is recorded as `Present { locator, identity, byte_len, sha256 }` or `ConfirmedAbsent`. Nothing is dropped. |
-| dual-member selection | JSON confirmed absent **and** Markdown present is supplied as exactly that: an explicit absence plus a presence. JSON present ends the read order, so Markdown bytes are never offered beside it, and the R33 defect — supplying one observation and losing the other — cannot recur. |
-| recheck before sealing | after each body the member is probed again on a fresh handle; identity, length and digest must still match, or the whole candidate is refused. |
-| refusals | `empty-candidate`, `inconsistent-revision`, `read-refused`, `changed-during-seal`, `source-not-selected`, `body-not-deliverable` — each refuses the **whole** candidate, never a partial seal. |
-| sealed delivery | `prepare_from_seal_v1(seal, resolution)` takes one Page's delivery from the seal: the resolution must name the seal's revision, be a served and publicly visible representation, and name an owner the seal covers. `is_sealed_whole_candidate()` is `true`; serving and publication authority remain `false`. |
+| two passes over the **whole** candidate | pass one reads and records every declared member of every representation; the settle pass then observes the complete declared set — present **and** absent — again |
+| every fact compared | identity, byte length, link count, change stamps and SHA-256 must all still agree; `same_observation_as` is the single definition of "unchanged" |
+| movement is movement | present→absent, absent→present, same-size rewrite and replacement with identical bytes are each a `changed-during-seal` refusal of the whole candidate |
+| no content decision before consistency | selection and preflight run only after the settle pass, so a moved body is reported as movement rather than as a content failure |
+| portable vs host evidence | the content digest frames only authored decisions and content hashes; `physical_evidence_digest_v1` frames identities, link counts and stamps separately |
 
-Provenances are no longer substitutable: a read from another root, another revision or another locator is not
-accepted on the strength of an agreeing logical path or FNV fingerprint, because the evidence carries the physical
-identity, the exact SHA-256 and the confirmation of absence that the held root itself reported.
+`n147_03` exercises all five movements by name, `n147_06` proves the settle pass is what catches them, and `n147_05`
+proves portability: an identical **twin root** yields the same content digest and a different physical evidence digest.
 
-## 3. Every named Markdown destination defect is closed
+**The flags are corrected, not softened.** `CANDIDATE_SEAL_IS_WHOLE_CANDIDATE` is now `false`, because two passes over
+one held root prove stability across an observation window and **not** an atomic snapshot of the content tree; a writer
+that changes a member after the settle pass is not detected. `proves_observation_stability()` is `true`,
+`proves_later_reads()` is `false`, and `CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1` records the achievable boundary
+(`one-held-root-two-pass-observation-window; no-atomic-tree-snapshot`) so an operator knows the content root must stay
+quiescent for a seal and a consumer must treat a seal as content identity, not as a lease on the filesystem.
 
-| Defect in R33 | Now |
+## 3. Rendering comes from the seal
+
+`project_sealed_page_v1(seal, snapshot, ledger, resolution, assets)` renders the seal's immutable chosen bytes and
+**rereads nothing** — `n147_06` snapshots the port's read counters and asserts they are unchanged across a projection.
+The rendered identity frames the candidate digest, the selected locator, the qualified owner, the canonical URL, the
+language, the title, every delivered asset digest and the exact HTML, so a rendered Page cannot be re-attributed to
+another candidate, member or Page.
+
+Two bindings are enforced that a reference grammar cannot: every named Entity asset must be **delivered** through the
+held asset port and its digest joins the identity, and a reference that parses but cannot be delivered refuses the Page
+with `image-not-delivered`. `n147_06` covers both the delivered and the refused asset.
+
+The substituted-evidence paths are named for what they are: `prepare_provisional_page_delivery_v1` and
+`project_provisional_page_v1`, with documentation stating that their bytes are caller-obtained and that production
+composition uses the seal.
+
+## 4. C1 evidence: policy no longer excuses a grammar difference
+
+The R34 measurement could report a grammar mismatch as a policy refusal, which is exactly how a divergence hides. It
+cannot now.
+
+| Correction | How |
 |---|---|
-| `image_is_safe` tested a literal `..` and a prefix, so `images/a%2Fb.png`, `images/..%2Fx.png`, `images/x.png?v=1` and `images/x.png#f` passed | images are the **accepted typed Entity asset reference** (`AssetReferenceV1::parse`, `AssetNamespace::Entity`), which refuses percent escapes, query/fragment delimiters, separators, control characters, dot segments, leading/trailing dots, non-ASCII and any extension outside the seven admitted image extensions |
-| the absolute-path branch checked the base prefix **before** normalising, so `/base/../elsewhere` escaped | the path is normalised first, then scoped; `/corporate/en-001/../en-001/home` still resolves in-base, so the fix is order, not blanket refusal |
-| `authorised_paths` offered every Site's claims on the origin | the list is owner-qualified to the page's own Facet **and** Site, so another Site's route is never offered as a known internal target |
-| the authority of an `http(s)` destination was unchecked beyond userinfo | a percent escape, a backslash or a control character in the authority is refused, and a control character anywhere in the destination is refused |
-| `mailto` accepted extra parameters and never decoded | one decoded addr-spec, at most one `subject`, decoded and bounded to 256 bytes, no control characters, no encoded `,` `;` `&` delimiters, no other parameter key; an encoded `@` still decodes to the addr-spec's own separator |
-| a cross-Page fragment was compared against **this** Page's anchors | a fragment-only reference must name a generated anchor; a cross-Page fragment is refused `unverifiable-fragment`, because the target's anchor set is not visible at this boundary |
-
-The anchor algorithm now computes from the **pinned Unicode 18 data** — `icu_casemap`'s full root lowercase and
-`icu_properties`' general categories — instead of Rust's `char::to_lowercase`/`is_alphanumeric`, which follow the
-compiler's own Unicode version. `Über Straße` → `über-straße` and `Details & more` → `details-more` are asserted.
-
-`n146_04` exercises seventeen hostile forms and two positive ones; `n146_05` proves a link into another Site on the
-same origin is refused while an own-Site link beside it is authorised.
-
-## 4. The C1 corpus is executed, and its counts are exact
-
-The official fixtures are vendored, pinned by digest and read at run time (the C3 gate refuses source-loading macros,
-so `include_str!` is not used anywhere):
-
-| File | Upstream | Examples | SHA-256 |
-|---|---|---|---|
-| `commonmark-0.31.2.jsonl` | CommonMark 0.31.2, `spec.commonmark.org/0.31.2/spec.json` | 652 (all) | `0d9af323cf9be2106a8faf0ff360693f72fb8d83e09040469326dfda870c972f` |
-| `gfm-0.29-gfm-admitted.jsonl` | GFM 0.29-gfm, `cmark-gfm 0.29.0.gfm.13 test/spec.txt` | 23 from the four admitted extension sections | `bd25a07c1dd824eafe1839af1d2ee646dd831228538d2a00cab231b8ad032c08` |
-
-Measured through the **production parser and options**, with three separate counts:
+| grammar decided only by bytes | `grammar_of` compares the pinned parser's output with the specification's own HTML; the application verdict is a **separate count** and never enters the verdict |
+| strict fixture parsing | the id is parsed as a bare JSON number and panics if absent; a default of `0` had made every divergence unreportable, which is how this defect surfaced |
+| byte preservation | the SHA-256 of the fixture bytes is asserted at run time on both hosts, and the fixtures are marked `-text` in `.gitattributes` because a Windows checkout had converted them to CRLF and made the digest host-dependent |
+| no naive equivalence | the whitespace attribute-sorting comparison is removed; only exact bytes count as a grammar match |
+| enumerated divergence | the set is pinned by fixture id and reason, so it can neither drift nor be re-labelled |
 
 ```text
-commonmark:  examples=652 grammar=576 attribute_order=0 policy={raw-html:72, missing-title-heading:4} unexplained=0
-gfm-admitted: examples=23 grammar=21 attribute_order=0 policy={missing-title-heading:2}          unexplained=0
+commonmark:   examples=652 grammar_exact=576 divergent=76 profile_refused={missing-title-heading:568, raw-html:72, unknown-internal-target:2, heading-level-skip:1}
+gfm-admitted: examples=23  grammar_exact=21  divergent=2  profile_refused={missing-title-heading:2}
 ```
 
-That is the honest reading: the pinned grammar reproduces the specification's own HTML for every example that the
-*application* profile does not refuse, and every remaining example is refused for a **documented policy** reason —
-raw HTML (72) or the one-non-empty-leading-H1 contract (6). There are **zero** unexplained differences, so no grammar
-divergence hides behind a policy refusal and no policy refusal is counted as a grammar pass. Licence obligations
-(CC-BY-SA 4.0 / BSD-2-Clause) are recorded beside the fixtures.
+The 78 divergences are **enumerated**, not absorbed: 76 CommonMark ids `21, 31, 148–191, 201, 308, 309, 344, 475–477,
+491, 494, 524, 536, 602, 608, 611–617, 623, 625–631, 642, 643` and 2 GFM ids `279, 280`. Their recorded reason is
+**renderer serialisation**, not grammar: comrak's default renderer re-serialises authored raw HTML blocks and inlines,
+and writes task-list checkbox attributes in its own order and spelling, while the structural parse agrees. The
+production profile refuses raw HTML on the syntax tree and emits its own checkbox markup, so no production path renders
+those bytes. This is recorded for MCA review as a renderer divergence — the charter's STOP applies to claiming grammar
+conformance over it, so **no grammar-conformance claim is made**.
+
+## 5. The authorized v2 property bridge — reported, not implemented
+
+The order authorized the bridge; this run did **not** implement it, because what blocks it is a contract question the
+Owner must settle rather than a compatibility shim:
+
+1. `validate_manifest_property_candidate_v1` walks a **`ParsedManifestCandidateV1`** — the 1.0.0 grammar — and its
+   translation helpers are private to that walk. The v2 tree carries authored properties as `InertPropertiesV1` on the
+   Entity, Facet, Site, Page and Representation declarations, and the v2 snapshot exposes neither an owner inventory
+   nor a declaration list to feed the validator.
+2. The resolver also needs an `EfsOwnershipGraph`. The v2 path builds one inside `build_visibility_parts_v1`, which is
+   crate-visible, but it is not exposed together with the owner inventory in the order the validator requires.
+3. A bridge therefore has to decide **which v2 declaration nodes are property owners and in what order they form the
+   inventory**. That is a schema-contract decision, and an adapter that answers it quietly would be a silent widening.
+4. Proposed amendment for Owner approval: state in §6.2G that the property owner inventory for schema 2.0.0 is
+   Entity → Facet → Site → Page → Representation in authored order, that a declaration is inert unless it sits on one of
+   those five nodes, and that the v2 bridge reuses the accepted 1.0.0 validator unchanged. With that sentence the bridge
+   is a small testable adapter; without it, any implementation is an unreviewed schema decision.
+
+`PAGE_PROJECTION_PROJECTS_PROPERTIES_V1` therefore stays `false`, the projection still exposes only the declared inert
+count, and no description, image, colour, social card or structured data is invented.
+
+## 6. Destination tightening found by the review
+
+An `http(s)` destination must now carry an actual `//`-introduced authority, so `https:host` is refused rather than
+retried as a relative reference. A `mailto:` recipient must be one bounded addr-spec with real local-part and domain
+character classes, a dotted domain, and no leading, trailing or doubled dot. The renderer now reports the asset
+references it validated, which is what lets the sealed projection bind them to delivered bytes.
 
 
-## 5. Nine mutations, each load-bearing
+## 7. Two-host verification
 
-| Defect re-introduced | Result |
-|---|---|
-| the post-read recheck is skipped | `n147_03 … FAILED` |
-| confirmed JSON absence is dropped from the observations | `n147_02 … FAILED` |
-| Markdown bytes are offered beside present JSON | `n147_01 … FAILED` |
-| a resolution from another revision is taken from the seal | `n147_04 … FAILED` |
-| an unlisted representation is prepared from the seal | `n147_04 … FAILED` |
-| the image rule becomes a prefix test again | `n146_04 … FAILED` |
-| the base prefix is checked before normalisation | `n146_04 … FAILED` |
-| an extra `mailto` parameter is accepted | `n146_04 … FAILED` |
-| a cross-Page fragment is judged against this Page's anchors | `n146_04 … FAILED` |
-
-## 6. Two-host verification
-
-Technical run **`46863512987`** at `4d93f5d`, attempt 1 — **all three jobs success**:
+Technical run **`46872477653`** at `a5cb94e`, attempt 1 — **all three jobs success**:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `143398705077` | success |
-| `verify (windows-2025)` | `143398704466` | success |
-| `avif-reference-oracle` | `143398705259` | success |
+| `verify (ubuntu-24.04)` | `143429981661` | success |
+| `verify (windows-2025)` | `143429981006` | success |
+| `avif-reference-oracle` | `143429981627` | success |
 
-Both hosts: cargo-deny 9, format 15, strict lint 16, workspace tests 17, image-inspection gates 21–55, architecture
-58/59, architecture refusal self-test 60/61, test-failure tripwire 62/63, release build 64, Ubuntu byte-identical
-release 68. The native seal case (`n147_05`) runs on the provisioned R03 fixture filesystem on both hosts, which is
-why the workspace test step is green with real files rather than an in-memory stand-in.
+Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`): `cargo fmt --all -- --check` clean;
+`cargo clippy --workspace --all-targets --all-features --locked -D warnings` **zero** findings;
+`check-architecture` **legal** `packages=4 targets=50 files=105 edges=222` — no dependency, edge or gate moved.
 
-## 7. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
-
-`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -D warnings`
-**zero** findings; `check-architecture` **legal** `packages=4 targets=50 files=105 edges=222` (unchanged dependency
-graph — no new crate, no gate moved).
-
-Suites: `candidate_seal` **5** (one native case needs `SOLO_TEST_SOURCE_FS_ROOT` and fails loudly without it, by
-design), `page_delivery_preparation` **3**, `page_rendering` **5**, `markdown_conformance` **2**,
-`request_resolution` **13**, `host_conformance` **7**, `bidi_conformance` **8**, `confusables` **15**,
-`unicode_conformance` **13**, `route_ledger` **9**, `site_addressing` **11**, `publication_manifest` **29**,
+Suites: `candidate_seal` **6** (the native case requires `SOLO_TEST_SOURCE_FS_ROOT` and fails loudly without it, by
+design; CI provisions it), `page_delivery_preparation` **3**, `page_rendering` **5**, `markdown_conformance` **2**,
+`request_resolution` **13**, `route_ledger` **9**, `site_addressing` **11**, `publication_manifest` **29**,
 `source_body_preflight` **18**.
 
 ## 8. Changed paths
 
-**`8e1d6b9..4d93f5d`** — `crates/solo-adapters/src/candidate_seal.rs` (**new**),
-`crates/solo-adapters/src/markdown_profile.rs` (destinations, anchors, two new refusal kinds),
-`crates/solo-adapters/src/page_delivery_preparation.rs` (shared framed digest, `declaration_of` made crate-visible),
-`crates/solo-adapters/src/page_projection.rs` (owner-qualified authorised paths),
-`crates/solo-adapters/src/lib.rs`, `crates/solo-adapters/tests/candidate_seal.rs` (**new**, 5 cases),
-`crates/solo-adapters/tests/markdown_conformance.rs` (**new**, 2 cases),
-`crates/solo-adapters/tests/data/markdown/{README.md,commonmark-0.31.2.jsonl,gfm-0.29-gfm-admitted.jsonl}` (**new**),
-`crates/solo-adapters/tests/page_rendering.rs` (two-Site fixture, 2 new cases, hardened table).
-**`main`** — this report.
-
+`crates/solo-adapters/src/candidate_seal.rs` (two-pass settle, whole-fact comparison, portable/physical digest split,
+honest flags, recorded boundary), `crates/solo-adapters/src/page_projection.rs` (sealed composition, asset delivery,
+unified record, provisional naming), `crates/solo-adapters/src/page_delivery_preparation.rs` (provisional naming,
+shared framed digest), `crates/solo-adapters/src/markdown_profile.rs` (authority, addr-spec, reported assets),
+`crates/solo-adapters/src/lib.rs`, `crates/solo-adapters/tests/candidate_seal.rs` (movement port, six cases),
+`crates/solo-adapters/tests/markdown_conformance.rs` (independent grammar oracle, strict ids, runtime digests,
+enumerated divergences), `crates/solo-adapters/tests/{page_rendering.rs,page_delivery_preparation.rs}`, `.gitattributes`.
+`main` — this report.
 
 ## 9. Outcome facts
 
 ```text
-seal_profile=whole-candidate-source-seal-v1
-seal_is_whole_candidate=true
-seal_reads_through_one_held_root=true
-seal_records_confirmed_absence=true
-seal_rechecks_before_sealing=true
-seal_refuses_change_foreign_partial=true
-seal_reports_serving_authority=false
-seal_reports_publication_authority=false
-sealed_page_delivery=true
-sealed_page_delivery_authority=false
-dual_member_json_absent_markdown_chosen=proven
-redundant_markdown_refused=true
-markdown_image_grammar=typed-entity-asset
-markdown_normalise_then_scope=true
-authorised_paths_owner_qualified=true
-markdown_authority_rejects_percent_backslash_control=true
-mailto=one-decoded-addr-spec-one-bounded-subject
-fragment_only_requires_generated_anchor=true
-cross_page_fragment=refused-unverifiable
-anchor_primitives=icu18-casemap+icu18-properties
-commonmark_corpus=652
-commonmark_grammar_matches=576
-commonmark_policy_refusals=76
-gfm_admitted_corpus=23
-gfm_grammar_matches=21
-gfm_policy_refusals=2
-unexplained_differences=0
-attribute_order_differences=0
-fixtures_read_at_runtime=true
-new_dependency_roots=0
-architecture_edges=222
-mutations=9
-seal_cases=5
-rendering_cases=5
-conformance_cases=2
+seal_passes=two
+seal_candidate_wide_settle=true
+seal_compares_identity_length_links_stamps_digest=true
+seal_present_to_absent_is_movement=true
+seal_flags_whole_candidate=false
+seal_proves_observation_stability=true
+seal_proves_later_reads=false
+seal_transaction_boundary=one-held-root-two-pass-observation-window; no-atomic-tree-snapshot
+content_digest_portable=true
+physical_evidence_digest_separate=true
+sealed_render_reads_nothing=true
+rendered_identity_binds_candidate_locator_owner=true
+asset_delivery_required_for_images=true
+provisional_paths_named=true
+https_requires_authority=true
+mailto_addr_spec_strict=true
+c1_grammar_independent_of_policy=true
+c1_runtime_fixture_sha256=true
+c1_fixtures_byte_exact=-text
+c1_attribute_sorting_equivalence=none
+commonmark_grammar_exact=576
+commonmark_divergent=76
+gfm_grammar_exact=21
+gfm_divergent=2
+divergence_reason=renderer-serialisation(raw-html,task-list)
+grammar_conformance_claimed=false
+property_bridge_implemented=false
 property_projection=false
 json_body_rendering=false
 http_listener=false
@@ -181,33 +183,20 @@ transport_adapter=false
 activation=false
 publication_authority=false
 release_authority=false
-deployment_authority=false
-r03c_open=true
-r04c_open=true
-r04d_open=true
-r05_open=true
-stage03_open=true
+merge=false
 ```
 
-## 10. Residual scope, stated exactly
+## 10. Residual scope
 
-1. **Effective Page projection (the v2 property bridge) — not attempted.** The work order asked for it "if feasible
-   after the above", and it is not: schema 2.0.0 keeps authored `properties` as `InertPropertiesV1`, while the accepted
-   validator `validate_manifest_property_candidate_v1` walks the **v1** candidate grammar. A shared path therefore
-   needs a new, Owner-reviewed bridge from the v2 tree into `DeclaredOwnerPropertiesV1` plus the ownership graph,
-   and a second property grammar written here would be exactly what the order forbids. `PAGE_PROJECTION_PROJECTS_PROPERTIES_V1`
-   stays `false`, the declared inert count is still exposed, and no description, image, colour, social card or
-   structured data is invented.
-2. **Whole-candidate sealing is content identity, not a sealed artefact.** The seal binds every representation's every
-   declared member to one revision and one held root, but the immutable publication artefact of charter §6A.8 — a
-   single stored, self-describing artefact with its own envelope — is still later work, as is any activation.
-3. **Cross-Page fragment verification** needs the target representation's rendered anchor set. It is refused today
-   rather than guessed, and becomes checkable once the projection composes a page set.
-4. **The C1 measurement is a grammar measurement plus a policy ledger**, not a full CommonMark/GFM *renderer*
-   conformance claim: `attribute_order=0` shows comrak's own renderer agrees with every fixture, but this crate's
-   renderer output is compared only through the application refusals and the structural HTML tests. A dedicated
-   renderer-equivalence gate on the accepted profile remains open.
-5. **Unlisted direct delivery** is still refused at this stage and must later be served without projection,
-   navigation, alternates or discovery, with `noindex`/`nofollow`. Discovery and unlisted routing stay distinct.
-6. **No listener, transport adapter, activation, publication, release, deployment or merge.**
+1. **v2 property bridge** — reported above with a proposed amendment; not implemented and not faked.
+2. **Atomic tree snapshot** — the seal proves observation-window stability only; no immutable whole-tree staging
+   capability exists, so whole-candidate completeness is not claimed.
+3. **Renderer divergence** — 78 fixtures are enumerated for MCA review; attribute-order equivalence was rejected as
+   evidence, so the honest position is "grammar exact for 597 of 675 fixtures, renderer divergence on 78, policy
+   refusals reported separately".
+4. **Application rendering fixtures** — comparing actual application output against independently derived expected
+   differences (headings, anchors, links, tasks) remains open; only structural assertions exist today.
+5. **Cross-Page fragments** stay refused until a target Page's anchor set is composed.
+6. **Unlisted direct delivery** stays an obligation distinct from discovery, refused at this stage.
+7. No listener, transport adapter, activation, publication, release, deployment or merge.
 
