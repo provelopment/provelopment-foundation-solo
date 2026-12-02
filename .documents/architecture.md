@@ -31,6 +31,10 @@ The previously accepted physical grammar, twenty-two module contracts, exact too
 
 These links are technical references only; old operational approval gates, WIP slots, reporting paths and IA SOP are retired. New approved technical amendments belong here or in narrowly scoped linked contracts if genuinely necessary. Do not implement unresolved schema changes by guesswork. Current task direction is in the live wip-plan.
 
+## Schema 2.0.0 governed property integration
+
+MCA clarification (2026-12-02): archived charter §6.2G.1 already authorizes direct properties on Entity, Facet, Site, Page and Representation. The v2 property inventory includes every such qualified owner, including owners without local declarations, traversed parent-before-child in authored sibling order. Derive the ancestry graph and declarations from the same validated v2 manifest bytes. Translate using the existing typed registry grammar and shared validation/resolution implementation; no second grammar, no silent inert-property omission, no changes to registry 1.0.0, envelopes, allowed levels, inheritance, suppression, exposure, cardinality or provenance. Unknown/invalid declarations refuse the whole candidate. This is a compatible implementation clarification, not a new schema or Owner scope amendment. Public projection contains only validated effective eligible facts, never internal provenance or private fallback. Preserve the accepted opt-in graphic baseline rules and do not activate automatic defaults.
+
 ## Quality
 
 Keep current supported dependencies, pinned and audited; preserve existing security, architecture, reproducibility and two-host verification. Test positive and negative behavior, mutation sensitivity where relevant, and actual publication/browser outcomes once available. Distinguish specified, implemented, verified and accepted. Never mask a failure or claim unrun evidence. Prefer simple maintainable designs and author-facing value over administrative work.
