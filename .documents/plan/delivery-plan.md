@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Implement the approved v2 governed property bridge and effective Page projection; complete governed asset binding to the immutable candidate and stored self-describing artifact; finish residual source-observation and C1 grammar/renderer evidence. Preserve accepted two-pass observation and immutable-body rendering.
+- Complete governed asset binding to the immutable candidate and effective Page projection (preserve namespace, ordered collections, location facts and SEO precedence); finish stored self-describing artifact, residual source-observation and C1 grammar/renderer evidence. Preserve accepted v2 property bridge, two-pass observation and immutable-body rendering.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
