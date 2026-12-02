@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Bind Page delivery to genuine immutable revision and qualified selected-source provenance; compose the effective Page projection and implement the minimal approved Markdown/HTML presentation slice. Preserve accepted request resolution, host corpus evidence and bounded confusable diagnostics.
+- Complete R03.C whole-candidate source/asset sealing and evidence-bound JSON-first selection; close Markdown destination safety and C1 grammar conformance; bridge effective v2 properties into the Page projection. Retain the accepted bounded R33 Markdown rendering and manifest/locator binding.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
