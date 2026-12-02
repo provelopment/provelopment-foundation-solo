@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Finish independent locale-segment normalization, ambiguous URI decoding refusal and remaining resolver boundary checks; retain accepted bounded request resolution, host corpus evidence and confusable diagnostic policy.
+- Bind Page delivery to genuine immutable revision and qualified selected-source provenance; compose the effective Page projection and implement the minimal approved Markdown/HTML presentation slice. Preserve accepted request resolution, host corpus evidence and bounded confusable diagnostics.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
