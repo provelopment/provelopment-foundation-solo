@@ -132,10 +132,11 @@ pub use graphic_svg_inspection::{
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
 };
 pub use manifest_request_resolution::{
-    CacheIntentV1, LocaleSelectionSourceV1, MAX_REQUEST_SEGMENTS_V1, REQUEST_RESOLUTION_PROFILE_V1,
-    RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1, RequestResolverV1,
-    ResolutionIntentV1, ResolutionStatusV1, ResolvedRepresentationV1, TrustedRequestV1,
-    VaryFieldV1,
+    CacheIntentV1, CacheKeyFieldV1, LocaleSelectionSourceV1, MAX_ACCEPT_LANGUAGE_BYTES_V1,
+    MAX_ACCEPT_LANGUAGE_ENTRIES_V1, MAX_REQUEST_PATH_BYTES_V1, MAX_REQUEST_SEGMENTS_V1,
+    REQUEST_RESOLUTION_PROFILE_V1, RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1,
+    RequestResolverV1, ResolutionIntentV1, ResolutionStatusV1, ResolvedRepresentationV1,
+    TrustedRequestV1, VaryHeaderV1,
 };
 pub use manifest_route_bidi::{
     BIDI_PROFILE_V1, BidiClassV1, BidiParagraphDirectionV1, BidiParagraphV1, SKELETON_PROFILE_V1,

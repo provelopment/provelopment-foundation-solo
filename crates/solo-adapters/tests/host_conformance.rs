@@ -1020,3 +1020,153 @@ fn n140_06_whatwg_url_authority_cases() {
     println!("n140_url_cases={}", cases.len());
     println!("n140_evidence case=06");
 }
+
+/// One independent browser expectation for one authority, measured in a real engine.
+struct BrowserCase {
+    /// The authored authority.
+    authority: &'static str,
+    /// The canonical text the browser produces, or `None` when it refuses.
+    browser: Option<&'static str>,
+    /// What this boundary must do with it.
+    rule: BoundaryRuleV1,
+}
+
+/// The explicit adapter-boundary rule that decides one authority class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoundaryRuleV1 {
+    /// The boundary canonicalizes it and must agree with the browser byte for byte.
+    AgreeWithBrowser,
+    /// The boundary refuses it, and the adapter must have normalized it away before it arrived.
+    AdapterMustNormalize,
+    /// The boundary refuses it as a declared strictness, and keeps refusing it on purpose.
+    RefuseByPolicy,
+    /// The boundary canonicalizes it to its own published spelling, which differs from the browser's
+    /// rendering of the *same address*.
+    PublishedSpelling,
+}
+
+/// The independent browser expectations this run measured in Chromium against the live URL Standard.
+///
+/// They are not a corpus: they decide the three authority questions the WPT subset could not answer — a
+/// percent-encoded authority, an IPv4-mapped IPv6 literal, and the strictness declarations this boundary
+/// keeps on purpose.
+const BROWSER_CASES: [BrowserCase; 10] = [
+    BrowserCase {
+        authority: "%65xample.org",
+        browser: Some("example.org"),
+        rule: BoundaryRuleV1::AdapterMustNormalize,
+    },
+    BrowserCase {
+        authority: "example%2Eorg",
+        browser: Some("example.org"),
+        rule: BoundaryRuleV1::AdapterMustNormalize,
+    },
+    BrowserCase {
+        authority: "exa%2Fmple.org",
+        browser: None,
+        rule: BoundaryRuleV1::AdapterMustNormalize,
+    },
+    BrowserCase {
+        authority: "[::ffff:127.0.0.1]",
+        browser: Some("[::ffff:7f00:1]"),
+        rule: BoundaryRuleV1::PublishedSpelling,
+    },
+    BrowserCase {
+        authority: "[::ffff:7f00:1]",
+        browser: Some("[::ffff:7f00:1]"),
+        rule: BoundaryRuleV1::PublishedSpelling,
+    },
+    BrowserCase {
+        authority: "[0:0:0:0:0:ffff:7f00:1]",
+        browser: Some("[::ffff:7f00:1]"),
+        rule: BoundaryRuleV1::PublishedSpelling,
+    },
+    BrowserCase {
+        authority: "[::1]",
+        browser: Some("[::1]"),
+        rule: BoundaryRuleV1::AgreeWithBrowser,
+    },
+    BrowserCase {
+        authority: "[2001:db8::0:1]",
+        browser: Some("[2001:db8::1]"),
+        rule: BoundaryRuleV1::AgreeWithBrowser,
+    },
+    BrowserCase {
+        authority: "example.org.",
+        browser: Some("example.org."),
+        rule: BoundaryRuleV1::RefuseByPolicy,
+    },
+    BrowserCase {
+        authority: "0x7f.1",
+        browser: Some("127.0.0.1"),
+        rule: BoundaryRuleV1::RefuseByPolicy,
+    },
+];
+
+#[test]
+fn n140_07_browser_authority_rules_and_mapped_ipv6() {
+    let mut published: Vec<(String, String)> = Vec::new();
+    for case in BROWSER_CASES {
+        let actual = canonicalize_host_v1(case.authority);
+        match case.rule {
+            BoundaryRuleV1::AgreeWithBrowser => {
+                let host = actual.unwrap_or_else(|_| panic!("{} must be accepted", case.authority));
+                assert_eq!(
+                    Some(host.text().to_owned()),
+                    case.browser.map(str::to_owned),
+                    "{}",
+                    case.authority
+                );
+            }
+            BoundaryRuleV1::AdapterMustNormalize => {
+                // A percent escape in an authority is the adapter's to remove — a browser decodes it before
+                // anything else — and this boundary refuses it rather than decoding it. A decoded host is
+                // never assumed trusted here, and no disallowed authority syntax is silently normalized.
+                assert!(
+                    case.authority.contains('%'),
+                    "{} is not a percent-encoded authority",
+                    case.authority
+                );
+                assert!(
+                    actual.is_err(),
+                    "{} must be refused rather than decoded",
+                    case.authority
+                );
+            }
+            BoundaryRuleV1::RefuseByPolicy => {
+                assert!(actual.is_err(), "{} must stay refused", case.authority);
+            }
+            BoundaryRuleV1::PublishedSpelling => {
+                let host = actual.unwrap_or_else(|_| panic!("{} must be accepted", case.authority));
+                // The published spelling is stable under its own canonicalization, so two spellings of one
+                // address can never become two origins.
+                let again = canonicalize_host_v1(&host.text().to_owned())
+                    .unwrap_or_else(|_| panic!("{} must re-canonicalize", host.text()));
+                assert_eq!(again.text(), host.text());
+                published.push((case.authority.to_owned(), host.text().to_owned()));
+            }
+        }
+    }
+    assert_eq!(published.len(), 3, "three mapped spellings were measured");
+    let texts: std::collections::BTreeSet<&String> =
+        published.iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        texts.len(),
+        1,
+        "every mapped spelling folds to one published text: {texts:?}"
+    );
+    let published_text = texts.into_iter().next().expect("one text").clone();
+    // The browser's rendering of the same address is a different *string*, which is the declared difference:
+    // it names one address, this boundary names one address, and both canonicalize to one text here.
+    assert_ne!(published_text, "[::ffff:7f00:1]");
+    let browser_rendering =
+        canonicalize_host_v1("[::ffff:7f00:1]").expect("the browser spelling is valid");
+    assert_eq!(
+        browser_rendering.text(),
+        published_text,
+        "the browser rendering canonicalizes to this boundary's published text"
+    );
+    println!("n140_browser_cases=10 n140_percent_encoded_refused=3 n140_declared_strictness=2");
+    println!("n140_mapped_ipv6_published={published_text} n140_mapped_ipv6_folds=3");
+    println!("n140_evidence case=07");
+}

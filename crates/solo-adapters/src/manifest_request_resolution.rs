@@ -17,36 +17,58 @@
 //!
 //! The scheme, host and port of a [`TrustedRequestV1`] are supplied by the adapter that terminated the
 //! connection. Nothing here reads a `Host`, `X-Forwarded-Host` or `Forwarded` value, and there is no API
-//! to inject one, so an untrusted forwarding header cannot create authority. A valid origin that no
-//! binding claims is refused as misdirected rather than falling back to a default Site.
+//! to inject one, so an untrusted forwarding header cannot create authority. The host is re-canonicalized
+//! through the pinned profile rather than trusted, and an authority that is not a usable origin — an empty
+//! host, a host that cannot be canonicalized, or **port zero**, which no listener can own — is refused as
+//! malformed. A valid origin that no binding claims is refused as misdirected rather than falling back to a
+//! default Site.
 //!
 //! # One controlled decoding boundary
 //!
-//! The request path is percent-decoded **exactly once**, byte by byte, and then UTF-8 validated. The
-//! boundary refuses — with a distinct token for each — a malformed escape, invalid UTF-8, an encoded
-//! delimiter (`%2F`, `%5C`), a backslash, a `.`/`..` segment, and a decoded control character. Nothing is
-//! decoded twice, so an encoded `%252F` becomes the literal text `%2F` and is never re-read as a
-//! separator. Everything else that is well-formed but is simply not a route of this Site is a
-//! **not-found**: the split between "malformed" and "missing" is encoding versus matching, never taste.
+//! The request path is percent-decoded **exactly once**, byte by byte, bounded before it is examined, then
+//! UTF-8 validated and normalized to NFC. The boundary refuses — with a distinct token for each — a
+//! malformed escape, invalid UTF-8, an encoded delimiter (`%2F`, `%5C`), a backslash, a `.`/`..` segment, a
+//! decoded control, and a Unicode format character: the embedding and isolate classes **and** the three
+//! implicit directional marks, which carry ordinary directional classes and would otherwise reorder a path
+//! with no embedding character anywhere in it. Nothing is decoded twice, so an encoded `%252F` becomes the
+//! literal text `%2F` and is never re-read as a separator. Everything else that is well-formed but is simply
+//! not a route of this Site is a **not-found**: the split between "malformed" and "missing" is encoding
+//! versus matching, never taste. An empty target is the absolute form of `/`, which is the Site's entry.
 //!
-//! # Locale is negotiated separately from matching
+//! # Locale is negotiated in two stages, and matching comes first
 //!
-//! A Page route is matched by its Unicode route keys — NFC and full fold, or exact — and *then* a locale
-//! is chosen for it. The two are never conflated: `locale negotiation` is not part of a route's identity.
-//! Only a locale-less Page entry consults a preference, and the ladder is exactly the authored one: an
-//! explicit full-locale URL wins, then the saved preference, then the accepted-language preference through
-//! the Site's **declared** mapping table, then the Site default. There is no geographic, sibling or
-//! language-prefix inference; a preference the Site does not declare selects nothing. A Page's declared
-//! missing-translation policy governs the last rung — `default` serves the Site default, `locale` names one
-//! full locale of the same Page, and `strict` reports not-found — but a request that expressed **no**
-//! preference is not a missing translation, so it still receives the default.
+//! A Page route is matched by its Unicode route keys — NFC and full fold for an insensitive claim, NFC and
+//! case for an exact-only one — and *then* a locale is chosen for it. The two are never conflated: locale
+//! negotiation is not part of a route's identity, and an explicit full-locale URL never consults a
+//! preference at all.
+//!
+//! Only a locale-less Page entry negotiates, and it does so at the **Site** first: the saved full locale,
+//! then the ordered `Accept-Language` tags exactly or through the Site's declared mapping table, then the
+//! Site default. Only then is that locale resolved against the selected Page's public representations, and
+//! only when the Page has none in it does the Page's authored same-Page missing-translation policy decide —
+//! `default`, `strict`, or a `locale` the Site actually declares. So a preference the Site does not support
+//! is not a preference: it continues to the default and never manufactures a missing translation on a
+//! `strict` Page. There is no geographic, sibling, cross-Page, cross-Site or language-prefix inference.
+//!
+//! # Corrections are stable, and preference-dependent answers are not
+//!
+//! A 308 is issued only for a correction that does not depend on anything about the visitor: another origin,
+//! a declared alias route, a spelling that is not the canonical one. An alias entry is therefore corrected
+//! to the canonical entry **before** any negotiation — it consults no header, never refuses because a
+//! preference selects nothing, and never varies. A 302 is issued for a preference-dependent destination and
+//! is never shareable, including when this request carried no preference at all.
+//!
+//! [`CacheIntentV1`] keeps three facts apart: the **key** (authority and path), the **`Vary` fields** (the
+//! one request header read, `Accept-Language`), and **shareability**. It claims no cache lifetime for a
+//! served representation, because this boundary cannot know one.
 //!
 //! # Unlisted content stays unadvertised
 //!
-//! An unlisted representation resolves only from its own exact authorized path. It is never a locale
-//! candidate, never an entry target, never a redirect destination and never a canonical URL produced for
-//! another request: if a correction would have to advertise one, the request is refused as not found
-//! instead.
+//! An unlisted representation resolves only from its own exact authorized path, and "exact" means NFC and
+//! case exact: a canonically equivalent spelling is the same route, a case variant is not. It is never a
+//! locale candidate, never an entry target, never a redirect destination, and never a canonical URL produced
+//! for another request. Reaching one through an alias base is refused **before** a redirect is built, so the
+//! canonical address of unlisted content can never appear as a `Location`.
 
 use std::collections::BTreeMap;
 
@@ -74,6 +96,23 @@ pub const REQUEST_RESOLUTION_PROFILE_V1: &str = "transport-neutral-request-resol
 /// can ever resolve, so a longer target is refused before any matching work is done.
 pub const MAX_REQUEST_SEGMENTS_V1: usize =
     crate::manifest_site_addressing::MAX_SITE_PREFIX_SEGMENTS_V1 + MAX_PAGE_SEGMENTS_V1 + 1;
+
+/// The most bytes one received path may carry, before decoding.
+///
+/// The widest resolvable path is a handful of ASCII segments; this bound is deliberately far above it and far
+/// below anything that would make one request expensive to examine. A longer target is refused before it is
+/// decoded at all, so no input can make this boundary do unbounded work.
+pub const MAX_REQUEST_PATH_BYTES_V1: usize = 2_048;
+
+/// The most `Accept-Language` entries one request may offer, and the most bytes the field may carry.
+///
+/// Language negotiation is a ladder, not a search: past a couple of dozen tags the client is not expressing a
+/// preference this boundary can honour. An over-long field is not refused — it is treated as no preference at
+/// all, so a junk header degrades to the Site default instead of becoming a client error.
+pub const MAX_ACCEPT_LANGUAGE_ENTRIES_V1: usize = 32;
+
+/// The byte bound of one `Accept-Language` field value.
+pub const MAX_ACCEPT_LANGUAGE_BYTES_V1: usize = 1_024;
 
 /// The request method, reduced to the closed set this boundary can answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,42 +409,70 @@ impl ResolutionStatusV1 {
     }
 }
 
-/// One input a resolution actually consulted, for `Vary`.
+/// One input of the **cache key** of a resolution: what the answer is a function of, before any header.
+///
+/// These are not `Vary` fields. A request's authority and path are the resource's identity, so they belong in
+/// the key a cache is built on; putting them in a `Vary` header would name pseudo-headers that do not exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum VaryFieldV1 {
+pub enum CacheKeyFieldV1 {
     /// The trusted authority.
     Authority,
     /// The request path.
     Path,
-    /// The `Accept-Language` field value.
-    AcceptLanguage,
-    /// The caller's saved locale preference.
-    SavedPreference,
 }
 
-impl VaryFieldV1 {
-    /// The stable token, which is also the field name a response would name.
+impl CacheKeyFieldV1 {
+    /// The stable token.
     #[must_use]
     pub const fn token(self) -> &'static str {
         match self {
             Self::Authority => "authority",
             Self::Path => "path",
-            Self::AcceptLanguage => "accept-language",
-            Self::SavedPreference => "saved-preference",
         }
     }
 }
 
-/// The cache and `Vary` intent of one resolution.
+/// One **request header** a resolution actually consulted, spelled as `Vary` spells it.
 ///
-/// It is derived from the inputs that were **actually** consulted, and from nothing else: a resolution that
-/// never looked at a preference does not vary on one, and one that did is not shareable. This is intent, not
-/// a cache directive the caller must obey, and it invents no policy the contract does not state.
+/// There is exactly one, and that is the point: the only header this boundary reads is `Accept-Language`.
+/// A saved preference is not a header, so it can never appear here; it makes an answer unshareable instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VaryHeaderV1 {
+    /// `Accept-Language`.
+    AcceptLanguage,
+}
+
+impl VaryHeaderV1 {
+    /// The field name, exactly as a `Vary` header would write it.
+    #[must_use]
+    pub const fn field_name(self) -> &'static str {
+        match self {
+            Self::AcceptLanguage => "Accept-Language",
+        }
+    }
+}
+
+/// The cache intent of one resolution: its key, its `Vary` fields, and whether it may be shared at all.
+///
+/// It is derived from the inputs that were **actually** consulted, and from nothing else. Three distinct
+/// facts are kept apart on purpose:
+///
+/// * the **key** — authority and path — is what makes two requests the same resource;
+/// * the **`Vary` fields** — at most `Accept-Language` — are request headers a shared cache must match;
+/// * **shareability** is a policy, not an observation: a preference-dependent answer is never shareable,
+///   including when the preference was absent and the Site default was chosen, because the *next* request
+///   may carry one.
+///
+/// `permanent` is claimed only for a stable correction (a 308). A served representation is deliberately
+/// **not** marked permanent: this boundary knows nothing about how long an authored representation stays
+/// valid, and claiming otherwise would be an invented cache lifetime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CacheIntentV1 {
     shareable: bool,
     permanent: bool,
-    vary: Vec<VaryFieldV1>,
+    key: Vec<CacheKeyFieldV1>,
+    vary: Vec<VaryHeaderV1>,
+    preference_consulted: bool,
 }
 
 impl CacheIntentV1 {
@@ -415,22 +482,39 @@ impl CacheIntentV1 {
         self.shareable
     }
 
-    /// Whether the answer is permanently cacheable (a stable correction) rather than momentary.
+    /// Whether the answer is a stable correction rather than a momentary one.
+    ///
+    /// Only a 308 sets this. A served representation and a preference-dependent redirect both report `false`.
     #[must_use]
     pub const fn is_permanent(&self) -> bool {
         self.permanent
     }
 
-    /// The inputs this answer depends on, in a fixed order and without duplicates.
+    /// The cache key fields, in a fixed order.
     #[must_use]
-    pub fn vary(&self) -> &[VaryFieldV1] {
+    pub fn cache_key(&self) -> &[CacheKeyFieldV1] {
+        &self.key
+    }
+
+    /// The request headers a shared cache must match, in a fixed order.
+    #[must_use]
+    pub fn vary_headers(&self) -> &[VaryHeaderV1] {
         &self.vary
     }
 
-    /// Whether the given input was consulted.
+    /// Whether the `Accept-Language` header was consulted.
     #[must_use]
-    pub fn varies_on(&self, field: VaryFieldV1) -> bool {
-        self.vary.contains(&field)
+    pub fn varies_on_accept_language(&self) -> bool {
+        self.vary.contains(&VaryHeaderV1::AcceptLanguage)
+    }
+
+    /// Whether a per-visitor saved preference was consulted.
+    ///
+    /// It is never a `Vary` field — a saved preference is not a header — and it is the reason a
+    /// preference-dependent answer cannot be shared.
+    #[must_use]
+    pub const fn consulted_saved_preference(&self) -> bool {
+        self.preference_consulted
     }
 }
 
@@ -615,6 +699,8 @@ struct SiteViewV1 {
     canonical: SiteBaseAddressV1,
     /// The Site's declared default locale, as authored.
     default_locale: String,
+    /// Every locale the Site declares anywhere, in authored order and without duplicates.
+    supported_locales: Vec<String>,
     /// The Site's declared request-preference to authored-locale mappings, in authored order.
     language_preferences: Vec<(String, String)>,
     /// The Site's entry preference, when a binding declared one.
@@ -623,6 +709,24 @@ struct SiteViewV1 {
     claims: Vec<RouteClaimV1>,
     /// The Site's Pages by identifier.
     pages: BTreeMap<String, PageViewV1>,
+}
+
+impl SiteViewV1 {
+    /// The declared spelling of one locale, compared case-insensitively as BCP47 requires.
+    fn supported_locale_matching(&self, tag: &str) -> Option<&str> {
+        self.supported_locales
+            .iter()
+            .find(|locale| locale.eq_ignore_ascii_case(tag))
+            .map(String::as_str)
+    }
+
+    /// Whether this Site declares one locale at all.
+    ///
+    /// It is what makes an authored `locale` fallback a destination rather than a guess: a policy may only
+    /// name a locale the Site has, so a fallback can never leave the Site's declared set.
+    fn supports_locale(&self, tag: &str) -> bool {
+        self.supported_locale_matching(tag).is_some()
+    }
 }
 
 /// The pure request resolver of one immutable snapshot.
@@ -824,6 +928,7 @@ fn build_site_views(
         let site = binding.owner().site().as_str().to_owned();
         let mut pages: BTreeMap<String, PageViewV1> = BTreeMap::new();
         let mut default_locale = String::new();
+        let mut supported_locales: Vec<String> = Vec::new();
         let mut language_preferences: Vec<(String, String)> = Vec::new();
         for declared_facet in snapshot.candidate().entity().facets() {
             if declared_facet.id().as_str() != facet {
@@ -835,6 +940,17 @@ fn build_site_views(
                 }
                 default_locale = declared_site.default_locale().to_owned();
                 language_preferences = declared_site.language_preferences().to_vec();
+                for declared_page in declared_site.pages() {
+                    for declared in declared_page.representations() {
+                        let locale = declared.locale();
+                        if !supported_locales
+                            .iter()
+                            .any(|known: &String| known.eq_ignore_ascii_case(locale))
+                        {
+                            supported_locales.push(locale.to_owned());
+                        }
+                    }
+                }
                 for declared_page in declared_site.pages() {
                     let page_id = declared_page.id().as_str().to_owned();
                     let mut page_routes: Vec<RouteEntryV1> = Vec::new();
@@ -864,6 +980,7 @@ fn build_site_views(
             SiteViewV1 {
                 canonical: binding.canonical().clone(),
                 default_locale,
+                supported_locales,
                 language_preferences,
                 landing: binding.landing().cloned(),
                 claims: claims.remove(&(facet, site)).unwrap_or_default(),
@@ -936,7 +1053,10 @@ fn decode_request_path(raw: &str) -> Result<Vec<String>, RequestRefusalKindV1> {
         if decoded == "." || decoded == ".." {
             return Err(RequestRefusalKindV1::DotSegmentForbidden);
         }
-        segments.push(decoded);
+        // The pinned NFC spelling, so a canonically equivalent request is the same route. Locale-segment
+        // normalisation is this and only this: case is never touched, because a case-sensitive route's locale
+        // segment is part of its identity and an insensitive route compares through the fold key instead.
+        segments.push(crate::manifest_unicode_route_literals::pinned_exact_spelling_v1(&decoded));
     }
     Ok(segments)
 }
@@ -951,6 +1071,14 @@ fn decode_request_path(raw: &str) -> Result<Vec<String>, RequestRefusalKindV1> {
 fn is_request_control(scalar: char) -> bool {
     let value = u32::from(scalar);
     if value <= 0x1F || value == 0x7F || (0x80..=0x9F).contains(&value) {
+        return true;
+    }
+    // The three implicit directional marks are named by UAX #9 §2 as the bidi controls that carry the
+    // *directional* classes rather than an embedding class: LRM is `L`, RLM is `R` and ALM is `AL`. Their
+    // classes are ordinary directional classes, so a class test alone would let them through while refusing
+    // every embedding — and they are exactly the characters that reorder a rendered path without any
+    // embedding character at all.
+    if matches!(scalar, '\u{200E}' | '\u{200F}' | '\u{061C}') {
         return true;
     }
     matches!(
@@ -991,20 +1119,23 @@ struct ConsultedV1 {
 }
 
 impl ConsultedV1 {
-    /// The `Vary` intent of an answer that is not shareable, naming what was consulted.
-    fn vary_of(&self) -> Vec<VaryFieldV1> {
-        let mut fields: Vec<VaryFieldV1> = Vec::new();
+    /// The cache key of this resolution: authority and path, in a fixed order.
+    fn key_of(&self) -> Vec<CacheKeyFieldV1> {
+        let mut fields: Vec<CacheKeyFieldV1> = Vec::new();
         if self.authority {
-            fields.push(VaryFieldV1::Authority);
+            fields.push(CacheKeyFieldV1::Authority);
         }
         if self.path {
-            fields.push(VaryFieldV1::Path);
+            fields.push(CacheKeyFieldV1::Path);
         }
+        fields
+    }
+
+    /// The `Vary` fields of this resolution: request headers only, never a key field and never a preference.
+    fn vary_of(&self) -> Vec<VaryHeaderV1> {
+        let mut fields: Vec<VaryHeaderV1> = Vec::new();
         if self.accept_language {
-            fields.push(VaryFieldV1::AcceptLanguage);
-        }
-        if self.saved_preference {
-            fields.push(VaryFieldV1::SavedPreference);
+            fields.push(VaryHeaderV1::AcceptLanguage);
         }
         fields
     }
@@ -1017,12 +1148,17 @@ impl ConsultedV1 {
             cache: CacheIntentV1 {
                 shareable: false,
                 permanent: false,
+                key: self.key_of(),
                 vary: self.vary_of(),
+                preference_consulted: self.saved_preference,
             },
         }
     }
 
-    /// A stable answer: shareable, and permanently cacheable.
+    /// A stable answer: shareable, and permanent only when it is a correction.
+    ///
+    /// A served representation is not marked permanent: this boundary has no idea how long an authored
+    /// representation stays valid, and a cache lifetime it cannot know is not a fact it may claim.
     fn stable_answer(&self, intent: ResolutionIntentV1) -> RequestResolutionV1 {
         let status = match &intent {
             ResolutionIntentV1::Serve(_) => ResolutionStatusV1::Ok,
@@ -1034,12 +1170,18 @@ impl ConsultedV1 {
             intent,
             cache: CacheIntentV1 {
                 shareable: true,
-                permanent: true,
+                permanent: status == ResolutionStatusV1::PermanentRedirect,
+                key: self.key_of(),
                 vary: self.vary_of(),
+                preference_consulted: self.saved_preference,
             },
         }
     }
-    /// A preference-dependent answer: shareable only when no per-visitor preference was consulted.
+    /// A preference-dependent answer: **never** shareable, and never permanent.
+    ///
+    /// A shared cache must not store it even when this particular request carried no preference, because the
+    /// next request may carry one and would then be served this answer. That is why the flag is a policy of
+    /// the outcome rather than a record of what this request happened to contain.
     fn preference_answer(
         &self,
         location: String,
@@ -1053,9 +1195,11 @@ impl ConsultedV1 {
                 permanent: false,
             },
             cache: CacheIntentV1 {
-                shareable: !self.saved_preference,
+                shareable: false,
                 permanent: false,
+                key: self.key_of(),
                 vary: self.vary_of(),
+                preference_consulted: self.saved_preference,
             },
         }
     }
@@ -1063,9 +1207,13 @@ impl ConsultedV1 {
 
 /// Whether one claim's own path matches the request's path inside the bound base.
 ///
-/// The comparison is the **accepted** one: an exact-only claim is compared literally, and an insensitive
-/// claim is compared through the pinned NFC-and-full-fold key. Both run on whole segments, so no spelling can
-/// cross a `/` boundary and `%2F` can never manufacture a separator.
+/// The comparison is the **accepted** one, and it runs on whole segments so no spelling can cross a `/`
+/// boundary and `%2F` can never manufacture a separator:
+///
+/// * an exact-only claim is compared to its own NFC spelling **case-sensitively**, so `/%45N-001/…` and
+///   `/EN-001/…` are different requests while a canonically equivalent spelling of the same text still
+///   matches — case is the Page token's rule, not an accident of byte order;
+/// * an insensitive claim is compared through the pinned NFC-and-full-fold key.
 fn claim_matches(claim: &RouteClaimV1, expected: &[String], actual: &[String]) -> bool {
     if claim.intent().is_exact_only() {
         return expected == actual;
@@ -1089,9 +1237,25 @@ fn is_canonical_spelling(path: &str, actual: &[String]) -> bool {
 }
 
 /// One ordered language tag from an `Accept-Language` field, with its quality already applied.
+///
+/// The quality is parsed by the HTTP grammar rather than by `f32::from_str`: a `qvalue` is `0` or `1`,
+/// optionally followed by a dot and at most three digits (`1` may only be followed by zeros). Everything else
+/// — `NaN`, `inf`, `1e9`, `2`, `0.0001`, an empty value — is **not** a quality, and an entry that states one
+/// is dropped rather than promoted to the default weight of 1. `q=0` means "not acceptable" and is dropped
+/// too, but as a stated preference rather than a malformed one.
+///
+/// A field longer than [`MAX_ACCEPT_LANGUAGE_BYTES_V1`], or one offering more than
+/// [`MAX_ACCEPT_LANGUAGE_ENTRIES_V1`] entries, is treated as **no preference at all**: a junk header degrades
+/// to the Site default instead of becoming a client error, and no input can make the ladder unbounded.
 fn ordered_language_tags(field: &str) -> Vec<String> {
-    let mut entries: Vec<(String, f32, usize)> = Vec::new();
+    if field.len() > MAX_ACCEPT_LANGUAGE_BYTES_V1 {
+        return Vec::new();
+    }
+    let mut entries: Vec<(String, u16, usize)> = Vec::new();
     for (index, entry) in field.split(',').enumerate() {
+        if index >= MAX_ACCEPT_LANGUAGE_ENTRIES_V1 {
+            return Vec::new();
+        }
         let mut parts = entry.split(';');
         let Some(tag) = parts.next() else {
             continue;
@@ -1100,29 +1264,70 @@ fn ordered_language_tags(field: &str) -> Vec<String> {
         if tag.is_empty() || tag == "*" {
             continue;
         }
-        let mut quality = 1.0_f32;
+        // The default weight is 1000 (that is, `q=1` in thousandths) and a stated quality replaces it.
+        let mut quality: Option<u16> = None;
+        let mut malformed = false;
         for parameter in parts {
             let parameter = parameter.trim();
-            if let Some(value) = parameter.strip_prefix("q=")
-                && let Ok(parsed) = value.trim().parse::<f32>()
-            {
-                quality = parsed;
+            let (name, value) = match parameter.split_once('=') {
+                Some((name, value)) => (name.trim(), Some(value.trim())),
+                None => (parameter, None),
+            };
+            if !name.eq_ignore_ascii_case("q") {
+                continue;
+            }
+            // A `q` parameter is a quality or it is malformed — there is no third reading in which a bare
+            // `q` silently means the default weight of 1.
+            match value.and_then(parse_qvalue_thousandths) {
+                Some(parsed) => quality = Some(parsed),
+                None => malformed = true,
             }
         }
-        if quality <= 0.0 {
+        if malformed {
             continue;
         }
-        entries.push((tag.to_owned(), quality, index));
+        let weight = quality.unwrap_or(1_000);
+        if weight == 0 {
+            continue;
+        }
+        entries.push((tag.to_owned(), weight, index));
     }
     // Highest preference first, and authored order among equals, so the ladder is deterministic.
-    entries.sort_by(|left, right| {
-        right
-            .1
-            .partial_cmp(&left.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(left.2.cmp(&right.2))
-    });
+    entries.sort_by(|left, right| right.1.cmp(&left.1).then(left.2.cmp(&right.2)));
     entries.into_iter().map(|(tag, _, _)| tag).collect()
+}
+
+/// One `qvalue` in thousandths, or `None` when the text is not one.
+///
+/// `1000` is `q=1`; the grammar admits at most three fractional digits, so `0.5`, `0.50` and `0.500` are the
+/// same weight and `0.0001` is not a weight at all.
+fn parse_qvalue_thousandths(text: &str) -> Option<u16> {
+    let (whole, fraction) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (text, None),
+    };
+    if whole.is_empty() || whole.len() > 1 || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let fraction = fraction.unwrap_or("");
+    if fraction.len() > 3 || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if whole != "0" && whole != "1" {
+        return None;
+    }
+    let digits: u16 = match fraction.len() {
+        0 => 0,
+        1 => fraction.parse::<u16>().ok()? * 100,
+        2 => fraction.parse::<u16>().ok()? * 10,
+        3 => fraction.parse::<u16>().ok()?,
+        _ => return None,
+    };
+    if whole == "1" && digits != 0 {
+        // `1` may only be followed by zeros: `q=1.5` is out of range, not a very strong preference.
+        return None;
+    }
+    Some(if whole == "1" { 1_000 } else { digits })
 }
 
 /// Maps one request preference to an authored locale through the Site's **declared** table.
@@ -1181,79 +1386,95 @@ impl PageViewV1 {
     }
 }
 
-/// Chooses the locale of one locale-less Page entry, and reports where the choice came from.
+/// Chooses the locale of one locale-less Page entry, in the two stages the contract requires.
 ///
-/// The ladder is exactly the authored one, and every rung is a *declared* fact: the saved preference, then
-/// the ordered `Accept-Language` tags resolved exactly or through the Site's declared mapping, then the
-/// missing-translation policy — which is the only place a default or another full locale may appear. No rung
-/// inspects geography, a sibling Site, or the shape of a tag.
+/// **Stage one — the Site.** The preference is resolved against the locales the *Site* declares, never against
+/// the Page: the saved full locale, then the ordered `Accept-Language` tags exactly or through the Site's
+/// declared mapping, then the Site default. A preference the Site does not support is not a preference at all,
+/// so an unsupported tag continues to the default instead of manufacturing a missing translation on a `strict`
+/// Page.
+///
+/// **Stage two — the Page.** The selected locale is resolved against that exact Page's public representations.
+/// Only when that Page has no public representation in the selected locale does its authored
+/// same-Page missing-translation policy decide: `default` falls back to the Site default, `strict` reports
+/// nothing, and `locale` names one full locale *that the Site declares*. A policy naming a locale the Site does
+/// not declare is not a destination and yields nothing, so no fallback can leave the Site's declared set.
 fn select_locale<'a>(
     site: &SiteViewV1,
     page: &'a PageViewV1,
     request: &TrustedRequestV1,
     consulted: &mut ConsultedV1,
 ) -> Option<(&'a RouteEntryV1, LocaleSelectionSourceV1)> {
-    let mut expressed = false;
-
-    if let Some(saved) = request.saved_locale_preference() {
-        expressed = true;
-        consulted.saved_preference = true;
-        if let Some(route) = page.public_route_matching(saved) {
-            return Some((route, LocaleSelectionSourceV1::SavedPreference));
-        }
-        if let Some(mapped) = map_declared_preference(site, saved)
-            && let Some(route) = page.public_route_matching(&mapped)
-        {
-            return Some((route, LocaleSelectionSourceV1::SavedPreference));
-        }
+    let (locale, source) = select_site_locale(site, request, consulted);
+    if let Some(route) = page.public_route_matching(&locale) {
+        return Some((route, source));
     }
-
-    if let Some(field) = request.accept_language() {
-        expressed = true;
-        consulted.accept_language = true;
-        for tag in ordered_language_tags(field) {
-            if let Some(route) = page.public_route_matching(&tag) {
-                return Some((route, LocaleSelectionSourceV1::AcceptLanguageExact));
-            }
-            if let Some(mapped) = map_declared_preference(site, &tag)
-                && let Some(route) = page.public_route_matching(&mapped)
-            {
-                return Some((route, LocaleSelectionSourceV1::AcceptLanguageMapped));
-            }
-        }
-    }
-
-    // A request that expressed no preference has no missing translation to report, so the Site default is the
-    // answer and the policy is only consulted when that default itself has no public representation.
-    if !expressed {
-        return page
-            .public_route_matching(&site.default_locale)
-            .map(|route| (route, LocaleSelectionSourceV1::SiteDefault))
-            .or_else(|| declared_fallback(page, &page.missing_translation));
-    }
-
     match &page.missing_translation {
-        crate::publication_manifest::DeclaredMissingTranslation::Default => page
-            .public_route_matching(&site.default_locale)
-            .map(|route| (route, LocaleSelectionSourceV1::SiteDefault)),
+        crate::publication_manifest::DeclaredMissingTranslation::Default => {
+            if locale.eq_ignore_ascii_case(&site.default_locale) {
+                // The default is the locale that just failed: there is nothing left to fall back to.
+                return None;
+            }
+            page.public_route_matching(&site.default_locale)
+                .map(|route| (route, LocaleSelectionSourceV1::SiteDefault))
+        }
         crate::publication_manifest::DeclaredMissingTranslation::Strict => None,
-        crate::publication_manifest::DeclaredMissingTranslation::Locale(_) => {
-            declared_fallback(page, &page.missing_translation)
+        crate::publication_manifest::DeclaredMissingTranslation::Locale(fallback) => {
+            if !site.supports_locale(fallback) {
+                return None;
+            }
+            page.public_route_matching(fallback)
+                .map(|route| (route, LocaleSelectionSourceV1::MissingTranslationLocale))
         }
     }
 }
 
-/// The `locale` rung of one Page's missing-translation policy, when it declares one.
-fn declared_fallback<'a>(
-    page: &'a PageViewV1,
-    policy: &crate::publication_manifest::DeclaredMissingTranslation,
-) -> Option<(&'a RouteEntryV1, LocaleSelectionSourceV1)> {
-    match policy {
-        crate::publication_manifest::DeclaredMissingTranslation::Locale(locale) => page
-            .public_route_matching(locale)
-            .map(|route| (route, LocaleSelectionSourceV1::MissingTranslationLocale)),
-        _ => None,
+/// Stage one: the locale this **Site** would choose for one request, and where that choice came from.
+///
+/// Only a locale the Site declares can be selected, so the answer is always a locale the Site could serve
+/// somewhere — which is exactly what makes "the Page has no representation in it" a real missing translation
+/// rather than an unsupported tag.
+fn select_site_locale(
+    site: &SiteViewV1,
+    request: &TrustedRequestV1,
+    consulted: &mut ConsultedV1,
+) -> (String, LocaleSelectionSourceV1) {
+    if let Some(saved) = request.saved_locale_preference() {
+        consulted.saved_preference = true;
+        if let Some(locale) = site.supported_locale_matching(saved) {
+            return (locale.to_owned(), LocaleSelectionSourceV1::SavedPreference);
+        }
+        if let Some(mapped) = map_declared_preference(site, saved)
+            && let Some(locale) = site.supported_locale_matching(&mapped)
+        {
+            return (locale.to_owned(), LocaleSelectionSourceV1::SavedPreference);
+        }
     }
+
+    if let Some(field) = request.accept_language() {
+        consulted.accept_language = true;
+        for tag in ordered_language_tags(field) {
+            if let Some(locale) = site.supported_locale_matching(&tag) {
+                return (
+                    locale.to_owned(),
+                    LocaleSelectionSourceV1::AcceptLanguageExact,
+                );
+            }
+            if let Some(mapped) = map_declared_preference(site, &tag)
+                && let Some(locale) = site.supported_locale_matching(&mapped)
+            {
+                return (
+                    locale.to_owned(),
+                    LocaleSelectionSourceV1::AcceptLanguageMapped,
+                );
+            }
+        }
+    }
+
+    (
+        site.default_locale.clone(),
+        LocaleSelectionSourceV1::SiteDefault,
+    )
 }
 
 /// One resolved representation built from a Site's canonical base and one canonical route.
@@ -1287,6 +1508,11 @@ impl RequestResolverV1 {
         };
         let origin_key = request_origin_key(request.scheme(), &host, request.port());
         consulted.authority = true;
+        // Port zero is not a port any listener can own, so an authority that carries it is malformed rather
+        // than merely unbound: it is refused before it can be looked up.
+        if request.port() == 0 {
+            return consulted.refused_answer(Kind::MalformedAuthority);
+        }
         let Some(bindings) = self.origins.get(&origin_key) else {
             return consulted.refused_answer(Kind::UnknownAuthority);
         };
@@ -1297,6 +1523,9 @@ impl RequestResolverV1 {
         }
 
         // 3. The one decoding boundary.
+        if request.raw_path().len() > MAX_REQUEST_PATH_BYTES_V1 {
+            return consulted.refused_answer(Kind::PathTooLong);
+        }
         let segments = match decode_request_path(request.raw_path()) {
             Ok(segments) => segments,
             Err(kind) => return consulted.refused_answer(kind),
@@ -1355,9 +1584,15 @@ impl RequestResolverV1 {
 impl RequestResolverV1 {
     /// Answers a request for the base region itself: the Site's entry point.
     ///
-    /// On an alias base the correction is stable — the client is using an address that will never be the
+    /// On an **alias** base the correction is stable — the client is using an address that will never be the
     /// canonical one — so the answer is a 308 to the Site's own canonical base, and the canonical base then
-    /// answers the entry. On the canonical base the answer is the entry preference itself, which is by nature
+    /// answers the entry. That correction is issued only when the canonical base would itself answer: a Site
+    /// with no entry preference, or with a landing Page that has no eligible public representation for this
+    /// request, is refused as not-found instead, because a 308 to a base that will 404 is a correction to
+    /// nothing. The check needs no preference: it asks whether *any* public representation of the landing Page
+    /// exists, which is a declared fact and not a negotiation.
+    ///
+    /// On the canonical base the answer is the entry preference itself, which is by nature
     /// preference-dependent and therefore a 302.
     fn base_region_answer(
         &self,
@@ -1369,6 +1604,9 @@ impl RequestResolverV1 {
         use RequestRefusalKindV1 as Kind;
 
         if binding.is_alias {
+            if !site.has_public_landing() {
+                return consulted.refused_answer(Kind::NoEligibleRepresentation);
+            }
             return consulted.stable_answer(ResolutionIntentV1::Redirect {
                 location: site.canonical.canonical(),
                 representation: None,
@@ -1410,6 +1648,21 @@ impl RequestResolverV1 {
     }
 }
 
+impl SiteViewV1 {
+    /// Whether the Site's entry preference names a Page with at least one public representation.
+    ///
+    /// It answers a *declared* question — does this Site have an entry at all — and never negotiates: a Site
+    /// whose landing Page exists only as unlisted content has no entry a redirect could honestly correct to.
+    fn has_public_landing(&self) -> bool {
+        let Some(landing) = self.landing.as_ref() else {
+            return false;
+        };
+        self.pages
+            .get(landing.as_str())
+            .is_some_and(|page| page.routes.iter().any(|route| !route.unlisted))
+    }
+}
+
 impl RequestResolverV1 {
     /// Answers one matched claim: canonical, alias or locale-less Page entry.
     fn claim_answer(
@@ -1429,10 +1682,18 @@ impl RequestResolverV1 {
                     .canonical_path()
                     .unwrap_or_else(|| claim.exact_path())
                     .to_owned();
+                let unlisted = claim.intent().is_unlisted();
+                // An unlisted representation is reachable only through its own canonical address. A request
+                // that arrived on an alias base must therefore be refused **before** any redirect is built:
+                // a 308 here would publish the unlisted canonical URL as a `Location`, which is exactly the
+                // discovery the visibility contract forbids.
+                if unlisted && binding.is_alias {
+                    return consulted.refused_answer(Kind::UnlistedNotAdvertised);
+                }
                 let representation = ResolvedRepresentationV1 {
                     owner: claim.owner().clone(),
                     canonical_url: canonical_url(&site.canonical, &path),
-                    unlisted: claim.intent().is_unlisted(),
+                    unlisted,
                 };
                 // A stable correction whenever the client is not already at the canonical address: another
                 // origin, or a spelling that is not the one the canonical URL uses.
@@ -1465,6 +1726,21 @@ impl RequestResolverV1 {
                 let Some(page_id) = claim.owner().page_id().cloned() else {
                     return consulted.refused_answer(Kind::NoEligibleRepresentation);
                 };
+                // A locale-less entry on an **alias** base is corrected to the canonical entry *before* any
+                // negotiation: the correction is stable, so it must not depend on — or even look at — a
+                // preference, and it must not fail because a preference happens to select nothing. The client
+                // re-resolves at the canonical entry, where the ladder runs once.
+                if binding.is_alias {
+                    let entry_path = claim
+                        .canonical_path()
+                        .unwrap_or_else(|| claim.exact_path())
+                        .to_owned();
+                    return consulted.stable_answer(ResolutionIntentV1::Redirect {
+                        location: canonical_url(&site.canonical, &entry_path),
+                        representation: None,
+                        permanent: true,
+                    });
+                }
                 let Some(page) = site.pages.get(page_id.as_str()) else {
                     return consulted.refused_answer(Kind::NoEligibleRepresentation);
                 };
@@ -1479,19 +1755,6 @@ impl RequestResolverV1 {
                     route.locale.clone(),
                 );
                 let representation = representation_of(site, &owner, route);
-                if binding.is_alias {
-                    // The origin correction is stable even though the destination is not: the entry path is
-                    // fixed, so the client is sent to the canonical entry and re-resolved there.
-                    let entry_path = claim
-                        .canonical_path()
-                        .unwrap_or_else(|| claim.exact_path())
-                        .to_owned();
-                    return consulted.stable_answer(ResolutionIntentV1::Redirect {
-                        location: canonical_url(&site.canonical, &entry_path),
-                        representation: None,
-                        permanent: true,
-                    });
-                }
                 consulted.preference_answer(
                     representation.canonical_url().to_owned(),
                     Some(representation),

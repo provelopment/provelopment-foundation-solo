@@ -5,12 +5,13 @@
 //! a case cannot describe a snapshot, a ledger or a route set that the accepted boundaries would not produce.
 
 use solo_adapters::{
-    RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1, RequestResolverV1,
-    ResolutionStatusV1, SiteAddressSchemeV1, SiteManifestSourceV2, TrustedRequestV1, VaryFieldV1,
+    CacheKeyFieldV1, RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1, RequestResolverV1,
+    ResolutionStatusV1, SiteAddressSchemeV1, SiteManifestSourceV2, TrustedRequestV1, VaryHeaderV1,
 };
 
-/// One realistic 2.0.0 manifest: two Sites on three origins, a prefixed Site, repeated Page identifiers,
-/// aliases, a sensitive route, a strict Page, a `locale`-mode Page and an unlisted Page.
+/// One realistic 2.0.0 manifest: three Sites, a prefixed Site with a same-origin alias prefix, repeated
+/// Page identifiers, a sensitive route, a strict Page, a `locale`-mode Page, an unlisted Page and a Site
+/// with no entry at all.
 const MANIFEST: &str = r#"{
   "schemaVersion": "2.0.0",
   "propertyRegistryVersion": "1.0.0",
@@ -19,7 +20,9 @@ const MANIFEST: &str = r#"{
     { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
       "aliases": ["https://www.example.org"], "landing": "home" },
     { "facetId": "main", "siteId": "partner", "canonical": "https://partner.example/partner",
-      "landing": "home" }
+      "aliases": ["https://partner.example/partner-legacy"], "landing": "home" },
+    { "facetId": "main", "siteId": "orphan", "canonical": "https://orphan.example",
+      "aliases": ["https://www.orphan.example"] }
   ],
   "entity": { "id": "acme", "label": "Acme", "facets": [
     { "id": "main", "label": "Main", "sites": [
@@ -64,7 +67,7 @@ const MANIFEST: &str = r#"{
               "sourceCandidates": { "json": "pages/c-vault-fr.json" } } ] },
           { "id": "private", "label": "Private", "visibilityDefault": "unlisted",
             "representations": [
-            { "locale": "en-001", "route": { "path": "/en-001/private" },
+            { "locale": "en-001", "route": { "path": "/en-001/priv\u00e9" },
               "sourceCandidates": { "json": "pages/c-private-en.json" } } ] } ] },
       { "id": "partner", "label": "Partner", "defaultLocale": "en-001",
         "languagePreferences": { "en": "en-001" },
@@ -73,9 +76,13 @@ const MANIFEST: &str = r#"{
             { "locale": "en-001", "route": { "path": "/en-001/home" },
               "sourceCandidates": { "json": "pages/p-home-en.json" } } ] },
           { "id": "shop", "label": "Shop", "entryPaths": ["/shop"],
-            "missingTranslation": { "mode": "default" }, "representations": [
+            "missingTranslation": { "mode": "strict" }, "representations": [
             { "locale": "en-001", "route": { "path": "/en-001/shop" },
-              "sourceCandidates": { "json": "pages/p-shop-en.json" } } ] } ] } ] } ] }
+              "sourceCandidates": { "json": "pages/p-shop-en.json" } } ] } ] },
+      { "id": "orphan", "label": "Orphan", "defaultLocale": "en-001", "pages": [
+          { "id": "only", "label": "Only", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/only" },
+              "sourceCandidates": { "json": "pages/o-only-en.json" } } ] } ] } ] } ] }
 }"#;
 
 /// The resolver under the fixture, built the one way a caller can build it.
@@ -95,6 +102,11 @@ fn partner_get(path: &str) -> TrustedRequestV1 {
     TrustedRequestV1::get("partner.example", 443, path)
 }
 
+/// One `GET` request against the Site that declares no entry preference at all.
+fn orphan_get(path: &str) -> TrustedRequestV1 {
+    TrustedRequestV1::get("orphan.example", 443, path)
+}
+
 /// The refusal of one resolution, panicking when it did not refuse.
 fn refusal(resolution: &RequestResolutionV1) -> RequestRefusalKindV1 {
     resolution
@@ -107,10 +119,10 @@ fn n141_01_the_resolver_is_derived_from_one_source() {
     let resolver = resolver();
     assert_eq!(
         resolver.origin_count(),
-        3,
-        "two canonical origins and one alias"
+        5,
+        "three canonical origins and the alias origins of two of them"
     );
-    assert_eq!(resolver.site_count(), 2);
+    assert_eq!(resolver.site_count(), 3);
     assert!(!resolver.serves_http() && !resolver.is_publication_authorized());
     assert!(!resolver.source_digest().is_empty());
     // Repeated Page identifiers stay two different claims: the qualified Site is part of the key.
@@ -172,6 +184,15 @@ fn n141_02_canonical_resolution_and_urls() {
     let encoded = resolver.resolve(&get("/en-001/ho%6De"));
     assert_eq!(encoded.status(), ResolutionStatusV1::Ok);
     assert_eq!(encoded.location(), Some("https://example.org/en-001/home"));
+
+    // A canonically equivalent (NFD) spelling is the *same* route and is served, not redirected: matching
+    // normalises to NFC first, and the canonical spelling is then already the request's spelling.
+    let decomposed = resolver.resolve(&get("/fr-001/actualite%CC%81s"));
+    assert_eq!(decomposed.status(), ResolutionStatusV1::Ok);
+    assert_eq!(
+        decomposed.location(),
+        Some("https://example.org/fr-001/actualit%C3%A9s")
+    );
 
     // A case-sensitive route answers only its exact spelling.
     assert_eq!(
@@ -273,8 +294,19 @@ fn n141_04_the_locale_ladder_is_the_authored_one() {
     );
 
     // Quality values order the tags, and an unsupported tag falls through to the next one.
-    let ordered = resolver.resolve(&get("/").with_accept_language("de-DE;q=0.9, fr;q=0.2"));
+    let ordered = resolver.resolve(&get("/").with_accept_language("es-ES;q=0.9, fr;q=0.2"));
     assert_eq!(ordered.location(), Some("https://example.org/fr-001/home"));
+
+    // A **supported** Site locale that the Page happens not to have does not fall through to a lower-weighted
+    // tag: the Site selects `de-DE` first, and only then does the Page's policy decide. `home` has no German
+    // representation and a `default` policy, so the answer is the Site default rather than the `fr` that a
+    // Page-first ladder would have chosen.
+    let site_first = resolver.resolve(&get("/").with_accept_language("de-DE;q=0.9, fr;q=0.2"));
+    assert_eq!(
+        site_first.location(),
+        Some("https://example.org/en-001/home"),
+        "the Site selects the locale before the Page does"
+    );
 
     // The saved preference wins over the field, which is the authored order.
     let both = resolver.resolve(
@@ -301,7 +333,7 @@ fn n141_05_entries_and_missing_translation_stay_inside_one_page() {
     assert_eq!(shop_fr.status(), ResolutionStatusV1::TemporaryRedirect);
     assert_eq!(shop_fr.location(), Some("https://example.org/fr-001/shop"));
 
-    // `strict` reports not-found for an unsupported preference instead of falling back.
+    // `strict` reports not-found for a **supported** preference the Page does not have.
     let docs_fr = resolver.resolve(&get("/docs").with_accept_language("fr"));
     assert_eq!(docs_fr.status(), ResolutionStatusV1::NotFound);
     assert_eq!(
@@ -315,10 +347,30 @@ fn n141_05_entries_and_missing_translation_stay_inside_one_page() {
         docs_plain.location(),
         Some("https://example.org/en-001/docs")
     );
+    // An **unsupported** tag never manufactures a missing translation, even on a `strict` Page: the Site does
+    // not have `es-ES` at all, so the request continues to the Site default and is served.
+    let docs_es = resolver.resolve(&get("/docs").with_accept_language("es-ES"));
+    assert_eq!(
+        docs_es.status(),
+        ResolutionStatusV1::TemporaryRedirect,
+        "an unsupported tag is not a missing translation"
+    );
+    assert_eq!(
+        docs_es.location(),
+        Some("https://example.org/en-001/docs"),
+        "the Site default, not a refusal"
+    );
 
-    // `locale` names one full locale of the same Page.
+    // `locale` names one full locale of the same Page — and only when the Page lacks the *selected* Site
+    // locale. `fr` is a supported Site locale, `legal` has no French representation, so the authored fallback
+    // decides; `es-ES` is unsupported, so the Site default `en-001` is selected and `legal` simply has it.
+    let legal_fr = resolver.resolve(&get("/legal").with_accept_language("fr"));
+    assert_eq!(legal_fr.location(), Some("https://example.org/de-de/legal"));
     let legal_es = resolver.resolve(&get("/legal").with_accept_language("es-ES"));
-    assert_eq!(legal_es.location(), Some("https://example.org/de-de/legal"));
+    assert_eq!(
+        legal_es.location(),
+        Some("https://example.org/en-001/legal")
+    );
 
     // The fallback never crosses Pages: `shop` has no German representation, and `legal`'s is not offered.
     let shop_de = resolver.resolve(&get("/shop").with_accept_language("de-DE"));
@@ -349,18 +401,27 @@ fn n141_06_unlisted_is_reachable_and_unadvertised() {
     let resolver = resolver();
 
     // The exact authorized path serves an unlisted representation.
-    let private = resolver.resolve(&get("/en-001/private"));
+    let private = resolver.resolve(&get("/en-001/priv%C3%A9"));
     assert_eq!(private.status(), ResolutionStatusV1::Ok);
     let representation = private.representation().expect("served");
     assert!(representation.is_unlisted());
     assert_eq!(
         representation.canonical_url(),
-        "https://example.org/en-001/private"
+        "https://example.org/en-001/priv%C3%A9"
+    );
+
+    // A canonically equivalent (NFD) spelling is the same route and is still exact: NFC equivalence is not a
+    // case variant, so it is served rather than refused.
+    let decomposed = resolver.resolve(&get("/en-001/prive%CC%81"));
+    assert_eq!(decomposed.status(), ResolutionStatusV1::Ok);
+    assert_eq!(
+        decomposed.location(),
+        Some("https://example.org/en-001/priv%C3%A9")
     );
 
     // A case variant does not: an unlisted route is exact-only, so it never answers a second spelling.
     assert_eq!(
-        refusal(&resolver.resolve(&get("/EN-001/PRIVATE"))),
+        refusal(&resolver.resolve(&get("/EN-001/PRIV%C3%89"))),
         RequestRefusalKindV1::NoRoute
     );
 
@@ -373,9 +434,26 @@ fn n141_06_unlisted_is_reachable_and_unadvertised() {
     let vault = resolver.resolve(&get("/vault").with_saved_locale("fr-001"));
     assert_eq!(vault.location(), Some("https://example.org/en-001/vault"));
 
-    println!(
-        "n141_unlisted_served=true n141_unlisted_case_variant=false n141_unlisted_entry=false"
+    // **No canonical `Location` leak on an alias base.** The same unlisted route reached through the alias
+    // origin is refused before any redirect is built, and the answer names no URL at all.
+    let through_alias = resolver.resolve(&TrustedRequestV1::get(
+        "www.example.org",
+        443,
+        "/en-001/priv%C3%A9",
+    ));
+    assert_eq!(through_alias.status(), ResolutionStatusV1::NotFound);
+    assert_eq!(
+        refusal(&through_alias),
+        RequestRefusalKindV1::UnlistedNotAdvertised
     );
+    assert!(
+        through_alias.location().is_none(),
+        "an unlisted address must never appear in a Location"
+    );
+    assert!(through_alias.representation().is_none());
+
+    println!("n141_unlisted_served=true n141_unlisted_nfc=true n141_unlisted_case_variant=false");
+    println!("n141_unlisted_alias_location_leak=false n141_unlisted_entry=false");
     println!("n141_evidence case=06");
 }
 
@@ -412,6 +490,46 @@ fn n141_07_prefixes_and_disjoint_sites() {
         Some("https://partner.example/partner/en-001/home")
     );
 
+    // **A same-origin alias prefix**: the alias lives on the *same* origin as the canonical base with a
+    // different prefix, and it is corrected to the canonical prefix on that same origin — one hop, no loop.
+    let legacy = resolver.resolve(&partner_get("/partner-legacy/en-001/home"));
+    assert_eq!(legacy.status(), ResolutionStatusV1::PermanentRedirect);
+    assert_eq!(
+        legacy.location(),
+        Some("https://partner.example/partner/en-001/home")
+    );
+    // The alias prefix is a base region of its own, and its entry corrects the same way.
+    let legacy_entry = resolver.resolve(&partner_get("/partner-legacy"));
+    assert_eq!(legacy_entry.status(), ResolutionStatusV1::PermanentRedirect);
+    assert_eq!(
+        legacy_entry.location(),
+        Some("https://partner.example/partner")
+    );
+    // Outside both prefixes on that origin there is nothing.
+    assert_eq!(
+        refusal(&resolver.resolve(&partner_get("/nowhere/en-001/home"))),
+        RequestRefusalKindV1::NoRoute
+    );
+
+    // **No dead redirect**: the Site that declares no entry preference refuses its alias base rather than
+    // correcting to a canonical base that would itself not resolve.
+    assert_eq!(
+        refusal(&resolver.resolve(&orphan_get("/"))),
+        RequestRefusalKindV1::NoEligibleRepresentation
+    );
+    let orphan_alias_root =
+        resolver.resolve(&TrustedRequestV1::get("www.orphan.example", 443, "/"));
+    assert_eq!(orphan_alias_root.status(), ResolutionStatusV1::NotFound);
+    assert!(
+        orphan_alias_root.location().is_none(),
+        "a correction to nothing is not a correction"
+    );
+    // Its own routes still resolve, so the refusal is about the entry and not about the Site.
+    assert_eq!(
+        resolver.resolve(&orphan_get("/en-001/only")).status(),
+        ResolutionStatusV1::Ok
+    );
+
     // Two Sites declaring the same Page identifier and the same relative path stay two representations.
     let corporate = resolver.resolve(&get("/en-001/home"));
     let partner = resolver.resolve(&partner_get("/partner/en-001/home"));
@@ -441,59 +559,80 @@ fn n141_07_prefixes_and_disjoint_sites() {
 }
 
 #[test]
-fn n141_08_cache_and_vary_name_the_inputs_consulted() {
+fn n141_08_cache_key_vary_and_shareability_are_three_different_facts() {
     let resolver = resolver();
 
-    // A served canonical route depends on the authority and the path, and on nothing else.
+    // A served canonical route depends on the authority and the path — and those are the **key**, never
+    // `Vary` pseudo-fields — and it reads no header at all.
     let served = resolver.resolve(&get("/en-001/home"));
-    assert!(served.cache().is_shareable() && served.cache().is_permanent());
-    assert_eq!(
-        served.cache().vary(),
-        &[VaryFieldV1::Authority, VaryFieldV1::Path]
+    assert!(served.cache().is_shareable());
+    assert!(
+        !served.cache().is_permanent(),
+        "a served representation claims no cache lifetime"
     );
+    assert_eq!(
+        served.cache().cache_key(),
+        &[CacheKeyFieldV1::Authority, CacheKeyFieldV1::Path]
+    );
+    assert!(served.cache().vary_headers().is_empty());
+    assert!(!served.cache().varies_on_accept_language());
+    assert!(!served.cache().consulted_saved_preference());
 
-    // A stable correction is shareable and permanent in the same way.
+    // A stable correction is shareable and permanent, and still reads no header.
     let corrected = resolver.resolve(&get("/fr-001/accueil"));
     assert!(corrected.cache().is_shareable() && corrected.cache().is_permanent());
+    assert!(corrected.cache().vary_headers().is_empty());
 
-    // A preference-dependent entry is not permanent, and is shareable only while no per-visitor preference was
-    // consulted.
+    // Every preference-dependent answer is unshareable — including the one that carried **no** preference and
+    // selected the Site default, because the next request may carry one.
     let entry = resolver.resolve(&get("/"));
-    assert!(!entry.cache().is_permanent() && entry.cache().is_shareable());
-    assert!(!entry.cache().varies_on(VaryFieldV1::AcceptLanguage));
+    assert!(
+        !entry.cache().is_shareable(),
+        "a preference-dependent 302 is never shareable"
+    );
+    assert!(!entry.cache().is_permanent());
+    assert!(entry.cache().vary_headers().is_empty());
+    assert!(!entry.cache().consulted_saved_preference());
 
     let with_field = resolver.resolve(&get("/").with_accept_language("fr"));
-    assert!(with_field.cache().is_shareable());
-    assert!(with_field.cache().varies_on(VaryFieldV1::AcceptLanguage));
-    assert!(!with_field.cache().varies_on(VaryFieldV1::SavedPreference));
+    assert!(!with_field.cache().is_shareable());
+    assert_eq!(
+        with_field.cache().vary_headers(),
+        &[VaryHeaderV1::AcceptLanguage],
+        "the one header consulted is the one field named"
+    );
 
     let with_saved = resolver.resolve(&get("/").with_saved_locale("fr-001"));
+    assert!(!with_saved.cache().is_shareable());
+    assert!(with_saved.cache().consulted_saved_preference());
     assert!(
-        !with_saved.cache().is_shareable(),
-        "a per-visitor preference is not shareable"
+        with_saved.cache().vary_headers().is_empty(),
+        "a saved preference is not a request header and never becomes a Vary field"
     );
-    assert!(with_saved.cache().varies_on(VaryFieldV1::SavedPreference));
 
-    // A refusal is never shareable, and names only what it actually consulted.
+    // A refusal is never shareable, and its key names only what it actually consulted.
     let missing = resolver.resolve(&get("/nope"));
     assert!(!missing.cache().is_shareable() && !missing.cache().is_permanent());
     assert_eq!(
-        missing.cache().vary(),
-        &[VaryFieldV1::Authority, VaryFieldV1::Path]
+        missing.cache().cache_key(),
+        &[CacheKeyFieldV1::Authority, CacheKeyFieldV1::Path]
     );
     let misdirected = resolver.resolve(&TrustedRequestV1::get("other.example", 443, "/"));
-    assert_eq!(misdirected.cache().vary(), &[VaryFieldV1::Authority]);
+    assert_eq!(
+        misdirected.cache().cache_key(),
+        &[CacheKeyFieldV1::Authority]
+    );
     let malformed = resolver.resolve(&TrustedRequestV1::get("exa mple.org", 443, "/"));
     assert!(
-        malformed.cache().vary().is_empty(),
+        malformed.cache().cache_key().is_empty(),
         "no input was consulted"
     );
     let method = resolver.resolve(&get("/en-001/home").with_method(RequestMethodV1::Other));
-    assert_eq!(method.cache().vary(), &[VaryFieldV1::Authority]);
+    assert_eq!(method.cache().cache_key(), &[CacheKeyFieldV1::Authority]);
+    assert!(method.cache().vary_headers().is_empty());
 
-    println!(
-        "n141_vary_served=authority,path n141_vary_preference=private n141_vary_refusal=consulted"
-    );
+    println!("n141_key=authority,path n141_vary=accept-language-only n141_302_shareable=false");
+    println!("n141_200_permanent=false n141_saved_preference_is_not_a_header=true");
     println!("n141_evidence case=08");
 }
 
@@ -556,6 +695,44 @@ fn n141_09_method_refusal_and_the_decoding_boundary() {
         refusal(&resolver.resolve(&get(&long))),
         RequestRefusalKindV1::PathTooLong
     );
+    // And so is one longer than the byte bound, refused *before* it is decoded at all.
+    let huge = format!("/{}", "a".repeat(2_049));
+    assert_eq!(
+        refusal(&resolver.resolve(&get(&huge))),
+        RequestRefusalKindV1::PathTooLong
+    );
+
+    // Directional marks that carry an ordinary directional class rather than an embedding class are refused
+    // too: they reorder a rendered path with no embedding character anywhere in it.
+    for mark in [
+        "%E2%80%8E",
+        "%E2%80%8F",
+        "%D8%9C",
+        "%E2%80%AE",
+        "%EF%BB%BF",
+        "%C2%AD",
+    ] {
+        let path = format!("/en-001/ho{mark}me");
+        let answer = resolver.resolve(&get(&path));
+        assert_eq!(answer.code(), 400, "{path} must be a client error");
+        assert_eq!(
+            refusal(&answer),
+            RequestRefusalKindV1::ControlCharacter,
+            "{path}"
+        );
+    }
+    // Port zero is not an origin any listener can own.
+    let zero_port = resolver.resolve(&TrustedRequestV1::get("example.org", 0, "/en-001/home"));
+    assert_eq!(zero_port.code(), 400);
+    assert_eq!(
+        refusal(&zero_port),
+        RequestRefusalKindV1::MalformedAuthority
+    );
+
+    // An empty request target is the absolute form of `/`, which is the Site's entry, not a client error.
+    let empty = resolver.resolve(&get(""));
+    assert_eq!(empty.status(), ResolutionStatusV1::TemporaryRedirect);
+    assert_eq!(empty.location(), Some("https://example.org/en-001/home"));
 
     // Well-formed paths that are not routes are not-found, not client errors: the split is encoding versus
     // matching. A double escape decodes once to the literal text `%2F` and never re-splits.
@@ -573,5 +750,134 @@ fn n141_09_method_refusal_and_the_decoding_boundary() {
     }
 
     println!("n141_method=405 n141_decode_faults=13 n141_not_found_forms=6");
+    println!("n141_directional_marks=6 n141_port_zero=400 n141_empty_path=entry");
     println!("n141_evidence case=09");
+}
+
+#[test]
+fn n142_01_alias_entries_correct_before_negotiation() {
+    let resolver = resolver();
+
+    // `docs` is a `strict` Page with only `en-001`, so on the *canonical* origin an `fr` preference selects a
+    // supported Site locale the Page does not have and the request is refused.
+    assert_eq!(
+        refusal(&resolver.resolve(&get("/docs").with_accept_language("fr"))),
+        RequestRefusalKindV1::NoEligibleRepresentation
+    );
+
+    // The same entry through the **alias** origin is a stable correction issued *before* any negotiation: it
+    // never consults the field, never refuses, and never varies on it.
+    let alias_entry = resolver.resolve(
+        &TrustedRequestV1::get("www.example.org", 443, "/docs").with_accept_language("fr"),
+    );
+    assert_eq!(
+        alias_entry.status(),
+        ResolutionStatusV1::PermanentRedirect,
+        "the correction is stable, so it cannot depend on a preference"
+    );
+    assert_eq!(alias_entry.location(), Some("https://example.org/docs"));
+    assert!(alias_entry.cache().is_shareable() && alias_entry.cache().is_permanent());
+    assert!(
+        alias_entry.cache().vary_headers().is_empty(),
+        "the correction consulted no header at all"
+    );
+    assert!(!alias_entry.cache().consulted_saved_preference());
+
+    // A saved preference is equally invisible to the correction.
+    let alias_saved = resolver.resolve(
+        &TrustedRequestV1::get("www.example.org", 443, "/shop").with_saved_locale("fr-001"),
+    );
+    assert_eq!(alias_saved.status(), ResolutionStatusV1::PermanentRedirect);
+    assert_eq!(alias_saved.location(), Some("https://example.org/shop"));
+    assert!(!alias_saved.cache().consulted_saved_preference());
+
+    // The real chain, hop by hop: alias entry (308) → canonical entry (302) → representation (200). Every hop
+    // is a *different* address, so the chain terminates.
+    let hop_one = resolver.resolve(&TrustedRequestV1::get("www.example.org", 443, "/shop"));
+    assert_eq!(hop_one.code(), 308);
+    assert_eq!(hop_one.location(), Some("https://example.org/shop"));
+    let hop_two = resolver.resolve(&get("/shop").with_accept_language("fr"));
+    assert_eq!(hop_two.code(), 302);
+    assert_eq!(hop_two.location(), Some("https://example.org/fr-001/shop"));
+    let hop_three = resolver.resolve(&get("/fr-001/shop"));
+    assert_eq!(hop_three.code(), 200);
+    assert_eq!(
+        hop_three.location(),
+        Some("https://example.org/fr-001/shop")
+    );
+    assert_eq!(
+        hop_three.location(),
+        hop_two.location(),
+        "the last hop is the canonical address itself, so no further correction exists"
+    );
+
+    println!("n142_alias_entry_corrections_before_negotiation=true");
+    println!("n142_chain=308,302,200 n142_correction_consults_no_header=true");
+    println!("n142_evidence case=01");
+}
+
+#[test]
+fn n142_02_accept_language_quality_follows_the_http_grammar() {
+    let resolver = resolver();
+    let entry = |field: &str| {
+        resolver
+            .resolve(&get("/").with_accept_language(field))
+            .location()
+            .map(str::to_owned)
+    };
+    let french = Some("https://example.org/fr-001/home".to_owned());
+    let english = Some("https://example.org/en-001/home".to_owned());
+
+    // A stated quality inside the grammar is honoured, in every spelling of the same weight.
+    for field in [
+        "fr;q=0.5",
+        "fr;q=0.500",
+        "fr;q=0.50",
+        "fr;q=1",
+        "fr;q=1.000",
+    ] {
+        assert_eq!(entry(field), french, "{field}");
+    }
+    // Malformed or out-of-range qualities are never promoted to the default weight of 1: the entry is
+    // dropped, so the request continues to the Site default.
+    for field in [
+        "fr;q=NaN",
+        "fr;q=inf",
+        "fr;q=1e9",
+        "fr;q=2",
+        "fr;q=0.0001",
+        "fr;q=abc",
+        "fr;q=",
+        "fr;q",
+        "fr;q=1.1",
+        "fr;q=01",
+    ] {
+        assert_eq!(entry(field), english, "{field} is not a preference");
+    }
+    // `q=0` is a stated *rejection*, so it is dropped as well.
+    assert_eq!(entry("fr;q=0"), english);
+    assert_eq!(entry("fr;q=0, en"), english);
+
+    // Ties are broken by authored order, deterministically.
+    assert_eq!(entry("en;q=0.5, fr;q=0.5"), english);
+    assert_eq!(entry("fr;q=0.5, en;q=0.5"), french);
+    // A higher weight wins regardless of order.
+    assert_eq!(entry("en;q=0.4, fr;q=0.6"), french);
+
+    // The bounds: an over-long field, or more entries than the ladder accepts, is *no preference at all*
+    // rather than a client error.
+    let over_long = format!("fr;q=0.5, {}", "x".repeat(1_100));
+    assert_eq!(entry(&over_long), english);
+    let too_many = (0..40).map(|_| "fr").collect::<Vec<_>>().join(",");
+    assert_eq!(entry(&too_many), english);
+    assert_eq!(
+        resolver
+            .resolve(&get("/").with_accept_language(&too_many))
+            .code(),
+        302
+    );
+
+    println!("n142_qvalue_grammar=ok n142_qvalue_malformed_dropped=10 n142_q_zero_dropped=true");
+    println!("n142_ties=authored-order n142_bounds=no-preference");
+    println!("n142_evidence case=02");
 }
