@@ -1,251 +1,256 @@
 # Execution report
 
-**Work item:** finish the resolver boundary, begin sealed Page delivery preparation.
+**Work item:** correct the delivery provenance binding and land the minimal Page presentation slice.
 
 ```text
 status=COMPLETE_BOUNDED
-bounded_outcome=R32-LOCALE-SEGMENT-AMBIGUOUS-ENCODING-AND-SEALED-PAGE-PREPARATION-V1
-supersedes=R31-REQUEST-RESOLUTION-ACCEPTANCE-CORRECTIONS-V1
+bounded_outcome=R33-REVISION-BOUND-PAGE-DELIVERY-MINIMAL-PROJECTION-AND-SAFE-MARKDOWN-V1
+supersedes=R32-LOCALE-SEGMENT-AMBIGUOUS-ENCODING-AND-SEALED-PAGE-PREPARATION-V1
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `a1b415a6475e3a2946041a5799b388a95e6dee03` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `1fa2ad2cae59349761371c7ed9bca11640d2c151` |
-| Documentation synchronized from `main` | `705c1fe` |
-| **Implementation** | **`dc4c1c89036464ca95e7cd00455095056dd3ee2e`** |
+| `origin/main` at run start | `4fbec81567df441f401bd7094aef633061376dd8` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `dc4c1c89036464ca95e7cd00455095056dd3ee2e` |
+| Documentation synchronized from `main` | `20b1c82` |
+| **Implementation** | **`652c20738f46d3e2709eefea25bd5f1a419d9ba6`** |
+| **Verified head** (edge-gate value moved) | **`8e1d6b9ce5411cd24d3172db09ef0246decd6840`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. The three assigned groups
+## 2. The provenance defect is closed
 
-| Assigned | State |
-|---|---|
-| Separate locale-segment normalization from the Page-token case policy; test the three combinations; preserve exact NFC unlisted tokens; decide the canonical-locale correction without leaking a Location; keep ledger and resolver in agreement | **done** — one shared rule, 12 assertions, 3 mutations |
-| Distinguish an encoded percent that yields a second escape from ordinary unmatched text; refuse `%252F`, `%255C`, double-encoded traversal; review query/fragment, directional marks, bounds, round trips; saved preference must be a full Site locale | **done** — 6 refusals, 8 not-found forms, 3 round trips, 2 mutations |
-| Begin the smallest coherent sealed Markdown/HTML Page delivery preparation, or report the concrete gaps instead of inventing rendering | **done, bounded** — one typed record, 4 cases, 4 mutations, gaps in §8 |
+The R32 boundary took four independent caller-supplied values — a revision string, a resolution, a candidate set
+and observations — so they could name different things. Two of the R32 cases proved exactly that: `n144_04`
+accepted an all-zero revision with an unrelated resolution, and `n144_02` accepted a Markdown member the manifest
+never declared. Both are gone.
 
-## 3. Locale normalization is now independent of the Page-token case rule
-
-The two rules were previously fused: a case-sensitive claim was compared exactly, so `/EN-001/terms` was not
-a route at all. They are now separate, and the locale segment is the one thing a Page token never governs.
-
-| Request | Target claim | Before | Now |
-|---|---|---|---|
-| `/EN-001/terms` | `terms`, sensitive, `/en-001/terms` | 404 | **308 → `/en-001/terms`** |
-| `/En-001/terms` | same | 404 | **308** |
-| `/en-001/Terms` | same | 404 | 404 — the Page token is exact |
-| `/en-001/TERMS` | same | 404 | 404 |
-| `/EN-001/Terms` | same | 404 | 404 — only the locale normalized |
-| `/EN-001/priv%C3%A9` | `privé`, unlisted, exact | 404 | **200, served, no `Location`** |
-| `/EN-001/PRIV%C3%89` | same | 404 | 404 — the Page token is exact |
-| `/SHOP` | entry `shop` (no locale segment) | 302 | 302 — the entry's own fold rule, not a locale rule |
-
-* The **canonical spelling is the lowercase canonical full tag**, and the accepted literal preflight already
-  requires it: an authored `/de-DE/legal` is refused at integration, which the new case asserts. So no valid
-  claim is ever rewritten by this normalization, and the resolver's normalization applies only to a request.
-* **The unlisted decision is explicit**: a locale-only variant of an unlisted claim is *served* at the request's
-  own spelling. Correcting it would emit the unlisted canonical URL as a `Location`, which is the discovery the
-  contract forbids — and an earlier `stable` 308 there was the defect, not a convenience.
-* **Ledger and resolver agree by construction.** `RouteClaimV1::locale_segment_index()` is `None` for a
-  locale-less entry, a Page entry claim and a base region, and `locale_normalised_path()` is derived from the
-  same `locale_normalised_path` free function the resolver calls. The ledger's *exact* collision key is that
-  normalized path, so two claims differing only in locale case collide there for exactly the reason the resolver
-  would otherwise match both.
-
-## 4. Ambiguous double encoding is refused, and literal text is not
-
-`%252F` used to decode once to the four characters `%2F` and then be treated as ordinary unmatched text — a
-`404`. That is the wrong outcome: a second decoder *would* read a separator there, so two decoders disagree
-about what the request names. The boundary now refuses it before matching.
-
-| Request | Before | Now |
+| Input | Before | Now |
 |---|---|---|
-| `/en-001%252Fhome` | 404 `no-route` | **400 `ambiguous-encoded-escape`** |
-| `/en-001%255Chome` | 404 | **400 `ambiguous-encoded-escape`** |
-| `/%252E%252E` (double-encoded traversal) | 404 | **400 `ambiguous-encoded-escape`** |
-| `/%2525` | 404 | **400 `ambiguous-encoded-escape`** |
-| `/100%25`, `/a%25z`, `/en-001/ho%252` | 404 | 404 — a percent that is not an escape is text |
-| `/en-001/home?x=1`, `/en-001/home#top` | decoded as a path | **400 `path-not-separated-from-query-or-fragment`** |
+| revision | caller string, unvalidated | the snapshot's own checked SHA-256 **and** byte length; there is no revision parameter |
+| target | caller resolution, unbound | the resolution must name the snapshot's revision (`RequestResolutionV1` now carries its source digest) |
+| declarations | caller `SourceCandidateSetV1` | read from the snapshot's tree for the resolved owner: Facet, Site, Page and locale all exact |
+| bytes | caller observations | the accepted read evidence (`SourceReadOutcomeV1`), whose member and locator must equal the declaration and whose fingerprint must still describe its own bytes |
 
-The distinction is the point: **an escape left inside the decoded text can only come from a second encoding**,
-so it is refused, while a bare `%` that does not begin two hexadecimal digits is ordinary text and stays a
-not-found. An incomplete escape (`%`, `%4`) never reaches matching at all — it is refused at the wire level, as
-before. Every canonical URL the boundary emits was also re-resolved and asserted to be a **fixed point**
-(`200`, same location) for a plain route, a percent-encoded non-ASCII route and a sensitive route, so no
-correction can loop.
+Refusals, each proven: `foreign-revision` (a resolution from another revision), `undeclared-source` (another Page's
+locator, or a member the manifest never declared), `inconsistent-read-evidence` (bytes changed after the read),
+`missing-source` (read evidence that established nothing), `not-served` (a 302 or a 404), `unlisted`,
+`body-not-deliverable`, `source-not-selected`, `foreign-owner`.
 
-## 5. A saved preference is a full Site locale; only a browser is mapped
+**Provisional, not sealed.** `PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1` is `false` and
+`is_sealed_whole_candidate()` returns `false`. The record binds one representation to one revision; sealing the
+whole candidate still needs the R03.C transaction over every Page's sources, so the profile name says
+`revision-bound-page-delivery-preparation-v1` rather than claiming a seal. No fabricated revision remains possible:
+the digest frames the snapshot's own manifest SHA-256 and byte length.
 
-The defect was concrete: `select_site_locale` applied the Site's declared mapping table to the *saved*
-preference, so a stored `de` silently became `de-DE`. The mapping exists to translate the bare language tags a
-browser sends, and nothing else.
+Same bytes at another declared locator are a **different** delivery (`n145_03`): the two fixture bodies are
+byte-identical, the body digests match, and the delivery digests do not, because owner, declared route and locator
+are part of a delivery.
 
-| Input | Rung | Result on `/legal` |
-|---|---|---|
-| `Accept-Language: de` | browser, mapped | `302 → /de-de/legal` |
-| saved `de` | saved, **not** mapped | `302 → /en-001/legal` — no full locale, so the default |
-| saved `de-DE`, `de-de`, `DE-DE` | saved, full tag | `302 → /de-de/legal` |
-| saved `es-ES` | saved, unsupported | `302 → /en-001/legal` |
-| saved `de-DE` + `Accept-Language: fr` | saved wins | `302 → /de-de/legal` |
+## 3. Unlisted stays a stage limitation, not a finished policy
 
-A saved preference is still never a `Vary` field and still makes the answer unshareable, so §3 of the R31
-report continues to hold unchanged.
+The preparation refuses an unlisted representation **at this stage**, and the code and report say so explicitly:
+`PageDeliveryRefusalKindV1::Unlisted` documents that an unlisted direct route must still be served later, without
+projection, navigation, alternates, sitemap entries or discovery, and with `noindex`/`nofollow`. The R31/R32
+guarantees that unlisted content never advertises itself are unchanged and re-verified: no canonical redirect, no
+alias `Location`, and the exact-case unlisted Page token still resolves only by its own spelling.
 
-## 6. Sealed Page delivery preparation — what it is
+## 4. Minimal qualified Page projection
 
-`prepare_sealed_page_delivery_v1` binds four things into one immutable, content-addressed record:
+`project_page_v1` composes a Page from facts that are **validated and effective** at this boundary, and nothing else:
 
-| Input | Source |
+| Fact | Source |
 |---|---|
-| one sealed revision digest | the integrated snapshot's own `source_digest()`, checked for canonical lowercase hex |
-| one **served** resolution | `RequestResolutionV1` — a representation with its canonical URL and visibility |
-| one deterministically selected member | the accepted JSON-first selection over declared candidates and supplied observations |
-| one preflighted body | the accepted `preflight_selected_body`, copied into an inert owned candidate |
+| owner, Site label, Page label | the snapshot's own declaration tree for the resolved owner |
+| locale and `lang` | the representation's authored locale |
+| canonical URL, visibility, cache intent | the resolver's own answer, carried unchanged |
+| body bytes, locator, member, media type | the revision-bound preparation |
+| title | the Markdown body's own H1 visible text |
+| declared property count | the declaration tree, **count only** |
 
-The record carries the media type of the **source** member (`text/markdown; charset=utf-8` or
-`application/json; charset=utf-8`, never `text/html`), the resolver's `CacheIntentV1` **unchanged** so a delivery
-step cannot invent shareability, and a SHA-256 digest framed with explicit lengths over profile, revision,
-owner, canonical URL, member, media type, cache policy and body. It renders nothing, writes nothing, creates no
-route, exposes no writer, and reports `false` for serving authority, publication authority and "is a rendered
-response". Its `Debug` form redacts the URL and the body.
+**Properties are inert and this is stated, not papered over.** Schema 2.0.0 keeps authored `properties` as
+`InertPropertiesV1`; the accepted property validator consumes the v1 candidate grammar, so no property value,
+description, image, colour or social card is projected here and `PAGE_PROJECTION_PROJECTS_PROPERTIES_V1` is
+`false`. Inventing any of them would be the guessing the work order forbids.
 
-Four cases (`n144_01..04`) prove: the binding and redaction; JSON wins and Markdown requires a reported-absent
-JSON (with redundant Markdown body bytes refused); every refusal is whole (redirect, refusal, unlisted,
-non-canonical revision, absent member, empty body, byte-order mark, non-JSON body) and names only a token; and
-the digest changes with the body, the revision and the target, and is stable for identical inputs.
+The emitted document carries exactly: doctype, `lang`, character set, viewport, the content `<title>`, a canonical
+link **because the page is public**, and the content. The rendered digest is framed over revision, canonical URL,
+language, title and the exact HTML, so two renders of one revision and one body are the same digest and a changed
+body or revision is not.
+
+## 5. The safe Markdown slice
+
+The parser is the charter's own pin, `comrak =0.56.0` (§6A.2), `default-features = false`, with exactly the admitted
+GFM extensions enabled at run time (tables, task lists, strikethrough, autolinks). Refusal happens **on the syntax
+tree, before any renderer**, at the node's source line and column.
+
+| Rule | Evidence |
+|---|---|
+| raw HTML block or inline node | refused `raw-html` (`<div>`, `<b>`, `<script>`) |
+| one non-empty leading H1, no second H1, no level jump | refused `missing-title-heading`, `duplicate-title-heading`, `heading-level-skip` |
+| links: `https`, `http`, `mailto` only | `javascript:`, `data:`, `file:` refused `unsafe-scheme`; `//host` refused `protocol-relative`; `user:pw@host` refused `userinfo`; malformed escapes refused |
+| `mailto:` one recipient, optional `subject` | two recipients refused `unsafe-mailto`; a governed one renders |
+| internal targets | outside the base prefix refused `out-of-base-link`; not on the ledger refused `unknown-internal-target` |
+| fragments | a fragment that names no generated anchor refused `unknown-fragment` |
+| images | `https://…` refused `remote-image`; `../x` refused `unsafe-image`; `images/x.webp` resolves to `content/assets/images/x.webp` |
+| anchors | `Details & more` → `details-more`, `Über Straße` → `über-straße`, `!!!` → `section`, repeats → `-2`, `-3` |
+| inert code and read-only tasks | authored `<script>` appears only as `&lt;script&gt;`; checkboxes carry `disabled` and no `name`/`<form>` |
+| encoding | a byte-order mark and non-UTF-8 refused `invalid-encoding` |
+
+`n146_01` is the source-to-rendered case: manifest bytes → snapshot → resolver → read evidence → projected Page, and
+it asserts the real HTML — document shape, `lang="en-001"`, escaped title, three generated anchors, a table, an
+emphasis node, a validated external link, a validated internal link, a fragment link, the asset image path, the
+escaped script, both digests, redacted `Debug`, determinism, and a changed body changing only the rendered digest.
 
 
-## 7. Ten mutations, each load-bearing
+## 6. Twelve mutations, each load-bearing
 
 | Defect re-introduced | Result |
 |---|---|
-| the locale segment is compared case-sensitively | `n143_01 … FAILED` |
-| every claim is treated as having a locale segment (Page token stops being exact) | `n143_01 … FAILED` |
-| an unlisted locale-only variant is corrected with a redirect | `n143_01 … FAILED` |
-| a double encoding is accepted instead of refused | `n141_09 … FAILED` |
-| a query or fragment is decoded as part of the path | `n141_09 … FAILED` |
-| a saved preference is translated by the declared browser mapping | `n143_02 … FAILED` |
-| an unlisted representation is prepared for public delivery | `n144_03 … FAILED` |
-| any text is accepted as a revision digest | `n144_03 … FAILED` |
-| the delivery digest stops binding the body | `n144_04 … FAILED` |
-| the delivery digest stops binding the revision | `n144_04 … FAILED` |
+| a resolution from another revision is accepted | `n145_02 … FAILED` |
+| another Page's locator is accepted | `n145_02 … FAILED` |
+| bytes changed after the read are accepted | `n145_02 … FAILED` |
+| an unlisted representation is prepared | `n145_02 … FAILED` |
+| raw HTML reaches the renderer | `n146_02 … FAILED` |
+| a `javascript:`/`data:` destination is accepted | `n146_02 … FAILED` |
+| credentials in a link are accepted | `n146_02 … FAILED` |
+| any image destination is accepted | `n146_02 … FAILED` |
+| a body with no H1 reaches the renderer | `n146_02 … FAILED` |
+| the rendered digest stops covering the HTML | `n146_01 … FAILED` |
+| the title is interpolated unescaped | `n146_01 … FAILED` |
+| the anchor algorithm stops collapsing a run | `n146_03 … FAILED` |
 
-## 8. What the next increment needs, stated concretely
+## 7. Security and architecture controls changed, and why
 
-The delivery record is the honest maximum for this run. A **served** Page needs three things this repository
-does not yet have accepted, and inventing any of them would be the placeholder work the work order forbids:
+Adding the charter's own Markdown pin is the only dependency change, and it is visible in three reviewed places
+rather than smuggled in:
 
-1. **A presentation profile and renderer (R05).** There is no accepted Markdown profile, no HTML structural
-   contract, no `Maud` view and no sanitization of rendered output for Page bodies. A renderer written now would
-   define, by assertion, the very profile that stage owns. The record therefore carries the *source* media type
-   and never claims `text/html`.
-2. **The effective public projection of a Page's own facts (R04.C/D).** Properties, graphics, navigation and
-   the dictionary/theme inputs are projected per owner in the accepted property and graphic contracts, but no
-   accepted contract composes them into a page-level projection, and the graphic package is explicitly
-   unpublished. Composing them here would invent the composition order and the suppression rules.
-3. **A transport adapter.** Status lines, headers, `Vary` as an actual header field, conditional requests and a
-   body writer belong to an optional delivery adapter (`Axum` or compatible). None exists, and the resolver and
-   this record both remain transport-neutral by design, with `is_http_response()` and the authority constants
-   pinned `false`.
+1. **`crates/solo-adapters/Cargo.toml`** — `comrak = { version = "=0.56.0", default-features = false }`, the exact
+   §6A.2 pin, with no CLI, syntax-highlighting, resolver or shortcode feature compiled in.
+2. **`crates/solo-cli/tests/architecture_checks/graph.rs`** — `comrak` joins the approved adapter externals with its
+   justification recorded, and its **sixteen** locked transitive nodes are enumerated in the approved closure
+   (`caseless`, `entities`, `fastrand`, `fearless_simd`, `fearless_simd_macros`, `finl_unicode`, `memchr-n`, `phf`,
+   `phf_codegen`, `phf_generator`, `phf_shared`, `rustc-hash`, `tinyvec`, `typed-arena`, `unicode-normalization`
+   plus the root). The closure is still enumerated, so no transitive component can appear silently.
+3. **`deny.toml`** — the licence allowlist gains exactly `BSD-2-Clause` (comrak), `Zlib` (tinyvec) and
+   `Unicode-DFS-2016` (`finl_unicode`), with the attribution/NOTICE obligation recorded next to the existing
+   Unicode-3.0 one. Nothing is suppressed: no `ignore`, no `skip`, no exception, no reduced threshold.
 
-The technically grounded next boundary is therefore: **`R33` — an accepted Page presentation profile plus the
-page-level public projection composition**, after which the delivery record can gain a rendered byte payload and
-a transport adapter can render it. Until then this record is the correct unit of evidence: it proves exactly
-which bytes, for which representation, at which revision, with which cache intent, and nothing about how they
-would look on a wire.
+The CI workflow pinned `edges=198` and the gate **refused** the new graph — correctly. The approved count is now
+`222` (198 + the 24 edges the pin adds) with the arithmetic in the workflow comment; the value stays exact, so any
+further graph change still fails. That is a recorded re-approval of a known dependency, not a relaxation.
 
-## 9. Two-host verification
+## 8. Two-host verification
 
-Technical run **`46824332731`** at `dc4c1c8`, attempt 1 — **all three jobs success**:
+Technical run **`46853862191`** at `8e1d6b9`, attempt 1 — **all three jobs success**:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `143265546900` | success |
-| `verify (windows-2025)` | `143265547240` | success |
-| `avif-reference-oracle` | `143265547422` | success |
+| `verify (ubuntu-24.04)` | `143365219747` | success |
+| `verify (windows-2025)` | `143365219913` | success |
+| `avif-reference-oracle` | `143365219493` | success |
 
-Both hosts: deny 9, format 15, strict lint 16, workspace tests 17, N134 51/53, N135 52/54, real-tree
-architecture 58/59, Ubuntu byte-identical release 68.
+Both hosts: cargo-deny 9, format 15, strict lint 16, workspace tests 17, image-inspection gates 21–55, architecture
+58/59, architecture refusal self-test 60/61, test-failure tripwire 62/63, release build 64, Ubuntu byte-identical
+release 68. The preceding run `46852052696` failed **only** at the architecture edge gate (steps 58/59) and was
+repaired forward in `8e1d6b9`; no test, lint or product code changed in that commit.
 
-## 10. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
+## 9. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
 
-`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -D
-warnings` clean; release build success; `check-architecture` **legal** `packages=4 targets=47 files=99
-edges=198` — two new files and one new test target, and **edges unchanged**, so the new module adds no
-dependency.
+`cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -D warnings`
+**zero** findings; `check-architecture` **legal** `packages=4 targets=48 files=102 edges=222`.
 
-Focused suites: `request_resolution` **13 passed** (was 11), `page_delivery_preparation` **4** (new),
-`host_conformance` **7**, `bidi_conformance` **8**, `confusables` **15**, `unicode_conformance` **13**,
+Focused suites: `page_delivery_preparation` **3**, `page_rendering` **3**, `request_resolution` **13**,
+`host_conformance` **7**, `bidi_conformance` **8`, `confusables` **15**, `unicode_conformance` **13**,
 `route_ledger` **9**, `site_addressing` **11**, `publication_manifest` **29**, `source_body_preflight` **18**.
 
-A local `--no-fail-fast` workspace run still fails only in the suites that require the R03 fixture filesystems
-(`SOLO_TEST_SOURCE_FS_ROOT`, `SOLO_TEST_UNSUPPORTED_FS_ROOT`); `/tmp` here is tmpfs and no source in those
-modules was touched. CI supplies those fixtures and passes them on both hosts.
+A local `source_read` run still fails 23 cases because those suites require the R03 fixture filesystem
+(`SOLO_TEST_SOURCE_FS_ROOT`); `/tmp` here is tmpfs and no source in that module was touched. CI provisions the
+fixture filesystem (step 14) and passes it on both hosts.
 
 
-## 11. Changed paths
+## 10. Changed paths
 
-**`1fa2ad2..dc4c1c8`** — `crates/solo-adapters/src/manifest_route_ledger.rs` (locale segment index, the shared
-`locale_normalised_path`, locale-normalized exact collision key),
-`crates/solo-adapters/src/manifest_request_resolution.rs` (locale-aware matching, unlisted locale-variant serve,
-ambiguous escape and query/fragment refusals, saved preference no longer mapped),
-`crates/solo-adapters/src/page_delivery_preparation.rs` (**new**: the sealed delivery record),
-`crates/solo-adapters/src/lib.rs` (module and re-exports),
-`crates/solo-adapters/tests/request_resolution.rs` (13 cases), `crates/solo-adapters/tests/page_delivery_preparation.rs`
-(**new**, 4 cases). **`main`** — this report.
+**`dc4c1c8..8e1d6b9`** — `crates/solo-adapters/src/page_delivery_preparation.rs` (rewritten: revision-bound,
+snapshot-declared, read-evidence-bound, provisional), `crates/solo-adapters/src/page_projection.rs` (**new**),
+`crates/solo-adapters/src/markdown_profile.rs` (**new**), `crates/solo-adapters/src/manifest_request_resolution.rs`
+(the resolution now carries its source digest), `crates/solo-adapters/src/lib.rs`,
+`crates/solo-adapters/Cargo.toml`, `crates/solo-adapters/tests/page_delivery_preparation.rs` (rewritten, 3 cases),
+`crates/solo-adapters/tests/page_rendering.rs` (**new**, 3 cases),
+`crates/solo-cli/tests/architecture_checks/graph.rs` (approved root and closure), `deny.toml` (three licences),
+`.github/workflows/rust-verify.yml` (exact edge gate), `Cargo.lock`. **`main`** — this report.
 
-## 12. Outcome facts
+## 11. Outcome facts
 
 ```text
-resolver_profile=transport-neutral-request-resolution-v1
-page_delivery_profile=sealed-page-delivery-preparation-v1
+delivery_profile=revision-bound-page-delivery-preparation-v1
+projection_profile=minimal-qualified-page-projection-v1
+markdown_profile=commonmark-0.31.2+gfm-0.29-gfm.tables+tasklists+strikethrough+autolinks
+markdown_parser_pin=comrak=0.56.0
+revision_source=snapshot-digest-and-byte-length
+resolution_names_revision=true
+declarations_from_snapshot=true
+bytes_from_read_evidence=true
+sealed_whole_candidate=false
+fabricated_revision_possible=false
+cross_revision_refused=true
+cross_owner_refused=true
+undeclared_member_refused=true
+changed_source_refused=true
+same_body_other_locator=distinct-delivery
+unlisted_stage_limitation=true
+unlisted_direct_serve_required_later=true
+properties_projected=false
+properties_inert_count_exposed=true
+json_bodies_rendered=false
+raw_html_on_tree_refused=true
+refusal_precedes_rendering=true
+link_schemes=https,http,mailto
+unsafe_schemes_refused=javascript,data,file,blob,vbscript,protocol-relative,userinfo
+image_base=content/assets/
+anchors=charter-6.2D.4
+rendered_digest_bound_to_revision=true
+page_serving_authority=false
+page_publication_authority=false
+new_dependency_roots=1
+new_closure_nodes=15
+architecture_edges=222
+licence_allowlist_added=BSD-2-Clause,Zlib,Unicode-DFS-2016
+mutations=12
+delivery_cases=3
+rendering_cases=3
 resolver_cases=13
-page_delivery_cases=4
-statuses_asserted=200,302,308,400,404,405,421
-refusal_kinds=17
-locale_segment_rule=bcp47-ascii-case-insensitive
-locale_canonical_spelling=lowercase-canonical-full-tag
-locale_normalisation_scope=localized-routes-only
-entry_path_locale_normalised=false
-base_prefix_locale_normalised=false
-ledger_locale_key=shared-with-resolver
-unlisted_locale_variant=served
-unlisted_locale_redirect=false
-authored_uppercase_locale=refused-at-preflight
-decode_faults_asserted=17
-ambiguous_double_encoding=refused
-literal_percent=not-found
-query_or_fragment_in_path=refused
-not_found_forms_asserted=8
-canonical_round_trip=200
-saved_preference=full-site-locale-only
-browser_preference=declared-mapping
-delivery_members=json,markdown
-delivery_json_first=true
-delivery_renders=false
-delivery_media_type=source-member
-delivery_digest=sha256-length-framed
-delivery_serving_authority=false
-delivery_publication_authority=false
-delivery_unlisted=refused
-delivery_revision_checked=true
-new_dependencies=0
-architecture_edges=198
-markdown_profile_accepted=false
-page_projection_accepted=false
-transport_adapter=false
 http_listener=false
+transport_adapter=false
+activation=false
 publication_authority=false
 release_authority=false
 deployment_authority=false
+r03c_open=true
 r04b_open=true
 r04c_open=true
 r04d_open=true
-r03c_open=true
+r05_open=true
 stage03_open=true
 ```
+
+## 12. Residual scope, stated exactly
+
+1. **Whole-candidate sealing (R03.C).** One representation is bound to one revision; a sealed publication artefact
+   needs the whole-candidate transaction and its set digest. `PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1` stays `false`
+   until then.
+2. **Property projection (R04.C/D).** Schema 2.0.0 keeps `properties` inert and the accepted validator consumes the
+   v1 grammar. A page-level projection of governed facts — description, image, social card, structured data — needs
+   that bridge, so none of it is emitted and the count is exposed instead.
+3. **JSON bodies (R05/§6.2E).** The twenty-two-module catalogue, its schemas and its renderer are later work; a JSON
+   body is prepared and then refused for rendering rather than rendered by a placeholder.
+4. **The C1 Markdown conformance gate (§6A.10).** The pinned CommonMark 0.31.2 and GFM 0.29-gfm fixtures have not
+   been executed. The profile is implemented against the pin with explicit options and its own refusal matrix, but
+   "conformant with the pinned grammar" is **not** claimed. If those fixtures show a grammar difference, an explicit
+   bounded adapter or an Owner-reviewed amendment is required — never a quiet switch.
+5. **Theme, navigation, dictionaries and transport.** No shell beyond the minimal document, no navigation, no
+   dictionary, no listener, no activation, no publication and no deployment.
 
