@@ -27,7 +27,7 @@ const MANIFEST: &str = r#"{
   "entity": { "id": "acme", "label": "Acme", "facets": [
     { "id": "main", "label": "Main", "sites": [
       { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
-        "languagePreferences": { "en": "en-001", "fr": "fr-001" },
+        "languagePreferences": { "en": "en-001", "fr": "fr-001", "de": "de-DE" },
         "pages": [
           { "id": "home", "label": "Home", "entryPaths": ["/home"], "representations": [
             { "locale": "en-001", "route": { "path": "/en-001/home" },
@@ -734,23 +734,72 @@ fn n141_09_method_refusal_and_the_decoding_boundary() {
     assert_eq!(empty.status(), ResolutionStatusV1::TemporaryRedirect);
     assert_eq!(empty.location(), Some("https://example.org/en-001/home"));
 
+    // A well-formed escape left inside the decoded text is a *double encoding*, so it is refused before
+    // matching: two decoders would disagree about what it names. A percent that does not begin two
+    // hexadecimal digits is ordinary text and stays a not-found, which is the distinction this rule draws.
+    for (path, kind) in [
+        (
+            "/en-001%252Fhome",
+            RequestRefusalKindV1::AmbiguousEncodedEscape,
+        ),
+        (
+            "/en-001%255Chome",
+            RequestRefusalKindV1::AmbiguousEncodedEscape,
+        ),
+        ("/%252E%252E", RequestRefusalKindV1::AmbiguousEncodedEscape),
+        ("/%2525", RequestRefusalKindV1::AmbiguousEncodedEscape),
+        (
+            "/en-001/home?x=1",
+            RequestRefusalKindV1::PathNotSeparatedFromQueryOrFragment,
+        ),
+        (
+            "/en-001/home#top",
+            RequestRefusalKindV1::PathNotSeparatedFromQueryOrFragment,
+        ),
+    ] {
+        let answer = resolver.resolve(&get(path));
+        assert_eq!(answer.code(), 400, "{path} must be a client error");
+        assert_eq!(refusal(&answer), kind, "{path}");
+    }
+
     // Well-formed paths that are not routes are not-found, not client errors: the split is encoding versus
-    // matching. A double escape decodes once to the literal text `%2F` and never re-splits.
+    // matching. A percent that is not an escape is ordinary text — it arrives percent-encoded as `%25` — so it
+    // never becomes a decoding refusal, and an incomplete escape never reaches matching at all.
     for path in [
         "/en-001/ho%20me",
         "/en-001/home/",
         "/en-001//home",
-        "/en-001%252Fhome",
         "/en-001/home/extra",
         "/a+b",
+        "/100%25",
+        "/a%25z",
+        "/en-001/ho%252",
     ] {
         let answer = resolver.resolve(&get(path));
         assert_eq!(answer.code(), 404, "{path} must be not-found");
         assert_eq!(refusal(&answer), RequestRefusalKindV1::NoRoute, "{path}");
     }
 
-    println!("n141_method=405 n141_decode_faults=13 n141_not_found_forms=6");
+    // Every canonical URL this boundary emits resolves back to itself, so the output is a fixed point: no
+    // redirect loop and no spelling the resolver would itself correct.
+    for path in ["/en-001/home", "/fr-001/actualit%C3%A9s", "/en-001/terms"] {
+        let forward = resolver.resolve(&get(path));
+        let location = forward.location().expect("a located answer");
+        let target = location
+            .strip_prefix("https://example.org")
+            .unwrap_or_else(|| panic!("{location} must be on this Site"));
+        let round_trip = resolver.resolve(&get(target));
+        assert_eq!(round_trip.code(), 200, "{path} must round-trip");
+        assert_eq!(
+            round_trip.location().expect("a located answer"),
+            location,
+            "{path}"
+        );
+    }
+
+    println!("n141_method=405 n141_decode_faults=15 n141_not_found_forms=8");
     println!("n141_directional_marks=6 n141_port_zero=400 n141_empty_path=entry");
+    println!("n141_double_encoding=refused n141_literal_percent=not-found n141_round_trip=200");
     println!("n141_evidence case=09");
 }
 
@@ -880,4 +929,205 @@ fn n142_02_accept_language_quality_follows_the_http_grammar() {
     println!("n142_qvalue_grammar=ok n142_qvalue_malformed_dropped=10 n142_q_zero_dropped=true");
     println!("n142_ties=authored-order n142_bounds=no-preference");
     println!("n142_evidence case=02");
+}
+
+#[test]
+fn n143_01_the_locale_segment_is_normalised_independently_of_the_page_token() {
+    let resolver = resolver();
+
+    // The sensitive claim `terms` is authored as `/en-001/terms`. A locale segment has no case under BCP47, so
+    // an uppercase locale with an *identical* Page token is the same route and is corrected to the canonical
+    // spelling — not refused, and not served at the non-canonical spelling.
+    let uppercase_locale = resolver.resolve(&get("/EN-001/terms"));
+    assert_eq!(uppercase_locale.code(), 308);
+    assert_eq!(
+        uppercase_locale.location(),
+        Some("https://example.org/en-001/terms")
+    );
+    // Mixed case is the same rule: `/En-001/terms` is still one locale spelled differently.
+    assert_eq!(
+        resolver.resolve(&get("/En-001/terms")).location(),
+        Some("https://example.org/en-001/terms")
+    );
+
+    // A wrong-case Page token with a canonical locale is a *different* route, and there is none there.
+    assert_eq!(
+        refusal(&resolver.resolve(&get("/en-001/Terms"))),
+        RequestRefusalKindV1::NoRoute
+    );
+    assert_eq!(
+        refusal(&resolver.resolve(&get("/en-001/TERMS"))),
+        RequestRefusalKindV1::NoRoute
+    );
+
+    // Both differing is not a route either: the locale normalizes, the Page token does not.
+    assert_eq!(
+        refusal(&resolver.resolve(&get("/EN-001/Terms"))),
+        RequestRefusalKindV1::NoRoute
+    );
+
+    // An insensitive claim is unaffected: it already answered any case, and now still corrects the locale.
+    assert_eq!(
+        resolver.resolve(&get("/EN-001/home")).location(),
+        Some("https://example.org/en-001/home")
+    );
+
+    // A locale whose authored spelling carries uppercase letters is *refused at preflight*: the accepted
+    // literal contract requires the locale segment to be the lowercase canonical spelling of its own locale.
+    // That is why no valid claim can need normalizing, and why the resolver's normalization only ever applies
+    // to the **request**.
+    let uppercase_authored = MANIFEST.replace("/de-de/legal", "/de-DE/legal");
+    let refused = SiteManifestSourceV2::adopt(uppercase_authored.as_bytes())
+        .expect("the bytes still parse")
+        .integrate();
+    assert!(
+        refused.is_err(),
+        "an authored uppercase locale segment must be refused by the accepted literal contract"
+    );
+
+    // The request's locale segment may be any ASCII case, and every spelling corrects to the authored
+    // lowercase canonical one.
+    for requested in [
+        "/de-de/legal",
+        "/DE-DE/legal",
+        "/de-DE/legal",
+        "/De-De/legal",
+    ] {
+        let answer = resolver.resolve(&get(requested));
+        if requested == "/de-de/legal" {
+            assert_eq!(answer.code(), 200, "the canonical spelling must be served");
+            continue;
+        }
+        assert_eq!(answer.code(), 308, "{requested}");
+        assert_eq!(
+            answer.location(),
+            Some("https://example.org/de-de/legal"),
+            "{requested}"
+        );
+    }
+
+    // The unlisted claim `privé` has an exact Page token and a locale segment. An uppercase locale reaches the
+    // same route and is **served**, not redirected: a 308 here would publish the unlisted canonical URL as a
+    // Location, which is precisely the discovery the visibility contract forbids.
+    let unlisted_locale = resolver.resolve(&get("/EN-001/priv%C3%A9"));
+    assert_eq!(
+        unlisted_locale.code(),
+        200,
+        "a locale-only variant is the same unlisted route"
+    );
+    assert!(
+        unlisted_locale.location().is_some(),
+        "the served representation names itself"
+    );
+    assert!(unlisted_locale.cache().is_shareable() && !unlisted_locale.cache().is_permanent());
+    // The Page token is still exact, so a case variant of it is still not a route.
+    assert_eq!(
+        refusal(&resolver.resolve(&get("/EN-001/PRIV%C3%89"))),
+        RequestRefusalKindV1::NoRoute
+    );
+
+    // A locale-less entry path has no locale segment at all, so nothing about it is locale-normalized. The
+    // ledger proves that directly, and the entry still answers by its own (insensitive) Page-token policy.
+    let mut entries = 0;
+    let mut localized = 0;
+    for claim in resolver.ledger().claims() {
+        if claim.kind().is_base_region() {
+            continue;
+        }
+        if claim.locale_segment_index().is_none() {
+            assert_eq!(
+                claim.locale_normalised_path(),
+                claim.exact_path(),
+                "a claim without a locale segment must not be locale-normalized"
+            );
+            entries += 1;
+        } else {
+            localized += 1;
+        }
+    }
+    assert!(entries > 0 && localized > 0, "both classes must be present");
+    let localized_claim = resolver
+        .ledger()
+        .claims()
+        .iter()
+        .find(|claim| claim.locale_segment_index().is_some())
+        .expect("one localized claim");
+    let index = localized_claim
+        .locale_segment_index()
+        .expect("a localized claim");
+    assert_eq!(
+        localized_claim.segments()[index],
+        localized_claim.segments()[index].to_ascii_lowercase(),
+        "an authored locale segment is already its lowercase canonical spelling"
+    );
+    assert_eq!(
+        localized_claim.locale_normalised_path(),
+        localized_claim.exact_path(),
+        "so no valid claim is changed by the locale normalization"
+    );
+    assert_eq!(
+        resolver.resolve(&get("/SHOP")).location(),
+        Some("https://example.org/en-001/shop"),
+        "an entry path is matched by its own fold rule, not by a locale rule"
+    );
+
+    println!("n143_locale_upper_sensitive=308 n143_locale_wrong_token=404");
+    println!("n143_locale_both_differ=404 n143_locale_unlisted_served=200");
+    println!("n143_entry_path_not_normalised=true n143_localized_claims={localized}");
+    println!("n143_evidence case=01");
+}
+
+#[test]
+fn n143_02_a_saved_preference_is_a_full_locale_and_only_the_browser_is_mapped() {
+    let resolver = resolver();
+
+    // The Site declares the browser mapping `de` → `de-DE`, and `legal` has a `de-DE` representation, so the
+    // two rungs are distinguishable on this one Page.
+    let browser = resolver.resolve(&get("/legal").with_accept_language("de"));
+    assert_eq!(
+        browser.location(),
+        Some("https://example.org/de-de/legal"),
+        "a bare language tag from a browser is translated by the declared table"
+    );
+    assert_eq!(browser.status(), ResolutionStatusV1::TemporaryRedirect);
+
+    // A **saved** preference is not translated. `de` is not a full locale the Site supports, so it selects
+    // nothing at all and the request continues to the Site default, which `legal` has.
+    let saved_bare = resolver.resolve(&get("/legal").with_saved_locale("de"));
+    assert_eq!(
+        saved_bare.location(),
+        Some("https://example.org/en-001/legal"),
+        "a stored preference must be a full Site locale, not a mapped bare language"
+    );
+    assert!(saved_bare.cache().consulted_saved_preference());
+    assert!(!saved_bare.cache().is_shareable());
+
+    // A saved *full* locale is honoured, compared under full-tag case-insensitivity.
+    for saved in ["de-DE", "de-de", "DE-DE"] {
+        let answer = resolver.resolve(&get("/legal").with_saved_locale(saved));
+        assert_eq!(
+            answer.location(),
+            Some("https://example.org/de-de/legal"),
+            "{saved}"
+        );
+    }
+    // An unsupported full locale selects nothing and falls to the default.
+    assert_eq!(
+        resolver
+            .resolve(&get("/legal").with_saved_locale("es-ES"))
+            .location(),
+        Some("https://example.org/en-001/legal")
+    );
+
+    // The saved preference is the first rung, so it wins over a field that would select something else.
+    let both = resolver.resolve(
+        &get("/legal")
+            .with_saved_locale("de-DE")
+            .with_accept_language("fr"),
+    );
+    assert_eq!(both.location(), Some("https://example.org/de-de/legal"));
+
+    println!("n143_saved_full_locale=honoured n143_saved_bare_language=not-a-locale");
+    println!("n143_browser_bare_language=mapped n143_saved_wins=true");
+    println!("n143_evidence case=02");
 }

@@ -171,6 +171,28 @@ impl RouteClaimIntentV1 {
     }
 }
 
+/// One normalized path with its **locale segment** normalized independently of the Page-token case policy.
+///
+/// The locale segment is the segment that *is* the representation's own locale: the first in-base segment of
+/// a localized route whose spelling equals that locale under BCP47's ASCII case-insensitive full-tag
+/// comparison. Its comparison form is **ASCII lowercase**, which is the whole of BCP47 case normalization —
+/// no Unicode lowercasing is applied, because a locale tag is ASCII by definition, and no language-prefix,
+/// variant or region inference is performed.
+///
+/// This is deliberately *not* the Page-token rule. A sensitive Page token keeps its case exactly; a locale
+/// segment does not have a case at all, so `/EN-001/terms` and `/en-001/terms` name the same route while
+/// `/en-001/Terms` and `/en-001/terms` do not. A locale-less entry path and a base prefix have no locale
+/// segment, so nothing about them is normalized here.
+#[must_use]
+pub fn locale_normalised_path(segments: &[String], locale_index: Option<usize>) -> String {
+    let Some(index) = locale_index.filter(|index| *index < segments.len()) else {
+        return join_segments(segments);
+    };
+    let mut normalised = segments.to_vec();
+    normalised[index] = normalised[index].to_ascii_lowercase();
+    join_segments(&normalised)
+}
+
 /// One claim the manifest makes on the public address space.
 ///
 /// A claim is a **record**, not a route: it is not registered anywhere, not matched, not redirected
@@ -186,6 +208,7 @@ pub struct RouteClaimV1 {
     exact_path: String,
     fold_path: String,
     canonical_path: Option<String>,
+    locale_index: Option<usize>,
     location: String,
 }
 
@@ -236,6 +259,25 @@ impl RouteClaimV1 {
     #[must_use]
     pub fn canonical_path(&self) -> Option<&str> {
         self.canonical_path.as_deref()
+    }
+
+    /// The index of this claim's **locale segment** in its final segments, when it has one.
+    ///
+    /// It is `Some` only for a localized route whose first in-base segment is the representation's own
+    /// locale. A locale-less entry path and a base region never have one, so nothing about them is
+    /// normalized as a locale.
+    #[must_use]
+    pub const fn locale_segment_index(&self) -> Option<usize> {
+        self.locale_index
+    }
+
+    /// The final path with its locale segment in its BCP47 comparison form, when it has one.
+    ///
+    /// The ledger and the resolver compare this same string, so two claims that differ only in the ASCII case
+    /// of a locale segment are one reachable path here and one matched claim there.
+    #[must_use]
+    pub fn locale_normalised_path(&self) -> String {
+        locale_normalised_path(&self.segments, self.locale_index)
     }
 
     /// The safe structural location this claim was authored at. Indices and identifiers only.
@@ -741,14 +783,23 @@ fn path_segments(path: &str) -> Vec<String> {
 
 /// One route claim: a validated literal placed on its Site's canonical origin and prefix.
 fn route_claim(literal: &ValidatedRouteLiteralV1, base: &SiteBaseAddressV1) -> RouteClaimV1 {
+    let authored = path_segments(literal.nfc());
     let mut segments: Vec<String> = base.segments().to_vec();
-    segments.extend(path_segments(literal.nfc()));
+    segments.extend(authored.iter().cloned());
     let exact_path = join_segments(&segments);
     let fold_path = pinned_fold_key_v1(&exact_path);
     let canonical_path = literal.canonical().map(|canonical| {
         let mut canonical_segments: Vec<String> = base.segments().to_vec();
         canonical_segments.extend(path_segments(canonical));
         join_segments(&canonical_segments)
+    });
+    // The locale segment is the first in-base segment when it *is* the representation's own locale. A
+    // locale-less entry has no locale, so it gets no locale index and no locale normalization.
+    let locale_index = literal.owner().locale().and_then(|locale| {
+        authored
+            .first()
+            .filter(|first| first.eq_ignore_ascii_case(locale.as_str()))
+            .map(|_| base.segments().len())
     });
     RouteClaimV1 {
         kind: RouteClaimKindV1::of_literal(literal.kind()),
@@ -759,6 +810,7 @@ fn route_claim(literal: &ValidatedRouteLiteralV1, base: &SiteBaseAddressV1) -> R
         exact_path,
         fold_path,
         canonical_path,
+        locale_index,
         location: literal.location().to_owned(),
     }
 }
@@ -785,6 +837,7 @@ fn base_claim(
         exact_path,
         fold_path,
         canonical_path: None,
+        locale_index: None,
         location,
     }
 }
@@ -960,12 +1013,15 @@ fn check_collisions(claims: &[RouteClaimV1]) -> Result<(), RouteLedgerRefusalV1>
     use RouteLedgerRefusalKindV1 as Kind;
 
     // Two claims on one origin with the same final path can never both be reachable, whatever their
-    // intents: one path is one destination.
-    let mut by_exact: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    // intents: one path is one destination. The exact comparison uses the **locale-normalized** path, so two
+    // claims that differ only in the ASCII case of a locale segment collide here for the same reason the
+    // resolver would match both of them: BCP47 gives a locale segment no case, and a Page token's case policy
+    // says nothing about the segment that names its own locale.
+    let mut by_exact: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
     let mut by_fold: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for (index, claim) in claims.iter().enumerate() {
         by_exact
-            .entry((claim.origin.as_str(), claim.exact_path.as_str()))
+            .entry((claim.origin.as_str(), claim.locale_normalised_path()))
             .or_default()
             .push(index);
         by_fold

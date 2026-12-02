@@ -30,10 +30,27 @@
 //! malformed escape, invalid UTF-8, an encoded delimiter (`%2F`, `%5C`), a backslash, a `.`/`..` segment, a
 //! decoded control, and a Unicode format character: the embedding and isolate classes **and** the three
 //! implicit directional marks, which carry ordinary directional classes and would otherwise reorder a path
-//! with no embedding character anywhere in it. Nothing is decoded twice, so an encoded `%252F` becomes the
-//! literal text `%2F` and is never re-read as a separator. Everything else that is well-formed but is simply
-//! not a route of this Site is a **not-found**: the split between "malformed" and "missing" is encoding
-//! versus matching, never taste. An empty target is the absolute form of `/`, which is the Site's entry.
+//! with no embedding character anywhere in it. A well-formed escape *left inside* the decoded text is refused
+//! as an ambiguous double encoding — `%252F` decodes once to `%2F`, and a second decoder would read a
+//! separator there — and a target that still carries `?` or `#` is refused because the adapter did not
+//! separate the query and the fragment. Nothing is decoded twice. Everything else that is well-formed but is
+//! simply not a route of this Site is a **not-found**: the split between "malformed" and "missing" is encoding
+//! versus matching, never taste, and a percent that is not an escape (it arrives as `%25`) stays text. An empty
+//! target is the absolute form of `/`, which is the Site's entry.
+//!
+//! # The locale segment and the Page token are two different case rules
+//!
+//! A localized route begins with the segment that *is* its locale. That segment has no case at all under
+//! BCP47, so it is compared **ASCII case-insensitively** and corrected to its lowercase canonical spelling,
+//! independently of whether the Page token beside it is case-sensitive: `/EN-001/terms` is the same route as
+//! `/en-001/terms` while `/en-001/Terms` is not. A locale-less entry path and a base prefix have no locale
+//! segment, so nothing about them is normalized as a locale, and an entry answers by its own Page-token
+//! policy. The ledger derives the same rule, so two claims that differ only in locale case collide there
+//! exactly as they would be ambiguous here.
+//!
+//! An unlisted claim is the one exception, and it keeps its promise: a locale-only variant of it is
+//! **served**, never corrected, because a 308 would publish its canonical address as a `Location`.
+
 //!
 //! # Locale is negotiated in two stages, and matching comes first
 //!
@@ -304,6 +321,11 @@ pub enum RequestRefusalKindV1 {
     DotSegmentForbidden,
     /// A decoded C0, DEL or C1 control character.
     ControlCharacter,
+    /// A decoded segment that still carries a well-formed `%XX` escape, so the request double-encoded
+    /// something and two decoders would disagree about what it names.
+    AmbiguousEncodedEscape,
+    /// The target carried a `?` or `#`, so the adapter did not separate the query or fragment from the path.
+    PathNotSeparatedFromQueryOrFragment,
     /// No route of the bound Site matches the path.
     NoRoute,
     /// A preference-dependent entry with no eligible public representation.
@@ -330,6 +352,10 @@ impl RequestRefusalKindV1 {
             Self::BackslashForbidden => "backslash-forbidden",
             Self::DotSegmentForbidden => "dot-segment-forbidden",
             Self::ControlCharacter => "control-character",
+            Self::AmbiguousEncodedEscape => "ambiguous-encoded-escape",
+            Self::PathNotSeparatedFromQueryOrFragment => {
+                "path-not-separated-from-query-or-fragment"
+            }
             Self::NoRoute => "no-route",
             Self::NoEligibleRepresentation => "no-eligible-representation",
             Self::UnlistedNotAdvertised => "unlisted-not-advertised",
@@ -351,7 +377,9 @@ impl RequestRefusalKindV1 {
             | Self::EncodedDelimiter
             | Self::BackslashForbidden
             | Self::DotSegmentForbidden
-            | Self::ControlCharacter => ResolutionStatusV1::BadRequest,
+            | Self::ControlCharacter
+            | Self::AmbiguousEncodedEscape
+            | Self::PathNotSeparatedFromQueryOrFragment => ResolutionStatusV1::BadRequest,
             Self::NoRoute
             | Self::NoEligibleRepresentation
             | Self::UnlistedNotAdvertised
@@ -1050,6 +1078,14 @@ fn decode_request_path(raw: &str) -> Result<Vec<String>, RequestRefusalKindV1> {
         if decoded.chars().any(is_request_control) {
             return Err(RequestRefusalKindV1::ControlCharacter);
         }
+        // A well-formed escape *inside the decoded text* means the request was encoded twice: `%252F` decodes
+        // once to the four characters `%2F`, and a second decoder would read a separator there. That is
+        // ambiguous, so it is refused before matching rather than treated as literal text. A `%` that does not
+        // begin a two-digit hexadecimal escape is ordinary unmatched text (`/100%`, `/a%z`) and stays a
+        // not-found, which is the difference this rule exists to draw.
+        if contains_percent_escape(&decoded) {
+            return Err(RequestRefusalKindV1::AmbiguousEncodedEscape);
+        }
         if decoded == "." || decoded == ".." {
             return Err(RequestRefusalKindV1::DotSegmentForbidden);
         }
@@ -1059,6 +1095,17 @@ fn decode_request_path(raw: &str) -> Result<Vec<String>, RequestRefusalKindV1> {
         segments.push(crate::manifest_unicode_route_literals::pinned_exact_spelling_v1(&decoded));
     }
     Ok(segments)
+}
+
+/// Whether one decoded segment still carries a well-formed `%XX` escape.
+///
+/// Only a percent that begins two hexadecimal digits counts. Decoded text from a single-encoded request has no
+/// escape left in it, so a match can only come from a second encoding — which is what this boundary refuses.
+fn contains_percent_escape(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.windows(3).any(|window| {
+        window[0] == b'%' && window[1].is_ascii_hexdigit() && window[2].is_ascii_hexdigit()
+    })
 }
 
 /// Whether one decoded character is a control or a format character that must never reach route matching.
@@ -1208,17 +1255,40 @@ impl ConsultedV1 {
 /// Whether one claim's own path matches the request's path inside the bound base.
 ///
 /// The comparison is the **accepted** one, and it runs on whole segments so no spelling can cross a `/`
-/// boundary and `%2F` can never manufacture a separator:
+/// boundary and `%2F` can never manufacture a separator. Two *independent* rules apply:
 ///
-/// * an exact-only claim is compared to its own NFC spelling **case-sensitively**, so `/%45N-001/…` and
-///   `/EN-001/…` are different requests while a canonically equivalent spelling of the same text still
-///   matches — case is the Page token's rule, not an accident of byte order;
-/// * an insensitive claim is compared through the pinned NFC-and-full-fold key.
+/// * the **locale segment** — the first in-base segment when it is the claim's own locale — is compared under
+///   BCP47's ASCII case-insensitive full-tag semantics, whatever the claim's Page-token policy is. A locale
+///   segment has no case, so `/EN-001/terms` names the same route as `/en-001/terms` even though `terms` is
+///   case-sensitive;
+/// * the **Page token** keeps the claim's own policy: an exact-only claim is compared case-sensitively, so
+///   `/en-001/Terms` is a different request from `/en-001/terms`, and an insensitive claim is compared through
+///   the pinned NFC-and-full-fold key.
+///
+/// A locale-less entry path and a base prefix have no locale segment, so nothing about them is normalized.
 fn claim_matches(claim: &RouteClaimV1, expected: &[String], actual: &[String]) -> bool {
-    if claim.intent().is_exact_only() {
-        return expected == actual;
+    if expected.len() != actual.len() {
+        return false;
     }
-    pinned_fold_key_v1(&join_segments(expected)) == pinned_fold_key_v1(&join_segments(actual))
+    // The locale segment's index inside the in-base path, derived from the claim's absolute index.
+    let locale = claim
+        .locale_segment_index()
+        .and_then(|index| index.checked_sub(claim.segments().len() - expected.len()))
+        .filter(|index| *index < expected.len());
+    if let Some(index) = locale
+        && !expected[index].eq_ignore_ascii_case(&actual[index])
+    {
+        return false;
+    }
+    if !claim.intent().is_exact_only() {
+        return pinned_fold_key_v1(&join_segments(expected))
+            == pinned_fold_key_v1(&join_segments(actual));
+    }
+    expected
+        .iter()
+        .zip(actual.iter())
+        .enumerate()
+        .all(|(index, (left, right))| left == right || Some(index) == locale)
 }
 
 /// One segment list as the path text the ledger uses: `""` when empty, otherwise `/a/b`.
@@ -1441,12 +1511,11 @@ fn select_site_locale(
 ) -> (String, LocaleSelectionSourceV1) {
     if let Some(saved) = request.saved_locale_preference() {
         consulted.saved_preference = true;
+        // A saved preference must be a **full locale this Site supports**, so it is compared to the declared
+        // locales and to nothing else. The declared mapping table is a *browser* convenience — it translates
+        // the bare language tags a browser sends — and it is deliberately not applied here: a stored
+        // preference is a decision the Site made for this visitor, so `en` is not `en-001`.
         if let Some(locale) = site.supported_locale_matching(saved) {
-            return (locale.to_owned(), LocaleSelectionSourceV1::SavedPreference);
-        }
-        if let Some(mapped) = map_declared_preference(site, saved)
-            && let Some(locale) = site.supported_locale_matching(&mapped)
-        {
             return (locale.to_owned(), LocaleSelectionSourceV1::SavedPreference);
         }
     }
@@ -1525,6 +1594,12 @@ impl RequestResolverV1 {
         // 3. The one decoding boundary.
         if request.raw_path().len() > MAX_REQUEST_PATH_BYTES_V1 {
             return consulted.refused_answer(Kind::PathTooLong);
+        }
+        // A request target that still carries a `?` or `#` was not separated by the adapter, so this boundary
+        // cannot know whether the client meant a query, a fragment or a path character: it refuses rather than
+        // guessing, and a literal one arrives percent-encoded.
+        if request.raw_path().contains(['?', '#']) {
+            return consulted.refused_answer(Kind::PathNotSeparatedFromQueryOrFragment);
         }
         let segments = match decode_request_path(request.raw_path()) {
             Ok(segments) => segments,
@@ -1695,9 +1770,25 @@ impl RequestResolverV1 {
                     canonical_url: canonical_url(&site.canonical, &path),
                     unlisted,
                 };
+                let canonical_spelling = is_canonical_spelling(&path, segments);
+                // A request whose only difference is the **ASCII case of the locale segment** names this same
+                // route, so a public claim corrects it to its canonical spelling. An unlisted claim may not:
+                // a 308 would publish the unlisted canonical URL as a `Location`, so it is served at the
+                // request's own spelling instead, which advertises nothing the client did not already name.
+                if unlisted
+                    && !canonical_spelling
+                    && !binding.is_alias
+                    && claim.locale_normalised_path()
+                        == crate::manifest_route_ledger::locale_normalised_path(
+                            segments,
+                            claim.locale_segment_index(),
+                        )
+                {
+                    return consulted.stable_answer(ResolutionIntentV1::Serve(representation));
+                }
                 // A stable correction whenever the client is not already at the canonical address: another
                 // origin, or a spelling that is not the one the canonical URL uses.
-                if binding.is_alias || !is_canonical_spelling(&path, segments) {
+                if binding.is_alias || !canonical_spelling {
                     return consulted.stable_answer(ResolutionIntentV1::Redirect {
                         location: representation.canonical_url().to_owned(),
                         representation: Some(representation),

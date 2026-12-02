@@ -71,6 +71,7 @@ mod media_worker_host;
 #[cfg_attr(windows, allow(unsafe_code))]
 mod media_worker_host_native;
 mod media_worker_protocol;
+mod page_delivery_preparation;
 mod platform_asset_catalogue;
 mod platform_asset_read;
 mod property_resolution;
@@ -206,6 +207,13 @@ pub use media_worker_host::{
 };
 pub use media_worker_protocol::{
     MediaWorkerProtocolRefusalKindV1, MediaWorkerProtocolRefusalV1, parse_media_worker_envelope_v1,
+};
+pub use page_delivery_preparation::{
+    PAGE_DELIVERY_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1,
+    PAGE_DELIVERY_JSON_MEDIA_TYPE_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
+    PAGE_DELIVERY_PREPARATION_PROFILE_V1, PAGE_DELIVERY_RENDERS_ANY_BYTES_V1,
+    PageDeliveryRefusalKindV1, PageDeliveryRefusalV1, SealedPageDeliveryV1, SealedPageTargetV1,
+    prepare_sealed_page_delivery_v1,
 };
 pub use platform_asset_catalogue::{
     MAX_PLATFORM_CATALOGUE_BYTES_V1, parse_platform_asset_catalogue_v1,
