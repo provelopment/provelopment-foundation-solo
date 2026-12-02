@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete R03.C whole-candidate source/asset sealing and evidence-bound JSON-first selection; close Markdown destination safety and C1 grammar conformance; bridge effective v2 properties into the Page projection. Retain the accepted bounded R33 Markdown rendering and manifest/locator binding.
+- Complete candidate-wide consistency and sealed rendering integration, including governed asset identities; finish independent C1 grammar/renderer and fixture integrity proof; bridge v2 properties into the existing effective-property validator and Page projection. Preserve accepted source collection, JSON-first selection and Markdown safety improvements.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
