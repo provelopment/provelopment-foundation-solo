@@ -46,6 +46,7 @@
 #![deny(unsafe_code)]
 
 mod bootstrap_cli;
+mod governed_graphic_delivery;
 mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
@@ -98,6 +99,10 @@ pub use candidate_seal::{
     CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1, CandidateSealRefusalKindV1, CandidateSealRefusalV1,
     MemberEvidenceV1, RepresentationSealV1, SealedCandidateV1, SealedPageDeliveryV1,
     physical_evidence_digest_v1, prepare_from_seal_v1, seal_whole_candidate_v1,
+};
+pub use governed_graphic_delivery::{
+    GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1, graphic_obligation_plan_v1,
+    prepare_governed_graphic_package_v1, v2_graphic_cascade_input_v1,
 };
 pub use graphic_avif_inspection::{AVIF_WORKER_TOKEN_V1, ConfinedAvifInspectAdapterV1};
 pub use graphic_gif_inspection::{
