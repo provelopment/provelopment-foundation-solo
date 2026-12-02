@@ -2646,7 +2646,10 @@ jobs:
           cat "$RUNNER_TEMP/arch-real.txt"
           grep -q 'architecture=legal packages=4' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::unexpected package set in real-tree report"; exit 1; }
-          grep -q 'edges=198' "$RUNNER_TEMP/arch-real.txt" \
+          # 222 = 198 + the 24 edges the §6A.2 Markdown pin (comrak =0.56.0) and its sixteen
+          # enumerated closure nodes add to the two approved adapter roots. The number is still exact:
+          # any further graph change fails this gate.
+          grep -q 'edges=222' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::approved edge count changed: $(grep -o 'edges=[0-9]*' "$RUNNER_TEMP/arch-real.txt" | head -n 1)"; exit 1; }
 
       - name: Architecture checker on the real checkout (Windows)
@@ -2658,7 +2661,7 @@ jobs:
           if ($code -ne 0) { throw "real-tree architecture check refused (exit $code)" }
           $text = Get-Content "$env:RUNNER_TEMP/arch-real.txt" -Raw
           if ($text -notmatch 'architecture=legal packages=4') { throw "unexpected package set in real-tree report" }
-          if ($text -notmatch 'edges=198') {
+          if ($text -notmatch 'edges=222') {
             $measured = [regex]::Match($text, 'edges=[0-9]+').Value
             throw "approved edge count changed: $measured"
           }
