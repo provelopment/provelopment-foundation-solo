@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Implement request resolution, locale negotiation and canonical response rules from the accepted Site snapshot and route-claim ledger. Complete applicable browser URL host cases (including IPv4/IPv6 serialization), WPT provenance/redistribution evidence, and clarify diagnostic coverage of insensitive reachable spellings.
+- Finish independent locale-segment normalization, ambiguous URI decoding refusal and remaining resolver boundary checks; retain accepted bounded request resolution, host corpus evidence and confusable diagnostic policy.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 

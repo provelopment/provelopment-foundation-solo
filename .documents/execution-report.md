@@ -1,281 +1,259 @@
 # Execution report
 
-**Work item:** the current wip-plan — request resolution, locale negotiation and canonical route outcomes.
+**Work item:** R30 resolver acceptance corrections.
 
 ```text
 status=COMPLETE_BOUNDED
-bounded_outcome=R30-PURE-REQUEST-RESOLUTION-AND-BOUNDED-DIAGNOSTIC-SPELLINGS-V1
-supersedes=R29-IDNA-WPT-CONFORMANCE-AND-BOUNDED-DIAGNOSTIC-SPELLINGS-V1
+bounded_outcome=R31-REQUEST-RESOLUTION-ACCEPTANCE-CORRECTIONS-V1
+supersedes=R30-PURE-REQUEST-RESOLUTION-AND-BOUNDED-DIAGNOSTIC-SPELLINGS-V1
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `fedfb6625f161d2cc9b311fa5e8c5f7478329814` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `c97f781` (documentation synchronized from `main`) |
-| **Implementation** | **`58cc20d16ad5806bdba97db164dd309e7ba19764`** |
+| `origin/main` at run start | `2689deb1c297c757cf83909aedd89ac429c773d8` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `58cc20d16ad5806bdba97db164dd309e7ba19764` |
+| Documentation synchronized from `main` | `295b670` |
+| **Implementation** | **`1fa2ad2cae59349761371c7ed9bca11640d2c151`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. The four assigned outcomes
+## 2. The five correction groups
 
 | Assigned | State |
 |---|---|
-| Pure transport-neutral request resolver over one digest-bound snapshot | **done** — `manifest_request_resolution.rs`, 9 cases |
-| Canonical URLs, statuses, locale selection, cache/Vary intent | **done** — every status asserted, no HTTP rendering |
-| WPT `urltestdata.json` authority evidence, IPv4/IPv6, license and digest | **done** — 108 applicable cases, 0 discrepancies |
-| Correct the misleading diagnostic documentation and audit the residual | **done** — and the audit found a **real missed lookalike** |
+| Refuse unlisted on any alias base; exact unlisted keeps NFC + locale rules | **done** — 4 assertions, 2 mutations |
+| Site-level locale first, then the Page; charter-valid fallback; HTTP q grammar | **done** — 2 stages, 10 q-grammar cases, 2 mutations |
+| 302 never shared; stable corrections preference-independent; key vs `Vary`; no dead alias root | **done** — 3 facts separated, 3 mutations |
+| One URI boundary review: L/R/AL marks, port zero, bounds, NFC, encoding | **done** — 6 marks, port zero, byte bound, 2 mutations |
+| Keep the bounded diagnostic forms and residual; extend WPT with browser cases | **done** — policy unchanged, 10 measured browser cases |
 
-## 3. What the resolver is
+## 3. Visibility: unlisted content can no longer be exposed
 
-`RequestResolverV1::new(&IntegratedSiteSnapshotV1)` builds its own route ledger from the snapshot, so a
-resolver cannot exist whose claims came from another revision; `resolve` is total. The module writes no
-file, opens no socket, resolves no DNS name, reads no cookie store and mutates no global, and every
-authority claim on the result is a constant `false`.
+The defect was concrete: an unlisted canonical claim reached through an **alias base** produced a 308 whose
+`Location` was the unlisted canonical URL — publishing exactly the address the visibility contract forbids
+discovering. The refusal now happens **before** any redirect is constructed:
 
-Order is observable and deliberate:
+* alias base + unlisted claim → **404 `unlisted-not-advertised`**, with `location() == None` and no
+  representation in the answer;
+* the canonical base still serves it, because that *is* its authorized address;
+* **exact** matching now normalises the request to NFC, so `prive%CC%81` (NFD) resolves the authored `privé`
+  while `PRIV%C3%89` still does not — NFC equivalence is not a case variant, and case remains the Page
+  token's rule, including for the locale segment (`/EN-001/TERMS` is a different path from `/en-001/terms`).
 
-1. **authority** — the adapter's, canonicalized through the same pinned profile every authored base goes
-   through. A host that cannot be canonicalized is **400**; a valid origin no binding claims is **421**,
-   never a default-Site fallback. There is no API that accepts `Host`, `X-Forwarded-Host` or `Forwarded`.
-2. **method** — `GET`/`HEAD` only, **405** before any path work, so an unsupported method learns nothing
-   about the path. An unknown origin is still refused 421 first.
-3. **the decoding boundary** — percent-decoded **exactly once**, then UTF-8 validated.
-4. **matching** — segment-boundary prefix, then the accepted route keys.
+## 4. Locale: the Site decides first, and only then the Page
 
-### The decoding boundary, stated as a split rather than a taste
+The defect was that a preference was resolved against the *Page*, so an unsupported tag looked like a
+missing translation and a `strict` Page refused requests it should have served. The ladder is now two
+stages:
 
-| Input | Outcome |
-|---|---|
-| `%zz`, `%4`, `%` | 400 `malformed-percent-encoding` |
-| `%FF` | 400 `invalid-utf8` |
-| `%2F`, `%2f`, `%5C` | 400 `encoded-delimiter` |
-| `\` | 400 `backslash-forbidden` |
-| `.`, `..`, `.%2E` | 400 `dot-segment-forbidden` |
-| `%00`, decoded C0/C1/DEL, `BN`/`LRE`/`RLE`/`LRO`/`RLO`/`PDF`/`LRI`/`RLI`/`FSI`/`PDI` | 400 `control-character` |
-| 20 segments | 400 `path-too-long` |
-| `en-001/home` (no leading `/`) | 400 `path-not-absolute` |
-| `/a+b`, `/ho%20me`, `/home/`, `//`, `%252F` | **404** — well formed, not a route |
+1. **Site.** The saved full locale, then the ordered `Accept-Language` tags exactly or through the Site's
+   declared mapping table, then the Site default — every rung resolved against the locales the **Site**
+   declares anywhere.
+2. **Page.** That locale is resolved against the selected Page's public representations. Only when the Page
+   has none does its authored same-Page missing-translation policy decide, and a `locale` fallback may only
+   name a locale the **Site** declares, so no fallback can leave the declared set.
 
-`%252F` decodes once to the literal text `%2F` and is never re-read as a separator: exactly one decoding
-boundary, proven by that case. The control and format classes come from the **pinned** bidi data, not from
-a handwritten table, so no Unicode list is transcribed here.
-
-## 4. Outcomes are typed, not rendered
-
-| Status | When |
-|---|---|
-| **200** | the request is the representation's canonical address |
-| **308** | a stable correction: another origin (alias base), a declared alias route, or a spelling that is not the canonical one |
-| **302** | a preference-dependent destination: a base entry, a locale-less Page entry, or a fallback |
-| **400/404/405/421** | malformed, missing, unsupported method, unbound authority |
-
-Canonical URLs are built from the **bound canonical base** and the representation's own accepted route,
-with the prefix applied exactly once and deterministic uppercase UTF-8 percent encoding — `/fr-001/actualités`
-becomes `/fr-001/actualit%C3%A9s`.
-
-**Locale is negotiated separately from matching.** A canonical full-locale URL never consults a preference.
-Only a locale-less Page entry does, and only through the authored rungs: saved preference, then ordered
-`Accept-Language` tags resolved exactly or through the Site's **declared** table, then the Page's declared
-missing-translation policy. `fr-FR` does not select `fr-001`; nothing is inferred from a tag's shape, from
-geography, from a sibling Site or from another Page. A `strict` Page reports 404 for an unsupported
-preference but still serves its default when no preference was expressed — the policy governs a *missing*
-translation, not the absence of one.
-
-**Unlisted content stays unadvertised.** It answers its own exact path and nothing else: never an entry
-target, never a preference candidate, never a redirect destination, never a case variant.
-
-**Cache/Vary intent** names the inputs actually consulted: a served route varies on authority and path
-only, a saved preference makes the answer unshareable, an `Accept-Language` field adds that field, and a
-refusal varies on what it consulted before it refused.
-
-## 5. The diagnostic policy was wrong, and the audit found a missed lookalike
-
-R29 claimed that a fold key "is a string no authored spelling of the route can be", and dropped it from the
-diagnostic pass. **That was wrong.** Full default folding maps a final sigma to the ordinary sigma and
-expands `ß` to `ss`, and the accepted matcher compares fold keys — so `/strasse` genuinely *does* reach an
-insensitive `/STRAßE`. Dropping the fold form did not remove an invented spelling; it removed a reachable
-one.
-
-Both statements are kept, because the two facts are different:
-
-* **root lowercase** is what a canonical URL uses. It maps a capital sigma to the ordinary `σ` and leaves an
-  existing `ς` alone, so it can itself *produce* a final sigma (`ΟΔΟΣ` → `οδος`).
-* **full fold** maps a final sigma to the ordinary `σ` and expands `ß` to `ss`, which is exactly why it is
-  the collision key and why `/strasse` reaches `/STRAßE`.
-
-The policy is now: **authored + canonical + fold for claims the router compares insensitively, and the
-authored spelling alone for as exact-only claim.** The fold form is not decoration — the audit produced a
-pair that *only* the fold form detects:
-
-| Claim A | Claim B | Found by |
+| Request | Before | Now |
 |---|---|---|
-| `/STRAßE` (insensitive) | `/strаsse` (Cyrillic `а`) | **fold only** — authored `/STRAßE` and canonical `/straße` both miss it |
-| `/STRAßE` (insensitive) | `/strаße` (Cyrillic `а`) | canonical *and* fold |
-| `/STRAßE` (**sensitive**) | `/strаsse` | **nothing** — and that is correct |
+| `/docs` (`strict`, `en-001`) + `es-ES` | 404 — a manufactured missing translation | **302 → `/en-001/docs`** |
+| `/docs` + `fr` (`fr-001` is a Site locale) | 404 | 404 — a real missing translation |
+| `/legal` (`locale: de-DE`) + `es-ES` | `de-de/legal` | **`en-001/legal`** — the default exists |
+| `/legal` + `fr` | `de-de/legal` | `de-de/legal` — the Page lacks the selected locale |
+| `/` + `de-DE;q=0.9, fr;q=0.2` | `fr-001` — Page-first fallthrough | **`en-001`** — the Site selected `de-DE` first |
 
-The third row is the defect R29 fixed and this run preserves: a case-sensitive claim is reachable by its
-exact spelling alone, so the fold form must not create a finding for it, or a false cross-visibility
-refusal. Both directions are asserted, and both are shown load-bearing by mutation.
+`Accept-Language` quality now follows the HTTP grammar rather than `f32::from_str`: `0` or `1`, a dot, at
+most three digits, `1` only followed by zeros. `NaN`, `inf`, `1e9`, `2`, `1.1`, `01`, `0.0001`, `abc`, an
+empty value and a bare `q` all **drop the entry** instead of being promoted to weight 1; `q=0` is a stated
+rejection; ties are broken by authored order; and a field over 1 024 bytes or over 32 entries is *no
+preference at all* — a junk header degrades to the default and never becomes a client error.
 
-### Residual limitation, stated before publication
+## 5. Cache: three facts that were one
 
-The set is **bounded, not exhaustive**. It does not enumerate the other case variants of those three forms
-(`/STRASSE`, `/StrAsSe`), any spelling outside them, or the visual consequences of arbitrary bidi or
-combining material. A lookalike that exists only in an uncounted variant is therefore not detected. Two
-claims can never be *reached* by one spelling — the collision key refuses that at ledger build — so this is
-a residual **detection** gap on an accepted, still-refused-by-collision design, not an ambiguity the router
-can serve.
+`CacheIntentV1` used to publish `authority` and `path` as `Vary` fields — pseudo-headers that do not exist —
+and to call a served representation "permanent". It now keeps three facts apart:
 
-The reserved-namespace check is unchanged and remains deliberately conservative: it is a detection rule
-that refuses on suspicion, not a claim about reachability.
+| Fact | Type | Content |
+|---|---|---|
+| the **key** | `cache_key()` | `authority`, `path` — what makes two requests the same resource |
+| the **`Vary` fields** | `vary_headers()` | `Accept-Language` only, spelled as the header is |
+| **shareability** | `is_shareable()` | policy, not observation |
 
-## 6. WPT authority evidence
+* Every preference-dependent **302 is unshareable**, including the one that carried no preference and
+  selected the Site default, because the *next* request may carry one.
+* A **served representation claims no cache lifetime** (`is_permanent() == false`); only a stable correction
+  is permanent.
+* A saved preference **is not a header**: it never appears in `vary_headers()`, it sets
+  `consulted_saved_preference()`, and it makes the answer unshareable.
+* An **alias Page entry is corrected before negotiation**, so the 308 consults no header at all
+  (`vary_headers()` empty, `consulted_saved_preference()` false) and cannot refuse because a preference
+  selects nothing. The real chain is asserted hop by hop: alias entry **308** → canonical entry **302** →
+  representation **200**, three different addresses, so it terminates.
+* An **alias base root** is refused when the Site has no entry preference or its landing Page has no public
+  representation, so no correction leads to a 404 (`has_public_landing` is a declared question, not a
+  negotiation).
 
-`url/resources/urltestdata.json` at WPT commit **`d29e99bec8fbf722fda01122834433e967427c6d`**
-(2026-11-27), 234 507 bytes, SHA-256 `24b83b7d…d7bd4bef`, vendored unmodified with the BSD 3-Clause notice
-in `tests/data/idna/README.md`.
+## 6. The URI boundary, reviewed against the charter
 
-It is the **URL parser's** corpus, so only the authority-only subset is applicable: an absolute `http`/`https`
-URL with no credentials, no query, no fragment, no percent escape in the authority, an empty path and a port
-that is not itself under test. Every excluded family is counted rather than skipped:
-
-| Excluded | Count |
+| Question | Answer now |
 |---|---|
-| relative input (base not null) | 342 |
-| non-declared scheme | 308 |
-| not an authority (path, query, fragment, separator) | 52 |
-| percent-encoded authority (decoded by the adapter, not here) | 76 |
-| credentials (a different boundary) | 24 |
-| tab/newline preprocessing (removed by the URL standard) | 3 |
-| port under test (`http://foo:-80/` fails on the port) | 2 |
-| reader note | 118 |
+| Directional marks with `L`/`R`/`AL` classes | **refused** — LRM, RLM and ALM beside the `BN`, embedding, override and isolate classes; six marks asserted |
+| Empty request target | the absolute form of `/`, i.e. the Site entry — documented and asserted |
+| Port zero | **400 `malformed-authority`**, before the origin lookup |
+| Bounded input | path bounded to 2 048 bytes *before* decoding; `Accept-Language` to 1 024 bytes / 32 entries |
+| Locale normalisation vs Page case | NFC only, never case: `/EN-001/TERMS` and `/en-001/terms` are different; `%45N-001` is the same |
+| Canonical spelling vs wire encoding | compared **decoded**, so `%6F` and `o` are one route and no redirect loop is possible; the emitted URL re-encodes deterministically (`actualités` → `%C3%A9`) |
+| Unlisted redirects | refused before construction, so no `Location` can name one |
+| Well-formed but unmatched | still **404**, never 400 — the split is encoding versus matching |
+| Forwarded authority | still no API can supply one; the host is re-canonicalized, never trusted |
 
-| Applicable outcome | Count |
-|---|---|
-| accepted with exactly the expected host | 10 |
-| expected failure, refused | 82 |
-| refused for the browser-numeric rule | 5 |
-| refused for strict LDH (`STD3`) | 1 |
-| refused for the trailing root dot | 3 |
-| refused where **UTS #46 itself** refuses (`xn--` labels) | 7 |
-| discrepant | **0** |
+## 7. WPT authority evidence, extended with measured browser cases
 
-IPv4 abbreviations, integer and hex forms and bracketed IPv6 all land in those classifications, and the
-bracketed IPv6 serialization agrees with the browser output for every applicable case — there is no
-mapped-IPv6 spelling difference to report. The accepted `IdnaTestV2.txt` (6 394 rows) and `toascii.json`
-(87 cases) results are unchanged.
+The corpus subset is unchanged and still accepted (108 applicable cases, 0 discrepancies). Two questions it
+could not answer are now decided by **independent cases measured in Chromium** against the live URL Standard
+(`n140_07`, ten cases, four boundary rules):
+
+| Authority | Browser | This boundary | Rule |
+|---|---|---|---|
+| `%65xample.org` | `example.org` | **refused** | adapter must normalize; a decoded host is never trusted, and no disallowed syntax is silently normalized |
+| `example%2Eorg` | `example.org` | **refused** | same |
+| `exa%2Fmple.org` | fails | refused | same |
+| `[::ffff:127.0.0.1]` | `[::ffff:7f00:1]` | `[::ffff:127.0.0.1]` | published spelling |
+| `[::ffff:7f00:1]` | `[::ffff:7f00:1]` | `[::ffff:127.0.0.1]` | published spelling |
+| `[0:0:0:0:0:ffff:7f00:1]` | `[::ffff:7f00:1]` | `[::ffff:127.0.0.1]` | published spelling |
+| `[::1]`, `[2001:db8::0:1]` | identical | identical | agrees with the browser |
+| `example.org.`, `0x7f.1` | `example.org.`, `127.0.0.1` | **refused** | declared strictness, unchanged |
+
+The mapped-IPv6 difference is **declared, not silent**: four spellings fold to **one** published text, that
+text is stable under its own canonicalization, and the browser's hexadecimal rendering canonicalizes to it —
+so two spellings of one address can never become two origins. The dotted form is what RFC 5952 §5
+recommends; the browser's is hexadecimal. The residual is a *rendering* difference on one address class, not
+an identity or acceptance difference, and it is reported rather than papered over.
+
+## 8. Diagnostics: the bounded policy is preserved unchanged
+
+Authored + canonical + fold for insensitive claims, authored alone for exact-only claims, with the residual
+detection limitation exactly as R30 stated it: the other case variants of those three forms, any spelling
+outside them, and arbitrary bidi or combining material are not enumerated. A fold-only lookalike is still
+found (`n138_14`), an exact-only claim still creates no finding, and the reserved-namespace check is
+untouched. No diagnostic policy was altered by this run.
 
 
-## 7. Every change is shown load-bearing
+## 9. Every correction is shown load-bearing
 
 | Defect re-introduced | Result |
 |---|---|
-| an unknown authority falls back to a bound Site | `n141_03 … FAILED` |
-| the decoded path is decoded a second time (`%252F` becomes a separator) | `n141_09 … FAILED` |
-| the saved preference is dropped from the ladder | `n141_04 … FAILED` |
-| an unlisted representation becomes a preference candidate | `n141_05 … FAILED` |
-| the canonical URL applies the Site prefix twice | `n141_07 … FAILED` |
-| an insensitive hit never reports a spelling correction | `n141_02 … FAILED` |
-| the fold spelling is dropped from the diagnostic set | `n138_14 … FAILED` |
+| an unlisted claim redirects through an alias base (Location leak) | `n141_06 … FAILED` |
+| an alias Page entry negotiates before it corrects | `n142_01 … FAILED` |
+| any `Accept-Language` tag is treated as a supported Site locale | `n141_05 … FAILED` |
+| a preference-dependent 302 becomes shareable | `n141_08 … FAILED` |
+| the cache key is published as `Vary` fields | `n141_08 … FAILED` |
+| a parseable `q` value is promoted to weight 1 (`NaN`, `1e9`) | `n142_02 … FAILED` |
+| the decoded segment is matched without its NFC spelling | `n141_02 … FAILED` |
+| an alias base root redirects to a canonical base that answers nothing | `n141_07 … FAILED` |
+| port zero is accepted as an origin | `n141_09 … FAILED` |
+| the implicit directional marks pass the control check | `n141_09 … FAILED` |
 
-## 8. Two-host verification
+## 10. Two-host verification
 
-Technical run **`46812344592`** at `58cc20d`, attempt 1 — **all three jobs success**:
+Technical run **`46818226553`** at `1fa2ad2`, attempt 1 — **all three jobs success**:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `143225440658` | success |
-| `verify (windows-2025)` | `143225440270` | success |
-| `avif-reference-oracle` | `143225440680` | success |
+| `verify (ubuntu-24.04)` | `143245111265` | success |
+| `verify (windows-2025)` | `143245111041` | success |
+| `avif-reference-oracle` | `143245111353` | success |
 
-Both hosts: deny 9, format 15, strict lint 16, workspace tests 17 — now carrying the resolver suite and the
-234 KB `urltestdata.json` — N134 51/53, N135 52/54, real-tree architecture 58/59, Ubuntu reproducible
-release 68. The new vendored corpus passed on Windows first time under the `-text` rule.
+Both hosts: deny 9, format 15, strict lint 16, workspace tests 17, N134 51/53, N135 52/54, real-tree
+architecture 58/59, Ubuntu byte-identical release 68.
 
-## 9. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
+## 11. Local gates (WSL Ubuntu 26.04, pinned `rustc 1.99.1`)
 
 `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -D
-warnings` clean; `request_resolution` **9 passed**, `host_conformance` **6**, `bidi_conformance` **8**,
-`confusables` **15**, `unicode_conformance` **13**, `route_ledger` **9**, `site_addressing` **11**,
-`publication_manifest` **29**; `check-architecture` **legal** `packages=4 targets=46 files=97 edges=198`
-(**edges unchanged**, no new dependency); release build success; `cargo-deny 0.20.2`
-advisories/bans/licenses/sources ok; both Linux route gates extracted from the workflow and run unmodified:
-N134 and N135 `authentic=accepted mutation=rejected`, exit 0.
+warnings` clean; release build success; `check-architecture` **legal** `packages=4 targets=46 files=97
+edges=198` (**edges unchanged**, no new dependency).
 
-Five `source_read_native::snapshot_proofs` cases fail **locally only** and are unrelated: they require the
-`R03` snapshot fixture filesystem environment variable, and this shell's `/tmp` is tmpfs, which has no
-reflink. CI provides a reflink-capable fixture filesystem and those five passed on both hosts in this run
-and in the previous one; no source file in that module was touched.
+Focused suites: `request_resolution` **11 passed** (was 9), `host_conformance` **7** (was 6),
+`bidi_conformance` **8**, `confusables` **15**, `unicode_conformance` **13**, `route_ledger` **9**,
+`site_addressing` **11**, `publication_manifest` **29**.
 
-## 10. Changed paths
+A full local `--no-fail-fast` workspace run fails **only** in the suites that require the R03 fixture
+filesystems (`SOLO_TEST_SOURCE_FS_ROOT`, `SOLO_TEST_UNSUPPORTED_FS_ROOT`): the reflink snapshot proofs, the
+bootstrap CLI, the asset readers and the seed suite. This shell's `/tmp` is tmpfs, which has no reflink, and
+no source file in those modules was touched. CI supplies those fixtures and passes them on both hosts.
 
-**`c97f781..58cc20d`** — added `crates/solo-adapters/src/manifest_request_resolution.rs`,
-`crates/solo-adapters/tests/request_resolution.rs`,
-`crates/solo-adapters/tests/data/idna/urltestdata.json`; edited `manifest_route_ledger.rs` (the bounded
-spelling set and its corrected documentation), `manifest_site_snapshot.rs` (the `candidate()` accessor the
-locale policy needs, from the same bytes), `lib.rs`, the IDNA corpus README (commit pin, digest, BSD
-notice), and `host_conformance.rs` (the authority-only WPT case). **`main`** — this report.
+## 12. Changed paths
 
-## 11. What is still not done, stated plainly
+**`58cc20d..1fa2ad2`** — `crates/solo-adapters/src/manifest_request_resolution.rs` (visibility, two-stage
+locale, q grammar, cache intent, port zero, byte bound, directional marks, NFC, alias corrections),
+`crates/solo-adapters/src/lib.rs` (the re-exported cache key and `Vary` types),
+`crates/solo-adapters/tests/request_resolution.rs` (11 cases, four new behaviours, NFD and chain proofs),
+`crates/solo-adapters/tests/host_conformance.rs` (`n140_07`, ten measured browser cases). **`main`** — this
+report.
 
-* **No HTTP listener, no rendering, no activation, no publication, no deployment.** The resolver returns a
-  typed status, a location and cache intent; a caller renders them. `is_http_response()` is a constant
-  `false`.
-* **A resolver is rebuilt per snapshot, not cached.** Building the ledger per resolver is intentional here
-  and would be the wrong shape for a hot path; a serving process would hold one resolver per resolved
-  revision. Nothing in this increment measures or caches that.
-* **`Vary` is intent, not a header.** It names the inputs consulted; it does not decide the caller's cache
-  policy.
-* **No geographic, sibling, variant or extension-based locale handling exists**, by design. Only the
-  declared mapping table and the declared missing-translation policy are consulted.
-* **The diagnostic spelling set is bounded**, as stated in §5, and that remains a detection limitation.
-* Still absent by charter: request matching beyond routes, redirect chains, canonical-URL emission to
-  clients, sitemaps, assets, and any provider setup.
+## 13. What is still not done, stated plainly
 
-## 12. Outcome facts
+* **No HTTP listener, rendering, activation, publication or deployment.** The resolver returns a typed
+  status, a location and cache intent; a caller renders them. `is_http_response()` is a constant `false`.
+* **`Vary` is intent, not a header**, and the resolver still claims no cache lifetime for a served
+  representation. It does not decide a caller's caching policy.
+* **A resolver is rebuilt per snapshot, not cached.** Nothing here measures or caches that.
+* **No geographic, sibling, variant or extension-based locale handling exists**, by design.
+* **Mapped IPv6 renders in the RFC 5952 dotted form**, not the browser's hexadecimal one — declared,
+  covered by measured cases, and identity-preserving.
+* **The diagnostic spelling set remains bounded**, as in §8.
+* Still absent by charter: request matching beyond routes, redirect chains longer than the entry correction,
+  canonical-URL emission to clients, sitemaps, assets and any provider setup.
+
+## 14. Outcome facts
 
 ```text
 resolver_profile=transport-neutral-request-resolution-v1
-resolver_cases=9
+resolver_cases=11
+host_conformance_cases=7
 statuses_asserted=200,302,308,400,404,405,421
 refusal_kinds=15
 decode_faults_asserted=13
 not_found_forms_asserted=6
-locale_sources=explicit-url,saved-preference,accept-language-exact,accept-language-mapped,site-default,missing-translation-locale
+directional_marks_refused=6
+port_zero=refused
+path_byte_bound=2048
+accept_language_byte_bound=1024
+accept_language_entries=32
+qvalue_grammar=0-or-1-dot-3-digits
+qvalue_malformed_dropped=10
+qvalue_zero=rejected
+qvalue_ties=authored-order
+locale_stage_one=site
+locale_stage_two=page
+unsupported_preference=continue-to-default
+strict_page_unsupported_tag=served
+locale_fallback=site-declared-only
 cross_page_fallback=false
 cross_site_fallback=false
 language_prefix_inference=false
-unlisted_reachable_exactly=true
-unlisted_selectable=false
-cache_vary_inputs=authority,path,accept-language,saved-preference
+alias_entry_negotiates=false
+alias_entry_vary_headers=0
+alias_root_without_landing=refused
+unlisted_alias_location_leak=false
+unlisted_exact_nfc=true
+unlisted_case_variant=false
+cache_key=authority,path
+vary_headers=accept-language
+temporary_redirect_shareable=false
+served_representation_permanent=false
+saved_preference_is_header=false
+chain=308,302,200
+percent_encoded_authority=refused
+mapped_ipv6_published=[::ffff:127.0.0.1]
+mapped_ipv6_spellings_folded=3
+browser_authority_cases=10
+url_authority_cases=108
+url_authority_discrepant=0
 diagnostic_spellings_insensitive=exact,canonical,fold
 diagnostic_spellings_exact_only=exact
-fold_only_lookalike_found=true
-exact_only_false_finding_removed=true
-reserved_namespace_policy=unchanged-conservative
-urltestdata_commit=d29e99bec8fbf722fda01122834433e967427c6d
-urltestdata_bytes=234507
-urltestdata_sha256=24b83b7d2f1b29d041822c8b055c94f961caa7a284eaf019d0d5e040d7bd4bef
-url_authority_cases=108
-url_authority_accepted=10
-url_authority_refused_expected=82
-url_authority_refused_declared=9
-url_authority_refused_profile=7
-url_authority_discrepant=0
-url_excluded_relative=342
-url_excluded_non_declared_scheme=308
-url_excluded_not_an_authority=52
-url_excluded_percent_encoded=76
-url_excluded_credentials=24
-url_excluded_tab_or_newline=3
-url_excluded_port_under_test=2
-idna_cases=6394
-idna_discrepant=0
-toascii_cases=87
-toascii_discrepant=0
 new_dependencies=0
 architecture_edges=198
 http_listener=false
