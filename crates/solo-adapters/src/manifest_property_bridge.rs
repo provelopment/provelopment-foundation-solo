@@ -42,6 +42,7 @@ pub const PROPERTY_OWNER_LEVELS_V1: [&str; 5] =
 pub struct V2PropertyInventoryV1 {
     owners: Vec<QualifiedOwnerV1>,
     declared: Vec<DeclaredOwnerPropertiesV1>,
+    platform_references: Vec<String>,
     graph: EfsOwnershipGraph,
 }
 
@@ -56,6 +57,15 @@ impl V2PropertyInventoryV1 {
     #[must_use]
     pub fn declared(&self) -> &[DeclaredOwnerPropertiesV1] {
         &self.declared
+    }
+
+    /// The exact Platform identifiers the candidate declares anywhere, in authored order without duplicates.
+    ///
+    /// This is what the media path must acquire from the approved library. It is collected by the one place that
+    /// translates the accepted typed values, so it can never disagree with the declarations it came from.
+    #[must_use]
+    pub fn platform_references(&self) -> &[String] {
+        &self.platform_references
     }
 
     /// The validated ancestry graph the declarations resolve against.
@@ -94,6 +104,7 @@ pub fn inventory_v1(
 
     let mut owners: Vec<QualifiedOwnerV1> = Vec::new();
     let mut declared: Vec<DeclaredOwnerPropertiesV1> = Vec::new();
+    let mut platform_references: Vec<String> = Vec::new();
 
     // Entity first, then each Facet with its own Sites, Pages and Representations, in authored order.
     let entity_owner = QualifiedOwnerV1::entity(entity.id().clone());
@@ -101,7 +112,7 @@ pub fn inventory_v1(
     if let Some(entry) =
         crate::property_resolution::translate_owner(entity_owner, entity.properties())?
     {
-        declared.push(entry);
+        absorb_owner(entry, &mut declared, &mut platform_references);
     }
     for facet in entity.facets() {
         let facet_owner = QualifiedOwnerV1::facet(entity.id().clone(), facet.id().clone());
@@ -109,7 +120,7 @@ pub fn inventory_v1(
         if let Some(entry) =
             crate::property_resolution::translate_owner(facet_owner, facet.properties())?
         {
-            declared.push(entry);
+            absorb_owner(entry, &mut declared, &mut platform_references);
         }
         for site in facet.sites() {
             let site_owner =
@@ -118,7 +129,7 @@ pub fn inventory_v1(
             if let Some(entry) =
                 crate::property_resolution::translate_owner(site_owner, site.properties())?
             {
-                declared.push(entry);
+                absorb_owner(entry, &mut declared, &mut platform_references);
             }
             for page in site.pages() {
                 let page_owner = QualifiedOwnerV1::page(
@@ -131,7 +142,7 @@ pub fn inventory_v1(
                 if let Some(entry) =
                     crate::property_resolution::translate_owner(page_owner, page.properties())?
                 {
-                    declared.push(entry);
+                    absorb_owner(entry, &mut declared, &mut platform_references);
                 }
                 for representation in page.representations() {
                     let Ok(locale) =
@@ -155,7 +166,7 @@ pub fn inventory_v1(
                         representation_owner,
                         representation.properties(),
                     )? {
-                        declared.push(entry);
+                        absorb_owner(entry, &mut declared, &mut platform_references);
                     }
                 }
             }
@@ -165,8 +176,23 @@ pub fn inventory_v1(
     Ok(V2PropertyInventoryV1 {
         owners,
         declared,
+        platform_references,
         graph,
     })
+}
+
+/// Records one translated owner into the inventory, keeping its exact Platform identifiers.
+fn absorb_owner(
+    entry: crate::property_resolution::TranslatedOwnerV1,
+    declared: &mut Vec<DeclaredOwnerPropertiesV1>,
+    platform_references: &mut Vec<String>,
+) {
+    for reference in entry.platform_references() {
+        if !platform_references.iter().any(|seen| seen == reference) {
+            platform_references.push(reference.clone());
+        }
+    }
+    declared.push(entry.into_declared());
 }
 
 /// Resolves the validated effective properties of one qualified owner in this snapshot.

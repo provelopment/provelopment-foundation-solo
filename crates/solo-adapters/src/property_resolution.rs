@@ -371,7 +371,7 @@ fn push_owner(
 ) -> Result<(), ManifestPropertyRefusalV1> {
     owners.push(owner.clone());
     if let Some(entry) = translate_owner(owner, properties)? {
-        declared.push(entry);
+        declared.push(entry.into_declared());
     }
     Ok(())
 }
@@ -390,7 +390,7 @@ fn refusal(kind: PropertyRefusalKind) -> PropertyDeclarationRefusalV1 {
 pub(crate) fn translate_owner(
     owner: QualifiedOwnerV1,
     properties: Option<&InertPropertiesV1>,
-) -> Result<Option<DeclaredOwnerPropertiesV1>, ManifestPropertyRefusalV1> {
+) -> Result<Option<TranslatedOwnerV1>, ManifestPropertyRefusalV1> {
     let Some(properties) = properties else {
         return Ok(None);
     };
@@ -398,6 +398,10 @@ pub(crate) fn translate_owner(
         return Ok(None);
     }
     let mut entries: Vec<(PropertyKey, PropertyDeclarationV1)> = Vec::new();
+    // The exact Platform identifiers this owner declares, in authored order and without duplicates. They are collected
+    // here because this is the one place that translates the accepted typed values: a second traversal would be a
+    // second grammar, and the media path must acquire exactly what the declaration says.
+    let mut platform_references: Vec<String> = Vec::new();
     for (name, node) in properties.entries() {
         let key = match PropertyKey::from_name(name) {
             Some(key) => key,
@@ -416,17 +420,49 @@ pub(crate) fn translate_owner(
                 Some(key),
             )
         })?;
+        if key.is_graphic() {
+            for authored in declaration.current_context().values() {
+                if let PropertyValueV1::Graphic(reference) = authored.value()
+                    && reference.namespace() == AssetNamespace::Platform
+                    && !platform_references
+                        .iter()
+                        .any(|seen| seen == reference.reference())
+                {
+                    platform_references.push(reference.reference().to_owned());
+                }
+            }
+        }
         entries.push((key, declaration));
     }
-    DeclaredOwnerPropertiesV1::new(owner.clone(), entries)
-        .map(Some)
-        .map_err(|declined| {
-            refuse(
-                ManifestPropertyRefusalKind::DeclarationRefused(declined.kind()),
-                Some(owner),
-                declined.key(),
-            )
-        })
+    let declared = DeclaredOwnerPropertiesV1::new(owner.clone(), entries).map_err(|declined| {
+        refuse(
+            ManifestPropertyRefusalKind::DeclarationRefused(declined.kind()),
+            Some(owner),
+            declined.key(),
+        )
+    })?;
+    Ok(Some(TranslatedOwnerV1 {
+        declared,
+        platform_references,
+    }))
+}
+
+/// One owner's validated declaration set together with the exact Platform identifiers it authors.
+pub(crate) struct TranslatedOwnerV1 {
+    declared: DeclaredOwnerPropertiesV1,
+    platform_references: Vec<String>,
+}
+
+impl TranslatedOwnerV1 {
+    /// The exact Platform identifiers this owner declares, in authored order without duplicates.
+    pub(crate) fn platform_references(&self) -> &[String] {
+        &self.platform_references
+    }
+
+    /// Moves the validated declaration set out.
+    pub(crate) fn into_declared(self) -> DeclaredOwnerPropertiesV1 {
+        self.declared
+    }
 }
 
 /// Translates the closed `{ inheritance, currentContext }` declaration envelope.
