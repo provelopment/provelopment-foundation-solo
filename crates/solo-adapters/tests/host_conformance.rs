@@ -20,6 +20,7 @@
 //! labels, DNS length and some validation errors, so every refusal there is attributed to a named rule
 //! and proven by re-running the same pinned implementation with that one rule relaxed.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,7 +37,7 @@ struct CorpusFile {
 }
 
 /// The pinned IDNA corpus. `IdnaTestV2.txt` is Unicode 18.0.0, the release the UCD corpus pins.
-const CORPUS: [CorpusFile; 2] = [
+const CORPUS: [CorpusFile; 3] = [
     CorpusFile {
         name: "IdnaTestV2.txt",
         sha256: "0236b75c5b20dfd857b3b5cf75509887959d6ab00d6c7bda9b7dc3df518c1fde",
@@ -44,6 +45,10 @@ const CORPUS: [CorpusFile; 2] = [
     CorpusFile {
         name: "toascii.json",
         sha256: "644eba9d5b593df8095cfa307222f3014542ff9cc02d555f8e5660059d80470f",
+    },
+    CorpusFile {
+        name: "urltestdata.json",
+        sha256: "24b83b7d2f1b29d041822c8b055c94f961caa7a284eaf019d0d5e040d7bd4bef",
     },
 ];
 
@@ -860,4 +865,158 @@ fn n140_05_default_ports_and_global_index_collisions() {
 
     println!("n140_default_port_pairs=4 n140_collision_cases=9");
     println!("n140_evidence case=05");
+}
+
+/// One WPT `urltestdata.json` case reduced to the authority facts this boundary owns.
+struct AuthorityCase {
+    /// The authored host, bracketed for an IPv6 literal.
+    host: String,
+    /// The expected canonical host, or `None` when the URL Standard fails the case.
+    expected: Option<String>,
+}
+
+/// The applicable authority-only subset of `urltestdata.json`.
+///
+/// A case is applicable only when the authority is the *only* thing under test: an absolute URL on a scheme
+/// this boundary declares, with no credentials, query, fragment, percent escape in the authority and an empty
+/// path. Everything else exercises the URL parser — userinfo splitting, path normalisation, query handling —
+/// which this boundary does not implement and this work order does not ask for, so each excluded family is
+/// counted rather than fed to the host validator as if it were a host case.
+fn authority_cases(text: &str) -> (Vec<AuthorityCase>, BTreeMap<&'static str, usize>) {
+    let value: Value = serde_json::from_str(text).expect("urltestdata.json is JSON");
+    let array = value.as_array().expect("urltestdata.json is an array");
+    let mut cases = Vec::new();
+    let mut excluded: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for item in array {
+        let Some(object) = item.as_object() else {
+            *excluded.entry("note").or_default() += 1;
+            continue;
+        };
+        if !object.get("base").is_none_or(Value::is_null) {
+            *excluded.entry("relative-input").or_default() += 1;
+            continue;
+        }
+        let input = object
+            .get("input")
+            .and_then(Value::as_str)
+            .expect("every case states its input");
+        let Some(rest) = input
+            .strip_prefix("http://")
+            .or_else(|| input.strip_prefix("https://"))
+        else {
+            *excluded.entry("non-declared-scheme").or_default() += 1;
+            continue;
+        };
+        let authority = rest.strip_suffix('/').unwrap_or(rest);
+        if authority.contains('@') {
+            *excluded.entry("credentials").or_default() += 1;
+            continue;
+        }
+        if authority.contains('%') {
+            *excluded.entry("percent-encoded-authority").or_default() += 1;
+            continue;
+        }
+        if authority.contains(['?', '#', '\\', '/']) {
+            *excluded.entry("not-an-authority").or_default() += 1;
+            continue;
+        }
+        // The URL standard removes ASCII tab and newline before it parses anything, so an authority that
+        // carried one is a preprocessing case that never reaches a host validator.
+        if authority.contains(['\t', '\n', '\r']) {
+            *excluded.entry("tab-or-newline-preprocessing").or_default() += 1;
+            continue;
+        }
+        // The authored authority may carry the port; the host is everything before it, and a bracketed
+        // literal keeps its brackets.
+        let (host, port_text) = if let Some(close) = authority.find(']') {
+            let tail = authority[close + 1..].strip_prefix(':').unwrap_or("");
+            (authority[..=close].to_owned(), tail.to_owned())
+        } else {
+            match authority.split_once(':') {
+                Some((before, after)) => (before.to_owned(), after.to_owned()),
+                None => (authority.to_owned(), String::new()),
+            }
+        };
+        // A case whose *port* is the thing under test is not a host case: `http://foo:-80/` fails on the
+        // port, and the host in it is perfectly valid.
+        if !port_text.is_empty() && !port_text.bytes().all(|byte| byte.is_ascii_digit()) {
+            *excluded.entry("port-under-test").or_default() += 1;
+            continue;
+        }
+        let failed = object
+            .get("failure")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if failed {
+            cases.push(AuthorityCase {
+                host,
+                expected: None,
+            });
+            continue;
+        }
+        let Some(hostname) = object.get("hostname").and_then(Value::as_str) else {
+            *excluded.entry("no-hostname").or_default() += 1;
+            continue;
+        };
+        if hostname.is_empty() {
+            *excluded.entry("empty-hostname").or_default() += 1;
+            continue;
+        }
+        cases.push(AuthorityCase {
+            host,
+            expected: Some(hostname.to_owned()),
+        });
+    }
+    (cases, excluded)
+}
+
+#[test]
+fn n140_06_whatwg_url_authority_cases() {
+    // `urltestdata.json` is the URL parser's corpus, not a host corpus, so only its authority-only cases are
+    // applicable here. Each is classified: the host is the only thing under test, so a disagreement is
+    // either a declared Solo strictness or a genuine finding, and nothing is skipped silently.
+    let (cases, excluded) = authority_cases(&corpus_text("urltestdata.json"));
+    assert!(cases.len() > 100, "only {} applicable cases", cases.len());
+    for (reason, count) in &excluded {
+        println!("n140_url_excluded_{reason}={count}");
+    }
+
+    let mut outcomes = Vec::new();
+    for case in &cases {
+        let actual = canonicalize_host_v1(&case.host);
+        let outcome = match &case.expected {
+            Some(expected) => classify_expected_ascii(&case.host, expected, actual),
+            None => match actual {
+                Err(_) => Outcome::RefusedExpected,
+                Ok(host) => Outcome::Discrepant(format!(
+                    "the URL Standard fails this authority, the profile accepted `{}`",
+                    host.text()
+                )),
+            },
+        };
+        if matches!(outcome, Outcome::Discrepant(_)) {
+            println!("n140_url_discrepant={:?} -> {outcome:?}", case.host);
+        }
+        outcomes.push(outcome);
+    }
+    let counts = tally(&outcomes, "n140_url");
+    let discrepant = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, Outcome::Discrepant(_)))
+        .count();
+    for (bucket, count) in &counts {
+        if bucket.starts_with("refused-") {
+            assert!(
+                *count > 0,
+                "bucket `{bucket}` was declared but never measured"
+            );
+        }
+    }
+    assert_eq!(
+        discrepant, 0,
+        "{} authority cases are discrepant",
+        discrepant
+    );
+    println!("n140_url_cases={}", cases.len());
+    println!("n140_evidence case=06");
 }

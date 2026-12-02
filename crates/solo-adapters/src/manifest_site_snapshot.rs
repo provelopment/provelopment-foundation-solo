@@ -264,6 +264,7 @@ pub struct IntegratedSiteSnapshotV1 {
     digest: MediaWorkerDigestV1,
     byte_len: usize,
     entity: EntityIdV1,
+    candidate: ParsedManifestV2,
     addresses: ValidatedSiteAddressIndexV1,
     ledger: RepresentationVisibilityLedgerV1,
     route_literals: ValidatedManifestRouteLiteralsV1,
@@ -311,6 +312,17 @@ impl IntegratedSiteSnapshotV1 {
     #[must_use]
     pub fn sites(&self) -> &[IntegratedSiteV1] {
         &self.sites
+    }
+
+    /// The one candidate parsed from this revision's own bytes.
+    ///
+    /// It is exposed so a derived boundary can read a declared fact the typed views do not reduce — a Site's
+    /// `defaultLocale`, its declared request-preference table, or a Page's missing-translation policy — from
+    /// **these** bytes. The candidate is never rebuilt or replaced, so a reader cannot obtain a tree that
+    /// belongs to another revision.
+    #[must_use]
+    pub const fn candidate(&self) -> &ParsedManifestV2 {
+        &self.candidate
     }
 
     /// The view of one qualified Site, if it is bound.
@@ -464,6 +476,7 @@ impl SiteManifestSourceV2 {
             digest: self.digest,
             byte_len: self.byte_len,
             entity: candidate.entity().id().clone(),
+            candidate: candidate.clone(),
             addresses,
             ledger,
             route_literals,

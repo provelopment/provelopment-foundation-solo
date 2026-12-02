@@ -50,6 +50,7 @@ mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
+mod manifest_request_resolution;
 mod manifest_route_bidi;
 mod manifest_route_bidi_table_v1;
 mod manifest_route_confusable_table_v1;
@@ -129,6 +130,12 @@ pub use graphic_svg_inspection::{
     MAX_SVG_FILTER_OPERATIONS_V1, MAX_SVG_NESTING_V1, MAX_SVG_PATH_COMMANDS_V1,
     MAX_SVG_REFERENCES_V1, MAX_SVG_SOURCE_BYTES_V1, SVG_CURRENT_COLOR_V1, SVG_MIME_V1,
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
+};
+pub use manifest_request_resolution::{
+    CacheIntentV1, LocaleSelectionSourceV1, MAX_REQUEST_SEGMENTS_V1, REQUEST_RESOLUTION_PROFILE_V1,
+    RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1, RequestResolverV1,
+    ResolutionIntentV1, ResolutionStatusV1, ResolvedRepresentationV1, TrustedRequestV1,
+    VaryFieldV1,
 };
 pub use manifest_route_bidi::{
     BIDI_PROFILE_V1, BidiClassV1, BidiParagraphDirectionV1, BidiParagraphV1, SKELETON_PROFILE_V1,

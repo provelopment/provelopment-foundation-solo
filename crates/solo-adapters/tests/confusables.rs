@@ -1172,88 +1172,100 @@ fn n138_13_insensitive_spelling_carries_the_impersonation() {
 }
 
 // ---------------------------------------------------------------------------
-// 14 — the diagnostic spelling set is bounded: canonical, never the fold expansion.
+// 14 — the diagnostic spelling set is bounded, and it is not the reachable case space.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn n138_14_only_reachable_spellings_are_compared() {
-    // The canonical spelling of an insensitive claim is the root-lowercase form; its fold key is a
-    // different string, because folding expands `ß` to `ss`. Only the first is a spelling anyone can
-    // type, so only the first is diagnostics evidence.
+    // An insensitive claim has three spelled-out identities: the authored one, the root-lowercase canonical
+    // one a canonical URL uses, and the fold one — which the matcher really does reach, because `/strasse`
+    // and `/STRAßE` share one fold key and route matching compares fold keys.
     let sharp = "/STRA\u{00DF}E";
     let canonical = pinned_lowercase_v1(sharp);
     let folded = pinned_fold_key_v1(sharp);
     assert_eq!(canonical, "/stra\u{00DF}e");
     assert_eq!(folded, "/strasse");
     assert_ne!(canonical, folded, "folding expands, lowercasing does not");
-    assert_ne!(
-        bidi_skeleton_v1(&canonical),
-        bidi_skeleton_v1(&folded),
-        "the two forms are not even the same shape"
-    );
+    assert_ne!(bidi_skeleton_v1(&canonical), bidi_skeleton_v1(&folded));
 
-    // A lookalike that only the **canonical** spelling produces: Cyrillic `а` with a real `ß` spells
-    // the same shape as `/straße`, while the fold expansion `/strasse` spells a different one.
-    let cyrillic = "/str\u{0430}\u{00DF}e";
-    assert_eq!(
-        bidi_skeleton_v1(cyrillic),
-        bidi_skeleton_v1(&canonical),
-        "the canonical spelling is what matches"
-    );
+    // The fold form is not decoration. A claim shaped like `/strasse` is reachable material, and only the
+    // fold spelling names it: the authored and canonical forms both miss it.
+    let fold_lookalike = "/str\u{0430}sse";
+    assert_eq!(bidi_skeleton_v1(fold_lookalike), bidi_skeleton_v1(&folded));
     assert_ne!(
-        bidi_skeleton_v1(cyrillic),
-        bidi_skeleton_v1(&folded),
-        "the fold expansion does not match, so a fold-based pass would miss this pair"
+        bidi_skeleton_v1(fold_lookalike),
+        bidi_skeleton_v1(&canonical)
     );
-
+    assert_ne!(bidi_skeleton_v1(fold_lookalike), bidi_skeleton_v1(sharp));
+    assert_ne!(
+        pinned_fold_key_v1(fold_lookalike),
+        pinned_fold_key_v1(sharp),
+        "a lookalike, not a fold collision, so the pair survives"
+    );
     let pages = [
         entry_page("home", "en-001", "/en-001/home", "sharp-home", &[sharp]),
         entry_page(
             "shop",
             "en-001",
             "/en-001/shop",
-            "cyrillic-shop",
-            &[cyrillic],
+            "fold-shop",
+            &[fold_lookalike],
         ),
     ];
     let ledger = ledger_of(&one_site(&pages, "https://example.org"));
     assert_eq!(
         ledger.confusable_warnings().len(),
         1,
-        "the canonical spelling must find this pair"
+        "the fold spelling must find this pair"
     );
     assert_eq!(
         ledger.confusable_warnings()[0].skeleton(),
-        bidi_skeleton_v1(&canonical)
+        bidi_skeleton_v1(&folded)
     );
 
-    // The negative half: a case-sensitive claim is reachable only by its exact spelling, so its fold
-    // expansion is not a spelling of it and must not create a finding. `/STRAßE` is not reachable as
-    // `/strasse`, so `/strasse`-shaped material is a different route rather than a lookalike of it.
-    let lookalike_of_the_fold = "/str\u{0430}sse";
+    // The canonical spelling is kept beside it: a shape that meets only there is still found.
+    let canonical_lookalike = "/str\u{0430}\u{00DF}e";
     assert_eq!(
-        bidi_skeleton_v1(&folded),
-        bidi_skeleton_v1(lookalike_of_the_fold),
-        "the fold expansion is what would match here"
+        bidi_skeleton_v1(canonical_lookalike),
+        bidi_skeleton_v1(&canonical)
     );
+    let pages = [
+        entry_page("home", "en-001", "/en-001/home", "sharp-home", &[sharp]),
+        entry_page(
+            "shop",
+            "en-001",
+            "/en-001/shop",
+            "canonical-shop",
+            &[canonical_lookalike],
+        ),
+    ];
+    let ledger = ledger_of(&one_site(&pages, "https://example.org"));
+    assert_eq!(
+        ledger.confusable_warnings().len(),
+        1,
+        "the canonical spelling must find this pair too"
+    );
+
+    // The negative half: a case-sensitive claim is reachable only by its exact spelling, so its fold and
+    // canonical forms are not spellings of it and must not create a finding.
     let pages = [
         sensitive_page("home", "en-001", "/en-001/home", "sharp-home"),
         entry_page(
             "shop",
             "en-001",
             "/en-001/shop",
-            "cyrillic-shop",
-            &[lookalike_of_the_fold],
+            "fold-shop",
+            &[fold_lookalike],
         ),
     ];
     let ledger = ledger_of(&one_site(&pages, "https://example.org"));
     assert!(
         ledger.confusable_warnings().is_empty(),
-        "an exact-only claim contributes no lowercase spelling, so this is not a finding"
+        "an exact-only claim contributes no folded spelling, so this is not a finding"
     );
 
-    // And the same false finding would have been a false *refusal* across visibility, which is the
-    // reason this matters rather than merely tidying a report.
+    // And the same false finding would have been a false *refusal* across visibility, which is why the
+    // distinction matters rather than merely tidying a report.
     let pages = [
         sensitive_page("home", "en-001", "/en-001/home", "sharp-home"),
         unlisted_page("hidden", "en-001", "/en-001/hidden", "hidden-page"),
@@ -1261,8 +1273,8 @@ fn n138_14_only_reachable_spellings_are_compared() {
             "shop",
             "en-001",
             "/en-001/shop",
-            "cyrillic-shop",
-            &[lookalike_of_the_fold],
+            "fold-shop",
+            &[fold_lookalike],
         ),
     ];
     let ledger = ledger_of(&one_site(&pages, "https://example.org"));
@@ -1301,7 +1313,8 @@ fn n138_14_only_reachable_spellings_are_compared() {
         RouteLedgerRefusalKindV1::ConfusableAmbiguity
     );
 
-    println!("n138_spellings_exact=1 n138_spellings_canonical=1 n138_fold_expansion_used=false");
+    println!("n138_spellings_exact=1 n138_spellings_canonical=1 n138_spellings_fold=1");
+    println!("n138_fold_expansion_is_a_reachable_spelling=true");
     println!("n138_evidence case=14");
 }
 
