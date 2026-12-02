@@ -8,9 +8,11 @@ use std::collections::BTreeMap;
 
 use solo_adapters::{
     CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY, CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY,
-    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1,
+    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROVES_LATER_READS,
+    CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY, CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1,
+    CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1, PageProjectionRefusalKindV1,
     RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, prepare_from_seal_v1,
-    seal_whole_candidate_v1,
+    project_sealed_page_v1, seal_whole_candidate_v1,
 };
 use solo_application::{
     CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadPort, fingerprint_of,
@@ -53,12 +55,29 @@ const JSON_VAULT: &[u8] = br#"{"contentVersion":"1.0.0","title":"Vault","blocks"
 const MD_GUIDE: &[u8] = b"# Guide\n\nThe Markdown guide.\n";
 const MD_NOTES: &[u8] = b"# Notes\n\nNotes body.\n";
 
-/// One in-memory root: a locator map plus a per-locator probe counter, so a case can make a member change between its
-/// read and its recheck.
+/// How one member moves after it has been observed once.
+///
+/// Each variant models a real filesystem event, and each must be caught by the settle pass rather than being read as
+/// "unchanged" or mistaken for a confirmed absence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Movement {
+    /// The bytes are rewritten to a different body of the **same length**; the stamps move, the identity does not.
+    SameSizeRewrite,
+    /// The file is replaced by a different object with **identical bytes**: the digest matches, the identity moves.
+    IdenticalBytesReplacement,
+    /// The member was absent on the first pass and appears afterwards.
+    AppearLater,
+    /// The member was present on the first pass and is gone afterwards.
+    DisappearLater,
+}
+
+/// One in-memory root: a locator map plus per-locator observation state, so a case can make a member move after it was
+/// read — including while a later member is being read, which is the case an immediate recheck cannot see.
 struct MapPort {
     files: BTreeMap<&'static str, &'static [u8]>,
-    mutate_on_second_probe: Vec<&'static str>,
+    movements: BTreeMap<&'static str, Movement>,
     seen: std::cell::RefCell<BTreeMap<&'static str, usize>>,
+    read: std::cell::RefCell<BTreeMap<&'static str, usize>>,
     refuse: Vec<&'static str>,
 }
 
@@ -66,9 +85,63 @@ impl MapPort {
     fn new(files: BTreeMap<&'static str, &'static [u8]>) -> Self {
         Self {
             files,
-            mutate_on_second_probe: Vec::new(),
+            movements: BTreeMap::new(),
             seen: std::cell::RefCell::new(BTreeMap::new()),
+            read: std::cell::RefCell::new(BTreeMap::new()),
             refuse: Vec::new(),
+        }
+    }
+
+    /// The movement this member has reached, if any.
+    ///
+    /// It takes effect once the member has been observed more than once — a first probe and, when it is present, a
+    /// first read — which is exactly the boundary between the seal's first pass and its settle pass. An absent member
+    /// is never read, so the probe count is what activates its movement.
+    fn movement(&self, path: &str) -> Option<Movement> {
+        let movement = *self.movements.get(path)?;
+        let reads = self.read.borrow().get(path).copied().unwrap_or(0);
+        let probes = self.seen.borrow().get(path).copied().unwrap_or(0);
+        if reads == 0 && probes <= 1 {
+            return None;
+        }
+        Some(movement)
+    }
+
+    /// The bytes this member reports now, after any movement.
+    fn bytes_for(&self, path: &str) -> Option<&'static [u8]> {
+        match self.movement(path) {
+            None => self.files.get(path).copied(),
+            Some(Movement::AppearLater) => self.files.get(path).copied(),
+            Some(Movement::DisappearLater) => None,
+            Some(Movement::SameSizeRewrite) => {
+                // A same-length body with different content.
+                self.files.get(path).map(|bytes| {
+                    let mut moved = bytes.to_vec();
+                    if let Some(last) = moved.last_mut() {
+                        *last = if *last == b'X' { b'Y' } else { b'X' };
+                    }
+                    &*Box::leak(moved.into_boxed_slice())
+                })
+            }
+            Some(Movement::IdenticalBytesReplacement) => self.files.get(path).copied(),
+        }
+    }
+
+    /// Whether this member is visible now: `AppearLater` starts hidden, `DisappearLater` ends hidden.
+    fn present_for(&self, path: &str) -> bool {
+        match (self.files.contains_key(path), self.movement(path)) {
+            (_, Some(Movement::AppearLater)) => true,
+            (_, Some(Movement::DisappearLater)) => false,
+            (present, _) => present,
+        }
+    }
+
+    /// Whether this member is visible on the **first** pass, before any movement.
+    fn present_before_movement(&self, path: &str) -> bool {
+        match self.movements.get(path) {
+            Some(Movement::AppearLater) => false,
+            Some(Movement::DisappearLater) => true,
+            _ => self.files.contains_key(path),
         }
     }
 
@@ -78,12 +151,29 @@ impl MapPort {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        // A mutated member reports a different physical object on its second probe.
-        let seen = self.seen.borrow().get(path).copied().unwrap_or(0);
-        if self.mutate_on_second_probe.contains(&path) && seen > 1 {
+        // A replacement is a different physical object even when the bytes are identical.
+        if self.movement(path) == Some(Movement::IdenticalBytesReplacement) {
             return PhysicalIdentityV1::new(hash ^ 0xdead_beef, 1, 0);
         }
         PhysicalIdentityV1::new(hash, hash ^ 0x5a5a_5a5a_5a5a_5a5a, 0)
+    }
+
+    /// The identity the member had before any movement.
+    fn identity_unmoved(&self, path: &str) -> PhysicalIdentityV1 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for byte in path.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        PhysicalIdentityV1::new(hash, hash ^ 0x5a5a_5a5a_5a5a_5a5a, 0)
+    }
+
+    /// One member's modification and change stamps, which move on any rewrite.
+    fn stamps(&self, path: &str) -> (i64, i64) {
+        match self.movement(path) {
+            None | Some(Movement::IdenticalBytesReplacement) => (1, 1),
+            Some(_) => (2, 2),
+        }
     }
 
     fn count(&self, path: &str) {
@@ -118,14 +208,20 @@ impl SourceReadPort for MapPort {
                 Some(member),
             ));
         }
-        match self.files.get(path) {
-            None => CandidateProbeV1::ConfirmedAbsent,
-            Some(bytes) => CandidateProbeV1::Located {
-                identity: self.identity(path),
-                byte_length: bytes.len() as u64,
-                links: 1,
-                changed_nanos: (1, 1),
-            },
+        let visible = if self.movement(path).is_some() {
+            self.present_for(path)
+        } else {
+            self.present_before_movement(path)
+        };
+        if !visible {
+            return CandidateProbeV1::ConfirmedAbsent;
+        }
+        let bytes = self.bytes_for(path).unwrap_or(b"");
+        CandidateProbeV1::Located {
+            identity: self.identity(path),
+            byte_length: bytes.len() as u64,
+            links: 1,
+            changed_nanos: self.stamps(path),
         }
     }
 
@@ -141,16 +237,53 @@ impl SourceReadPort for MapPort {
                 Some(member),
             ));
         }
-        match self.files.get(path) {
-            None => CandidateBodyV1::ConfirmedAbsent,
-            Some(bytes) => CandidateBodyV1::Present {
+        // The first read observes the member as it was authored; the movement takes effect **after** that read, which
+        // is exactly the situation the settle pass has to detect.
+        let already_read = self.movement(path).is_some();
+        let visible = if already_read {
+            self.present_for(path)
+        } else {
+            self.present_before_movement(path)
+        };
+        let observed = if visible {
+            let bytes = if already_read {
+                self.bytes_for(path)
+            } else {
+                self.files.get(path).copied()
+            }
+            .unwrap_or(b"");
+            Some(CandidateBodyV1::Present {
                 bytes: bytes.to_vec(),
-                identity: self.identity(path),
+                identity: if already_read {
+                    self.identity(path)
+                } else {
+                    self.identity_unmoved(path)
+                },
                 links: 1,
-                changed_nanos: (1, 1),
+                changed_nanos: if already_read {
+                    self.stamps(path)
+                } else {
+                    (1, 1)
+                },
                 fingerprint: fingerprint_of(bytes),
-            },
+            })
+        } else {
+            None
+        };
+        if let Some(count) = self.read.borrow_mut().get_mut(path) {
+            *count += 1;
+        } else {
+            let key = self
+                .files
+                .keys()
+                .copied()
+                .find(|candidate| *candidate == path)
+                .unwrap_or("");
+            if !key.is_empty() {
+                self.read.borrow_mut().insert(key, 1);
+            }
         }
+        observed.unwrap_or(CandidateBodyV1::ConfirmedAbsent)
     }
 }
 
@@ -191,14 +324,19 @@ fn n147_01_one_held_root_seals_every_representation_with_both_members_recorded()
         .expect("a complete candidate seals through one root");
 
     // The seal covers the whole candidate, against this revision, and authorizes nothing.
-    assert!(seal.is_sealed_whole_candidate());
+    // Not an atomic whole-candidate snapshot: an observation-window consistency proof, and it says so.
+    assert!(!seal.is_sealed_whole_candidate());
+    assert!(seal.proves_observation_stability());
+    assert!(!seal.proves_later_reads());
     assert_eq!(seal.manifest_sha256(), snapshot.source_digest());
     assert_eq!(seal.byte_len(), snapshot.byte_len());
     assert_eq!(seal.representation_count(), 4);
     assert!(!seal.is_serving_authorized());
     assert!(!seal.is_publication_authorized());
     const {
-        assert!(CANDIDATE_SEAL_IS_WHOLE_CANDIDATE);
+        assert!(!CANDIDATE_SEAL_IS_WHOLE_CANDIDATE);
+        assert!(CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY);
+        assert!(!CANDIDATE_SEAL_PROVES_LATER_READS);
         assert!(!CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY);
         assert!(!CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY);
     }
@@ -237,7 +375,13 @@ fn n147_01_one_held_root_seals_every_representation_with_both_members_recorded()
     assert!(!debug.contains("Guide"), "{debug}");
     assert!(debug.contains(seal.digest()), "{debug}");
 
+    // The content digest is portable and the physical evidence is not: they are two different digests, both exact.
+    assert_eq!(seal.digest().len(), 64);
+    assert_eq!(seal.physical_evidence_digest().len(), 64);
+    assert_ne!(seal.digest(), seal.physical_evidence_digest());
+    assert!(CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1.contains("observation-window"));
     println!("n147_representations=4 n147_dual_members_recorded=true n147_sealed=true");
+    println!("n147_transaction_boundary={CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1}");
     println!("n147_evidence case=01");
 }
 
@@ -294,15 +438,38 @@ fn n147_02_confirmed_json_absence_is_what_lets_markdown_be_chosen() {
 fn n147_03_a_changed_refused_or_invalid_member_refuses_the_whole_candidate() {
     let snapshot = snapshot();
 
-    // A member that changes between its read and its recheck refuses the candidate.
-    let mut changing = complete();
-    changing.mutate_on_second_probe = vec!["pages/notes.en-001.md"];
-    assert_eq!(
-        seal_whole_candidate_v1(&snapshot, &changing)
-            .expect_err("a member that changed after its read refuses the candidate")
-            .kind(),
-        CandidateSealRefusalKindV1::ChangedDuringSeal
-    );
+    // The six movements the settle pass must catch. Each is a real filesystem event, and none of them may be read as
+    // "unchanged" or mistaken for a confirmed absence.
+    for (movement, label) in [
+        // The first member of the candidate moves while later members are still being read.
+        (
+            Movement::SameSizeRewrite,
+            "early-member-moved-while-later-read",
+        ),
+        (Movement::SameSizeRewrite, "same-size-rewrite"),
+        (
+            Movement::IdenticalBytesReplacement,
+            "identical-bytes-replacement",
+        ),
+        (Movement::AppearLater, "preferred-json-appeared"),
+        (Movement::DisappearLater, "member-disappeared"),
+    ] {
+        let mut moving = complete();
+        let target = match movement {
+            Movement::AppearLater => "pages/guide.en-001.json",
+            Movement::DisappearLater => "pages/notes.en-001.md",
+            _ => "pages/home.en-001.json",
+        };
+        moving.movements.insert(target, movement);
+        match seal_whole_candidate_v1(&snapshot, &moving) {
+            Ok(sealed) => panic!("{label}: must be refused, sealed {}", sealed.digest()),
+            Err(refused) => assert_eq!(
+                refused.kind(),
+                CandidateSealRefusalKindV1::ChangedDuringSeal,
+                "{label}"
+            ),
+        }
+    }
 
     // A member that could not be established at all is a refusal, never absence.
     let mut refusing = complete();
@@ -360,7 +527,8 @@ fn n147_04_a_delivery_taken_from_a_seal_cannot_describe_anything_newer() {
     // A public, JSON-selected representation delivers with the seal's own bytes.
     let home = resolver.resolve(&get("/en-001/home"));
     let delivery = prepare_from_seal_v1(&seal, &home).expect("a sealed delivery is prepared");
-    assert!(delivery.is_sealed_whole_candidate());
+    assert!(!delivery.is_sealed_whole_candidate());
+    assert!(delivery.proves_observation_stability());
     assert_eq!(delivery.revision_sha256(), seal.manifest_sha256());
     assert_eq!(delivery.candidate_digest(), seal.digest());
     assert_eq!(delivery.body_sha256().len(), 64);
@@ -406,6 +574,116 @@ fn n147_04_a_delivery_taken_from_a_seal_cannot_describe_anything_newer() {
 
     println!("n147_sealed_delivery=true n147_foreign_revision=refused n147_unlisted=refused");
     println!("n147_evidence case=04");
+}
+
+/// An asset port that delivers exactly the bytes a case supplies, and refuses everything else.
+struct AssetsPort {
+    bytes: Option<Vec<u8>>,
+}
+
+impl solo_application::GraphicAssetReadPort for AssetsPort {
+    fn read_entity_asset(
+        &self,
+        _reference: &solo_domain::AssetReferenceV1,
+        _max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        match &self.bytes {
+            Some(bytes) => solo_application::EntityAssetSourceV1::Present {
+                bytes: bytes.clone(),
+                identity: PhysicalIdentityV1::new(7, 7, 0),
+                length: bytes.len() as u64,
+                links: 1,
+                changed_nanos: (1, 1),
+                fingerprint: fingerprint_of(bytes),
+            },
+            None => solo_application::EntityAssetSourceV1::Refused(
+                solo_application::GraphicAssetReadRefusalV1::of(
+                    solo_application::GraphicAssetReadRefusalKind::MissingSource,
+                ),
+            ),
+        }
+    }
+}
+
+#[test]
+fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_assets() {
+    let snapshot = snapshot();
+    let resolver = resolver();
+    // Guide declares JSON and Markdown; the JSON is positively absent, so the seal chooses Markdown.
+    let json_absent = port(&[
+        ("pages/home.en-001.json", JSON_HOME),
+        ("pages/guide.en-001.md", MD_GUIDE),
+        ("pages/notes.en-001.md", MD_NOTES),
+        ("pages/vault.en-001.json", JSON_VAULT),
+    ]);
+    let seal = seal_whole_candidate_v1(&snapshot, &json_absent)
+        .expect("the candidate seals with JSON absent");
+    let resolution = resolver.resolve(&get("/en-001/guide"));
+    assert_eq!(resolution.code(), 200);
+
+    // Rendering reads nothing: the body is the seal's own chosen bytes.
+    let before = json_absent.read.borrow().clone();
+    let page = project_sealed_page_v1(
+        &seal,
+        &snapshot,
+        resolver.ledger(),
+        &resolution,
+        &AssetsPort { bytes: None },
+    )
+    .expect("a sealed Markdown page renders without rereading");
+    let after = json_absent.read.borrow().clone();
+    assert_eq!(before, after, "projection must not reread any source");
+
+    // The rendered identity binds the candidate digest, the selected locator and the qualified owner.
+    assert_eq!(page.candidate_digest(), Some(seal.digest()));
+    assert_eq!(page.selected_locator(), "pages/guide.en-001.md");
+    assert_eq!(page.body_sha256().len(), 64);
+    assert!(page.delivered_assets().is_empty());
+    assert!(page.html().contains("<h1 id=\"guide\">Guide</h1>"));
+    assert_eq!(page.rendered_sha256().len(), 64);
+
+    // A rendered Page with an asset must bind delivered asset bytes; a refused asset refuses the Page.
+    const WITH_IMAGE: &[u8] = b"# Notes\n\n![A picture](images/picture.webp)\n";
+    let notes_index = port(&[
+        ("pages/home.en-001.json", JSON_HOME),
+        ("pages/guide.en-001.md", MD_GUIDE),
+        ("pages/notes.en-001.md", WITH_IMAGE),
+        ("pages/vault.en-001.json", JSON_VAULT),
+    ]);
+    let notes_seal =
+        seal_whole_candidate_v1(&snapshot, &notes_index).expect("the notes candidate seals");
+    let notes_resolution = resolver.resolve(&get("/en-001/notes"));
+    let refused = project_sealed_page_v1(
+        &notes_seal,
+        &snapshot,
+        resolver.ledger(),
+        &notes_resolution,
+        &AssetsPort { bytes: None },
+    )
+    .expect_err("an undelivered asset refuses the Page");
+    assert_eq!(
+        refused.kind(),
+        PageProjectionRefusalKindV1::ImageNotDelivered
+    );
+
+    let delivered = project_sealed_page_v1(
+        &notes_seal,
+        &snapshot,
+        resolver.ledger(),
+        &notes_resolution,
+        &AssetsPort {
+            bytes: Some(b"RIFF-not-really".to_vec()),
+        },
+    )
+    .expect("a delivered asset binds the Page");
+    assert_eq!(delivered.delivered_assets().len(), 1);
+    assert_eq!(delivered.delivered_assets()[0].0, "images/picture.webp");
+    assert_eq!(delivered.delivered_assets()[0].1.len(), 64);
+
+    println!(
+        "n147_sealed_render_no_reread=true n147_candidate_bound=true n147_asset_delivered=true"
+    );
+    println!("n147_evidence case=06");
 }
 
 /// A task-owned scratch content root, removed on drop.
@@ -471,7 +749,10 @@ fn n147_05_the_seal_reads_through_one_held_content_root_and_no_other() {
     let seal = seal_whole_candidate_v1(&snapshot, &held)
         .expect("a real content root seals the whole candidate");
     assert_eq!(seal.representation_count(), 4);
-    assert!(seal.is_sealed_whole_candidate());
+    // Not an atomic whole-candidate snapshot: an observation-window consistency proof, and it says so.
+    assert!(!seal.is_sealed_whole_candidate());
+    assert!(seal.proves_observation_stability());
+    assert!(!seal.proves_later_reads());
     let notes = seal
         .representations()
         .iter()
@@ -500,6 +781,27 @@ fn n147_05_the_seal_reads_through_one_held_content_root_and_no_other() {
         other_seal.digest(),
         seal.digest(),
         "the seal describes the bytes of the root it read"
+    );
+
+    // Identical content from a **different** root keeps the portable content digest and changes only the physical
+    // evidence digest, which is exactly what "portable content, host-specific evidence" has to mean.
+    let twin = Scratch::new("twin");
+    twin.write("pages/home.en-001.json", JSON_HOME);
+    twin.write("pages/guide.en-001.json", JSON_GUIDE);
+    twin.write("pages/guide.en-001.md", MD_GUIDE);
+    twin.write("pages/notes.en-001.md", MD_NOTES);
+    twin.write("pages/vault.en-001.json", JSON_VAULT);
+    let twin_seal = seal_whole_candidate_v1(&snapshot, &twin.capability())
+        .expect("an identical twin root seals");
+    assert_eq!(
+        twin_seal.digest(),
+        seal.digest(),
+        "identical authored content must digest identically on another root"
+    );
+    assert_ne!(
+        twin_seal.physical_evidence_digest(),
+        seal.physical_evidence_digest(),
+        "the physical evidence must describe the objects actually observed"
     );
 
     // A member removed from the held root is positively absent, so a representation with nothing left refuses the

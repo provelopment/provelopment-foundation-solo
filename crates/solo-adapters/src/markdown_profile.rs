@@ -212,6 +212,7 @@ pub struct RenderedMarkdownV1 {
     html: String,
     title: String,
     anchors: Vec<String>,
+    images: Vec<String>,
 }
 
 impl RenderedMarkdownV1 {
@@ -231,6 +232,15 @@ impl RenderedMarkdownV1 {
     #[must_use]
     pub fn anchors(&self) -> &[String] {
         &self.anchors
+    }
+
+    /// Every Entity asset reference this body names, already validated as a typed reference.
+    ///
+    /// A caller that delivers a Page must bind each of these to actual delivered asset bytes; the reference grammar
+    /// alone proves the shape of a path, not that any bytes exist.
+    #[must_use]
+    pub fn images(&self) -> &[String] {
+        &self.images
     }
 }
 
@@ -443,8 +453,30 @@ fn mailto_is_safe(rest: &str) -> bool {
         Some(parts) => parts,
         None => return false,
     };
-    if local.is_empty()
-        || domain.is_empty()
+    let local_ok = !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local.chars().all(|character| {
+            character.is_ascii_alphanumeric() || "!#$&'*+-/=?^_`{|}~.".contains(character)
+        });
+    let domain_ok = domain.len() <= 253
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || character == '-')
+        });
+    if !local_ok
+        || !domain_ok
         || recipient.matches('@').count() != 1
         || recipient.contains(':')
         || recipient.contains('%')
@@ -520,6 +552,11 @@ fn checked_link_target(
     if let Some((scheme, rest)) = scheme_of(destination) {
         let lower = scheme.to_ascii_lowercase();
         if !MARKDOWN_LINK_SCHEMES_V1.contains(&lower.as_str()) {
+            return Err(MarkdownRefusalV1::at(Kind::UnsafeScheme, line, column));
+        }
+        // `https:host` is not an absolute URL: an http(s) destination must name its authority with `//`, or it is
+        // refused rather than silently retried as a relative reference.
+        if lower != "mailto" && !rest.starts_with("//") {
             return Err(MarkdownRefusalV1::at(Kind::UnsafeScheme, line, column));
         }
         if lower == "mailto" {
@@ -846,5 +883,6 @@ pub fn render_markdown_v1(
         html,
         title,
         anchors,
+        images: image_urls,
     })
 }

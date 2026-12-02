@@ -21,8 +21,9 @@
 //! digest over revision, canonical URL, language, title and the exact HTML. A caller can therefore tell whether two
 //! rendered pages differ because the content changed or because the revision did.
 
-use solo_application::SourceReadOutcomeV1;
-use solo_application::sha256_media_worker_bytes_v1;
+use solo_application::{
+    EntityAssetSourceV1, GraphicAssetReadPort, SourceReadOutcomeV1, sha256_media_worker_bytes_v1,
+};
 use solo_domain::{QualifiedOwnerV1, RepresentationVisibilityV1, SourceCandidateKind};
 
 use crate::manifest_request_resolution::{CacheIntentV1, RequestResolutionV1};
@@ -30,7 +31,7 @@ use crate::manifest_route_ledger::RouteClaimLedgerV1;
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
 use crate::markdown_profile::{MarkdownRenderContextV1, render_markdown_v1};
 use crate::page_delivery_preparation::{
-    PageDeliveryPreparationV1, PageDeliveryRefusalV1, prepare_page_delivery_v1,
+    PageDeliveryRefusalV1, framed_digest_v1, prepare_provisional_page_delivery_v1,
 };
 
 /// The projection profile this module implements, as a stable token.
@@ -62,6 +63,8 @@ pub enum PageProjectionRefusalKindV1 {
     JsonBodyNotRendered,
     /// The selected Markdown body was refused by the accepted profile.
     MarkdownRefused,
+    /// A named Entity asset could not be delivered, so the image is not bound to real bytes.
+    ImageNotDelivered,
 }
 
 impl PageProjectionRefusalKindV1 {
@@ -74,6 +77,7 @@ impl PageProjectionRefusalKindV1 {
             Self::MissingBinding => "missing-binding",
             Self::JsonBodyNotRendered => "json-body-not-rendered",
             Self::MarkdownRefused => "markdown-refused",
+            Self::ImageNotDelivered => "image-not-delivered",
         }
     }
 }
@@ -183,12 +187,16 @@ impl QualifiedPageFactsV1 {
 /// One projected Page: its facts, its exact HTML bytes, and the digests that bind both to one revision.
 pub struct ProjectedPageV1 {
     facts: QualifiedPageFactsV1,
-    preparation: PageDeliveryPreparationV1,
     title: String,
     lang: String,
     html: String,
     anchors: Vec<String>,
     rendered_sha256: String,
+    body_sha256: String,
+    cache: CacheIntentV1,
+    candidate_digest: Option<String>,
+    selected_locator: String,
+    delivered_assets: Vec<(String, String)>,
 }
 
 impl ProjectedPageV1 {
@@ -198,10 +206,22 @@ impl ProjectedPageV1 {
         &self.facts
     }
 
-    /// The revision-bound preparation this page was rendered from.
+    /// The digest of the whole candidate this page was rendered from, when it came from a seal.
     #[must_use]
-    pub const fn preparation(&self) -> &PageDeliveryPreparationV1 {
-        &self.preparation
+    pub fn candidate_digest(&self) -> Option<&str> {
+        self.candidate_digest.as_deref()
+    }
+
+    /// The declared locator of the member that was rendered.
+    #[must_use]
+    pub fn selected_locator(&self) -> &str {
+        &self.selected_locator
+    }
+
+    /// Every delivered Entity asset, with the SHA-256 of the bytes that were delivered.
+    #[must_use]
+    pub fn delivered_assets(&self) -> &[(String, String)] {
+        &self.delivered_assets
     }
 
     /// The visible content title: the Markdown H1's text, never EFS identity or URL authority.
@@ -231,13 +251,13 @@ impl ProjectedPageV1 {
     /// The cache intent the resolver computed, carried unchanged.
     #[must_use]
     pub const fn cache(&self) -> &CacheIntentV1 {
-        self.preparation.cache()
+        &self.cache
     }
 
     /// The SHA-256 of the selected source bytes.
     #[must_use]
     pub fn body_sha256(&self) -> &str {
-        self.preparation.body_sha256()
+        &self.body_sha256
     }
 
     /// The SHA-256 of revision, canonical URL, language, title and the exact HTML.
@@ -272,12 +292,157 @@ impl core::fmt::Debug for ProjectedPageV1 {
             .debug_struct("ProjectedPageV1")
             .field("profile", &PAGE_PROJECTION_PROFILE_V1)
             .field("owner", &self.facts.owner.describe())
-            .field("revision", &self.preparation.revision().manifest_sha256())
-            .field("member", &self.preparation.member().member())
-            .field("body_sha256", &self.preparation.body_sha256())
+            .field("revision", &self.body_sha256)
+            .field("selected_locator", &self.selected_locator)
+            .field("body_sha256", &self.body_sha256)
             .field("rendered_sha256", &self.rendered_sha256)
             .finish_non_exhaustive()
     }
+}
+
+/// The largest Entity asset this composition will bind, in bytes.
+pub const MAX_DELIVERED_ASSET_BYTES_V1: u64 = 8 * 1024 * 1024;
+
+/// **Production composition** — renders one Page directly from a whole-candidate seal.
+///
+/// The body is the seal's immutable chosen bytes: nothing is re-read, so a delivery cannot describe content that
+/// postdates the seal. Two further bindings are enforced here:
+///
+/// * every Entity asset the body names must be **delivered**: its bytes are read through the held asset port and their
+///   SHA-256 is bound into the rendered identity. A reference that parses but cannot be delivered is refused, because
+///   the reference grammar proves a path's shape and never that the asset exists;
+/// * the rendered identity frames the candidate digest, the selected locator and the qualified owner, so a rendered
+///   Page can never be attributed to another candidate, another member or another Page.
+///
+/// # Errors
+///
+/// Returns a [`PageProjectionRefusalV1`] when the seal holds no such owner, the body is JSON, the Markdown profile
+/// refuses it, an asset cannot be delivered, or the ledger belongs to another revision.
+pub fn project_sealed_page_v1(
+    seal: &crate::candidate_seal::SealedCandidateV1,
+    snapshot: &IntegratedSiteSnapshotV1,
+    ledger: &RouteClaimLedgerV1,
+    resolution: &RequestResolutionV1,
+    assets: &dyn GraphicAssetReadPort,
+) -> Result<ProjectedPageV1, PageProjectionRefusalV1> {
+    use PageProjectionRefusalKindV1 as Kind;
+
+    let sealed =
+        crate::candidate_seal::prepare_from_seal_v1(seal, resolution).map_err(|refusal| {
+            PageProjectionRefusalV1::new(Kind::DeliveryRefused, refusal.to_string())
+        })?;
+    if ledger.manifest_sha256() != snapshot.source_digest()
+        || seal.manifest_sha256() != snapshot.source_digest()
+    {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::ForeignRevision,
+            "ledger",
+        ));
+    }
+    let owner = sealed.owner().clone();
+    let Some((origin, base_prefix)) = binding_of(snapshot, &owner) else {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::MissingBinding,
+            "binding",
+        ));
+    };
+    let (site_label, page_label) = declared_labels(snapshot, &owner);
+    let canonical_url = sealed.canonical_url().to_owned();
+    let canonical_path = canonical_url
+        .strip_prefix(&origin)
+        .unwrap_or(&canonical_url)
+        .to_owned();
+
+    if sealed.member() != SourceCandidateKind::Markdown {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::JsonBodyNotRendered,
+            "member",
+        ));
+    }
+    let context = MarkdownRenderContextV1::new(
+        origin.clone(),
+        base_prefix,
+        canonical_path,
+        authorised_paths(ledger, &origin, &owner),
+    );
+    let rendered = render_markdown_v1(sealed.bytes(), &context).map_err(|refusal| {
+        PageProjectionRefusalV1::new(Kind::MarkdownRefused, refusal.to_string())
+    })?;
+
+    // Every named asset must be delivered, and its digest joins the rendered identity.
+    let mut delivered: Vec<(String, String)> = Vec::new();
+    for reference in rendered.images() {
+        let Ok(typed) =
+            solo_domain::AssetReferenceV1::parse(solo_domain::AssetNamespace::Entity, reference)
+        else {
+            return Err(PageProjectionRefusalV1::new(
+                Kind::ImageNotDelivered,
+                "reference",
+            ));
+        };
+        match assets.read_entity_asset(&typed, MAX_DELIVERED_ASSET_BYTES_V1) {
+            EntityAssetSourceV1::Present { bytes, length, .. } if length == bytes.len() as u64 => {
+                delivered.push((
+                    reference.clone(),
+                    sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                ));
+            }
+            _ => {
+                return Err(PageProjectionRefusalV1::new(
+                    Kind::ImageNotDelivered,
+                    "asset",
+                ));
+            }
+        }
+    }
+
+    let facts = QualifiedPageFactsV1 {
+        owner: owner.clone(),
+        site_label,
+        page_label,
+        locale: sealed.declared_locale().to_owned(),
+        canonical_url: canonical_url.clone(),
+        visibility: RepresentationVisibilityV1::Public,
+        declared_inert_property_count: inert_property_count(snapshot, &owner),
+    };
+    let lang = facts.locale.clone();
+    let title = rendered.title().to_owned();
+    let html = document_shell(&lang, &title, &canonical_url, rendered.html());
+
+    // The rendered identity: revision, candidate digest, owner, locator, member, language, title, delivered assets and
+    // the exact HTML. Nothing about this Page can be re-attributed without changing it.
+    let mut identity: Vec<Vec<u8>> = vec![
+        PAGE_PROJECTION_PROFILE_V1.as_bytes().to_vec(),
+        seal.manifest_sha256().as_bytes().to_vec(),
+        seal.digest().as_bytes().to_vec(),
+        owner.describe().into_bytes(),
+        sealed.locator().as_bytes().to_vec(),
+        sealed.member().member().as_bytes().to_vec(),
+        canonical_url.as_bytes().to_vec(),
+        lang.as_bytes().to_vec(),
+        title.as_bytes().to_vec(),
+    ];
+    for (reference, digest) in &delivered {
+        identity.push(reference.as_bytes().to_vec());
+        identity.push(digest.as_bytes().to_vec());
+    }
+    identity.push(html.as_bytes().to_vec());
+    let borrowed: Vec<&[u8]> = identity.iter().map(Vec::as_slice).collect();
+    let rendered_sha256 = framed_digest_v1(&borrowed);
+
+    Ok(ProjectedPageV1 {
+        facts,
+        title,
+        lang,
+        html,
+        anchors: rendered.anchors().to_vec(),
+        rendered_sha256,
+        body_sha256: sealed.body_sha256().to_owned(),
+        cache: sealed.cache().clone(),
+        candidate_digest: Some(seal.digest().to_owned()),
+        selected_locator: sealed.locator().to_owned(),
+        delivered_assets: delivered,
+    })
 }
 
 /// Escapes one text or attribute value for HTML.
@@ -407,7 +572,10 @@ fn binding_of(
     None
 }
 
-/// Projects and renders one public representation as a complete, escaped HTML document.
+/// **Provisional composition** — renders one public representation from independently supplied read evidence.
+///
+/// This is the fixture-scale path: its evidence is a `SourceReadOutcomeV1` the caller obtained, which is exactly the
+/// substitutable shape the seal replaced. Production composition must use [`project_sealed_page_v1`].
 ///
 /// The pipeline is: revision-bound preparation → declared facts → accepted Markdown profile → document shell →
 /// digests. Every fact is read from the snapshot, the resolver's own answer or the ledger; nothing is guessed, and
@@ -418,7 +586,7 @@ fn binding_of(
 /// Returns a [`PageProjectionRefusalV1`] when the preparation refuses, when the ledger belongs to another revision,
 /// when the representation has no address binding, when the selected body is JSON, or when the accepted profile
 /// refuses the Markdown.
-pub fn project_page_v1(
+pub fn project_provisional_page_v1(
     snapshot: &IntegratedSiteSnapshotV1,
     ledger: &RouteClaimLedgerV1,
     resolution: &RequestResolutionV1,
@@ -426,7 +594,7 @@ pub fn project_page_v1(
 ) -> Result<ProjectedPageV1, PageProjectionRefusalV1> {
     use PageProjectionRefusalKindV1 as Kind;
 
-    let preparation = prepare_page_delivery_v1(snapshot, resolution, read)?;
+    let preparation = prepare_provisional_page_delivery_v1(snapshot, resolution, read)?;
     if ledger.manifest_sha256() != snapshot.source_digest() {
         return Err(PageProjectionRefusalV1::new(
             Kind::ForeignRevision,
@@ -485,7 +653,11 @@ pub fn project_page_v1(
 
     Ok(ProjectedPageV1 {
         facts,
-        preparation,
+        body_sha256: preparation.body_sha256().to_owned(),
+        cache: preparation.cache().clone(),
+        candidate_digest: None,
+        selected_locator: preparation.locator().to_owned(),
+        delivered_assets: Vec::new(),
         title,
         lang,
         html,

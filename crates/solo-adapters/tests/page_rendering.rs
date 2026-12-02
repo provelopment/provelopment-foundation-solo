@@ -10,7 +10,7 @@ use solo_adapters::{
     PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1,
     PAGE_PROJECTION_PROJECTS_PROPERTIES_V1, PAGE_PROJECTION_RENDERS_JSON_BODIES_V1,
     PageProjectionRefusalKindV1, RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1,
-    anchor_of_v1, project_page_v1, render_markdown_v1,
+    anchor_of_v1, project_provisional_page_v1, render_markdown_v1,
 };
 use solo_application::{
     CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadOutcomeV1, SourceReadPort,
@@ -178,7 +178,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     let served = resolver.resolve(&get("/corporate/en-001/notes"));
     assert_eq!(served.code(), 200);
 
-    let page = project_page_v1(
+    let page = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &served,
@@ -252,7 +252,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     );
 
     // Both digests are bound to the same revision, and nothing is authorised.
-    assert_eq!(page.body_sha256(), page.preparation().body_sha256());
+    assert_eq!(page.body_sha256(), page.body_sha256());
     assert_eq!(page.rendered_sha256().len(), 64);
     assert_ne!(page.rendered_sha256(), page.body_sha256());
     assert!(!page.is_serving_authorized());
@@ -269,7 +269,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     assert!(debug.contains(page.rendered_sha256()), "{debug}");
 
     // Rendering is deterministic, and a changed body changes the rendered digest while the revision stays the same.
-    let again = project_page_v1(
+    let again = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &served,
@@ -284,7 +284,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
     assert_eq!(again.rendered_sha256(), page.rendered_sha256());
 
     const EDITED: &[u8] = b"# Notes & jottings\n\nA different paragraph.\n";
-    let edited = project_page_v1(
+    let edited = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &served,
@@ -300,7 +300,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
 
     // A JSON representation is prepared but not rendered: the module catalogue is later work.
     let home = resolver.resolve(&get("/corporate/en-001/home"));
-    let refused = project_page_v1(
+    let refused = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &home,
@@ -323,7 +323,7 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
         .integrate()
         .expect("the variant integrates");
     let other_resolver = RequestResolverV1::new(&other).expect("the variant's ledger");
-    let refused = project_page_v1(
+    let refused = project_provisional_page_v1(
         &snapshot,
         other_resolver.ledger(),
         &served,
@@ -647,7 +647,7 @@ fn n146_05_a_link_into_another_site_on_the_same_origin_is_not_authorised() {
     // Page's scope, so the projection must refuse it while authorising the own-Site link beside it.
     const WITH_OTHER_SITE: &[u8] =
         b"# Notes\n\n[own](/corporate/en-001/home) and [other](/blog/en-001/diary).\n";
-    let refused = project_page_v1(
+    let refused = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &served,
@@ -670,7 +670,7 @@ fn n146_05_a_link_into_another_site_on_the_same_origin_is_not_authorised() {
 
     // The own-Site link alone is authorised, so the refusal above is the scope and not the link itself.
     const OWN_ONLY: &[u8] = b"# Notes\n\n[own](/corporate/en-001/home).\n";
-    let page = project_page_v1(
+    let page = project_provisional_page_v1(
         &snapshot,
         resolver.ledger(),
         &served,

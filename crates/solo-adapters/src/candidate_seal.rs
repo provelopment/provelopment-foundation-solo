@@ -39,9 +39,29 @@ use crate::source_body_preflight::preflight_selected_body;
 /// The seal profile this module implements, as a stable token.
 pub const CANDIDATE_SEAL_PROFILE_V1: &str = "whole-candidate-source-seal-v1";
 
-/// Whether a seal covers the whole candidate. Always `true`: every representation's every declared member is read
-/// through one held root and recorded.
-pub const CANDIDATE_SEAL_IS_WHOLE_CANDIDATE: bool = true;
+/// Whether a seal covers the **whole candidate atomically**. It does **not**, and saying so is the correction this
+/// revision makes.
+///
+/// The seal reads and then re-observes every declared member of every representation through one held root, and
+/// refuses the candidate if any member moved between the two passes. That is a **consistency check across one
+/// observation window on one host for one root** — it is *not* an atomic snapshot: a writer that changes a member
+/// after the settle pass and before the artefact is used would not be detected, and no immutable staging snapshot of
+/// the whole content tree exists yet. The flag is therefore `false` until such a capability does.
+pub const CANDIDATE_SEAL_IS_WHOLE_CANDIDATE: bool = false;
+
+/// Whether a seal proves every declared member was stable across its own observation window. Always `true`: that is
+/// exactly what the settle pass establishes.
+pub const CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY: bool = true;
+
+/// Whether the bytes a seal carries are guaranteed to be the bytes on disk at any later instant. Always `false`.
+pub const CANDIDATE_SEAL_PROVES_LATER_READS: bool = false;
+
+/// The achievable transaction boundary, as a stable token.
+///
+/// Operators must keep the content root quiescent for the duration of a seal, and a consumer must treat a seal as
+/// content identity for one revision rather than as a lease on the filesystem.
+pub const CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1: &str =
+    "one-held-root-two-pass-observation-window; no-atomic-tree-snapshot";
 
 /// Whether a seal authorizes serving. Always `false`.
 pub const CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY: bool = false;
@@ -124,7 +144,7 @@ impl core::fmt::Display for CandidateSealRefusalV1 {
 /// What one declared member turned out to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemberEvidenceV1 {
-    /// The member is present, with the exact facts the held root reported and the exact digest of its bytes.
+    /// The member is present, with every fact the held root reported and the exact digest of its bytes.
     Present {
         /// The validated logical locator, never a physical path.
         locator: String,
@@ -132,7 +152,11 @@ pub enum MemberEvidenceV1 {
         identity: solo_application::PhysicalIdentityV1,
         /// The byte length the handle reported and the read transferred.
         byte_len: usize,
-        /// The SHA-256 of exactly those bytes.
+        /// How many directory entries referenced the object.
+        links: u64,
+        /// The modification and change stamps the handle reported.
+        changed_nanos: (i64, i64),
+        /// The SHA-256 of exactly those bytes: the **portable** content identity of this member.
         sha256: String,
     },
     /// The member was positively and safely shown not to exist.
@@ -140,6 +164,44 @@ pub enum MemberEvidenceV1 {
 }
 
 impl MemberEvidenceV1 {
+    /// Whether two observations describe the same object at the same instant.
+    ///
+    /// Identity, length, link count, change stamps and content digest must **all** agree. A same-size rewrite keeps
+    /// the length and changes the stamps and the digest; a replacement with identical bytes keeps the digest and
+    /// changes the identity; a chmod or a hardlink changes the link count or the stamps. Every one of those is
+    /// movement, and none of them is "unchanged".
+    fn same_observation_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Present {
+                    locator,
+                    identity,
+                    byte_len,
+                    links,
+                    changed_nanos,
+                    sha256,
+                },
+                Self::Present {
+                    locator: other_locator,
+                    identity: other_identity,
+                    byte_len: other_len,
+                    links: other_links,
+                    changed_nanos: other_changed,
+                    sha256: other_sha256,
+                },
+            ) => {
+                locator == other_locator
+                    && identity == other_identity
+                    && byte_len == other_len
+                    && links == other_links
+                    && changed_nanos == other_changed
+                    && sha256 == other_sha256
+            }
+            (Self::ConfirmedAbsent, Self::ConfirmedAbsent) => true,
+            _ => false,
+        }
+    }
+
     /// Whether this member is present.
     #[must_use]
     pub const fn is_present(&self) -> bool {
@@ -285,16 +347,36 @@ impl SealedCandidateV1 {
             .find(|sealed| sealed.owner == *owner)
     }
 
-    /// The content-addressed digest of the whole candidate, as sixty-four lowercase hexadecimal characters.
+    /// The **portable** content-addressed digest of the whole candidate, as sixty-four lowercase hexadecimal
+    /// characters. It is identical on every host for identical authored content.
     #[must_use]
     pub fn digest(&self) -> &str {
         &self.digest
     }
 
-    /// Whether this seal covers the whole candidate. It does.
+    /// The host-specific physical evidence digest, which describes the objects this seal observed on this host.
+    #[must_use]
+    pub fn physical_evidence_digest(&self) -> String {
+        physical_evidence_digest_v1(self)
+    }
+
+    /// Whether this seal is a whole-candidate atomic snapshot. It is not, and
+    /// [`CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1`] names what it is instead.
     #[must_use]
     pub const fn is_sealed_whole_candidate(&self) -> bool {
         CANDIDATE_SEAL_IS_WHOLE_CANDIDATE
+    }
+
+    /// Whether every declared member was stable across this seal's two observation passes. It was.
+    #[must_use]
+    pub const fn proves_observation_stability(&self) -> bool {
+        CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY
+    }
+
+    /// Whether these bytes are guaranteed to be the bytes on disk later. They are not.
+    #[must_use]
+    pub const fn proves_later_reads(&self) -> bool {
+        CANDIDATE_SEAL_PROVES_LATER_READS
     }
 
     /// Whether this seal authorizes serving. It never does.
@@ -436,10 +518,16 @@ impl SealedPageDeliveryV1 {
         &self.digest
     }
 
-    /// Whether this delivery is sealed against the whole candidate. It is.
+    /// Whether this delivery is an atomic whole-candidate snapshot. It is not.
     #[must_use]
     pub const fn is_sealed_whole_candidate(&self) -> bool {
         CANDIDATE_SEAL_IS_WHOLE_CANDIDATE
+    }
+
+    /// Whether every declared member was stable across the seal it came from. It was.
+    #[must_use]
+    pub const fn proves_observation_stability(&self) -> bool {
+        CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY
     }
 
     /// Whether this delivery authorizes serving. It never does.
@@ -512,7 +600,9 @@ fn representation_owners(
 /// Reads one declared member through the held root and records exactly what it observed.
 ///
 /// A refusal is returned rather than converted into absence, and a body whose length disagrees with the length its
-/// own handle reported is a change, not a body.
+/// own handle reported is a change, not a body. There is deliberately **no** per-member recheck here: comparing a
+/// member with itself a millisecond later proves nothing about the candidate, and it hides the case that matters —
+/// a member that disappears while a *later* member is being read. That comparison is the settle pass's job.
 fn read_member(
     port: &(impl SourceReadPort + ?Sized),
     member: SourceCandidateKind,
@@ -537,6 +627,8 @@ fn read_member(
             CandidateBodyV1::Present {
                 bytes,
                 identity: read_identity,
+                links: read_links,
+                changed_nanos: read_changed,
                 fingerprint,
                 ..
             } => {
@@ -554,25 +646,12 @@ fn read_member(
                         "fingerprint",
                     ));
                 }
-                // Recheck on a fresh handle: the member must still be the same object, the same length and the same
-                // instant, or the candidate is refused rather than sealed around a guess.
-                match port.probe_candidate(member, locator) {
-                    CandidateProbeV1::Located {
-                        identity: recheck_identity,
-                        byte_length: recheck_length,
-                        ..
-                    } if recheck_identity == read_identity && recheck_length == byte_length => {}
-                    _ => {
-                        return Err(CandidateSealRefusalV1::new(
-                            CandidateSealRefusalKindV1::ChangedDuringSeal,
-                            "recheck",
-                        ));
-                    }
-                }
                 Ok(MemberEvidenceV1::Present {
                     locator: locator.as_str().to_owned(),
                     identity: read_identity,
                     byte_len: bytes.len(),
+                    links: read_links,
+                    changed_nanos: read_changed,
                     sha256: sha256_media_worker_bytes_v1(&bytes).to_hex(),
                 })
             }
@@ -639,7 +718,7 @@ pub fn seal_whole_candidate_v1(
         return Err(CandidateSealRefusalV1::new(Kind::EmptyCandidate, "owners"));
     }
 
-    let mut representations: Vec<RepresentationSealV1> = Vec::with_capacity(owners.len());
+    let mut observed: Vec<ObservedRepresentationV1> = Vec::with_capacity(owners.len());
     for (owner, declared_locale, declared_route) in owners {
         let Some((_, declaration)) =
             crate::page_delivery_preparation::declaration_of(snapshot, &owner)
@@ -663,11 +742,53 @@ pub fn seal_whole_candidate_v1(
         let markdown_bytes =
             read_present_bytes(port, declared.markdown(), markdown_evidence.as_ref())?;
 
-        // A present member whose digest no longer matches the recorded evidence refuses the candidate: the seal must
-        // describe bytes that actually still exist.
+        observed.push(ObservedRepresentationV1 {
+            owner,
+            declared_locale,
+            declared_route,
+            declared,
+            json: json_evidence,
+            markdown: markdown_evidence,
+            json_bytes,
+            markdown_bytes,
+        });
+    }
+
+    // The candidate-wide settle pass. Every member of every representation — present **and** absent — is observed a
+    // second time after the whole set has been read, so a member that moved while a later member was being read is
+    // caught, and a member that disappeared is *movement*, never a confirmed absence. Nothing is selected until the
+    // candidate is consistent: a moved body that would also fail a content check is still reported as movement.
+    for observation in &observed {
+        for (locator, recorded) in [
+            (observation.declared.json(), observation.json.as_ref()),
+            (
+                observation.declared.markdown(),
+                observation.markdown.as_ref(),
+            ),
+        ] {
+            let (Some(locator), Some(recorded)) = (locator, recorded) else {
+                continue;
+            };
+            let settled = read_member(port, locator.kind(), locator)?;
+            if !recorded.same_observation_as(&settled) {
+                return Err(CandidateSealRefusalV1::new(
+                    CandidateSealRefusalKindV1::ChangedDuringSeal,
+                    "settle",
+                ));
+            }
+        }
+    }
+
+    // Only a settled candidate is selected and preflighted, so the sealed body is one that existed unchanged across
+    // the whole observation window.
+    let mut representations: Vec<RepresentationSealV1> = Vec::with_capacity(observed.len());
+    for observation in observed {
         for (evidence, bytes) in [
-            (json_evidence.as_ref(), json_bytes.as_deref()),
-            (markdown_evidence.as_ref(), markdown_bytes.as_deref()),
+            (observation.json.as_ref(), observation.json_bytes.as_deref()),
+            (
+                observation.markdown.as_ref(),
+                observation.markdown_bytes.as_deref(),
+            ),
         ] {
             if let (Some(MemberEvidenceV1::Present { sha256, .. }), Some(bytes)) = (evidence, bytes)
                 && sha256_media_worker_bytes_v1(bytes).to_hex() != *sha256
@@ -678,31 +799,29 @@ pub fn seal_whole_candidate_v1(
                 ));
             }
         }
-
         let observations = observations_for(
-            json_evidence.as_ref(),
-            markdown_evidence.as_ref(),
-            json_bytes.as_deref(),
-            markdown_bytes.as_deref(),
+            observation.json.as_ref(),
+            observation.markdown.as_ref(),
+            observation.json_bytes.as_deref(),
+            observation.markdown_bytes.as_deref(),
         );
-        let choice = select_provisional_source(&declared, observations).map_err(|refusal| {
-            CandidateSealRefusalV1::new(Kind::SourceNotSelected, refusal.code())
-        })?;
+        let choice =
+            select_provisional_source(&observation.declared, observations).map_err(|refusal| {
+                CandidateSealRefusalV1::new(Kind::SourceNotSelected, refusal.code())
+            })?;
         let body = preflight_selected_body(&choice).map_err(|refusal| {
             CandidateSealRefusalV1::new(Kind::BodyNotDeliverable, refusal.code())
         })?;
-        let chosen_sha256 = sha256_media_worker_bytes_v1(body.bytes()).to_hex();
-
         representations.push(RepresentationSealV1 {
-            owner,
-            declared_locale,
-            declared_route,
-            declared,
-            json: json_evidence,
-            markdown: markdown_evidence,
+            chosen_sha256: sha256_media_worker_bytes_v1(body.bytes()).to_hex(),
+            owner: observation.owner,
+            declared_locale: observation.declared_locale,
+            declared_route: observation.declared_route,
+            declared: observation.declared,
+            json: observation.json,
+            markdown: observation.markdown,
             chosen: body.kind(),
             chosen_locator: body.logical_path().to_owned(),
-            chosen_sha256,
             chosen_bytes: body.bytes().to_vec(),
         });
     }
@@ -715,6 +834,21 @@ pub fn seal_whole_candidate_v1(
         representations,
         digest,
     })
+}
+
+/// One representation as **observed**, before anything is selected.
+///
+/// Keeping the observation and the decision apart is what lets the settle pass run over the whole candidate first:
+/// selection can only happen once no member has moved.
+struct ObservedRepresentationV1 {
+    owner: QualifiedOwnerV1,
+    declared_locale: String,
+    declared_route: String,
+    declared: SourceCandidateSetV1,
+    json: Option<MemberEvidenceV1>,
+    markdown: Option<MemberEvidenceV1>,
+    json_bytes: Option<Vec<u8>>,
+    markdown_bytes: Option<Vec<u8>>,
 }
 
 /// Reads the bytes of one member that the evidence recorded as present.
@@ -735,11 +869,13 @@ fn read_present_bytes(
     }
 }
 
-/// The content-addressed digest of one whole candidate.
+/// The **portable** content digest of one whole candidate.
 ///
-/// It frames the revision, then each representation in authored order with its owner, its declaration, every
-/// member's evidence and every chosen digest, so two candidates can never share a digest while differing in any
-/// authored decision or in any byte.
+/// It frames the revision, then each representation in authored order with its owner, its declaration, each member's
+/// presence state and content SHA-256, and every chosen digest. It deliberately contains **no** physical identity,
+/// link count or timestamp: those are host facts, they differ between filesystems and machines, and putting them in
+/// the content digest would make the same authored content digest differently on two hosts. The physical side is
+/// reported separately by [`physical_evidence_digest_v1`].
 fn candidate_digest(
     manifest_sha256: &str,
     byte_len: usize,
@@ -764,15 +900,12 @@ fn candidate_digest(
             match evidence {
                 Some(MemberEvidenceV1::Present {
                     locator,
-                    identity,
                     byte_len,
                     sha256,
+                    ..
                 }) => {
                     fields.push(b"present".to_vec());
                     fields.push(locator.as_bytes().to_vec());
-                    fields.push(identity.container().to_be_bytes().to_vec());
-                    fields.push(identity.object_low().to_be_bytes().to_vec());
-                    fields.push(identity.object_high().to_be_bytes().to_vec());
                     fields.push(
                         u64::try_from(*byte_len)
                             .unwrap_or(u64::MAX)
@@ -788,6 +921,43 @@ fn candidate_digest(
         fields.push(sealed.chosen.member().as_bytes().to_vec());
         fields.push(sealed.chosen_locator.as_bytes().to_vec());
         fields.push(sealed.chosen_sha256.as_bytes().to_vec());
+    }
+    let borrowed: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
+    framed_digest_v1(&borrowed)
+}
+
+/// The **host-specific** physical evidence digest of one candidate.
+///
+/// It frames every observed identity, link count and change stamp, so a reviewer can tell whether two seals were taken
+/// from the same physical objects on the same host. It is never the content identity and never travels as one.
+#[must_use]
+pub fn physical_evidence_digest_v1(seal: &SealedCandidateV1) -> String {
+    let mut fields: Vec<Vec<u8>> = vec![
+        b"physical-evidence-v1".to_vec(),
+        seal.manifest_sha256.as_bytes().to_vec(),
+    ];
+    for sealed in &seal.representations {
+        fields.push(sealed.owner.describe().into_bytes());
+        for evidence in [sealed.json.as_ref(), sealed.markdown.as_ref()] {
+            match evidence {
+                Some(MemberEvidenceV1::Present {
+                    locator,
+                    identity,
+                    links,
+                    changed_nanos,
+                    ..
+                }) => {
+                    fields.push(locator.as_bytes().to_vec());
+                    fields.push(identity.container().to_be_bytes().to_vec());
+                    fields.push(identity.object_low().to_be_bytes().to_vec());
+                    fields.push(identity.object_high().to_be_bytes().to_vec());
+                    fields.push(links.to_be_bytes().to_vec());
+                    fields.push(changed_nanos.0.to_be_bytes().to_vec());
+                    fields.push(changed_nanos.1.to_be_bytes().to_vec());
+                }
+                _ => fields.push(b"absent".to_vec()),
+            }
+        }
     }
     let borrowed: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
     framed_digest_v1(&borrowed)

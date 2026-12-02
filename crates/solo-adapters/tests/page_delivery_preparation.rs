@@ -13,7 +13,7 @@ use solo_adapters::{
     PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
     PAGE_DELIVERY_RENDERS_ANY_BYTES_V1, PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1,
     PageDeliveryRefusalKindV1, RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1,
-    prepare_page_delivery_v1,
+    prepare_provisional_page_delivery_v1,
 };
 use solo_application::{
     CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadOutcomeV1, SourceReadPort,
@@ -179,7 +179,7 @@ fn n145_01_a_declared_representation_binds_its_revision_its_locator_and_its_byte
     assert_eq!(served.code(), 200);
     assert_eq!(served.source_digest(), snapshot.source_digest());
 
-    let prepared = prepare_page_delivery_v1(
+    let prepared = prepare_provisional_page_delivery_v1(
         &snapshot,
         &served,
         &evidence(
@@ -226,7 +226,7 @@ fn n145_01_a_declared_representation_binds_its_revision_its_locator_and_its_byte
         assert!(!PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1);
     }
     // Identical inputs are one delivery.
-    let again = prepare_page_delivery_v1(
+    let again = prepare_provisional_page_delivery_v1(
         &snapshot,
         &served,
         &evidence(
@@ -269,7 +269,7 @@ fn n145_02_substituted_parts_are_refused() {
             .expect("the variant integrates")
     };
     assert_ne!(other.source_digest(), snapshot.source_digest());
-    let refused = prepare_page_delivery_v1(&other, &notes, &notes_evidence)
+    let refused = prepare_provisional_page_delivery_v1(&other, &notes, &notes_evidence)
         .expect_err("a resolution from another revision must be refused");
     assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::ForeignRevision);
     assert_eq!(refused.token(), "foreign-revision");
@@ -280,7 +280,7 @@ fn n145_02_substituted_parts_are_refused() {
         SourceCandidateKind::Markdown,
         JOURNAL_BODY,
     );
-    let refused = prepare_page_delivery_v1(&snapshot, &notes, &journal_evidence)
+    let refused = prepare_provisional_page_delivery_v1(&snapshot, &notes, &journal_evidence)
         .expect_err("another Page's source must be refused");
     assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::UndeclaredSource);
 
@@ -291,7 +291,7 @@ fn n145_02_substituted_parts_are_refused() {
         SourceCandidateKind::Markdown,
         NOTES_BODY,
     );
-    let refused = prepare_page_delivery_v1(&snapshot, &home, &undeclared)
+    let refused = prepare_provisional_page_delivery_v1(&snapshot, &home, &undeclared)
         .expect_err("an undeclared Markdown member must be refused");
     assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::UndeclaredSource);
 
@@ -304,7 +304,7 @@ fn n145_02_substituted_parts_are_refused() {
         },
         &declared("pages/notes.en-001.md", SourceCandidateKind::Markdown),
     );
-    let refused = prepare_page_delivery_v1(&snapshot, &notes, &changed)
+    let refused = prepare_provisional_page_delivery_v1(&snapshot, &notes, &changed)
         .expect_err("bytes changed after the read must be refused");
     assert_eq!(
         refused.kind(),
@@ -315,7 +315,7 @@ fn n145_02_substituted_parts_are_refused() {
     let entry = resolver.resolve(&get("/"));
     assert_eq!(entry.code(), 302);
     assert_eq!(
-        prepare_page_delivery_v1(&snapshot, &entry, &notes_evidence)
+        prepare_provisional_page_delivery_v1(&snapshot, &entry, &notes_evidence)
             .expect_err("a redirect is not a served representation")
             .kind(),
         PageDeliveryRefusalKindV1::NotServed
@@ -325,7 +325,7 @@ fn n145_02_substituted_parts_are_refused() {
     let missing = resolver.resolve(&get("/en-001/nowhere-at-all"));
     assert_eq!(missing.code(), 404);
     assert_eq!(
-        prepare_page_delivery_v1(&snapshot, &missing, &notes_evidence)
+        prepare_provisional_page_delivery_v1(&snapshot, &missing, &notes_evidence)
             .expect_err("a refusal is not a served representation")
             .kind(),
         PageDeliveryRefusalKindV1::NotServed
@@ -334,7 +334,7 @@ fn n145_02_substituted_parts_are_refused() {
     // Unlisted content is refused at this bounded stage. The refusal is a stage limitation, not a secrecy claim.
     let vault = resolver.resolve(&get("/en-001/vault"));
     assert_eq!(vault.code(), 200);
-    let refused = prepare_page_delivery_v1(
+    let refused = prepare_provisional_page_delivery_v1(
         &snapshot,
         &vault,
         &evidence(
@@ -347,7 +347,7 @@ fn n145_02_substituted_parts_are_refused() {
     assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::Unlisted);
 
     // Read evidence that established nothing is neither absence nor a body.
-    let refused = prepare_page_delivery_v1(
+    let refused = prepare_provisional_page_delivery_v1(
         &snapshot,
         &notes,
         &read_declared_source_v1(
@@ -376,7 +376,7 @@ fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
     let notes = resolver.resolve(&get("/en-001/notes"));
     let journal = resolver.resolve(&get("/en-001/journal"));
 
-    let notes_prepared = prepare_page_delivery_v1(
+    let notes_prepared = prepare_provisional_page_delivery_v1(
         &snapshot,
         &notes,
         &evidence(
@@ -386,7 +386,7 @@ fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
         ),
     )
     .expect("the Notes representation prepares");
-    let journal_prepared = prepare_page_delivery_v1(
+    let journal_prepared = prepare_provisional_page_delivery_v1(
         &snapshot,
         &journal,
         &evidence(
@@ -414,7 +414,7 @@ fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
 
     // A changed body changes the delivery digest, and a changed revision does too.
     const EDITED: &[u8] = b"# Notes\n\nThe body copy!\n";
-    let edited = prepare_page_delivery_v1(
+    let edited = prepare_provisional_page_delivery_v1(
         &snapshot,
         &notes,
         &evidence(
@@ -436,7 +436,7 @@ fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
     };
     let other_resolver = RequestResolverV1::new(&other_revision).expect("the variant's ledger");
     let other_answer = other_resolver.resolve(&get("/en-001/notes"));
-    let other = prepare_page_delivery_v1(
+    let other = prepare_provisional_page_delivery_v1(
         &other_revision,
         &other_answer,
         &evidence(
@@ -459,7 +459,7 @@ fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
 
     // A JSON representation is prepared with its own media type; rendering refuses it, which case 04 proves.
     let home = resolver.resolve(&get("/en-001/home"));
-    let json = prepare_page_delivery_v1(
+    let json = prepare_provisional_page_delivery_v1(
         &snapshot,
         &home,
         &evidence(

@@ -498,7 +498,12 @@ fn preparation_digest(
     sha256_media_worker_bytes_v1(&framing).to_hex()
 }
 
-/// Prepares one revision-bound Page delivery from a snapshot, its own answer and its own read evidence.
+/// **Provisional preparation** — binds one Page to one revision from independently supplied read evidence.
+///
+/// The revision and the declarations are the snapshot's own, but the bytes come from a `SourceReadOutcomeV1` the
+/// caller obtained, so this cannot prove the bytes belong to this candidate. Production composition uses the
+/// whole-candidate seal instead ([`crate::seal_whole_candidate_v1`]); this path remains for fixture-scale tests and
+/// is named so a caller cannot mistake it for the sealed one.
 ///
 /// The order is deliberate and observable, because each step removes a way for the parts to disagree:
 ///
@@ -515,7 +520,7 @@ fn preparation_digest(
 ///
 /// Returns a [`PageDeliveryRefusalV1`] naming exactly which of those bindings failed. A refusal is whole: no
 /// partial preparation, no substituted source and no fallback to another member, Page, Site or locale.
-pub fn prepare_page_delivery_v1(
+pub fn prepare_provisional_page_delivery_v1(
     snapshot: &IntegratedSiteSnapshotV1,
     resolution: &RequestResolutionV1,
     read: &SourceReadOutcomeV1,

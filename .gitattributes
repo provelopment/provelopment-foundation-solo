@@ -28,3 +28,6 @@ crates/solo-adapters/tests/data/unicode18/** -text
 # The pinned IDNA corpus is the same: upstream Unicode and WPT data, digest-verified, so it must
 # stay byte-identical on every host.
 crates/solo-adapters/tests/data/idna/** -text
+# The vendored conformance corpora are byte-exact fixtures: they are never line-ending converted, so the
+# SHA-256 the suite asserts at run time is the same on every host and matches the committed blob.
+crates/solo-adapters/tests/data/markdown/*.jsonl -text

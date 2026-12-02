@@ -92,9 +92,11 @@ pub use bootstrap_cli::{
 };
 pub use candidate_seal::{
     CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY, CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY,
-    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROFILE_V1, CandidateSealRefusalKindV1,
-    CandidateSealRefusalV1, MemberEvidenceV1, RepresentationSealV1, SealedCandidateV1,
-    SealedPageDeliveryV1, prepare_from_seal_v1, seal_whole_candidate_v1,
+    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROFILE_V1,
+    CANDIDATE_SEAL_PROVES_LATER_READS, CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY,
+    CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1, CandidateSealRefusalKindV1, CandidateSealRefusalV1,
+    MemberEvidenceV1, RepresentationSealV1, SealedCandidateV1, SealedPageDeliveryV1,
+    physical_evidence_digest_v1, prepare_from_seal_v1, seal_whole_candidate_v1,
 };
 pub use graphic_avif_inspection::{AVIF_WORKER_TOKEN_V1, ConfinedAvifInspectAdapterV1};
 pub use graphic_gif_inspection::{
@@ -227,13 +229,15 @@ pub use page_delivery_preparation::{
     PAGE_DELIVERY_JSON_MEDIA_TYPE_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
     PAGE_DELIVERY_PREPARATION_PROFILE_V1, PAGE_DELIVERY_RENDERS_ANY_BYTES_V1,
     PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1, PageDeliveryPreparationV1, PageDeliveryRefusalKindV1,
-    PageDeliveryRefusalV1, PageDeliveryTargetV1, PageRevisionV1, prepare_page_delivery_v1,
+    PageDeliveryRefusalV1, PageDeliveryTargetV1, PageRevisionV1,
+    prepare_provisional_page_delivery_v1,
 };
 pub use page_projection::{
-    PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1,
-    PAGE_PROJECTION_PROFILE_V1, PAGE_PROJECTION_PROJECTS_PROPERTIES_V1,
-    PAGE_PROJECTION_RENDERS_JSON_BODIES_V1, PageProjectionRefusalKindV1, PageProjectionRefusalV1,
-    ProjectedPageV1, QualifiedPageFactsV1, project_page_v1,
+    MAX_DELIVERED_ASSET_BYTES_V1, PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1, PAGE_PROJECTION_PROFILE_V1,
+    PAGE_PROJECTION_PROJECTS_PROPERTIES_V1, PAGE_PROJECTION_RENDERS_JSON_BODIES_V1,
+    PageProjectionRefusalKindV1, PageProjectionRefusalV1, ProjectedPageV1, QualifiedPageFactsV1,
+    project_provisional_page_v1, project_sealed_page_v1,
 };
 pub use platform_asset_catalogue::{
     MAX_PLATFORM_CATALOGUE_BYTES_V1, parse_platform_asset_catalogue_v1,
