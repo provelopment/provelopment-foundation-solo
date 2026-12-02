@@ -50,6 +50,7 @@ mod graphic_avif_inspection;
 mod graphic_gif_inspection;
 mod graphic_image_inspection;
 mod graphic_svg_inspection;
+mod manifest_property_bridge;
 mod manifest_request_resolution;
 mod manifest_route_bidi;
 mod manifest_route_bidi_table_v1;
@@ -142,6 +143,10 @@ pub use graphic_svg_inspection::{
     MAX_SVG_FILTER_OPERATIONS_V1, MAX_SVG_NESTING_V1, MAX_SVG_PATH_COMMANDS_V1,
     MAX_SVG_REFERENCES_V1, MAX_SVG_SOURCE_BYTES_V1, SVG_CURRENT_COLOR_V1, SVG_MIME_V1,
     SVG_NAMESPACE_V1, SvgRefusalV1, SvgSanitizedV1, SvgVectorFactsV1, sanitize_svg_v1,
+};
+pub use manifest_property_bridge::{
+    PROPERTY_BRIDGE_PROFILE_V1, PROPERTY_OWNER_LEVELS_V1, V2PropertyInventoryV1, inventory_v1,
+    resolve_page_properties_v1,
 };
 pub use manifest_request_resolution::{
     CacheIntentV1, CacheKeyFieldV1, LocaleSelectionSourceV1, MAX_ACCEPT_LANGUAGE_BYTES_V1,

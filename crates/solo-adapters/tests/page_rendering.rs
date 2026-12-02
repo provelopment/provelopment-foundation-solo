@@ -203,7 +203,8 @@ fn n146_01_a_declared_markdown_page_becomes_a_complete_escaped_document() {
         solo_domain::RepresentationVisibilityV1::Public
     );
     assert_eq!(page.facts().declared_inert_property_count(), 0);
-    const { assert!(!PAGE_PROJECTION_PROJECTS_PROPERTIES_V1) };
+    assert_eq!(page.facts().effective_fact_count(), 0);
+    const { assert!(PAGE_PROJECTION_PROJECTS_PROPERTIES_V1) };
 
     // The document is complete and well-formed, and the language is the representation's own.
     assert!(

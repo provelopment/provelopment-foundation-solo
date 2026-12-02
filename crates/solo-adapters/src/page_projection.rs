@@ -43,9 +43,10 @@ pub const PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1: bool = false;
 /// Whether a projected Page may be published. Always `false`.
 pub const PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1: bool = false;
 
-/// Whether this projection projects authored properties. Always `false`: schema 2.0.0 keeps them inert and the
-/// accepted property validator does not consume them at this stage.
-pub const PAGE_PROJECTION_PROJECTS_PROPERTIES_V1: bool = false;
+/// Whether this projection projects authored properties. It does, through the governed catalogue only: the v2 bridge
+/// resolves the accepted registry, and only values the catalogue itself exposes as `public` become facts. An internal
+/// value, a suppressed value and a value the author never selected never appear.
+pub const PAGE_PROJECTION_PROJECTS_PROPERTIES_V1: bool = true;
 
 /// Whether this projection renders JSON bodies. Always `false`: the module catalogue and its renderer are later work.
 pub const PAGE_PROJECTION_RENDERS_JSON_BODIES_V1: bool = false;
@@ -65,6 +66,8 @@ pub enum PageProjectionRefusalKindV1 {
     MarkdownRefused,
     /// A named Entity asset could not be delivered, so the image is not bound to real bytes.
     ImageNotDelivered,
+    /// The governed property catalogue refused a declaration anywhere in this candidate.
+    PropertyRefused,
 }
 
 impl PageProjectionRefusalKindV1 {
@@ -78,6 +81,7 @@ impl PageProjectionRefusalKindV1 {
             Self::JsonBodyNotRendered => "json-body-not-rendered",
             Self::MarkdownRefused => "markdown-refused",
             Self::ImageNotDelivered => "image-not-delivered",
+            Self::PropertyRefused => "property-refused",
         }
     }
 }
@@ -135,6 +139,10 @@ pub struct QualifiedPageFactsV1 {
     canonical_url: String,
     visibility: RepresentationVisibilityV1,
     declared_inert_property_count: usize,
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    contact_email: Option<String>,
+    graphics: Vec<(solo_domain::PropertyKey, String)>,
 }
 
 impl QualifiedPageFactsV1 {
@@ -175,12 +183,45 @@ impl QualifiedPageFactsV1 {
     }
 
     /// How many authored property entries this representation and its ancestors declare.
-    ///
-    /// The count is exposed and the values are not: schema 2.0.0 keeps them inert, so a value here would be
-    /// invented. [`PAGE_PROJECTION_PROJECTS_PROPERTIES_V1`] is `false` for the same reason.
     #[must_use]
     pub const fn declared_inert_property_count(&self) -> usize {
         self.declared_inert_property_count
+    }
+
+    /// The validated effective public SEO title, when the governed catalogue yields one.
+    #[must_use]
+    pub fn seo_title(&self) -> Option<&str> {
+        self.seo_title.as_deref()
+    }
+
+    /// The validated effective public SEO description, when the governed catalogue yields one.
+    #[must_use]
+    pub fn seo_description(&self) -> Option<&str> {
+        self.seo_description.as_deref()
+    }
+
+    /// The validated effective public contact mailbox, when the governed catalogue yields one.
+    #[must_use]
+    pub fn contact_email(&self) -> Option<&str> {
+        self.contact_email.as_deref()
+    }
+
+    /// The validated effective public graphic selections, by role, with their Entity asset references.
+    #[must_use]
+    pub fn graphics(&self) -> &[(solo_domain::PropertyKey, String)] {
+        &self.graphics
+    }
+
+    /// The number of validated effective public facts this projection carries.
+    ///
+    /// It counts facts that survived the governed catalogue's own exposure and suppression rules — never a private
+    /// value, a default the author did not select, or an internal provenance record.
+    #[must_use]
+    pub fn effective_fact_count(&self) -> usize {
+        usize::from(self.seo_title.is_some())
+            + usize::from(self.seo_description.is_some())
+            + usize::from(self.contact_email.is_some())
+            + self.graphics.len()
     }
 }
 
@@ -396,6 +437,7 @@ pub fn project_sealed_page_v1(
         }
     }
 
+    let facts_of = effective_property_facts(snapshot, &owner)?;
     let facts = QualifiedPageFactsV1 {
         owner: owner.clone(),
         site_label,
@@ -404,10 +446,20 @@ pub fn project_sealed_page_v1(
         canonical_url: canonical_url.clone(),
         visibility: RepresentationVisibilityV1::Public,
         declared_inert_property_count: inert_property_count(snapshot, &owner),
+        seo_title: facts_of.seo_title,
+        seo_description: facts_of.seo_description,
+        contact_email: facts_of.contact_email,
+        graphics: facts_of.graphics,
     };
     let lang = facts.locale.clone();
     let title = rendered.title().to_owned();
-    let html = document_shell(&lang, &title, &canonical_url, rendered.html());
+    let html = document_shell(
+        &lang,
+        &title,
+        facts.seo_description(),
+        &canonical_url,
+        rendered.html(),
+    );
 
     // The rendered identity: revision, candidate digest, owner, locator, member, language, title, delivered assets and
     // the exact HTML. Nothing about this Page can be re-attributed without changing it.
@@ -442,6 +494,70 @@ pub fn project_sealed_page_v1(
         candidate_digest: Some(seal.digest().to_owned()),
         selected_locator: sealed.locator().to_owned(),
         delivered_assets: delivered,
+    })
+}
+
+/// The validated effective public facts of one owner, as the governed catalogue exposes them.
+struct EffectivePropertyFactsV1 {
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    contact_email: Option<String>,
+    graphics: Vec<(solo_domain::PropertyKey, String)>,
+}
+
+/// Reads one owner's effective public facts from the governed property projection.
+///
+/// Only `public` values are read, and only the keys whose public form is a plain display or contact fact. A graphic
+/// selection is carried as its validated Entity asset reference; its bytes are a delivery question, not a fact.
+fn effective_property_facts(
+    snapshot: &IntegratedSiteSnapshotV1,
+    owner: &QualifiedOwnerV1,
+) -> Result<EffectivePropertyFactsV1, PageProjectionRefusalV1> {
+    use solo_domain::PropertyKey;
+
+    let candidate = crate::manifest_property_bridge::resolve_page_properties_v1(snapshot, owner)
+        .map_err(|refusal| {
+            PageProjectionRefusalV1::new(
+                PageProjectionRefusalKindV1::PropertyRefused,
+                refusal.code(),
+            )
+        })?;
+    let public = candidate.public();
+    let text_of = |key: PropertyKey| -> Option<String> {
+        public.property(key).and_then(|record| {
+            record.values().iter().find_map(|value| match value {
+                solo_domain::PropertyValueV1::Text(text) => Some(text.as_str().to_owned()),
+                _ => None,
+            })
+        })
+    };
+    let mailbox = public
+        .property(PropertyKey::ContactEmail)
+        .and_then(|record| {
+            record.values().iter().find_map(|value| match value {
+                solo_domain::PropertyValueV1::Mailbox(mailbox) => Some(mailbox.as_str().to_owned()),
+                _ => None,
+            })
+        });
+    let mut graphics: Vec<(PropertyKey, String)> = Vec::new();
+    for key in [
+        PropertyKey::GraphicLogo,
+        PropertyKey::GraphicFavicon,
+        PropertyKey::GraphicBanner,
+        PropertyKey::GraphicBackground,
+        PropertyKey::GraphicSocialPreview,
+    ] {
+        if let Some(record) = public.property(key)
+            && let Some(solo_domain::PropertyValueV1::Graphic(reference)) = record.values().first()
+        {
+            graphics.push((key, reference.reference().to_owned()));
+        }
+    }
+    Ok(EffectivePropertyFactsV1 {
+        seo_title: text_of(PropertyKey::SeoTitle),
+        seo_description: text_of(PropertyKey::SeoDescription),
+        contact_email: mailbox,
+        graphics,
     })
 }
 
@@ -631,6 +747,8 @@ pub fn project_provisional_page_v1(
         PageProjectionRefusalV1::new(Kind::MarkdownRefused, refusal.to_string())
     })?;
 
+    let facts_of = effective_property_facts(snapshot, &owner)?;
+    let inert_count = inert_property_count(snapshot, &owner);
     let facts = QualifiedPageFactsV1 {
         owner,
         site_label,
@@ -638,11 +756,21 @@ pub fn project_provisional_page_v1(
         locale: preparation.target().declared_locale().to_owned(),
         canonical_url: canonical_url.clone(),
         visibility: RepresentationVisibilityV1::Public,
-        declared_inert_property_count: inert_property_count(snapshot, preparation.target().owner()),
+        declared_inert_property_count: inert_count,
+        seo_title: facts_of.seo_title,
+        seo_description: facts_of.seo_description,
+        contact_email: facts_of.contact_email,
+        graphics: facts_of.graphics,
     };
     let lang = facts.locale.clone();
     let title = rendered.title().to_owned();
-    let html = document_shell(&lang, &title, &canonical_url, rendered.html());
+    let html = document_shell(
+        &lang,
+        &title,
+        facts.seo_description(),
+        &canonical_url,
+        rendered.html(),
+    );
     let rendered_sha256 = rendered_digest(
         preparation.revision().manifest_sha256(),
         &canonical_url,
@@ -671,16 +799,27 @@ pub fn project_provisional_page_v1(
 /// The only metadata emitted is the character set, the viewport, the language, the content title and — because this
 /// page is public — its canonical link. No description, image, social card, alternate, sitemap entry or structured
 /// data is invented: those come from the governed property catalogue, which this stage does not project.
-fn document_shell(lang: &str, title: &str, canonical_url: &str, content: &str) -> String {
+fn document_shell(
+    lang: &str,
+    title: &str,
+    description: Option<&str>,
+    canonical_url: &str,
+    content: &str,
+) -> String {
     format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title}</title>\n<link rel=\"canonical\" href=\"{canonical}\">\n</head>\n\
+         <title>{title}</title>\n{description}\
+<link rel=\"canonical\" href=\"{canonical}\">\n</head>\n\
          <body>\n<main>\n<article>\n{content}</article>\n</main>\n</body>\n</html>\n",
         lang = escape_html(lang),
         title = escape_html(title),
         canonical = escape_html(canonical_url),
         content = content,
+        description = description.map_or_else(String::new, |text| format!(
+            "<meta name=\"description\" content=\"{}\">\n",
+            escape_html(text)
+        )),
     )
 }
 

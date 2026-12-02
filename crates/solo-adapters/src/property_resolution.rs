@@ -49,6 +49,9 @@ pub enum ManifestPropertyRefusalKind {
     DeclarationRefused(PropertyRefusalKind),
     /// The typed resolution refused the requested candidate.
     ResolutionRefused(PropertyResolutionRefusalKind),
+    /// The requested owner is not one the validated ancestry graph contains, or the graph could not be built from this
+    /// revision at all. It is a bridge-level refusal, never a property-value decision.
+    UnresolvedOwner,
 }
 
 impl ManifestPropertyRefusalKind {
@@ -60,6 +63,7 @@ impl ManifestPropertyRefusalKind {
             Self::UnsupportedRegistryVersion => "unsupported-registry-version",
             Self::DeclarationRefused(kind) => kind.detail(),
             Self::ResolutionRefused(kind) => kind.detail(),
+            Self::UnresolvedOwner => "unresolved-owner",
         }
     }
 }
@@ -77,7 +81,7 @@ pub struct ManifestPropertyRefusalV1 {
 }
 
 impl ManifestPropertyRefusalV1 {
-    fn new(
+    pub(crate) fn new(
         kind: ManifestPropertyRefusalKind,
         owner: Option<QualifiedOwnerV1>,
         property: Option<PropertyKey>,
@@ -135,6 +139,7 @@ impl ManifestPropertyRefusalV1 {
                 PropertyResolutionRefusalKind::InvalidLocationExtension,
             ) => "LOCATION_INVALID_EXTEND",
             ManifestPropertyRefusalKind::ResolutionRefused(_) => "PROPERTY_RESOLUTION_REFUSED",
+            ManifestPropertyRefusalKind::UnresolvedOwner => "PROPERTY_OWNER_UNRESOLVED",
         }
     }
 
@@ -379,7 +384,10 @@ fn refusal(kind: PropertyRefusalKind) -> PropertyDeclarationRefusalV1 {
 ///
 /// An absent `properties` object and an empty one both mean "no declaration at this node",
 /// which is different from declaring a key with `currentContext: "none"`.
-fn translate_owner(
+///
+/// It is crate-visible because the schema 2.0.0 bridge must translate the **same** `InertPropertiesV1` with the **same**
+/// typed grammar rather than growing a second one.
+pub(crate) fn translate_owner(
     owner: QualifiedOwnerV1,
     properties: Option<&InertPropertiesV1>,
 ) -> Result<Option<DeclaredOwnerPropertiesV1>, ManifestPropertyRefusalV1> {
