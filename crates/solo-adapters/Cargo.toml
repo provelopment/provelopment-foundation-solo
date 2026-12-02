@@ -94,6 +94,9 @@ icu_properties = { version = "=2.4.0", default-features = false, features = ["co
 # HTTP lookup, and no IDNA rule is transcribed by hand into this project.
 idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
 idna_adapter = { version = "=1.2.2", default-features = false, features = ["compiled_data"] }
+# Charter §6A.2 / §6A.10: the exact Markdown grammar pin. Only the admitted GFM extensions are
+# enabled at run time; no CLI, syntax-highlighting, resolver or shortcode feature is compiled in.
+comrak = { version = "=0.56.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }

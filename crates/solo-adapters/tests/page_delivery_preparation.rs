@@ -1,21 +1,27 @@
-//! `SOLO-WO-118 R32` — evidence for the sealed Page delivery preparation.
+//! `SOLO-WO-118 R33` — evidence for the **revision-bound** Page delivery preparation.
 //!
-//! Every case goes through the public path: manifest bytes → integrated snapshot → resolver → one served
-//! resolution, then declared candidates plus supplied observations → one preparation. Nothing is constructed by
-//! hand, so a case cannot describe a target, a body or a cache intent the accepted boundaries would not produce.
+//! These cases replace the R32 N144 evidence, which was not accepted because its revision, its resolution and its
+//! candidate set were three independent caller-supplied values. Every case here builds the manifest bytes, the
+//! integrated snapshot, the resolver's own answer and the read evidence, then asks the boundary to bind them.
+//!
+//! The substituted parts the R32 suite accidentally accepted now each have a refusal case: an all-zero revision with
+//! an unrelated resolution, a Markdown member the manifest never declared, a source declared for another Page, and
+//! bytes that changed after the read.
 
 use solo_adapters::{
-    PAGE_DELIVERY_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1,
-    PAGE_DELIVERY_JSON_MEDIA_TYPE_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
-    PAGE_DELIVERY_RENDERS_ANY_BYTES_V1, PageDeliveryRefusalKindV1, RequestResolverV1,
-    SiteManifestSourceV2, TrustedRequestV1, prepare_sealed_page_delivery_v1,
+    IntegratedSiteSnapshotV1, PAGE_DELIVERY_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
+    PAGE_DELIVERY_RENDERS_ANY_BYTES_V1, PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1,
+    PageDeliveryRefusalKindV1, RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1,
+    prepare_page_delivery_v1,
 };
-use solo_domain::{
-    SourceCandidateDraftV1, SourceCandidateKind, SourceCandidatePathV1, SourceCandidateSetV1,
-    SourceObservationV1, SuppliedObservationsV1,
+use solo_application::{
+    CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadOutcomeV1, SourceReadPort,
+    read_declared_source_v1,
 };
+use solo_domain::{SourceCandidateKind, SourceCandidatePathV1, SourceCandidateSetV1};
 
-/// The same two-Site fixture shape the resolver evidence uses, with one Page whose body is deliverable.
+/// Two Markdown Pages, one JSON Page, one unlisted representation, and an entry preference.
 const MANIFEST: &str = r#"{
   "schemaVersion": "2.0.0",
   "propertyRegistryVersion": "1.0.0",
@@ -29,13 +35,14 @@ const MANIFEST: &str = r#"{
       { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
         "pages": [
           { "id": "home", "label": "Home", "entryPaths": ["/home"], "representations": [
-            { "locale": "en-001",
-              "route": { "path": "/en-001/home" },
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
               "sourceCandidates": { "json": "pages/home.en-001.json" } } ] },
           { "id": "notes", "label": "Notes", "representations": [
-            { "locale": "en-001",
-              "route": { "path": "/en-001/notes" },
+            { "locale": "en-001", "route": { "path": "/en-001/notes" },
               "sourceCandidates": { "markdown": "pages/notes.en-001.md" } } ] },
+          { "id": "journal", "label": "Journal", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/journal" },
+              "sourceCandidates": { "markdown": "pages/journal.en-001.md" } } ] },
           { "id": "vault", "label": "Vault", "representations": [
             { "locale": "en-001", "route": { "path": "/en-001/vault" },
               "visibility": "unlisted",
@@ -45,322 +52,431 @@ const MANIFEST: &str = r#"{
 /// The smallest accepted JSON body.
 const JSON_BODY: &[u8] = br#"{"contentVersion":"1.0.0","title":"Home","blocks":[{}]}"#;
 
-/// A valid Markdown body.
-const MARKDOWN_BODY: &[u8] = b"# Notes\n\nBody copy.\n";
+/// The Markdown body the Notes representation declares.
+const NOTES_BODY: &[u8] = b"# Notes\n\nThe body copy.\n";
 
-/// The sealed revision digest every case binds to. It is the snapshot's own digest at run time.
-fn revision(resolver: &RequestResolverV1) -> String {
-    resolver.source_digest().to_owned()
+/// The Markdown body the Journal representation declares. It is **byte-identical** to the Notes body, which is the
+/// same-body/different-locator case: identical content at a different declared locator is still a different
+/// delivery, and neither locator may be used for the other representation.
+const JOURNAL_BODY: &[u8] = NOTES_BODY;
+
+/// One in-memory read port: it locates and returns exactly the bytes a fixture declares.
+///
+/// `fingerprint_source` lets a case report a fingerprint over *different* bytes than it returns, which is exactly
+/// the shape of "the file changed after the read" without touching a real filesystem.
+struct InMemoryPort {
+    json: Option<&'static [u8]>,
+    markdown: Option<&'static [u8]>,
+    fingerprint_source: Option<&'static [u8]>,
+}
+
+impl SourceReadPort for InMemoryPort {
+    fn probe_candidate(
+        &self,
+        member: SourceCandidateKind,
+        locator: &SourceCandidatePathV1,
+    ) -> CandidateProbeV1 {
+        let bytes = match member {
+            SourceCandidateKind::Json => self.json,
+            SourceCandidateKind::Markdown => self.markdown,
+        };
+        match bytes {
+            Some(bytes) => CandidateProbeV1::Located {
+                identity: identity_of(locator.as_str()),
+                byte_length: bytes.len() as u64,
+                links: 1,
+                changed_nanos: (1, 1),
+            },
+            None => CandidateProbeV1::ConfirmedAbsent,
+        }
+    }
+
+    fn read_candidate(
+        &self,
+        member: SourceCandidateKind,
+        locator: &SourceCandidatePathV1,
+    ) -> CandidateBodyV1 {
+        let bytes = match member {
+            SourceCandidateKind::Json => self.json,
+            SourceCandidateKind::Markdown => self.markdown,
+        };
+        match bytes {
+            Some(bytes) => CandidateBodyV1::Present {
+                bytes: bytes.to_vec(),
+                identity: identity_of(locator.as_str()),
+                links: 1,
+                changed_nanos: (1, 1),
+                fingerprint: solo_application::fingerprint_of(
+                    self.fingerprint_source.unwrap_or(bytes),
+                ),
+            },
+            None => CandidateBodyV1::ConfirmedAbsent,
+        }
+    }
+}
+
+/// A stable fake physical identity per logical path, so two members never collide.
+fn identity_of(path: &str) -> PhysicalIdentityV1 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in path.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    PhysicalIdentityV1::new(hash, hash ^ 0xa5a5_a5a5_a5a5_a5a5, 0)
+}
+
+fn snapshot() -> IntegratedSiteSnapshotV1 {
+    let source = SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
+    source.integrate().expect("the fixture integrates")
 }
 
 fn resolver() -> RequestResolverV1 {
-    let source = SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
-    let snapshot = source.integrate().expect("the fixture integrates");
-    RequestResolverV1::new(&snapshot).expect("the fixture's claims form one ledger")
+    RequestResolverV1::new(&snapshot()).expect("the fixture's claims form one ledger")
 }
 
 fn get(path: &str) -> TrustedRequestV1 {
     TrustedRequestV1::get("example.org", 443, path)
 }
 
-fn locator(path: &str, kind: SourceCandidateKind) -> SourceCandidatePathV1 {
-    SourceCandidatePathV1::parse(path, kind)
-        .unwrap_or_else(|error| panic!("{path:?} must be a valid locator, refused as {error}"))
-}
-
-fn candidates(kind: SourceCandidateKind, path: &str) -> SourceCandidateSetV1 {
-    let mut draft = SourceCandidateDraftV1::new();
+fn declared(manifest_path: &str, kind: SourceCandidateKind) -> SourceCandidateSetV1 {
+    let mut draft = solo_domain::SourceCandidateDraftV1::new();
+    let locator = SourceCandidatePathV1::parse(manifest_path, kind)
+        .unwrap_or_else(|error| panic!("{manifest_path} must be a valid locator: {error}"));
     match kind {
-        SourceCandidateKind::Json => draft.json(locator(path, kind)),
-        SourceCandidateKind::Markdown => draft.markdown(locator(path, kind)),
+        SourceCandidateKind::Json => draft.json(locator),
+        SourceCandidateKind::Markdown => draft.markdown(locator),
     }
     .expect("declare the member");
-    draft.build().expect("a declared member is a non-empty set")
+    draft.build().expect("a declared member")
 }
 
-fn observations<'a>(
+/// The read evidence for one declared representation.
+fn evidence(
+    manifest_path: &str,
     kind: SourceCandidateKind,
-    bytes: Option<&'a [u8]>,
-) -> SuppliedObservationsV1<'a> {
-    let observation = match bytes {
-        Some(bytes) => SourceObservationV1::Present(bytes),
-        None => SourceObservationV1::Absent,
+    bytes: &'static [u8],
+) -> SourceReadOutcomeV1 {
+    let port = match kind {
+        SourceCandidateKind::Json => InMemoryPort {
+            json: Some(bytes),
+            markdown: None,
+            fingerprint_source: None,
+        },
+        SourceCandidateKind::Markdown => InMemoryPort {
+            json: None,
+            markdown: Some(bytes),
+            fingerprint_source: None,
+        },
     };
-    match kind {
-        SourceCandidateKind::Json => SuppliedObservationsV1::new().with_json(observation),
-        SourceCandidateKind::Markdown => SuppliedObservationsV1::new().with_markdown(observation),
-    }
+    read_declared_source_v1(&port, &declared(manifest_path, kind))
 }
 
 #[test]
-fn n144_01_one_revision_one_representation_one_body() {
+fn n145_01_a_declared_representation_binds_its_revision_its_locator_and_its_bytes() {
+    let snapshot = snapshot();
     let resolver = resolver();
-    let revision = revision(&resolver);
-    let served = resolver.resolve(&get("/en-001/home"));
-    assert_eq!(
-        served.code(),
-        200,
-        "the fixture must serve a representation"
-    );
+    let served = resolver.resolve(&get("/en-001/notes"));
+    assert_eq!(served.code(), 200);
+    assert_eq!(served.source_digest(), snapshot.source_digest());
 
-    let declared = candidates(SourceCandidateKind::Json, "pages/home.en-001.json");
-    let prepared = prepare_sealed_page_delivery_v1(
-        &revision,
+    let prepared = prepare_page_delivery_v1(
+        &snapshot,
         &served,
-        &declared,
-        observations(SourceCandidateKind::Json, Some(JSON_BODY)),
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            NOTES_BODY,
+        ),
     )
-    .expect("a served public representation with a valid body is preparable");
+    .expect("the declared Markdown representation prepares");
 
-    // The record names the exact revision, target, member and bytes it was bound to.
-    assert_eq!(prepared.revision_digest(), revision);
+    // The revision is the snapshot's own, and the target carries the declaration's own facts.
+    assert_eq!(
+        prepared.revision().manifest_sha256(),
+        snapshot.source_digest()
+    );
+    assert_eq!(prepared.revision().byte_len(), snapshot.byte_len());
+    assert!(!prepared.revision().is_sealed_whole_candidate());
+    assert!(!prepared.is_sealed_whole_candidate());
     assert_eq!(
         prepared.target().canonical_url(),
-        "https://example.org/en-001/home"
+        "https://example.org/en-001/notes"
     );
-    assert_eq!(prepared.member(), SourceCandidateKind::Json);
-    assert_eq!(prepared.media_type(), PAGE_DELIVERY_JSON_MEDIA_TYPE_V1);
-    assert_eq!(prepared.body().bytes(), JSON_BODY);
-    assert_eq!(prepared.len(), JSON_BODY.len());
-    assert!(!prepared.is_empty());
-    // The cache intent is carried unchanged from the resolver, never re-invented here.
+    assert_eq!(prepared.target().declared_locale(), "en-001");
+    assert_eq!(prepared.target().declared_route(), "/en-001/notes");
+    assert_eq!(
+        prepared.target().declared_members(),
+        &[SourceCandidateKind::Markdown]
+    );
+    // The bytes are the read evidence's own, at the locator the manifest declared.
+    assert_eq!(prepared.member(), SourceCandidateKind::Markdown);
+    assert_eq!(prepared.locator(), "pages/notes.en-001.md");
+    assert_eq!(prepared.body().bytes(), NOTES_BODY);
+    assert_eq!(prepared.media_type(), PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1);
+    assert_eq!(prepared.body_sha256().len(), 64);
+    // The cache intent is the resolver's, unchanged, and nothing is authorised.
     assert_eq!(prepared.cache(), served.cache());
-    // It authorizes nothing and renders nothing.
     assert!(!prepared.is_serving_authorized());
     assert!(!prepared.is_publication_authorized());
     assert!(!prepared.is_rendered_response());
-    // The exported constants are the same facts for a caller that never holds a record.
     const {
         assert!(!PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1);
         assert!(!PAGE_DELIVERY_GRANTS_PUBLICATION_AUTHORITY_V1);
         assert!(!PAGE_DELIVERY_RENDERS_ANY_BYTES_V1);
+        assert!(!PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1);
     }
-    // The digest is sixty-four lowercase hexadecimal characters and is not the body's own digest.
-    assert_eq!(prepared.digest().len(), 64);
-    assert!(
-        prepared
-            .digest()
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    );
-    // A second preparation of the same inputs is the same delivery: the digest is content-addressed.
-    let again = prepare_sealed_page_delivery_v1(
-        &revision,
+    // Identical inputs are one delivery.
+    let again = prepare_page_delivery_v1(
+        &snapshot,
         &served,
-        &declared,
-        observations(SourceCandidateKind::Json, Some(JSON_BODY)),
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            NOTES_BODY,
+        ),
     )
     .expect("the same inputs prepare again");
     assert_eq!(again.digest(), prepared.digest());
-    // The Debug form redacts the URL and the bytes.
+    // The Debug form redacts the URL and the authored text.
     let debug = format!("{prepared:?}");
     assert!(!debug.contains("example.org"), "{debug}");
-    assert!(!debug.contains("Home"), "{debug}");
+    assert!(!debug.contains("Notes"), "{debug}");
     assert!(debug.contains(prepared.digest()), "{debug}");
 
-    println!("n144_revision_bound=true n144_member=json n144_digest_addressed=true");
-    println!("n144_serving_authority=false n144_publication_authority=false n144_renders=false");
-    println!("n144_evidence case=01");
+    println!("n145_revision_own=true n145_locator_declared=true n145_body_sha256=64");
+    println!("n145_sealed_whole_candidate=false n145_digest_content_addressed=true");
+    println!("n145_evidence case=01");
 }
 
 #[test]
-fn n144_02_json_wins_and_markdown_needs_its_absence() {
+fn n145_02_substituted_parts_are_refused() {
+    let snapshot = snapshot();
     let resolver = resolver();
-    let revision = revision(&resolver);
-    let served = resolver.resolve(&get("/en-001/home"));
-
-    // Both members declared and both present: JSON wins, deterministically, with no fallback logic.
-    let mut both = SourceCandidateDraftV1::new();
-    both.json(locator("pages/home.en-001.json", SourceCandidateKind::Json))
-        .expect("declare json");
-    both.markdown(locator(
-        "pages/home.en-001.md",
+    let notes = resolver.resolve(&get("/en-001/notes"));
+    let notes_evidence = evidence(
+        "pages/notes.en-001.md",
         SourceCandidateKind::Markdown,
-    ))
-    .expect("declare markdown");
-    let both = both.build().expect("two members");
-    let with_markdown_supplied = SuppliedObservationsV1::new()
-        .with_json(SourceObservationV1::Present(JSON_BODY))
-        .with_markdown(SourceObservationV1::Present(MARKDOWN_BODY));
-    let refused =
-        prepare_sealed_page_delivery_v1(&revision, &served, &both, with_markdown_supplied)
-            .expect_err("present JSON with redundant Markdown body bytes is refused");
-    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::SourceNotSelected);
-
-    // Present JSON ends the read order, so no Markdown observation is supplied at all: the accepted selection
-    // refuses even an *absent* Markdown observation beside a present JSON, because it was never needed.
-    let json_only_supplied =
-        SuppliedObservationsV1::new().with_json(SourceObservationV1::Present(JSON_BODY));
-    let winner = prepare_sealed_page_delivery_v1(&revision, &served, &both, json_only_supplied)
-        .expect("JSON wins when it is present");
-    assert_eq!(winner.member(), SourceCandidateKind::Json);
-
-    // Only when the declared JSON is reported **absent** may Markdown be delivered.
-    let absent_json = SuppliedObservationsV1::new()
-        .with_json(SourceObservationV1::Absent)
-        .with_markdown(SourceObservationV1::Present(MARKDOWN_BODY));
-    let markdown = prepare_sealed_page_delivery_v1(&revision, &served, &both, absent_json)
-        .expect("Markdown is delivered only when JSON is absent");
-    assert_eq!(markdown.member(), SourceCandidateKind::Markdown);
-    assert_eq!(markdown.media_type(), PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1);
-    assert_eq!(markdown.body().bytes(), MARKDOWN_BODY);
-    assert_ne!(
-        markdown.digest(),
-        winner.digest(),
-        "a different member and body is a different delivery"
+        NOTES_BODY,
     );
 
-    // The Markdown-only Page uses the same path through the same boundary.
-    let notes = resolver.resolve(&get("/en-001/notes"));
-    let notes_declared = candidates(SourceCandidateKind::Markdown, "pages/notes.en-001.md");
-    let prepared = prepare_sealed_page_delivery_v1(
-        &revision,
-        &notes,
-        &notes_declared,
-        observations(SourceCandidateKind::Markdown, Some(MARKDOWN_BODY)),
-    )
-    .expect("a Markdown-only representation is preparable");
-    assert_eq!(prepared.member(), SourceCandidateKind::Markdown);
-    assert_eq!(prepared.media_type(), PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1);
+    // A resolution produced from another revision cannot be prepared against this snapshot. This is the exact R32
+    // defect: a caller-supplied revision string and an unrelated resolution were accepted together.
+    let other = {
+        let variant = MANIFEST.replace("\"Notes\"", "\"Notices\"");
+        SiteManifestSourceV2::adopt(variant.as_bytes())
+            .expect("the variant parses")
+            .integrate()
+            .expect("the variant integrates")
+    };
+    assert_ne!(other.source_digest(), snapshot.source_digest());
+    let refused = prepare_page_delivery_v1(&other, &notes, &notes_evidence)
+        .expect_err("a resolution from another revision must be refused");
+    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::ForeignRevision);
+    assert_eq!(refused.token(), "foreign-revision");
 
-    println!("n144_json_wins=true n144_markdown_requires_absent_json=true");
-    println!("n144_redundant_markdown=refused n144_evidence case=02");
-}
+    // A source declared for another Page is a substitution, even when the bytes are identical.
+    let journal_evidence = evidence(
+        "pages/journal.en-001.md",
+        SourceCandidateKind::Markdown,
+        JOURNAL_BODY,
+    );
+    let refused = prepare_page_delivery_v1(&snapshot, &notes, &journal_evidence)
+        .expect_err("another Page's source must be refused");
+    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::UndeclaredSource);
 
-#[test]
-fn n144_03_every_refusal_is_whole_and_names_no_material() {
-    let resolver = resolver();
-    let revision = revision(&resolver);
-    let served = resolver.resolve(&get("/en-001/home"));
-    let declared = candidates(SourceCandidateKind::Json, "pages/home.en-001.json");
-    let present = || observations(SourceCandidateKind::Json, Some(JSON_BODY));
+    // A member the manifest never declares cannot be substituted either: `home` declares JSON only.
+    let home = resolver.resolve(&get("/en-001/home"));
+    let undeclared = evidence(
+        "pages/home.en-001.md",
+        SourceCandidateKind::Markdown,
+        NOTES_BODY,
+    );
+    let refused = prepare_page_delivery_v1(&snapshot, &home, &undeclared)
+        .expect_err("an undeclared Markdown member must be refused");
+    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::UndeclaredSource);
 
-    // A redirect has no body: an entry resolution cannot be turned into a delivery.
+    // Bytes that changed after the read: the evidence's fingerprint no longer describes its own bytes.
+    let changed = read_declared_source_v1(
+        &InMemoryPort {
+            json: None,
+            markdown: Some(NOTES_BODY),
+            fingerprint_source: Some(b"# Notes\n\nThe body copX.\n"),
+        },
+        &declared("pages/notes.en-001.md", SourceCandidateKind::Markdown),
+    );
+    let refused = prepare_page_delivery_v1(&snapshot, &notes, &changed)
+        .expect_err("bytes changed after the read must be refused");
+    assert_eq!(
+        refused.kind(),
+        PageDeliveryRefusalKindV1::InconsistentReadEvidence
+    );
+
+    // A redirect is not a body, and the entry preference answers with one.
     let entry = resolver.resolve(&get("/"));
     assert_eq!(entry.code(), 302);
-    let refused = prepare_sealed_page_delivery_v1(&revision, &entry, &declared, present())
-        .expect_err("a redirect is not a served representation");
-    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::NotServed);
-    assert_eq!(refused.token(), "not-served");
+    assert_eq!(
+        prepare_page_delivery_v1(&snapshot, &entry, &notes_evidence)
+            .expect_err("a redirect is not a served representation")
+            .kind(),
+        PageDeliveryRefusalKindV1::NotServed
+    );
 
     // A refusal is not a body either.
-    let missing = resolver.resolve(&get("/en-001/absolutely-not-a-route"));
+    let missing = resolver.resolve(&get("/en-001/nowhere-at-all"));
     assert_eq!(missing.code(), 404);
     assert_eq!(
-        prepare_sealed_page_delivery_v1(&revision, &missing, &declared, present())
+        prepare_page_delivery_v1(&snapshot, &missing, &notes_evidence)
             .expect_err("a refusal is not a served representation")
             .kind(),
         PageDeliveryRefusalKindV1::NotServed
     );
 
-    // Unlisted content is reachable but never publicly deliverable.
+    // Unlisted content is refused at this bounded stage. The refusal is a stage limitation, not a secrecy claim.
     let vault = resolver.resolve(&get("/en-001/vault"));
-    assert_eq!(vault.code(), 200, "the fixture serves the unlisted route");
-    let refused = prepare_sealed_page_delivery_v1(&revision, &vault, &declared, present())
-        .expect_err("an unlisted representation must not be prepared for public delivery");
+    assert_eq!(vault.code(), 200);
+    let refused = prepare_page_delivery_v1(
+        &snapshot,
+        &vault,
+        &evidence(
+            "pages/vault.en-001.json",
+            SourceCandidateKind::Json,
+            JSON_BODY,
+        ),
+    )
+    .expect_err("an unlisted representation is refused at this stage");
     assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::Unlisted);
 
-    // The revision digest is checked, never normalised.
-    for bad in ["", "abc", &"A".repeat(64), &"g".repeat(64), &"0".repeat(63)] {
-        assert_eq!(
-            prepare_sealed_page_delivery_v1(bad, &served, &declared, present())
-                .expect_err("a non-canonical digest is refused")
-                .kind(),
-            PageDeliveryRefusalKindV1::RevisionInvalid,
-            "{bad}"
-        );
-    }
+    // Read evidence that established nothing is neither absence nor a body.
+    let refused = prepare_page_delivery_v1(
+        &snapshot,
+        &notes,
+        &read_declared_source_v1(
+            &InMemoryPort {
+                json: None,
+                markdown: None,
+                fingerprint_source: None,
+            },
+            &declared("pages/notes.en-001.md", SourceCandidateKind::Markdown),
+        ),
+    )
+    .expect_err("a refused read is not a body");
+    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::MissingSource);
 
-    // No member present at all: nothing is selected and nothing is delivered.
-    let absent = observations(SourceCandidateKind::Json, None);
-    let refused = prepare_sealed_page_delivery_v1(&revision, &served, &declared, absent)
-        .expect_err("an absent member is not a body");
-    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::SourceNotSelected);
-
-    // The accepted body preflight decides what a body is, and this boundary adds no leniency to it.
-    for (bytes, detail) in [
-        (&b""[..], "empty"),
-        (&[0xEF, 0xBB, 0xBF, b'{', b'}'][..], "byte-order-mark"),
-        (&b"not json at all"[..], "json"),
-    ] {
-        let refused = prepare_sealed_page_delivery_v1(
-            &revision,
-            &served,
-            &declared,
-            observations(SourceCandidateKind::Json, Some(bytes)),
-        )
-        .expect_err("an invalid body is not deliverable");
-        assert_eq!(
-            refused.kind(),
-            PageDeliveryRefusalKindV1::BodyNotDeliverable
-        );
-        assert!(!refused.detail().is_empty(), "{detail}");
-        // The detail is a token, never authored material.
-        assert!(!refused.detail().contains("pages/"), "{refused}");
-        assert!(!format!("{refused}").contains("Home"), "{refused}");
-    }
-
-    println!("n144_not_served=refused n144_unlisted=refused n144_revision_checked=true");
-    println!("n144_body_preflight_delegated=true n144_detail_is_a_token=true");
-    println!("n144_evidence case=03");
+    println!(
+        "n145_foreign_revision=refused n145_cross_owner=refused n145_undeclared_member=refused"
+    );
+    println!("n145_changed_source=refused n145_redirect=refused n145_unlisted=refused");
+    println!("n145_evidence case=02");
 }
 
 #[test]
-fn n144_04_the_digest_binds_every_part_to_one_revision() {
+fn n145_03_identical_bytes_at_another_locator_are_another_delivery() {
+    let snapshot = snapshot();
     let resolver = resolver();
-    let revision = revision(&resolver);
-    let served = resolver.resolve(&get("/en-001/home"));
-    let declared = candidates(SourceCandidateKind::Json, "pages/home.en-001.json");
-    let baseline = prepare_sealed_page_delivery_v1(
-        &revision,
-        &served,
-        &declared,
-        observations(SourceCandidateKind::Json, Some(JSON_BODY)),
-    )
-    .expect("the baseline prepares")
-    .digest()
-    .to_owned();
-
-    // One changed byte — of a body that is still valid — is a different delivery.
-    const EDITED_JSON_BODY: &[u8] = br#"{"contentVersion":"1.0.0","title":"Hone","blocks":[{}]}"#;
-    let changed_body = prepare_sealed_page_delivery_v1(
-        &revision,
-        &served,
-        &declared,
-        observations(SourceCandidateKind::Json, Some(EDITED_JSON_BODY)),
-    )
-    .expect("an edited but valid body prepares");
-    assert_ne!(changed_body.digest(), baseline);
-
-    // Another revision with otherwise identical inputs is a different delivery: the digest is not a body hash.
-    let other_revision = "0".repeat(64);
-    let other = prepare_sealed_page_delivery_v1(
-        &other_revision,
-        &served,
-        &declared,
-        observations(SourceCandidateKind::Json, Some(JSON_BODY)),
-    )
-    .expect("another revision prepares");
-    assert_ne!(other.digest(), baseline);
-    assert_eq!(other.revision_digest(), other_revision);
-
-    // Another representation with the same bytes is a different delivery too: the target is part of the digest.
     let notes = resolver.resolve(&get("/en-001/notes"));
-    let notes_declared = candidates(SourceCandidateKind::Markdown, "pages/notes.en-001.md");
-    let notes_prepared = prepare_sealed_page_delivery_v1(
-        &revision,
+    let journal = resolver.resolve(&get("/en-001/journal"));
+
+    let notes_prepared = prepare_page_delivery_v1(
+        &snapshot,
         &notes,
-        &notes_declared,
-        observations(SourceCandidateKind::Markdown, Some(MARKDOWN_BODY)),
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            NOTES_BODY,
+        ),
     )
-    .expect("a Markdown representation prepares");
-    assert_eq!(notes_prepared.member(), SourceCandidateKind::Markdown);
+    .expect("the Notes representation prepares");
+    let journal_prepared = prepare_page_delivery_v1(
+        &snapshot,
+        &journal,
+        &evidence(
+            "pages/journal.en-001.md",
+            SourceCandidateKind::Markdown,
+            JOURNAL_BODY,
+        ),
+    )
+    .expect("the Journal representation prepares");
+
+    // The two bodies are byte-identical, so the *content* digest matches while the *delivery* digest does not: the
+    // target, the declared route and the locator are part of what a delivery is.
+    assert_eq!(
+        journal_prepared.body().bytes(),
+        notes_prepared.body().bytes(),
+        "the fixture bodies must be identical for this case to mean anything"
+    );
+    assert_eq!(journal_prepared.body_sha256(), notes_prepared.body_sha256());
+    assert_ne!(journal_prepared.locator(), notes_prepared.locator());
     assert_ne!(
+        journal_prepared.digest(),
         notes_prepared.digest(),
-        baseline,
-        "the target and the member are part of the digest"
+        "same bytes at another locator and another target is not the same delivery"
     );
 
-    println!("n144_digest_body_sensitive=true n144_digest_revision_sensitive=true");
-    println!("n144_digest_target_sensitive=true n144_evidence case=04");
+    // A changed body changes the delivery digest, and a changed revision does too.
+    const EDITED: &[u8] = b"# Notes\n\nThe body copy!\n";
+    let edited = prepare_page_delivery_v1(
+        &snapshot,
+        &notes,
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            EDITED,
+        ),
+    )
+    .expect("an edited but valid body prepares");
+    assert_ne!(edited.body_sha256(), notes_prepared.body_sha256());
+    assert_ne!(edited.digest(), notes_prepared.digest());
+
+    let other_revision = {
+        let variant = MANIFEST.replace("\"Journal\"", "\"Diary\"");
+        SiteManifestSourceV2::adopt(variant.as_bytes())
+            .expect("the variant parses")
+            .integrate()
+            .expect("the variant integrates")
+    };
+    let other_resolver = RequestResolverV1::new(&other_revision).expect("the variant's ledger");
+    let other_answer = other_resolver.resolve(&get("/en-001/notes"));
+    let other = prepare_page_delivery_v1(
+        &other_revision,
+        &other_answer,
+        &evidence(
+            "pages/notes.en-001.md",
+            SourceCandidateKind::Markdown,
+            NOTES_BODY,
+        ),
+    )
+    .expect("the same representation prepares in another revision");
+    assert_ne!(
+        other.revision().manifest_sha256(),
+        notes_prepared.revision().manifest_sha256()
+    );
+    assert_eq!(other.body_sha256(), notes_prepared.body_sha256());
+    assert_ne!(
+        other.digest(),
+        notes_prepared.digest(),
+        "the revision is part of the delivery digest"
+    );
+
+    // A JSON representation is prepared with its own media type; rendering refuses it, which case 04 proves.
+    let home = resolver.resolve(&get("/en-001/home"));
+    let json = prepare_page_delivery_v1(
+        &snapshot,
+        &home,
+        &evidence(
+            "pages/home.en-001.json",
+            SourceCandidateKind::Json,
+            JSON_BODY,
+        ),
+    )
+    .expect("the declared JSON representation prepares");
+    assert_eq!(json.member(), SourceCandidateKind::Json);
+    assert_eq!(
+        json.media_type(),
+        solo_adapters::PAGE_DELIVERY_JSON_MEDIA_TYPE_V1
+    );
+    assert_ne!(json.digest(), notes_prepared.digest());
+
+    println!("n145_same_body_other_locator=distinct n145_body_sensitive=true");
+    println!("n145_revision_sensitive=true n145_member_sensitive=true");
+    println!("n145_evidence case=03");
 }

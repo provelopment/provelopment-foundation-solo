@@ -1,0 +1,519 @@
+//! `SOLO-WO-118 R33` — the **minimal qualified Page projection and Markdown presentation slice**.
+//!
+//! This is the smallest honest vertical step from a selected, declared source to real HTML bytes, and it is
+//! deliberately thin at every boundary it does not own:
+//!
+//! * **facts** come only from the revision: the qualified owner, the declared Site and Page labels, the declared
+//!   locale, the addressing facts the resolver proved and the cache intent it computed. The schema-2.0.0 tree keeps
+//!   authored `properties` **inert**, so this projection exposes their count and refuses to invent values: a
+//!   property projection needs the accepted property validator to consume them, which is not wired for this schema
+//!   version. Nothing here guesses a title, a description, an image or a colour.
+//! * **visibility** is the resolver's own answer, and unlisted representations stay refused at this bounded stage.
+//!   That is a stage limitation, not a delivery policy: an unlisted direct route must still be served later, without
+//!   projection, navigation, alternates or discovery.
+//! * **content** is the revision-bound preparation from [`crate::page_delivery_preparation`], so the bytes, the
+//!   locator and the member are the declaration's own.
+//! * **presentation** is the accepted Markdown profile from [`crate::markdown_profile`]: escaped structural HTML,
+//!   generated anchors, validated links and no authored markup. A JSON body is refused rather than rendered,
+//!   because the JSON module catalogue and its renderer are later work and a placeholder would be a fake renderer.
+//!
+//! Both digests are bound to the same immutable revision: the body digest over the selected bytes, and the rendered
+//! digest over revision, canonical URL, language, title and the exact HTML. A caller can therefore tell whether two
+//! rendered pages differ because the content changed or because the revision did.
+
+use solo_application::SourceReadOutcomeV1;
+use solo_application::sha256_media_worker_bytes_v1;
+use solo_domain::{QualifiedOwnerV1, RepresentationVisibilityV1, SourceCandidateKind};
+
+use crate::manifest_request_resolution::{CacheIntentV1, RequestResolutionV1};
+use crate::manifest_route_ledger::RouteClaimLedgerV1;
+use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
+use crate::markdown_profile::{MarkdownRenderContextV1, render_markdown_v1};
+use crate::page_delivery_preparation::{
+    PageDeliveryPreparationV1, PageDeliveryRefusalV1, prepare_page_delivery_v1,
+};
+
+/// The projection profile this module implements, as a stable token.
+pub const PAGE_PROJECTION_PROFILE_V1: &str = "minimal-qualified-page-projection-v1";
+
+/// Whether a projected Page may be served. Always `false`: transport delivery is a later, separate step.
+pub const PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1: bool = false;
+
+/// Whether a projected Page may be published. Always `false`.
+pub const PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1: bool = false;
+
+/// Whether this projection projects authored properties. Always `false`: schema 2.0.0 keeps them inert and the
+/// accepted property validator does not consume them at this stage.
+pub const PAGE_PROJECTION_PROJECTS_PROPERTIES_V1: bool = false;
+
+/// Whether this projection renders JSON bodies. Always `false`: the module catalogue and its renderer are later work.
+pub const PAGE_PROJECTION_RENDERS_JSON_BODIES_V1: bool = false;
+
+/// Why one Page could not be projected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageProjectionRefusalKindV1 {
+    /// The preparation this projection would render was refused.
+    DeliveryRefused,
+    /// The route ledger supplied does not describe this revision.
+    ForeignRevision,
+    /// The resolved representation has no address binding, so no origin could be projected.
+    MissingBinding,
+    /// The selected body is JSON, which this slice does not render.
+    JsonBodyNotRendered,
+    /// The selected Markdown body was refused by the accepted profile.
+    MarkdownRefused,
+}
+
+impl PageProjectionRefusalKindV1 {
+    /// The stable, safe diagnostic token.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::DeliveryRefused => "delivery-refused",
+            Self::ForeignRevision => "foreign-revision",
+            Self::MissingBinding => "missing-binding",
+            Self::JsonBodyNotRendered => "json-body-not-rendered",
+            Self::MarkdownRefused => "markdown-refused",
+        }
+    }
+}
+
+/// One refused projection: the closed kind and the underlying reason's own safe token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageProjectionRefusalV1 {
+    kind: PageProjectionRefusalKindV1,
+    detail: String,
+}
+
+impl PageProjectionRefusalV1 {
+    fn new(kind: PageProjectionRefusalKindV1, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+        }
+    }
+
+    /// The closed refusal kind.
+    #[must_use]
+    pub const fn kind(&self) -> PageProjectionRefusalKindV1 {
+        self.kind
+    }
+
+    /// The underlying reason's safe token: a refusal token, a kind token and a source position.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+impl core::fmt::Display for PageProjectionRefusalV1 {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(formatter, "{}: {}", self.kind.token(), self.detail)
+    }
+}
+
+impl From<PageDeliveryRefusalV1> for PageProjectionRefusalV1 {
+    fn from(refusal: PageDeliveryRefusalV1) -> Self {
+        Self::new(
+            PageProjectionRefusalKindV1::DeliveryRefused,
+            format!("{}:{}", refusal.token(), refusal.detail()),
+        )
+    }
+}
+
+/// The validated effective public facts of one representation, projected from its own revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QualifiedPageFactsV1 {
+    owner: QualifiedOwnerV1,
+    site_label: String,
+    page_label: String,
+    locale: String,
+    canonical_url: String,
+    visibility: RepresentationVisibilityV1,
+    declared_inert_property_count: usize,
+}
+
+impl QualifiedPageFactsV1 {
+    /// The exact qualified representation owner.
+    #[must_use]
+    pub const fn owner(&self) -> &QualifiedOwnerV1 {
+        &self.owner
+    }
+
+    /// The declared Site display label.
+    #[must_use]
+    pub fn site_label(&self) -> &str {
+        &self.site_label
+    }
+
+    /// The declared Page display label.
+    #[must_use]
+    pub fn page_label(&self) -> &str {
+        &self.page_label
+    }
+
+    /// The authored locale of this representation.
+    #[must_use]
+    pub fn locale(&self) -> &str {
+        &self.locale
+    }
+
+    /// The canonical URL the resolver proved for this representation.
+    #[must_use]
+    pub fn canonical_url(&self) -> &str {
+        &self.canonical_url
+    }
+
+    /// The visibility the resolver proved.
+    #[must_use]
+    pub const fn visibility(&self) -> RepresentationVisibilityV1 {
+        self.visibility
+    }
+
+    /// How many authored property entries this representation and its ancestors declare.
+    ///
+    /// The count is exposed and the values are not: schema 2.0.0 keeps them inert, so a value here would be
+    /// invented. [`PAGE_PROJECTION_PROJECTS_PROPERTIES_V1`] is `false` for the same reason.
+    #[must_use]
+    pub const fn declared_inert_property_count(&self) -> usize {
+        self.declared_inert_property_count
+    }
+}
+
+/// One projected Page: its facts, its exact HTML bytes, and the digests that bind both to one revision.
+pub struct ProjectedPageV1 {
+    facts: QualifiedPageFactsV1,
+    preparation: PageDeliveryPreparationV1,
+    title: String,
+    lang: String,
+    html: String,
+    anchors: Vec<String>,
+    rendered_sha256: String,
+}
+
+impl ProjectedPageV1 {
+    /// The validated effective public facts.
+    #[must_use]
+    pub const fn facts(&self) -> &QualifiedPageFactsV1 {
+        &self.facts
+    }
+
+    /// The revision-bound preparation this page was rendered from.
+    #[must_use]
+    pub const fn preparation(&self) -> &PageDeliveryPreparationV1 {
+        &self.preparation
+    }
+
+    /// The visible content title: the Markdown H1's text, never EFS identity or URL authority.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The `lang` attribute value: the representation's authored locale.
+    #[must_use]
+    pub fn lang(&self) -> &str {
+        &self.lang
+    }
+
+    /// The complete HTML bytes, ready for a transport adapter to write.
+    #[must_use]
+    pub fn html(&self) -> &str {
+        &self.html
+    }
+
+    /// Every anchor the content generated, in document order.
+    #[must_use]
+    pub fn anchors(&self) -> &[String] {
+        &self.anchors
+    }
+
+    /// The cache intent the resolver computed, carried unchanged.
+    #[must_use]
+    pub const fn cache(&self) -> &CacheIntentV1 {
+        self.preparation.cache()
+    }
+
+    /// The SHA-256 of the selected source bytes.
+    #[must_use]
+    pub fn body_sha256(&self) -> &str {
+        self.preparation.body_sha256()
+    }
+
+    /// The SHA-256 of revision, canonical URL, language, title and the exact HTML.
+    #[must_use]
+    pub fn rendered_sha256(&self) -> &str {
+        &self.rendered_sha256
+    }
+
+    /// Whether this page may be served. It never may: delivery is a separate step.
+    #[must_use]
+    pub const fn is_serving_authorized(&self) -> bool {
+        PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1
+    }
+
+    /// Whether this page may be published. It never may.
+    #[must_use]
+    pub const fn is_publication_authorized(&self) -> bool {
+        PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1
+    }
+
+    /// Whether this projection renders JSON bodies. It does not.
+    #[must_use]
+    pub const fn renders_json_bodies(&self) -> bool {
+        PAGE_PROJECTION_RENDERS_JSON_BODIES_V1
+    }
+}
+
+impl core::fmt::Debug for ProjectedPageV1 {
+    /// Reports the binding and the digests, never the markup or the authored text.
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ProjectedPageV1")
+            .field("profile", &PAGE_PROJECTION_PROFILE_V1)
+            .field("owner", &self.facts.owner.describe())
+            .field("revision", &self.preparation.revision().manifest_sha256())
+            .field("member", &self.preparation.member().member())
+            .field("body_sha256", &self.preparation.body_sha256())
+            .field("rendered_sha256", &self.rendered_sha256)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Escapes one text or attribute value for HTML.
+fn escape_html(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+/// Every canonical path the ledger claims on one origin, in ledger order.
+///
+/// These are the internal targets a Markdown link may name: nothing here derives a slug, and an unlisted claim is
+/// included only because the ledger's own identity says it is a real route — a link to it still has to be authored.
+fn authorised_paths(ledger: &RouteClaimLedgerV1, origin: &str) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for claim in ledger.claims() {
+        if claim.origin() != origin || claim.kind().is_base_region() {
+            continue;
+        }
+        let path = claim
+            .canonical_path()
+            .map_or_else(|| claim.exact_path().to_owned(), str::to_owned);
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// The declared inert property count for one owner chain, which is a fact and never a value.
+fn inert_property_count(snapshot: &IntegratedSiteSnapshotV1, owner: &QualifiedOwnerV1) -> usize {
+    let entity = snapshot.candidate().entity();
+    let mut count = entity.properties().map_or(0, |properties| properties.len());
+    let (Some(facet_id), Some(site_id), Some(page_id)) =
+        (owner.facet_id(), owner.site_id(), owner.page_id())
+    else {
+        return count;
+    };
+    for facet in entity.facets() {
+        if facet.id() != facet_id {
+            continue;
+        }
+        count += facet.properties().map_or(0, |properties| properties.len());
+        for site in facet.sites() {
+            if site.id() != site_id {
+                continue;
+            }
+            count += site.properties().map_or(0, |properties| properties.len());
+            for page in site.pages() {
+                if page.id() != page_id {
+                    continue;
+                }
+                count += page.properties().map_or(0, |properties| properties.len());
+                for representation in page.representations() {
+                    if Some(representation.locale()) == owner.locale().map(|locale| locale.as_str())
+                    {
+                        count += representation
+                            .properties()
+                            .map_or(0, |properties| properties.len());
+                    }
+                }
+            }
+        }
+    }
+    count
+}
+
+/// The declared Site and Page labels for one owner.
+fn declared_labels(
+    snapshot: &IntegratedSiteSnapshotV1,
+    owner: &QualifiedOwnerV1,
+) -> (String, String) {
+    let entity = snapshot.candidate().entity();
+    let mut site_label = String::new();
+    let mut page_label = String::new();
+    for facet in entity.facets() {
+        for site in facet.sites() {
+            if owner.site_id() != Some(site.id()) {
+                continue;
+            }
+            site_label = site.label().to_owned();
+            for page in site.pages() {
+                if owner.page_id() == Some(page.id()) {
+                    page_label = page.label().to_owned();
+                }
+            }
+        }
+    }
+    (site_label, page_label)
+}
+
+/// The origin and base prefix of one Site's canonical binding.
+fn binding_of(
+    snapshot: &IntegratedSiteSnapshotV1,
+    owner: &QualifiedOwnerV1,
+) -> Option<(String, String)> {
+    let (facet_id, site_id) = (owner.facet_id()?, owner.site_id()?);
+    for binding in snapshot.addresses().bindings() {
+        if binding.owner().facet() == facet_id && binding.owner().site() == site_id {
+            let prefix = if binding.canonical().segments().is_empty() {
+                String::new()
+            } else {
+                format!("/{}", binding.canonical().segments().join("/"))
+            };
+            return Some((binding.canonical().origin_key().to_owned(), prefix));
+        }
+    }
+    None
+}
+
+/// Projects and renders one public representation as a complete, escaped HTML document.
+///
+/// The pipeline is: revision-bound preparation → declared facts → accepted Markdown profile → document shell →
+/// digests. Every fact is read from the snapshot, the resolver's own answer or the ledger; nothing is guessed, and
+/// a JSON body is refused rather than rendered.
+///
+/// # Errors
+///
+/// Returns a [`PageProjectionRefusalV1`] when the preparation refuses, when the ledger belongs to another revision,
+/// when the representation has no address binding, when the selected body is JSON, or when the accepted profile
+/// refuses the Markdown.
+pub fn project_page_v1(
+    snapshot: &IntegratedSiteSnapshotV1,
+    ledger: &RouteClaimLedgerV1,
+    resolution: &RequestResolutionV1,
+    read: &SourceReadOutcomeV1,
+) -> Result<ProjectedPageV1, PageProjectionRefusalV1> {
+    use PageProjectionRefusalKindV1 as Kind;
+
+    let preparation = prepare_page_delivery_v1(snapshot, resolution, read)?;
+    if ledger.manifest_sha256() != snapshot.source_digest() {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::ForeignRevision,
+            "ledger",
+        ));
+    }
+    let owner = preparation.target().owner().clone();
+    let Some((origin, base_prefix)) = binding_of(snapshot, &owner) else {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::MissingBinding,
+            "binding",
+        ));
+    };
+    let (site_label, page_label) = declared_labels(snapshot, &owner);
+    let canonical_url = preparation.target().canonical_url().to_owned();
+    let canonical_path = canonical_url
+        .strip_prefix(&origin)
+        .unwrap_or(&canonical_url)
+        .to_owned();
+
+    if preparation.member() != SourceCandidateKind::Markdown {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::JsonBodyNotRendered,
+            "member",
+        ));
+    }
+    let context = MarkdownRenderContextV1::new(
+        origin.clone(),
+        base_prefix,
+        canonical_path,
+        authorised_paths(ledger, &origin),
+    );
+    let rendered = render_markdown_v1(preparation.body().bytes(), &context).map_err(|refusal| {
+        PageProjectionRefusalV1::new(Kind::MarkdownRefused, refusal.to_string())
+    })?;
+
+    let facts = QualifiedPageFactsV1 {
+        owner,
+        site_label,
+        page_label,
+        locale: preparation.target().declared_locale().to_owned(),
+        canonical_url: canonical_url.clone(),
+        visibility: RepresentationVisibilityV1::Public,
+        declared_inert_property_count: inert_property_count(snapshot, preparation.target().owner()),
+    };
+    let lang = facts.locale.clone();
+    let title = rendered.title().to_owned();
+    let html = document_shell(&lang, &title, &canonical_url, rendered.html());
+    let rendered_sha256 = rendered_digest(
+        preparation.revision().manifest_sha256(),
+        &canonical_url,
+        &lang,
+        &title,
+        &html,
+    );
+
+    Ok(ProjectedPageV1 {
+        facts,
+        preparation,
+        title,
+        lang,
+        html,
+        anchors: rendered.anchors().to_vec(),
+        rendered_sha256,
+    })
+}
+
+/// The complete document: metadata that is permitted, then the content.
+///
+/// The only metadata emitted is the character set, the viewport, the language, the content title and — because this
+/// page is public — its canonical link. No description, image, social card, alternate, sitemap entry or structured
+/// data is invented: those come from the governed property catalogue, which this stage does not project.
+fn document_shell(lang: &str, title: &str, canonical_url: &str, content: &str) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>{title}</title>\n<link rel=\"canonical\" href=\"{canonical}\">\n</head>\n\
+         <body>\n<main>\n<article>\n{content}</article>\n</main>\n</body>\n</html>\n",
+        lang = escape_html(lang),
+        title = escape_html(title),
+        canonical = escape_html(canonical_url),
+        content = content,
+    )
+}
+
+/// The digest that binds the rendered bytes to their revision and their target.
+fn rendered_digest(
+    manifest_sha256: &str,
+    canonical_url: &str,
+    lang: &str,
+    title: &str,
+    html: &str,
+) -> String {
+    let mut framing: Vec<u8> = Vec::with_capacity(128 + html.len());
+    for field in [manifest_sha256, canonical_url, lang, title, html] {
+        framing.extend_from_slice(&u64::try_from(field.len()).unwrap_or(u64::MAX).to_be_bytes());
+        framing.extend_from_slice(field.as_bytes());
+    }
+    sha256_media_worker_bytes_v1(&framing).to_hex()
+}

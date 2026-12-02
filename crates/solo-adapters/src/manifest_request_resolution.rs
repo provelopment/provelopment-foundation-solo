@@ -606,12 +606,23 @@ pub enum ResolutionIntentV1 {
 /// One complete, inert resolution of one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestResolutionV1 {
+    source_digest: String,
     status: ResolutionStatusV1,
     intent: ResolutionIntentV1,
     cache: CacheIntentV1,
 }
 
 impl RequestResolutionV1 {
+    /// The checked SHA-256 of the exact source revision this answer was derived from.
+    ///
+    /// A resolution names its own revision, so a later stage can refuse an answer produced from one snapshot
+    /// when it is handed another. It is an identity, not a claim of freshness: it never replaces the
+    /// snapshot's own digest check.
+    #[must_use]
+    pub fn source_digest(&self) -> &str {
+        &self.source_digest
+    }
+
     /// The status this resolution stands for.
     #[must_use]
     pub const fn status(&self) -> ResolutionStatusV1 {
@@ -1159,6 +1170,7 @@ fn request_origin_key(scheme: SiteAddressSchemeV1, host: &CanonicalHostV1, port:
 /// The inputs one resolution has consulted so far.
 #[derive(Debug, Default)]
 struct ConsultedV1 {
+    digest: String,
     authority: bool,
     path: bool,
     accept_language: bool,
@@ -1166,6 +1178,17 @@ struct ConsultedV1 {
 }
 
 impl ConsultedV1 {
+    /// A fresh record bound to the exact revision every answer is derived from.
+    fn of(manifest_sha256: &str) -> Self {
+        Self {
+            digest: manifest_sha256.to_owned(),
+            authority: false,
+            path: false,
+            accept_language: false,
+            saved_preference: false,
+        }
+    }
+
     /// The cache key of this resolution: authority and path, in a fixed order.
     fn key_of(&self) -> Vec<CacheKeyFieldV1> {
         let mut fields: Vec<CacheKeyFieldV1> = Vec::new();
@@ -1190,6 +1213,7 @@ impl ConsultedV1 {
     /// A refusal: never shareable, because a refusal policy is the caller's to set, not this boundary's.
     fn refused_answer(&self, kind: RequestRefusalKindV1) -> RequestResolutionV1 {
         RequestResolutionV1 {
+            source_digest: self.digest.clone(),
             status: kind.status(),
             intent: ResolutionIntentV1::Refuse(kind),
             cache: CacheIntentV1 {
@@ -1213,6 +1237,7 @@ impl ConsultedV1 {
             ResolutionIntentV1::Refuse(kind) => kind.status(),
         };
         RequestResolutionV1 {
+            source_digest: self.digest.clone(),
             status,
             intent,
             cache: CacheIntentV1 {
@@ -1235,6 +1260,7 @@ impl ConsultedV1 {
         representation: Option<ResolvedRepresentationV1>,
     ) -> RequestResolutionV1 {
         RequestResolutionV1 {
+            source_digest: self.digest.clone(),
             status: ResolutionStatusV1::TemporaryRedirect,
             intent: ResolutionIntentV1::Redirect {
                 location,
@@ -1569,7 +1595,7 @@ impl RequestResolverV1 {
     pub fn resolve(&self, request: &TrustedRequestV1) -> RequestResolutionV1 {
         use RequestRefusalKindV1 as Kind;
 
-        let mut consulted = ConsultedV1::default();
+        let mut consulted = ConsultedV1::of(self.ledger.manifest_sha256());
 
         // 1. The authority, canonicalized through the same profile every authored base went through.
         let Ok(host) = canonicalize_host_v1(request.host()) else {

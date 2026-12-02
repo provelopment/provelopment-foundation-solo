@@ -50,7 +50,14 @@ pub const APPROVED_DEV_OWNER: &str = "solo-cli";
 /// `icu_normalizer`/`icu_properties` requirement resolves onto the same 2.4.0 family already
 /// listed above, so they add no second ICU4X version, no second Unicode version, no native
 /// library, no I/O and no network access.
-pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 17] = [
+///
+/// `comrak` is the archived charter §6A.2 / §6A.10 Markdown grammar pin (`=0.56.0`) for the
+/// Markdown profile adapter. It is compiled with no default feature, is given only the admitted GFM
+/// extensions at run time, and its syntax tree is inspected and refused before rendering. It performs no
+/// I/O, starts no process, resolves no schema and opens no socket; its sixteen locked transitive nodes are
+/// enumerated in [`APPROVED_ADAPTER_CLOSURE`] so none can appear silently.
+pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 18] = [
+    "comrak",
     "gif",
     "icu_casemap",
     "icu_locale",
@@ -78,19 +85,26 @@ pub const APPROVED_ADAPTER_EXTERNAL_OWNER: &str = "solo-adapters";
 ///
 /// It is enumerated rather than computed so that a new transitive component cannot
 /// appear silently: an unlisted node is an unapproved reachability and is refused.
-pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
+pub const APPROVED_ADAPTER_CLOSURE: [&str; 100] = [
     "adler2",
     "arrayvec",
     "autocfg",
     "bitflags",
     "bytemuck",
     "byteorder-lite",
+    "caseless",
     "cfg-if",
+    "comrak",
     "crc32fast",
     "displaydoc",
+    "entities",
     "errno",
     "euclid",
+    "fastrand",
     "fdeflate",
+    "fearless_simd",
+    "fearless_simd_macros",
+    "finl_unicode",
     "flate2",
     "gif",
     "icu_casemap",
@@ -116,6 +130,7 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
     "linux-raw-sys",
     "litemap",
     "memchr",
+    "memchr-n",
     "miniz_oxide",
     "moxcms",
     "num-traits",
@@ -123,6 +138,10 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
     "oxideav-avif",
     "oxideav-core",
     "oxideav-heif",
+    "phf",
+    "phf_codegen",
+    "phf_generator",
+    "phf_shared",
     "png",
     "polycool",
     "potential_utf",
@@ -131,6 +150,7 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
     "quick-error",
     "quick-xml",
     "quote",
+    "rustc-hash",
     "rustix",
     "serde",
     "serde_core",
@@ -146,7 +166,10 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 84] = [
     "thiserror",
     "thiserror-impl",
     "tinystr",
+    "tinyvec",
+    "typed-arena",
     "unicode-ident",
+    "unicode-normalization",
     "utf8_iter",
     "utf_types",
     "weezl",

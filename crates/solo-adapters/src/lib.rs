@@ -66,12 +66,14 @@ mod media_worker_host;
 // availability* only; it is never a proof of the scope of an `unsafe` expression, and every
 // process-native `unsafe` inside the file still sits in its own positive `#[cfg(target_os =
 // "linux")]` or `#[cfg(windows)]` item, which is what the AST checker proves from real text.
+mod markdown_profile;
 #[cfg(any(target_os = "linux", windows))]
 #[cfg_attr(target_os = "linux", allow(unsafe_code))]
 #[cfg_attr(windows, allow(unsafe_code))]
 mod media_worker_host_native;
 mod media_worker_protocol;
 mod page_delivery_preparation;
+mod page_projection;
 mod platform_asset_catalogue;
 mod platform_asset_read;
 mod property_resolution;
@@ -195,6 +197,11 @@ pub use manifest_visibility_bridge::{
     ManifestVisibilitySnapshotV1, check_manifest_efs_scope_v1,
     parse_manifest_visibility_snapshot_v1,
 };
+pub use markdown_profile::{
+    MARKDOWN_IMAGE_BASE_V1, MARKDOWN_LINK_SCHEMES_V1, MARKDOWN_PARSER_PIN_V1,
+    MARKDOWN_PROFILE_TOKEN_V1, MarkdownRefusalKindV1, MarkdownRefusalV1, MarkdownRenderContextV1,
+    RenderedMarkdownV1, anchor_of_v1, render_markdown_v1,
+};
 pub use media_worker_host::{
     CHILD_OBSERVATION_MARKER_V1, EXIT_INTERNAL_PROBE_REFUSED, INTERNAL_PROBE_CHILD_TOKEN_V1,
     INTERNAL_PROBE_FLAG_V1, INTERNAL_PROBE_PARENT_TOKEN_V1, INTERNAL_REFUSAL_PREFIX_V1,
@@ -212,8 +219,14 @@ pub use page_delivery_preparation::{
     PAGE_DELIVERY_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_DELIVERY_GRANTS_SERVING_AUTHORITY_V1,
     PAGE_DELIVERY_JSON_MEDIA_TYPE_V1, PAGE_DELIVERY_MARKDOWN_MEDIA_TYPE_V1,
     PAGE_DELIVERY_PREPARATION_PROFILE_V1, PAGE_DELIVERY_RENDERS_ANY_BYTES_V1,
-    PageDeliveryRefusalKindV1, PageDeliveryRefusalV1, SealedPageDeliveryV1, SealedPageTargetV1,
-    prepare_sealed_page_delivery_v1,
+    PAGE_DELIVERY_SEALS_WHOLE_CANDIDATE_V1, PageDeliveryPreparationV1, PageDeliveryRefusalKindV1,
+    PageDeliveryRefusalV1, PageDeliveryTargetV1, PageRevisionV1, prepare_page_delivery_v1,
+};
+pub use page_projection::{
+    PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1,
+    PAGE_PROJECTION_PROFILE_V1, PAGE_PROJECTION_PROJECTS_PROPERTIES_V1,
+    PAGE_PROJECTION_RENDERS_JSON_BODIES_V1, PageProjectionRefusalKindV1, PageProjectionRefusalV1,
+    ProjectedPageV1, QualifiedPageFactsV1, project_page_v1,
 };
 pub use platform_asset_catalogue::{
     MAX_PLATFORM_CATALOGUE_BYTES_V1, parse_platform_asset_catalogue_v1,
