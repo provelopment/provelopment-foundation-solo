@@ -14,9 +14,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{
-    ContentRootCapability, PlatformRootCapabilityV1, RequestResolverV1, RootProvenanceV1,
+    ApprovedPageMediaV1, ContentRootCapability, PageProjectionRefusalKindV1,
+    PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1, RequestResolverV1, RootProvenanceV1,
     SiteManifestSourceV2, TrustedRequestV1, parse_platform_asset_catalogue_v1,
-    prepare_v2_graphic_package_from_roots_v1, project_sealed_page_v1, seal_whole_candidate_v1,
+    prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
+    project_sealed_page_v1, seal_whole_candidate_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -62,6 +64,26 @@ fn png() -> Vec<u8> {
         }
     }
     out
+}
+
+/// A second, deliberately different PNG for the same authored path.
+///
+/// A one-byte-different IHDR payload would change the image, but the accepted inspector must still accept it, so
+/// this is the same fixture with a distinct trailing chunk byte sequence appended to the IDAT-free tail: it keeps
+/// the accepted 2×2 PNG structure while changing the bytes and therefore the digest.
+fn alt_png() -> Vec<u8> {
+    let mut bytes = png();
+    // Append a private ancillary chunk (type `soLo`) with four bytes of payload and its CRC placeholder. The
+    // inspector accepts unknown ancillary chunks, and the bytes now differ from the canonical fixture.
+    let payload: [u8; 4] = [0x52, 0x34, 0x33, 0x01];
+    let length = u32::try_from(payload.len()).expect("four bytes");
+    let mut chunk: Vec<u8> = Vec::new();
+    chunk.extend_from_slice(&length.to_be_bytes());
+    chunk.extend_from_slice(b"soLo");
+    chunk.extend_from_slice(&payload);
+    chunk.extend_from_slice(&[0, 0, 0, 0]);
+    bytes.splice(bytes.len() - 12..bytes.len() - 12, chunk);
+    bytes
 }
 
 /// The filesystem the scratch roots are created on.
@@ -549,7 +571,7 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_roots_v1(
+    let approved = prepare_v2_graphic_package_from_held_roots_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
@@ -580,12 +602,10 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     )
     .expect("the approved media render into the candidate's own page");
 
-    // Real integrated HTML: the authored body is the document, and no media element or URL was invented.
+    // Real integrated HTML: the authored body is the document and the governed graphics are referenced.
     assert!(page.html().starts_with("<!DOCTYPE html>"));
     assert!(page.html().contains("<h1 id=\"home\">Home</h1>"));
     assert!(page.html().contains("The governed page body."));
-    assert!(!page.html().contains("<img"), "no invented media element");
-    assert!(!page.html().contains("src="), "no invented asset URL");
     assert_eq!(page.candidate_digest(), Some(seal.digest()));
 
     // Immutable retained media: the page carries exactly the package's own approved bytes.
@@ -620,6 +640,18 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
         None,
         "a parity value has no slot identity to report"
     );
+    // The favicon is referenced in the document under the reserved path derived from its content key.
+    let favicon_path = format!(
+        "{}/{}",
+        RESERVED_MEDIA_ROUTE_PREFIX_V1,
+        favicon.content_key()
+    );
+    assert!(
+        page.html().contains(&format!(
+            "<link rel=\"icon\" type=\"image/png\" href=\"{favicon_path}\">"
+        )),
+        "the favicon is referenced by its derived content path: {favicon_path}"
+    );
 
     let logo = page
         .media()
@@ -629,6 +661,17 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     assert_eq!(logo.namespace(), AssetNamespace::Platform);
     assert_eq!(logo.mime(), "image/svg+xml");
     assert!(logo.bytes().starts_with(b"<"), "a real SVG document");
+    // The logo is referenced as a real image element with the document's own visible title as its alt text.
+    let logo_path = format!("{}/{}", RESERVED_MEDIA_ROUTE_PREFIX_V1, logo.content_key());
+    assert!(
+        page.html()
+            .contains(&format!("<img src=\"{logo_path}\" alt=\"Home\"")),
+        "the logo is referenced by its derived content path: {logo_path}"
+    );
+    assert!(
+        page.html().contains("<header>"),
+        "the logo has a header slot"
+    );
 
     // The delivered identity is content-addressed and folds into the rendered identity.
     assert_eq!(page.delivered_assets().len(), page.media().len());
@@ -665,7 +708,7 @@ fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_roots_v1(
+    let approved = prepare_v2_graphic_package_from_held_roots_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
@@ -693,4 +736,91 @@ fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
         solo_adapters::PageProjectionRefusalKindV1::DirectImageUnsupported
     );
     println!("r42_02 direct image -> {}", refused.kind().token());
+}
+
+/// `r43_01` — media read from another Entity root can never be attached to this candidate's Page.
+///
+/// Two roots hold the **same manifest bytes** and the same body, but different asset bytes, so the seal digest
+/// alone cannot tell them apart. The package records the physical identity of the root it read; the seal records
+/// the identity of the root it read; the Page refuses when they differ.
+#[test]
+fn r43_01_media_from_another_entity_root_is_refused() {
+    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let packaging_root = Root::new("r43-root-a", &[("favicon.png", &png())]);
+    packaging_root.write("pages/home.en-001.md", b"# Home\n\nRoot A body.\n");
+    // The second root holds a *different* PNG at the same path, and the same body.
+    let rendering_root = Root::new("r43-root-b", &[("favicon.png", &alt_png())]);
+    rendering_root.write("pages/home.en-001.md", b"# Home\n\nRoot A body.\n");
+    let platform_root = PlatformRoot::new("root");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &packaging_root.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
+
+    let held = rendering_root.capability();
+    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
+    assert_ne!(
+        approved.entity_root(),
+        seal.root_evidence(),
+        "the fixture really does hold two distinct roots"
+    );
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let refused = project_sealed_page_v1(
+        &seal,
+        &snapshot,
+        resolver.ledger(),
+        &resolution,
+        &approved.page_media(),
+    )
+    .expect_err("media read through another root refuses the Page");
+    assert_eq!(refused.kind(), PageProjectionRefusalKindV1::ForeignRoot);
+    println!("r43_01 foreign root -> {}", refused.kind().token());
+}
+
+/// `r43_02` — media that do not cover this page's eligible graphics refuse the Page.
+///
+/// The empty test seam can no longer hide governed media: a page whose candidate authors a favicon refuses a
+/// media set that does not carry it, so "no media" is never a silent success.
+#[test]
+fn r43_02_missing_media_refuses_instead_of_dropping_a_graphic() {
+    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r43-missing", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nBody.\n");
+    let platform_root = PlatformRoot::new("missing");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
+    assert_eq!(approved.entry_count(), 1, "one authored favicon");
+
+    let held = entity.capability();
+    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let empty = ApprovedPageMediaV1::test_seam_empty_v1(&snapshot.source_digest());
+    let refused = project_sealed_page_v1(&seal, &snapshot, resolver.ledger(), &resolution, &empty)
+        .expect_err("a page that selects a graphic cannot render without its media");
+    assert_eq!(refused.kind(), PageProjectionRefusalKindV1::MediaIncomplete);
+    println!("r43_02 missing media -> {}", refused.kind().token());
 }

@@ -22,7 +22,8 @@
 //! no listener. It is content identity for one candidate, not a release.
 
 use solo_application::{
-    CandidateBodyV1, CandidateProbeV1, SourceReadPort, fingerprint_of, sha256_media_worker_bytes_v1,
+    CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadPort, fingerprint_of,
+    sha256_media_worker_bytes_v1,
 };
 use solo_domain::{
     QualifiedOwnerV1, SourceCandidateKind, SourceCandidateSetV1, SourceObservationV1,
@@ -312,6 +313,7 @@ pub struct SealedCandidateV1 {
     byte_len: usize,
     representations: Vec<RepresentationSealV1>,
     digest: String,
+    root: Option<PhysicalIdentityV1>,
 }
 
 impl SealedCandidateV1 {
@@ -319,6 +321,15 @@ impl SealedCandidateV1 {
     #[must_use]
     pub fn manifest_sha256(&self) -> &str {
         &self.manifest_sha256
+    }
+
+    /// The physical identity of the one root this seal read through, when the port could state it.
+    ///
+    /// A governed media package records the same evidence, so a Page can refuse media that came from a
+    /// different root than the body it is rendering.
+    #[must_use]
+    pub const fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        self.root
     }
 
     /// The exact byte length of those manifest bytes.
@@ -855,6 +866,7 @@ pub fn seal_whole_candidate_v1(
         byte_len: snapshot.byte_len(),
         representations,
         digest,
+        root: port.root_evidence(),
     })
 }
 

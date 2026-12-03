@@ -325,6 +325,15 @@ pub trait SourceReadPort {
         member: SourceCandidateKind,
         locator: &SourceCandidatePathV1,
     ) -> CandidateBodyV1;
+
+    /// The physical identity of the single root this port reads through, when the port can state it.
+    ///
+    /// It exists so that two products of one held root — a source seal and a governed media package, say — can
+    /// prove they came from **that** root. A port that cannot state its root returns `None`, and a consumer that
+    /// needs the proof must then refuse rather than assume agreement.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        None
+    }
 }
 
 /// A source chosen by the read use case, with its owned bytes and evidence.

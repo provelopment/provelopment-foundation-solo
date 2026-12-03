@@ -440,6 +440,7 @@ pub struct ApprovedV2PackageV1 {
     payload_count: usize,
     total_bytes: u64,
     delivery: GovernedGraphicDeliveryV1,
+    entity_root: Option<solo_application::PhysicalIdentityV1>,
 }
 
 impl ApprovedV2PackageV1 {
@@ -471,7 +472,18 @@ impl ApprovedV2PackageV1 {
                 )
             })
             .collect();
-        crate::page_projection::ApprovedPageMediaV1::from_parts(self.manifest_sha256.clone(), media)
+        crate::page_projection::ApprovedPageMediaV1::from_parts(
+            self.manifest_sha256.clone(),
+            self.owner.clone(),
+            self.entity_root,
+            media,
+        )
+    }
+
+    /// The physical identity of the one Entity root this package was prepared through, when it was held.
+    #[must_use]
+    pub const fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.entity_root
     }
 
     /// The exact SHA-256 of the manifest bytes this package was prepared from.
@@ -567,6 +579,10 @@ where
     E: solo_application::GraphicAssetReadPort + ?Sized,
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
+    // The generic form cannot state which root it read, so it records nothing: a Page that needs the proof
+    // refuses package media carrying no root evidence. Only the held-root entry point below can state one.
+    let entity_root_evidence: Option<solo_application::PhysicalIdentityV1> = None;
+
     // 1. The exact Platform identifiers this candidate declares, from the translation that validated it.
     let inventory = inventory_v1(snapshot).map_err(GovernedV2PackageRefusalV1::Candidate)?;
 
@@ -701,6 +717,49 @@ where
         entry_count: delivery.payloads().len(),
         payload_count: distinct_payloads,
         total_bytes: delivery.total_bytes(),
+        entity_root: entity_root_evidence,
         delivery,
     })
+}
+
+impl ApprovedV2PackageV1 {
+    /// Records the held root this package was prepared through.
+    ///
+    /// Private on purpose: only [`prepare_v2_graphic_package_from_held_roots_v1`] can state a root, and it takes
+    /// the capability itself, so no caller can present a root evidence it did not hold.
+    fn with_entity_root(mut self, evidence: Option<solo_application::PhysicalIdentityV1>) -> Self {
+        self.entity_root = evidence;
+        self
+    }
+}
+
+/// The same approved package, prepared through **one held Entity root capability** and one held Platform library
+/// root, recording the root's physical identity.
+///
+/// This is the entry point a Page renderer's caller must use: the source seal and the media package then prove
+/// they came from the same root, and the projection refuses media it cannot attribute to the seal's root.
+///
+/// # Errors
+///
+/// Every refusal the generic form can return, unchanged.
+pub fn prepare_v2_graphic_package_from_held_roots_v1(
+    snapshot: &IntegratedSiteSnapshotV1,
+    target: &QualifiedOwnerV1,
+    limits: GraphicPackageLimitsV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity: &crate::ContentRootCapability,
+    platform_root: &crate::PlatformRootCapabilityV1,
+    executable: &Path,
+) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1> {
+    let evidence = solo_application::SourceReadPort::root_evidence(entity);
+    prepare_v2_graphic_package_from_roots_v1(
+        snapshot,
+        target,
+        limits,
+        platform,
+        entity,
+        platform_root,
+        executable,
+    )
+    .map(|approved| approved.with_entity_root(evidence))
 }

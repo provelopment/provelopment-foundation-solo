@@ -103,7 +103,8 @@ pub use candidate_seal::{
 pub use governed_graphic_delivery::{
     ApprovedV2PackageV1, GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1,
     GovernedV2PackageRefusalV1, graphic_obligation_plan_v1, prepare_governed_graphic_package_v1,
-    prepare_v2_graphic_package_from_roots_v1, v2_graphic_cascade_input_v1,
+    prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
+    v2_graphic_cascade_input_v1,
 };
 pub use graphic_avif_inspection::{AVIF_WORKER_TOKEN_V1, ConfinedAvifInspectAdapterV1};
 pub use graphic_gif_inspection::{
@@ -245,10 +246,11 @@ pub use page_delivery_preparation::{
 };
 pub use page_projection::{
     ApprovedPageMediaV1, MAX_DELIVERED_ASSET_BYTES_V1,
-    PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1,
-    PAGE_PROJECTION_PROFILE_V1, PAGE_PROJECTION_PROJECTS_PROPERTIES_V1,
-    PAGE_PROJECTION_RENDERS_JSON_BODIES_V1, PageProjectionRefusalKindV1, PageProjectionRefusalV1,
-    ProjectedMediaV1, ProjectedPageV1, QualifiedPageFactsV1, project_provisional_page_v1,
+    PAGE_PROJECTION_EMITS_RESERVED_MEDIA_PATHS_V1, PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1, PAGE_PROJECTION_PROFILE_V1,
+    PAGE_PROJECTION_PROJECTS_PROPERTIES_V1, PAGE_PROJECTION_RENDERS_JSON_BODIES_V1,
+    PageProjectionRefusalKindV1, PageProjectionRefusalV1, ProjectedMediaV1, ProjectedPageV1,
+    QualifiedPageFactsV1, RESERVED_MEDIA_ROUTE_PREFIX_V1, project_provisional_page_v1,
     project_sealed_page_v1,
 };
 pub use platform_asset_catalogue::{

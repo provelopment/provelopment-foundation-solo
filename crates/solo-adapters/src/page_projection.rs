@@ -66,6 +66,16 @@ pub enum PageProjectionRefusalKindV1 {
     ImageNotDelivered,
     /// The body names a direct Markdown image, which the governed media path does not support.
     DirectImageUnsupported,
+    /// The media were prepared for a different representation owner.
+    OwnerSubstitution,
+    /// The media were read through a different Entity root than the sealed body.
+    ForeignRoot,
+    /// An eligible effective graphic has no approved media, so the page would silently drop it.
+    MediaIncomplete,
+    /// The media carry a role this page does not select.
+    MediaForeignRole,
+    /// An approved content key is not the accepted content-addressed shape.
+    MediaReferenceInvalid,
     /// The governed property catalogue refused a declaration anywhere in this candidate.
     PropertyRefused,
 }
@@ -82,6 +92,11 @@ impl PageProjectionRefusalKindV1 {
             Self::MarkdownRefused => "markdown-refused",
             Self::ImageNotDelivered => "image-not-delivered",
             Self::DirectImageUnsupported => "direct-image-unsupported",
+            Self::OwnerSubstitution => "owner-substitution",
+            Self::ForeignRoot => "foreign-root",
+            Self::MediaIncomplete => "media-incomplete",
+            Self::MediaForeignRole => "media-foreign-role",
+            Self::MediaReferenceInvalid => "media-reference-invalid",
             Self::PropertyRefused => "property-refused",
         }
     }
@@ -397,6 +412,19 @@ pub fn project_sealed_page_v1(
         return Err(PageProjectionRefusalV1::new(Kind::ForeignRevision, "media"));
     }
     let owner = sealed.owner().clone();
+    // A package prepared for another owner, or read through another root, is not this page's media.
+    if let Some(package_owner) = media.owner() {
+        if package_owner != &owner {
+            return Err(PageProjectionRefusalV1::new(
+                Kind::OwnerSubstitution,
+                "owner",
+            ));
+        }
+        match (media.entity_root(), seal.root_evidence()) {
+            (Some(media_root), Some(seal_root)) if media_root == seal_root => {}
+            _ => return Err(PageProjectionRefusalV1::new(Kind::ForeignRoot, "root")),
+        }
+    }
     let Some((origin, base_prefix)) = binding_of(snapshot, &owner) else {
         return Err(PageProjectionRefusalV1::new(
             Kind::MissingBinding,
@@ -418,7 +446,7 @@ pub fn project_sealed_page_v1(
     }
     let context = MarkdownRenderContextV1::new(
         origin.clone(),
-        base_prefix,
+        base_prefix.clone(),
         canonical_path,
         authorised_paths(ledger, &origin, &owner),
     );
@@ -446,6 +474,33 @@ pub fn project_sealed_page_v1(
     }
 
     let facts_of = effective_property_facts(snapshot, &owner)?;
+    // Every eligible effective public graphic must be present exactly once, and no media may carry a role this
+    // page does not select. An empty or partial media set can therefore never silently drop or add a graphic,
+    // which is what keeps the empty test seam honest.
+    let mut matched = 0_usize;
+    for graphic in &facts_of.graphics {
+        let mut items = media
+            .media()
+            .iter()
+            .filter(|item| item.role() == graphic.role());
+        if items.next().is_none() {
+            return Err(PageProjectionRefusalV1::new(Kind::MediaIncomplete, "media"));
+        }
+        if items.next().is_some() {
+            return Err(PageProjectionRefusalV1::new(
+                Kind::MediaForeignRole,
+                "duplicate",
+            ));
+        }
+        matched += 1;
+    }
+    if media.media().len() != matched {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::MediaForeignRole,
+            "media",
+        ));
+    }
+    let graphics = RenderedGraphicMediaV1::derive(media.media(), &base_prefix)?;
     let facts = QualifiedPageFactsV1 {
         owner: owner.clone(),
         site_label,
@@ -470,6 +525,7 @@ pub fn project_sealed_page_v1(
         facts.seo_description(),
         &canonical_url,
         rendered.html(),
+        &graphics,
     );
 
     // The rendered identity: revision, candidate digest, owner, locator, member, language, title, delivered assets and
@@ -587,19 +643,59 @@ impl ProjectedMediaV1 {
 /// The only production constructor is [`crate::ApprovedV2PackageV1::page_media`], so a Page cannot be handed
 /// media that no approved package produced. The test seam below is empty by construction: it can stand in for
 /// a candidate that authored no eligible graphic, and it can never manufacture retained bytes.
+///
+/// The value also carries the owner and the physical Entity root the package was prepared through, so the
+/// projection can refuse a package prepared for another owner or read from another root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovedPageMediaV1 {
     manifest_sha256: String,
+    owner: Option<QualifiedOwnerV1>,
+    entity_root: Option<solo_application::PhysicalIdentityV1>,
     media: Vec<ProjectedMediaV1>,
 }
 
 impl ApprovedPageMediaV1 {
     /// Builds the media view of one approved package.
     #[must_use]
-    pub(crate) fn from_parts(manifest_sha256: String, media: Vec<ProjectedMediaV1>) -> Self {
+    pub(crate) fn from_parts(
+        manifest_sha256: String,
+        owner: QualifiedOwnerV1,
+        entity_root: Option<solo_application::PhysicalIdentityV1>,
+        media: Vec<ProjectedMediaV1>,
+    ) -> Self {
         Self {
             manifest_sha256,
+            owner: Some(owner),
+            entity_root,
             media,
+        }
+    }
+
+    /// The owner this package was prepared for, when it came from an approved package.
+    #[must_use]
+    pub fn owner(&self) -> Option<&QualifiedOwnerV1> {
+        self.owner.as_ref()
+    }
+
+    /// The physical Entity root this package was prepared through, when it was a held root.
+    #[must_use]
+    pub const fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.entity_root
+    }
+
+    /// An **empty** media view for the named candidate revision.
+    ///
+    /// Test-only: it carries no bytes, no content key and no owner, so it can stand in for a candidate that
+    /// authored no eligible graphic but can never manufacture retained media evidence. A page that selects any
+    /// graphic refuses it as `MediaIncomplete`, so it cannot be used to hide governed media either.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn test_seam_empty_v1(manifest_sha256: &str) -> Self {
+        Self {
+            manifest_sha256: manifest_sha256.to_owned(),
+            owner: None,
+            entity_root: None,
+            media: Vec::new(),
         }
     }
 
@@ -641,19 +737,70 @@ impl ApprovedPageMediaV1 {
     pub fn media(&self) -> &[ProjectedMediaV1] {
         &self.media
     }
+}
 
-    /// An **empty** media view for the named candidate revision.
+/// The reserved public path prefix a governed media reference is derived under.
+///
+/// It is a **derived identity path**, not an asserted route: this projection grants no serving authority, and a
+/// transport that later answers these paths is the component that owns that authority. The path is derived from
+/// the approved content key alone, never from an authored source path.
+pub const RESERVED_MEDIA_ROUTE_PREFIX_V1: &str = "/_solo/media";
+
+/// Whether this projection emits reserved media paths into its HTML.
+pub const PAGE_PROJECTION_EMITS_RESERVED_MEDIA_PATHS_V1: bool = true;
+
+/// The governed graphics one Page renders, each with the public path derived from its approved content key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RenderedGraphicMediaV1 {
+    favicon: Option<(String, &'static str)>,
+    logo: Option<(String, &'static str, u32, u32)>,
+}
+
+impl RenderedGraphicMediaV1 {
+    /// Derives the renderable references from the approved media.
     ///
-    /// Test-only: it carries no bytes and no content key, so it can stand in for a candidate that authored no
-    /// eligible graphic but can never manufacture retained media evidence.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn test_seam_empty_v1(manifest_sha256: &str) -> Self {
-        Self {
-            manifest_sha256: manifest_sha256.to_owned(),
-            media: Vec::new(),
+    /// Only roles whose governed presentation exists are rendered: the favicon and the logo. Every other role
+    /// stays a typed ordered record on the Page, so nothing is invented for it.
+    fn derive(
+        media: &[ProjectedMediaV1],
+        base_prefix: &str,
+    ) -> Result<Self, PageProjectionRefusalV1> {
+        let mut favicon = None;
+        let mut logo = None;
+        for item in media {
+            let path = media_path(base_prefix, item.content_key()).ok_or_else(|| {
+                PageProjectionRefusalV1::new(
+                    PageProjectionRefusalKindV1::MediaReferenceInvalid,
+                    "key",
+                )
+            })?;
+            if item.role() == solo_domain::PropertyKey::GraphicFavicon {
+                favicon = Some((path, item.mime()));
+            } else if item.role() == solo_domain::PropertyKey::GraphicLogo {
+                logo = Some((path, item.mime(), item.width(), item.height()));
+            }
         }
+        Ok(Self { favicon, logo })
     }
+}
+
+/// The single reserved path one approved content key is served under.
+///
+/// The key must be the accepted `sha256/<lowercase hex>` shape, so the derived path can carry no scheme, no
+/// traversal and no authored filename.
+fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
+    let digest = content_key.strip_prefix("sha256/")?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return None;
+    }
+    let base = base_prefix.trim_end_matches('/');
+    Some(format!(
+        "{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/sha256/{digest}"
+    ))
 }
 
 /// The validated effective public facts of one owner, as the governed catalogue exposes them.
@@ -980,6 +1127,10 @@ pub fn project_provisional_page_v1(
         facts.seo_description(),
         &canonical_url,
         rendered.html(),
+        &RenderedGraphicMediaV1 {
+            favicon: None,
+            logo: None,
+        },
     );
     let rendered_sha256 = rendered_digest(
         preparation.revision().manifest_sha256(),
@@ -1016,17 +1167,42 @@ fn document_shell(
     description: Option<&str>,
     canonical_url: &str,
     content: &str,
+    graphics: &RenderedGraphicMediaV1,
 ) -> String {
+    let favicon = graphics
+        .favicon
+        .as_ref()
+        .map_or_else(String::new, |(path, mime)| {
+            format!(
+                "<link rel=\"icon\" type=\"{}\" href=\"{}\">\n",
+                escape_html(mime),
+                escape_html(path)
+            )
+        });
+    let logo = graphics
+        .logo
+        .as_ref()
+        .map_or_else(String::new, |(path, _mime, width, height)| {
+            format!(
+                "<header>\n<img src=\"{}\" alt=\"{}\" width=\"{}\" height=\"{}\">\n</header>\n",
+                escape_html(path),
+                escape_html(title),
+                width,
+                height
+            )
+        });
     format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title}</title>\n{description}\
+         <title>{title}</title>\n{description}{favicon}\
 <link rel=\"canonical\" href=\"{canonical}\">\n</head>\n\
-         <body>\n<main>\n<article>\n{content}</article>\n</main>\n</body>\n</html>\n",
+         <body>\n{logo}<main>\n<article>\n{content}</article>\n</main>\n</body>\n</html>\n",
         lang = escape_html(lang),
         title = escape_html(title),
         canonical = escape_html(canonical_url),
         content = content,
+        favicon = favicon,
+        logo = logo,
         description = description.map_or_else(String::new, |text| format!(
             "<meta name=\"description\" content=\"{}\">\n",
             escape_html(text)

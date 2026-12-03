@@ -170,6 +170,11 @@ impl ContentRootCapability {
 }
 
 impl SourceReadPort for ContentRootCapability {
+    /// The held handle's own identity: the one root every read through this capability is relative to.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        Some(self.identity())
+    }
+
     fn probe_candidate(
         &self,
         member: SourceCandidateKind,
