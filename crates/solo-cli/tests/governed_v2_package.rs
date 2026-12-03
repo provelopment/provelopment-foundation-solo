@@ -689,10 +689,10 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
         None,
         "a parity value has no slot identity to report"
     );
-    // The favicon is referenced in the document under the reserved path derived from its content key.
+    // The favicon is referenced in the document under the exact Site-qualified path derived from its content key:
+    // the validated canonical origin, the reserved prefix and the key, and nothing authored.
     let favicon_path = format!(
-        "{}/{}",
-        RESERVED_MEDIA_ROUTE_PREFIX_V1,
+        "https://example.org{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{}",
         favicon.content_key()
     );
     assert!(
@@ -710,8 +710,12 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     assert_eq!(logo.namespace(), AssetNamespace::Platform);
     assert_eq!(logo.mime(), "image/svg+xml");
     assert!(logo.bytes().starts_with(b"<"), "a real SVG document");
-    // The logo is referenced as a real image element with the document's own visible title as its alt text.
-    let logo_path = format!("{}/{}", RESERVED_MEDIA_ROUTE_PREFIX_V1, logo.content_key());
+    // The logo is referenced as a real image element with the document's own visible title as its alt text, under
+    // the same Site-qualified derivation.
+    let logo_path = format!(
+        "https://example.org{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{}",
+        logo.content_key()
+    );
     assert!(
         page.html()
             .contains(&format!("<img src=\"{logo_path}\" alt=\"Home\"")),
@@ -881,10 +885,15 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
         None,
         "a parity value has no slot identity"
     );
+    assert_eq!(
+        favicon.emitted_path(),
+        format!("https://example.org{}", favicon.suffix()),
+        "the emitted path is the Site-qualified form of the derived suffix"
+    );
     assert!(
         page.html()
-            .contains(&format!("href=\"{}\"", favicon.suffix())),
-        "the emitted favicon reference is the record's own path"
+            .contains(&format!("href=\"{}\"", favicon.emitted_path())),
+        "the emitted favicon reference is the record's own emitted path"
     );
 
     // The background authored the same bytes as the favicon, so it shares that one delivery; it still gets no
