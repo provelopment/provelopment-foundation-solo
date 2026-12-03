@@ -1,145 +1,159 @@
 # Execution report
 
-**Work item:** R50 — exact resolved-owner binding, ordered graphic provenance, and one authoritative candidate
-identity.
+**Work item:** R51 — ordered delivery associations, a real shared immutable payload store, and the renderer's
+repeated-reference acceptance.
 
 ```text
 status=PRIMARY_REQUIREMENT_MET_WITH_NAMED_SHORTFALL
-materialise_inputs=checked_result_only
-caller_supplied_resolved_owner=removed
-graph_resolutions_per_candidate=1
-owner_retrieved_by=exact_qualified_name_from_checked_resolution
-legacy_match_fields=role+typed_reference+qualified_owner+local_index+slot_none+public
-ordered_entries_preserved=4_of_4
-identical_bytes_shared_content_key=true
-delivery_index_rows_for_4_entries=3
-delivery_index_collapses_identical_bytes=true
-single_shared_payload_store=false
-same_reference_twice_case=blocked_by_index_collapse
-one_authoritative_identity=true
-legacy_identity=alias
-combined_physical_settle=false
+unique_delivery_paths=content_identity_only
+associations_per_entry=1
+records_per_distinct_payload=1
+four_entries_three_paths=correct
+renderer_repeated_reference=accepted
+shared_payload_allocation=one_per_content_identity
+identical_key_different_bytes=refused
+candidate_distinct_payload_accounting=implemented
+duplicate_authored_source=cascade_refused_by_design
+non_default_projection_failure=not_fatal
 site_qualified_path_mapping=not_this_run
-new_candidate_abstraction=false
+combined_physical_settle=false
+digest_section_count_framing=unchanged
+new_dependency_roots=0
 merge=false
 ```
 
-Verified on Ubuntu and Windows: run `47095241550` at `2f205d7`, attempt 1, all three jobs success.
+Verified on Ubuntu and Windows: run `47105936786` at `6ced8b0`, attempt 1, all three jobs success.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `26817a1` |
-| Documentation synchronized from `main` | `f701aa0` |
-| Owner binding, ordered provenance, identity alias, `r50_01`, `r50_02` | `a64d2d0` |
-| Flat layer fixture; legacy identity asserted as an alias | `ed9a678` |
-| Index collapse recorded instead of hidden | **`2f205d7`** |
-| **Verified head** | **`2f205d7`** |
-| `main` before this report | `47f1fd4` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `2f205d7` |
+| Documentation synchronized from `main` | `1dd03eb` |
+| Ordered associations, ordered render comparison, shared payload store | `5797394` |
+| `r51_01` restated against the accepted duplicate-source rule | `cc11a6a` |
+| Fixture root holds every declared source; one capability serves both halves | **`6ced8b0`** |
+| **Verified head** | **`6ced8b0`** |
+| `main` before this report | `bbeced3` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. Exact resolved-owner binding
+## 2. Entry-to-payload provenance is kept beside the unique path index
 
-`materialise_mixed_graphic_package_v1` no longer accepts a resolved owner. The cascade graph is resolved **once**,
-inside `inspect_checked_mixed_graphic_candidate_v1`, and carried by the private checked result; selection then asks
-that resolution for the owner by its exact qualified name:
+`DeliveryIndexV1` now carries **both** facts, because they are different facts:
 
-```rust
-let Some(resolved) = checked.graph().for_owner(request.target) else {
-    return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
-};
-```
+* `associations()` — one `DeliveryAssociationV1` per authored entry, in package entry order, naming that entry's
+  position, role, slot, namespace, reference, authored local index, derived suffix and output digest. Four authored
+  entries produce four associations, so no ordered value can lose its provenance.
+* `records()` — one record per **distinct content identity**. Four entries whose bytes occupy three content
+  identities produce three records under three derived content-addressed paths; the two entries holding identical
+  bytes share one path and one record, and the record's own `sources()` list keeps both entries. No second URL is
+  invented for a declaration, and `serve`-by-role de-duplication — which silently dropped a same-role layer — is
+  gone.
 
-So no independently supplied `ResolvedGraphicOwnerV1` and no caller-computed effective value can reach a package, no
-owner re-resolves the cascade, and `CascadeRefused(GraphicCascadeFailureV1)` / `OwnerNotProjected` keep their typed
-arms. The adapter no longer holds a graph of its own; the one resolution lives with the one acquisition.
+`r50_01` now asserts exactly this: `association_count() == 4`, `unique_payload_count() == 3`,
+`records().len() == 3`, entry order exact, the identical pair sharing one suffix, and the shared record carrying two
+sources; the Page delivers three records and still renders after every source is deleted.
 
-## 3. Ordered graphic provenance
+## 3. The renderer accepts a repeated reference
 
-The legacy-entry matcher no longer matches by role and reference. It requires the authored **local index**, the
-**absent slot** of a legacy envelope value, and the **public exposure**, together with role, typed reference and
-qualified declaring owner. A value that repeats a reference at a distinct index, or two owners authoring the same
-bytes, therefore stays distinguishable.
+`project_candidate_page_v1` required **exactly one** media item per effective graphic, so a second entry naming the
+same reference was refused as `media-foreign-role: duplicate`. That rule is replaced by an exact **ordered**
 
-`r50_01` proves the selection side end to end: three ordered `graphic.background` layers beside a favicon, with the
-first and third layers holding **identical bytes from different paths**. Four authored obligations produce four
-package entries and four media items in authored order, the identical pair shares **one content key**, and the Page
-still renders after every source file is deleted.
+## 4. The payload storage is genuinely shared
 
-`r50_02` proves the shared-payload case across owners: two representations select the same authored graphic, both
-select one payload with the same content key and the same output digest, each keeps its own entry and its own
-delivery record, and both Pages report the one identity.
+`SharedPayloadStoreV1` is one candidate-wide store keyed by the approved content key. It holds **one immutable
+`Arc<[u8]>` allocation per distinct payload**, interning bytes on first use, refusing any key that would name
+different bytes (`shared-payload-mismatch`), and accounting distinct payloads and distinct bytes rather than entries.
+Every representation and every Page projection draws its retained bytes from it: `ProjectedMediaV1` now holds the
+shared allocation, and `shares_allocation_with` reports whether two media are the same buffer.
 
-## 4. One authoritative identity
+`r50_02` proves it end to end: two owners select the same authored graphic, both media hold the **same allocation**,
+the candidate counts one distinct payload whose byte count equals that one payload, both Pages report the one
+authoritative identity, and the shared bytes are still exactly correct after every body and the source asset are
+deleted.
 
-The earlier body-and-default-index `portable_identity` is now an **alias** of `candidate_digest`, so no competing
+## 5. A repeated authored *source* is refused by design
 
-## 5. Executed evidence
+The two-host run surfaced the accepted rule rather than a defect: one owner naming the same reference at two local
+indices is refused by the cascade as `DuplicateGraphicSource` for `graphic.background`, with the exact owner and
+property. That is authored property semantics, which this run does not change. `r51_01` therefore asserts that typed
+refusal and then proves the reachable repeated-payload case in the same root and one held capability: three ordered
+entries over **two** distinct payloads, one derived path shared by the two entries holding identical bytes, one
+content key for that pair, and a Page with two delivery records.
 
-Run **`47095241550`** at `2f205d7`, attempt 1 — `verify (ubuntu-24.04)` `144214333367`,
-`verify (windows-2025)` `144214333496`, `avif-reference-oracle` `144214333035`, all success.
+comparison: the page's own effective graphics and the media must be the same sequence on role, namespace and authored
+reference. A repeated reference is now expected and correct; a substituted asset, a reordering, a missing entry or an
+extra entry is still refused (`media-source-mismatch: sequence`, `media-incomplete`/`media-foreign-role:
+cardinality`). The rendered identity frames every association, so a repeated layer changes the Page's identity by its
+own position even though the delivered path is shared.
+
+## 6. Executed evidence
+
+Run **`47105936786`** at `6ced8b0`, attempt 1 — `verify (ubuntu-24.04)` `144251637594`,
+`verify (windows-2025)` `144251636931`, `avif-reference-oracle` `144251637577`, all success.
 
 | Case | What it executes | Ubuntu | Windows |
 |---|---|---|---|
-| `r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes` | Three ordered background layers plus a favicon; layers 1 and 3 hold identical bytes from different paths. Four obligations → four entries, four media items in authored order, one shared content key for the identical pair, three delivered rows (the collapse below), Page renders after every source is deleted | ok | ok |
-| `r50_02_one_shared_payload_serves_two_owners_and_one_identity` | Two representations select the same authored graphic: one acquisition, one content key and output digest in both packages, one entry and one record per owner, `portable_identity() == candidate_digest()`, both Pages report that identity | ok | ok |
-| `r49_01`, `r48_01`, `r47_01`, `r47_02`, `r46_01`, `r46_02`, `r45_01`, `r45_02` | Owner-independent identity, three representations across two Sites, multi-representation rendering, combined acquisition, retained bodies, portable identity (now the alias) | ok | ok |
-| `r42_01`, `r40_…`, `r44_…`, `n130_04`, `n147_06`, conformance, oracle | Every package refusal, empty candidate, direct-image refusal, retained parity binding, sealed body, C1 fixtures, AVIF oracle | ok | ok |
+| `r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes` | Four ordered entries over three payloads: four associations, three records, exact order, one shared suffix with two sources, Page renders three records after deletion | ok | ok |
+| `r50_02_one_shared_payload_serves_two_owners_and_one_identity` | Two owners, one shared allocation, one distinct payload and its exact byte count, one identity reported by both Pages, bytes correct after source deletion | ok | ok |
+| `r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice` | `DuplicateGraphicSource` for a repeated authored reference, then the copied-bytes case: three associations, two payloads, one shared path, two delivery records | ok | ok |
+| `r42_01`, `r48_01`, `r49_01`, `r47_01`, `r47_02`, `r46_01`, `r46_02`, `r45_01`, `r45_02`, `r44_01`, `r44_02`, `r40_01…05`, `n130_04`, `n147_06`, conformance, oracle | Media rendering, three representations across two Sites, owner-independent identity, every package refusal, empty candidate, retained parity binding, C1 fixtures, AVIF oracle | ok | ok |
 
 Local gates at the verified head: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
---all-features --locked -- -D warnings` **zero**; the `r50` cases cannot run on this workstation (the confined reader
-refuses any filesystem that is not the verified fixture root), so the two-host run is their evidence.
+--all-features --locked -- -D warnings` **zero**; the `r50`/`r51` cases cannot run on this workstation because the
+confined reader refuses any filesystem that is not the verified fixture root, so the two-host run is their evidence.
 
-## 6. Unmet acceptance criteria — named, not claimed
+## 7. Unmet acceptance criteria — named, not claimed
 
-1. **The delivery index still collapses identical bytes.** Four authored entries produce three delivered rows: the
-   identical pair shares one content key and the index, which keys rows by content, emits one path for it. Every
-   ordered value survives selection and packaging (`entry_count == 4`), but one ordered layer loses its own delivered
-   path. `r50_01` asserts the real count and states the defect rather than hiding it. The correct fix is an index
-   keyed by ordered entry identity with the payload shared by content, which changes derived paths and was not
-   attempted inside this run's budget.
-2. **No single shared immutable payload store.** Two owners' packages hold content-identical payload vectors; nothing
-   shares one buffer, and byte quotas are per package rather than candidate-wide unique bytes.
-3. **A repeated identical reference at two indices is therefore unproven.** The manifest expresses it, the matcher
-   distinguishes it, but the index collapse in (1) blocks the end-to-end case.
-4. **The combined physical settle is not complete.** Both body passes still precede the graphics; the asset settle
-   compares digest and length only, not identity, link count or timestamps; approved Platform evidence is not
-   re-observed in the same window; the window stays non-atomic and the source must be quiescent.
-5. **Site-qualified canonical origin/base/full emitted path mapping, reserved namespace ledger verification, nonroot
-   base, alias and public/unlisted collision tests are not attempted.** Serving authority remains `false`.
-6. Every approved projection is still materialised from its own package rather than from one deduplicated store, and
-   the Platform pin is re-established per candidate rather than held as one shared checked result.
-7. Direct Markdown images, unlisted direct delivery, typed public location values, separate pure-CommonMark and
-   admitted-GFM oracles, the self-describing stored artefact, JSON modules and transport remain outstanding.
-8. **Forgery tests remain structural, not adversarial.** No test constructs an illegal checked state: the only
-   constructor refuses a plan it did not acquire and refuses a result that fails `couples_every_source`, and
-   materialisation re-verifies both the exact ordered obligation list and that predicate on every call.
+1. **A non-default required projection failure still does not refuse the whole candidate.** The default owner's
+   refusal is fatal (`projection-refused`, unchanged and accepted); any other owner's refusal is retained as
+   `Refused { code }` so one unlisted or ineligible representation cannot destroy the candidate. The plan's stricter
+   rule — any *required* public projection failure refuses approved construction regardless of the preferred owner —
+   is not implemented, and no negative test exists for it.
+2. **Candidate-wide byte budgets.** Distinct-payload count and bytes are accounted (`shared_payload_count`,
+   `shared_payload_bytes`) but no candidate-wide budget is enforced: the per-package limits still apply, and an
+   over-budget candidate is not refused on the shared total.
+3. **Site-qualified immutable delivery mapping is not attempted**: canonical origin/base/full emitted path lookup
+   from the shared store, reserved namespace ledger verification, nonroot base, alias and public/unlisted collision
+   checks. Serving authority remains `false`.
+4. **The combined physical settle is still incomplete.** Both body passes precede the graphics; the asset settle
+   compares digest and length only, not physical identity, links or stamps; approved Platform evidence is not
+   re-observed in the same window; the window is non-atomic and the source must be quiescent.
+5. **The authoritative digest has no explicit section/count framing.** Its inputs are unchanged from R49/R50 (manifest,
+   every body, every qualified asset, the pin, every owner's outputs) and the alias is preserved, but the plan's
+   explicit section and count boundaries are not implemented.
+6. **Backgrounds remain typed ordered records.** They are selected, packaged, delivered and provable in order, but
+   they have no presentation treatment; no CSS or HTML treatment was invented, as instructed.
+7. Residuals unchanged: typed public location values, separate pure-CommonMark and admitted-GFM oracles, the
+   self-describing stored artefact, direct Markdown images, unlisted direct delivery, JSON modules and transport.
+8. **Forgery tests remain structural, not adversarial**, and the payload store is candidate-scoped in memory — it is
+   not yet a persisted artefact with its own stated identity.
 
-## 7. Outcome facts
+
+
+## 8. Outcome facts
 
 ```text
-materialise_accepts_callers_resolved_owner=false
-cascade_resolution_site=checked_result_construction
-owner_lookup=exact_qualified_owner_of_that_resolution
-typed_arms_preserved=true
-legacy_match=role+reference+namespace+owner+local_index+slot_none+public
-background_layers_authored=3
-entries_preserved=4
-media_items=4
-delivered_rows=3
-shared_content_keys=1
-payload_identity_shared_across_owners=true
-payload_buffers_shared_across_owners=false
-identity_aliases=1
-pages_reporting_one_identity=2
-source_files_deleted_before_final_render=all
+ordered_entries=4
+delivery_associations=4
+distinct_payloads=3
+unique_delivery_paths=3
+sources_on_shared_record=2
+renderer_duplicate_rule=replaced_by_ordered_sequence
+repeated_payload_across_paths=one_path_two_associations
+repeated_authored_source=refused_duplicate_graphic_source
+shared_store_allocations_per_payload=1
+identical_key_different_bytes=refused
+shared_bytes_after_source_deletion=exact
+owners_sharing_one_allocation=2
+default_projection_refusal=fatal
+non_default_projection_refusal=retained
+candidate_distinct_payload_bytes=accounted_not_budgeted
+site_qualified_path_mapping=false
+combined_physical_settle=false
 new_dependency_roots=0
 live_listener=false
 activation=false
 merge=false
 ```
-
-identity remains. `r45_02`, whose accepted expectation recomputed the retired canonical form, now asserts the alias
-agrees with the one authoritative value; `r50_02` asserts both Pages report it.
