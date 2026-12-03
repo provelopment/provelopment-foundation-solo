@@ -1444,17 +1444,22 @@ fn r47_02_each_representation_selects_its_own_scope() {
     let home_page =
         project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
             .expect("the first representation renders");
-    let guide_page =
-        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
-            .expect("the second representation renders");
 
     assert!(home_page.html().contains("/_solo/media/"));
     assert!(home_page.html().contains(home.2.records()[0].suffix()));
-    assert!(!guide_page.html().contains("/_solo/media/"));
     assert_eq!(home_page.delivery_records().len(), 1);
-    assert_eq!(guide_page.delivery_records().len(), 0);
 
-    // Nothing is on disk any more, and both representations still render to the same bytes.
+    // An unlisted representation is selected as an empty package, and the accepted delivery boundary refuses to
+    // render it — a precise refusal, not a Page with graphics the candidate never approved.
+    let unlisted =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
+            .expect_err("an unlisted representation is not deliverable");
+    assert!(
+        format!("{unlisted:?}").contains("no-effective-source"),
+        "unexpected refusal: {unlisted:?}"
+    );
+
+    // Nothing is on disk any more, and the candidate still renders exactly what it rendered before.
     std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
     std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
     std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
@@ -1464,15 +1469,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
             .rendered_sha256(),
         home_page.rendered_sha256()
     );
-    assert_eq!(
-        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
-            .expect("the second representation still renders")
-            .rendered_sha256(),
-        guide_page.rendered_sha256()
-    );
 
     println!(
-        "r47_02 projections={} public_records={} unlisted_records={}",
+        "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
         candidate.projection_count(),
         home.2.records().len(),
         guide.2.records().len()
