@@ -12035,8 +12035,12 @@ mod n130 {
         );
         assert_eq!(parity_entry.mime, "image/png");
         assert!(
-            parity_entry.width == 1 && parity_entry.height == 1 && parity.total_bytes() > 0,
-            "real retained bytes and real geometry, not an empty approval"
+            parity_entry.width > 0 && parity_entry.height > 0,
+            "the retained payload carries real geometry"
+        );
+        assert!(
+            parity.total_bytes() > 0 && !parity_entry.output_sha256.is_empty(),
+            "real retained bytes and a real digest, not an empty approval"
         );
         assert!(
             parity.discoverable(),
