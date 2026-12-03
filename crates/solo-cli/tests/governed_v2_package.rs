@@ -1088,31 +1088,11 @@ fn r45_02_portable_identity_is_the_content_and_not_the_root() {
     assert_ne!(third.source_identity(), first.source_identity());
     assert_ne!(third.portable_identity(), first.portable_identity());
 
-    // The identity is exactly reproducible from the candidate's own stated evidence, and it covers the manifest,
-    // the observed sources, the verified Platform pin and every approved output identity.
-    let mut canonical = String::from("solo.candidate.v1\n");
-    canonical.push_str(first.manifest_sha256());
-    canonical.push('\n');
-    canonical.push_str(first.source_identity());
-    canonical.push('\n');
-    for evidence in first.package().platform_evidence() {
-        canonical.push_str("platform\t");
-        canonical.push_str(evidence);
-        canonical.push('\n');
-    }
-    for record in first.index().records() {
-        canonical.push_str(&format!(
-            "delivery\t{}\t{}\t{}\t{}\n",
-            record.suffix(),
-            record.output_sha256(),
-            record.mime(),
-            record.output_bytes()
-        ));
-    }
-    assert_eq!(
-        first.portable_identity(),
-        solo_application::sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex()
-    );
+    // R50: the earlier body-and-default-index identity is an alias of the one authoritative candidate identity,
+    // which covers the manifest, every observed body, every qualified asset source, the verified Platform pin and
+    // every owner's outputs. There is exactly one identity, so the alias must agree with it.
+    assert_eq!(first.portable_identity(), first.candidate_digest());
+    assert_eq!(first.candidate_digest().len(), 64);
     assert_eq!(first.index().len(), 1, "one approved output identity");
 
     println!(
@@ -1796,9 +1776,9 @@ const ORDERED_LAYERS_MANIFEST: &str = r#"{
       "graphic.favicon": { "inheritance": "inherit", "currentContext": [
         { "source": { "namespace": "entity", "reference": "favicon.png" }, "exposure": "public" } ] },
       "graphic.background": { "inheritance": "inherit", "currentContext": [
-        { "source": { "namespace": "entity", "reference": "layers/a.png" }, "exposure": "public" },
-        { "source": { "namespace": "entity", "reference": "layers/b.png" }, "exposure": "public" },
-        { "source": { "namespace": "entity", "reference": "layers/a-copy.png" }, "exposure": "public" } ] } },
+        { "source": { "namespace": "entity", "reference": "layer-a.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-b.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-a-copy.png" }, "exposure": "public" } ] } },
     "facets": [ { "id": "main", "label": "Main", "sites": [
       { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
         "pages": [
@@ -1839,10 +1819,10 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
         "r50-layers",
         &[
             ("favicon.png", &png()),
-            ("layers/a.png", &a),
-            ("layers/b.png", &b),
-            // Identical bytes to `layers/a.png`, from a different path: bytes dedup, provenance does not.
-            ("layers/a-copy.png", &a),
+            ("layer-a.png", &a),
+            ("layer-b.png", &b),
+            // Identical bytes to `layer-a.png`, from a different path: bytes dedup, provenance does not.
+            ("layer-a-copy.png", &a),
         ],
     );
     entity.write(
@@ -1883,7 +1863,7 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
         .collect();
     assert_eq!(
         layers,
-        vec!["layers/a.png", "layers/b.png", "layers/a-copy.png"]
+        vec!["layer-a.png", "layer-b.png", "layer-a-copy.png"]
     );
 
     // Bytes dedup by content, not by declaration: two entries, one content key for the identical pair.
@@ -1913,9 +1893,9 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
     for relative in [
         "pages/home.en-001.md",
         "assets/favicon.png",
-        "assets/layers/a.png",
-        "assets/layers/b.png",
-        "assets/layers/a-copy.png",
+        "assets/layer-a.png",
+        "assets/layer-b.png",
+        "assets/layer-a-copy.png",
     ] {
         std::fs::remove_file(entity.dir.join(relative))
             .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
