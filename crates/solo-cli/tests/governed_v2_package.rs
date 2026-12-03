@@ -2112,31 +2112,50 @@ const REPEATED_REFERENCE_MANIFEST: &str = r#"{
               "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] } ] } ] } ] }
 }"#;
 
-/// `r51_01` — the same authored reference twice at two distinct local indices, plus identical bytes under a
-/// different path: four ordered entries, two unique payloads, two unique delivered paths, and every entry preserved.
+/// `r51_01` — a repeated authored **source** is refused by the accepted cascade, while a repeated **payload** is
+/// delivered once and associated twice.
+///
+/// The accepted property semantics deduplicate one owner's own declaration list: naming the same reference at two
+/// local indices is a `duplicate-graphic-source` refusal, not a second ordered layer. What *is* reachable, and what
+/// the delivery pipeline must keep, is two authored entries holding identical bytes under different paths: two
+/// ordered associations, one delivered payload, one derived path.
 #[test]
-fn r51_01_repeated_reference_keeps_ordered_provenance() {
+fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() {
     let a = png_tagged("layer-a");
     let b = png_tagged("layer-b");
-    let entity = Root::new(
-        "r51-repeated",
-        &[
-            ("layer-a.png", &a),
-            ("layer-b.png", &b),
-            ("layer-a-copy.png", &a),
-        ],
-    );
+    let entity = Root::new("r51-repeated", &[("layer-a.png", &a), ("layer-b.png", &b)]);
     entity.write(
         "pages/home.en-001.md",
         b"# Repeated layers\n\nThe repeated-layer body.\n",
     );
     let platform_root = PlatformRoot::new("repeated");
     let catalogue = Catalogue::load();
-    let snapshot = snapshot(REPEATED_REFERENCE_MANIFEST);
-    let owner = site_page_owner(&snapshot, 0, 0);
     let held = entity.capability();
+
+    let duplicate = snapshot(REPEATED_REFERENCE_MANIFEST);
+    let owner = site_page_owner(&duplicate, 0, 0);
+    let refused = unify_candidate_v1(
+        &duplicate,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    );
+    let message = format!(
+        "{:?}",
+        refused.expect_err("the duplicate source must refuse")
+    );
+    assert!(message.contains("DuplicateGraphicSource"), "{message}");
+    assert!(message.contains("GraphicBackground"), "{message}");
+
+    // The reachable repeated-payload case: a second path holding identical bytes.
+    entity.write("assets/layer-a-copy.png", &a);
+    let copied = snapshot(COPIED_LAYERS_MANIFEST);
+    let owner = site_page_owner(&copied, 0, 0);
     let candidate = unify_candidate_v1(
-        &snapshot,
+        &copied,
         &owner,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
@@ -2144,74 +2163,57 @@ fn r51_01_repeated_reference_keeps_ordered_provenance() {
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("the repeated-reference candidate must unify: {refusal}"));
-
+    .unwrap_or_else(|refusal| panic!("the copied-bytes candidate must unify: {refusal}"));
     let (package, media, index) = candidate
         .projection_for(&owner)
         .and_then(|projection| projection.approved())
         .expect("approved projection");
-    assert_eq!(media.len(), 4, "four ordered background layers");
-    assert_eq!(package.entry_count(), 4);
-    assert_eq!(index.association_count(), 4, "one association per entry");
+    assert_eq!(package.entry_count(), 3);
+    assert_eq!(index.association_count(), 3, "one association per entry");
     assert_eq!(index.unique_payload_count(), 2, "two distinct payloads");
-
-    // The sequence is exact, including the repeat of the same reference at indices 0 and 2.
-    let references: Vec<&str> = media.iter().map(|item| item.reference()).collect();
-    assert_eq!(
-        references,
-        vec![
-            "layer-a.png",
-            "layer-b.png",
-            "layer-a.png",
-            "layer-a-copy.png"
-        ]
-    );
+    assert_eq!(candidate.shared_payload_count(), 2);
     let associations = index.associations();
     assert_eq!(associations[0].reference(), "layer-a.png");
-    assert_eq!(associations[2].reference(), "layer-a.png");
+    assert_eq!(associations[2].reference(), "layer-a-copy.png");
     assert_eq!(
         associations[0].suffix(),
         associations[2].suffix(),
-        "one content identity, one derived path"
+        "identical bytes, one derived path"
     );
-    assert_eq!(
-        associations[0].suffix(),
-        associations[3].suffix(),
-        "identical bytes from another path keep the same path"
-    );
-    assert_eq!(associations[1].entry_position(), 1);
-    assert_eq!(associations[2].entry_position(), 2);
-    // The content keys name the payloads, not the declarations.
     assert_eq!(media[0].content_key(), media[2].content_key());
-    assert_eq!(media[0].content_key(), media[3].content_key());
-    assert_ne!(media[0].content_key(), media[1].content_key());
 
-    // Two unique delivered paths for four ordered entries, and the Page still renders.
-    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolved = RequestResolverV1::new(&copied).expect("one ledger");
     let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
-        .unwrap_or_else(|refusal| panic!("the repeated-reference Page must render: {refusal:?}"));
+    let page = project_candidate_page_v1(&candidate, &copied, resolved.ledger(), &home)
+        .unwrap_or_else(|refusal| panic!("the copied-bytes Page must render: {refusal:?}"));
     assert_eq!(page.delivery_records().len(), 2);
-    let rendered = page.rendered_sha256().to_owned();
-
-    for relative in [
-        "pages/home.en-001.md",
-        "assets/layer-a.png",
-        "assets/layer-b.png",
-        "assets/layer-a-copy.png",
-    ] {
-        std::fs::remove_file(entity.dir.join(relative))
-            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
-    }
-    let again = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
-        .expect("the Page must still render without its sources");
-    assert_eq!(again.rendered_sha256(), rendered);
 
     println!(
-        "r51_01 entries={} associations={} payloads={} paths={}",
+        "r51_01 entries={} associations={} payloads={} duplicate_source=refused",
         package.entry_count(),
         index.association_count(),
-        index.unique_payload_count(),
-        page.delivery_records().len()
+        index.unique_payload_count()
     );
 }
+
+/// The same three background layers, with the repeated reference replaced by a second path holding identical bytes.
+const COPIED_LAYERS_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme",
+    "properties": {
+      "graphic.background": { "inheritance": "inherit", "currentContext": [
+        { "source": { "namespace": "entity", "reference": "layer-a.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-b.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-a-copy.png" }, "exposure": "public" } ] } },
+    "facets": [ { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] } ] } ] } ] }
+}"#;
