@@ -76,6 +76,8 @@ pub enum PageProjectionRefusalKindV1 {
     MediaForeignRole,
     /// An approved content key is not the accepted content-addressed shape.
     MediaReferenceInvalid,
+    /// Media exist for the role, but they name a different authored source than the page selected.
+    MediaSourceMismatch,
     /// The governed property catalogue refused a declaration anywhere in this candidate.
     PropertyRefused,
 }
@@ -97,6 +99,7 @@ impl PageProjectionRefusalKindV1 {
             Self::MediaIncomplete => "media-incomplete",
             Self::MediaForeignRole => "media-foreign-role",
             Self::MediaReferenceInvalid => "media-reference-invalid",
+            Self::MediaSourceMismatch => "media-source-mismatch",
             Self::PropertyRefused => "property-refused",
         }
     }
@@ -256,6 +259,7 @@ pub struct ProjectedPageV1 {
     selected_locator: String,
     delivered_assets: Vec<(String, String)>,
     media: Vec<ProjectedMediaV1>,
+    delivery: Vec<DeliveryRecordV1>,
 }
 
 impl ProjectedPageV1 {
@@ -290,6 +294,15 @@ impl ProjectedPageV1 {
     #[must_use]
     pub fn media(&self) -> &[ProjectedMediaV1] {
         &self.media
+    }
+
+    /// The immutable delivery records of this Page, in candidate entry order.
+    ///
+    /// Every path this Page emits appears here exactly, with the retained digest, MIME, geometry and authored
+    /// provenance of the payload it delivers.
+    #[must_use]
+    pub fn delivery_records(&self) -> &[DeliveryRecordV1] {
+        &self.delivery
     }
 
     /// The visible content title: the Markdown H1's text, never EFS identity or URL authority.
@@ -386,15 +399,17 @@ pub const MAX_DELIVERED_ASSET_BYTES_V1: u64 = 8 * 1024 * 1024;
 ///
 /// Returns a [`PageProjectionRefusalV1`] when the seal holds no such owner, the body is JSON, the Markdown profile
 /// refuses it, an asset cannot be delivered, or the ledger belongs to another revision.
-pub fn project_sealed_page_v1(
-    seal: &crate::candidate_seal::SealedCandidateV1,
+pub fn project_candidate_page_v1(
+    candidate: &crate::UnifiedCandidateV1,
     snapshot: &IntegratedSiteSnapshotV1,
     ledger: &RouteClaimLedgerV1,
     resolution: &RequestResolutionV1,
-    media: &ApprovedPageMediaV1,
 ) -> Result<ProjectedPageV1, PageProjectionRefusalV1> {
     use PageProjectionRefusalKindV1 as Kind;
 
+    let seal = candidate.seal();
+    let media = candidate.media();
+    let index = candidate.index();
     let sealed =
         crate::candidate_seal::prepare_from_seal_v1(seal, resolution).map_err(|refusal| {
             PageProjectionRefusalV1::new(Kind::DeliveryRefused, refusal.to_string())
@@ -407,23 +422,25 @@ pub fn project_sealed_page_v1(
             "ledger",
         ));
     }
-    // The media must belong to exactly this candidate revision, or the page would be bound to another run.
-    if media.manifest_sha256() != snapshot.source_digest() {
-        return Err(PageProjectionRefusalV1::new(Kind::ForeignRevision, "media"));
+    // The candidate must be exactly this revision, and its media must have been produced for exactly this owner
+    // through exactly this root. The unified candidate already proves the last two; the checks stay because a
+    // future caller could hold a candidate and a snapshot that disagree.
+    if candidate.manifest_sha256() != snapshot.source_digest() {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::ForeignRevision,
+            "candidate",
+        ));
     }
     let owner = sealed.owner().clone();
-    // A package prepared for another owner, or read through another root, is not this page's media.
-    if let Some(package_owner) = media.owner() {
-        if package_owner != &owner {
-            return Err(PageProjectionRefusalV1::new(
-                Kind::OwnerSubstitution,
-                "owner",
-            ));
-        }
-        match (media.entity_root(), seal.root_evidence()) {
-            (Some(media_root), Some(seal_root)) if media_root == seal_root => {}
-            _ => return Err(PageProjectionRefusalV1::new(Kind::ForeignRoot, "root")),
-        }
+    if candidate.owner() != &owner {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::OwnerSubstitution,
+            "owner",
+        ));
+    }
+    match (candidate.entity_root(), seal.root_evidence()) {
+        (Some(media_root), Some(seal_root)) if media_root == seal_root => {}
+        _ => return Err(PageProjectionRefusalV1::new(Kind::ForeignRoot, "root")),
     }
     let Some((origin, base_prefix)) = binding_of(snapshot, &owner) else {
         return Err(PageProjectionRefusalV1::new(
@@ -464,26 +481,33 @@ pub fn project_sealed_page_v1(
     }
 
     // The delivered media are the approved package's own retained payloads, identified by their derived
-    // content keys. Nothing here reads a source, and nothing here constructs a URL.
+    // path suffix and content key. Nothing here reads a source, and nothing here constructs a URL.
     let mut delivered: Vec<(String, String)> = Vec::new();
-    for item in media.media() {
+    for record in index.records() {
         delivered.push((
-            item.content_key().to_owned(),
-            item.output_sha256().to_owned(),
+            record.suffix().to_owned(),
+            record.output_sha256().to_owned(),
         ));
     }
 
     let facts_of = effective_property_facts(snapshot, &owner)?;
-    // Every eligible effective public graphic must be present exactly once, and no media may carry a role this
-    // page does not select. An empty or partial media set can therefore never silently drop or add a graphic,
-    // which is what keeps the empty test seam honest.
+    // Every eligible effective public graphic must be present exactly once, from exactly the source that was
+    // selected: same role, same namespace and same authored reference. A different asset under the same role is
+    // a substitution, not a match, and an empty or partial set can never silently drop a graphic.
     let mut matched = 0_usize;
     for graphic in &facts_of.graphics {
-        let mut items = media
-            .media()
-            .iter()
-            .filter(|item| item.role() == graphic.role());
+        let mut items = media.iter().filter(|item| {
+            item.role() == graphic.role()
+                && item.namespace() == graphic.namespace()
+                && item.reference() == graphic.reference()
+        });
         if items.next().is_none() {
+            if media.iter().any(|item| item.role() == graphic.role()) {
+                return Err(PageProjectionRefusalV1::new(
+                    Kind::MediaSourceMismatch,
+                    "reference",
+                ));
+            }
             return Err(PageProjectionRefusalV1::new(Kind::MediaIncomplete, "media"));
         }
         if items.next().is_some() {
@@ -494,13 +518,13 @@ pub fn project_sealed_page_v1(
         }
         matched += 1;
     }
-    if media.media().len() != matched {
+    if media.len() != matched {
         return Err(PageProjectionRefusalV1::new(
             Kind::MediaForeignRole,
             "media",
         ));
     }
-    let graphics = RenderedGraphicMediaV1::derive(media.media(), &base_prefix)?;
+    let graphics = RenderedGraphicMediaV1::derive(index, &base_prefix)?;
     let facts = QualifiedPageFactsV1 {
         owner: owner.clone(),
         site_label,
@@ -561,7 +585,8 @@ pub fn project_sealed_page_v1(
         candidate_digest: Some(seal.digest().to_owned()),
         selected_locator: sealed.locator().to_owned(),
         delivered_assets: delivered,
-        media: media.media().to_vec(),
+        media: media.to_vec(),
+        delivery: index.records().to_vec(),
     })
 }
 
@@ -579,6 +604,8 @@ pub struct ProjectedMediaV1 {
     height: u32,
     content_key: String,
     output_sha256: String,
+    reference: String,
+    origin_local_index: Option<usize>,
     bytes: Vec<u8>,
 }
 
@@ -631,6 +658,24 @@ impl ProjectedMediaV1 {
         &self.output_sha256
     }
 
+    /// The exact retained byte length.
+    #[must_use]
+    pub fn output_bytes(&self) -> u64 {
+        u64::try_from(self.bytes.len()).unwrap_or(u64::MAX)
+    }
+
+    /// The authored portable relative reference the winning value named (internal provenance).
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The winning value's position among its declaring owner's authored values (internal provenance).
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
+    }
+
     /// The immutable retained output bytes.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
@@ -638,68 +683,8 @@ impl ProjectedMediaV1 {
     }
 }
 
-/// The approved media of exactly one candidate revision, as a Page projection consumes it.
-///
-/// The only production constructor is [`crate::ApprovedV2PackageV1::page_media`], so a Page cannot be handed
-/// media that no approved package produced. The test seam below is empty by construction: it can stand in for
-/// a candidate that authored no eligible graphic, and it can never manufacture retained bytes.
-///
-/// The value also carries the owner and the physical Entity root the package was prepared through, so the
-/// projection can refuse a package prepared for another owner or read from another root.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApprovedPageMediaV1 {
-    manifest_sha256: String,
-    owner: Option<QualifiedOwnerV1>,
-    entity_root: Option<solo_application::PhysicalIdentityV1>,
-    media: Vec<ProjectedMediaV1>,
-}
-
-impl ApprovedPageMediaV1 {
-    /// Builds the media view of one approved package.
-    #[must_use]
-    pub(crate) fn from_parts(
-        manifest_sha256: String,
-        owner: QualifiedOwnerV1,
-        entity_root: Option<solo_application::PhysicalIdentityV1>,
-        media: Vec<ProjectedMediaV1>,
-    ) -> Self {
-        Self {
-            manifest_sha256,
-            owner: Some(owner),
-            entity_root,
-            media,
-        }
-    }
-
-    /// The owner this package was prepared for, when it came from an approved package.
-    #[must_use]
-    pub fn owner(&self) -> Option<&QualifiedOwnerV1> {
-        self.owner.as_ref()
-    }
-
-    /// The physical Entity root this package was prepared through, when it was a held root.
-    #[must_use]
-    pub const fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
-        self.entity_root
-    }
-
-    /// An **empty** media view for the named candidate revision.
-    ///
-    /// Test-only: it carries no bytes, no content key and no owner, so it can stand in for a candidate that
-    /// authored no eligible graphic but can never manufacture retained media evidence. A page that selects any
-    /// graphic refuses it as `MediaIncomplete`, so it cannot be used to hide governed media either.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn test_seam_empty_v1(manifest_sha256: &str) -> Self {
-        Self {
-            manifest_sha256: manifest_sha256.to_owned(),
-            owner: None,
-            entity_root: None,
-            media: Vec::new(),
-        }
-    }
-
-    /// A Page-level constructor used by the approved package only.
+impl ProjectedMediaV1 {
+    /// The Page-level constructor used by the unified candidate only.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub(crate) fn item(
@@ -711,9 +696,11 @@ impl ApprovedPageMediaV1 {
         height: u32,
         content_key: String,
         output_sha256: String,
+        reference: String,
+        origin_local_index: Option<usize>,
         bytes: Vec<u8>,
-    ) -> ProjectedMediaV1 {
-        ProjectedMediaV1 {
+    ) -> Self {
+        Self {
             role,
             slot,
             namespace,
@@ -722,20 +709,10 @@ impl ApprovedPageMediaV1 {
             height,
             content_key,
             output_sha256,
+            reference,
+            origin_local_index,
             bytes,
         }
-    }
-
-    /// The candidate revision these media belong to.
-    #[must_use]
-    pub fn manifest_sha256(&self) -> &str {
-        &self.manifest_sha256
-    }
-
-    /// Every approved media item, in package entry order.
-    #[must_use]
-    pub fn media(&self) -> &[ProjectedMediaV1] {
-        &self.media
     }
 }
 
@@ -757,27 +734,21 @@ struct RenderedGraphicMediaV1 {
 }
 
 impl RenderedGraphicMediaV1 {
-    /// Derives the renderable references from the approved media.
+    /// Derives the renderable references from the candidate's immutable delivery index.
     ///
     /// Only roles whose governed presentation exists are rendered: the favicon and the logo. Every other role
-    /// stays a typed ordered record on the Page, so nothing is invented for it.
-    fn derive(
-        media: &[ProjectedMediaV1],
-        base_prefix: &str,
-    ) -> Result<Self, PageProjectionRefusalV1> {
+    /// stays a typed ordered record on the Page, so nothing is invented for it. Each emitted path is the exact
+    /// record's suffix under this Site's base, so the HTML and the index cannot disagree.
+    fn derive(index: &DeliveryIndexV1, base_prefix: &str) -> Result<Self, PageProjectionRefusalV1> {
+        let base = base_prefix.trim_end_matches('/');
         let mut favicon = None;
         let mut logo = None;
-        for item in media {
-            let path = media_path(base_prefix, item.content_key()).ok_or_else(|| {
-                PageProjectionRefusalV1::new(
-                    PageProjectionRefusalKindV1::MediaReferenceInvalid,
-                    "key",
-                )
-            })?;
-            if item.role() == solo_domain::PropertyKey::GraphicFavicon {
-                favicon = Some((path, item.mime()));
-            } else if item.role() == solo_domain::PropertyKey::GraphicLogo {
-                logo = Some((path, item.mime(), item.width(), item.height()));
+        for record in index.records() {
+            let path = format!("{base}{}", record.suffix());
+            if record.role() == solo_domain::PropertyKey::GraphicFavicon {
+                favicon = Some((path, record.mime()));
+            } else if record.role() == solo_domain::PropertyKey::GraphicLogo {
+                logo = Some((path, record.mime(), record.width(), record.height()));
             }
         }
         Ok(Self { favicon, logo })
@@ -814,6 +785,177 @@ fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
     Some(format!(
         "{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/sha256/{remainder}"
     ))
+}
+
+/// One immutable delivery record: the exact retained payload one derived path names.
+///
+/// The record is the whole mapping — derived path suffix, content identity, digest, MIME, geometry and the
+/// authored provenance — so a transport or a reviewer can answer "what does this URL deliver, and where did it
+/// come from" without re-reading anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryRecordV1 {
+    suffix: String,
+    content_key: String,
+    output_sha256: String,
+    mime: &'static str,
+    output_bytes: u64,
+    width: u32,
+    height: u32,
+    role: solo_domain::PropertyKey,
+    slot: Option<String>,
+    namespace: solo_domain::AssetNamespace,
+    reference: String,
+    origin_local_index: Option<usize>,
+}
+
+impl DeliveryRecordV1 {
+    /// The path suffix this record is delivered under, before the Site base.
+    #[must_use]
+    pub fn suffix(&self) -> &str {
+        &self.suffix
+    }
+
+    /// The derived content identity of the retained payload.
+    #[must_use]
+    pub fn content_key(&self) -> &str {
+        &self.content_key
+    }
+
+    /// The SHA-256 of exactly the retained bytes.
+    #[must_use]
+    pub fn output_sha256(&self) -> &str {
+        &self.output_sha256
+    }
+
+    /// The canonical MIME of the retained output.
+    #[must_use]
+    pub const fn mime(&self) -> &'static str {
+        self.mime
+    }
+
+    /// The exact retained byte length.
+    #[must_use]
+    pub const fn output_bytes(&self) -> u64 {
+        self.output_bytes
+    }
+
+    /// The accepted intrinsic width.
+    #[must_use]
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// The accepted intrinsic height.
+    #[must_use]
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The graphic role this record serves.
+    #[must_use]
+    pub const fn role(&self) -> solo_domain::PropertyKey {
+        self.role
+    }
+
+    /// The explicit slot, absent for the legacy envelope.
+    #[must_use]
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
+    }
+
+    /// The namespace the winning value lived in.
+    #[must_use]
+    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
+        self.namespace
+    }
+
+    /// The authored portable relative reference the winning value named (internal provenance).
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The winning value's position among its declaring owner's authored values (internal provenance).
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
+    }
+}
+
+/// The immutable, ordered delivery index of one candidate.
+///
+/// Order is the package's own entry order, so the index and the approved entries can never disagree about what
+/// came first. Every record maps exactly one derived path to exactly one retained payload; nothing is inferred
+/// from an authored source path, and the index grants no route or serving authority by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryIndexV1 {
+    records: Vec<DeliveryRecordV1>,
+}
+
+impl DeliveryIndexV1 {
+    /// The index of exactly these media, in this order.
+    ///
+    /// Every record's path, digest and MIME must agree with the retained payload it names, and no two records may
+    /// share a path, or the index is refused instead of silently serving one of them.
+    pub(crate) fn of(media: &[ProjectedMediaV1]) -> Result<Self, PageProjectionRefusalV1> {
+        let mut records = Vec::with_capacity(media.len());
+        for item in media {
+            let suffix = media_path("", item.content_key()).ok_or_else(|| {
+                PageProjectionRefusalV1::new(
+                    PageProjectionRefusalKindV1::MediaReferenceInvalid,
+                    "key",
+                )
+            })?;
+            if records
+                .iter()
+                .any(|record: &DeliveryRecordV1| record.suffix == suffix)
+            {
+                return Err(PageProjectionRefusalV1::new(
+                    PageProjectionRefusalKindV1::MediaForeignRole,
+                    "duplicate-path",
+                ));
+            }
+            records.push(DeliveryRecordV1 {
+                suffix,
+                content_key: item.content_key().to_owned(),
+                output_sha256: item.output_sha256().to_owned(),
+                mime: item.mime(),
+                output_bytes: item.output_bytes(),
+                width: item.width(),
+                height: item.height(),
+                role: item.role(),
+                slot: item.slot().map(str::to_owned),
+                namespace: item.namespace(),
+                reference: item.reference().to_owned(),
+                origin_local_index: item.origin_local_index(),
+            });
+        }
+        Ok(Self { records })
+    }
+
+    /// Every record, in package entry order.
+    #[must_use]
+    pub fn records(&self) -> &[DeliveryRecordV1] {
+        &self.records
+    }
+
+    /// How many records the index holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    /// Whether the index holds no record at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    /// The record delivered at this path suffix, if the index holds one.
+    #[must_use]
+    pub fn record_at(&self, suffix: &str) -> Option<&DeliveryRecordV1> {
+        self.records.iter().find(|record| record.suffix == suffix)
+    }
 }
 
 /// The validated effective public facts of one owner, as the governed catalogue exposes them.
@@ -1161,6 +1303,7 @@ pub fn project_provisional_page_v1(
         selected_locator: preparation.locator().to_owned(),
         delivered_assets: Vec::new(),
         media: Vec::new(),
+        delivery: Vec::new(),
         title,
         lang,
         html,

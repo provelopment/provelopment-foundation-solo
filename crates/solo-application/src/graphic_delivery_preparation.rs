@@ -735,6 +735,8 @@ fn select_package_records(
                     role.key(),
                     GraphicEntrySlotV1::LegacyEnvelope,
                     Some(value.origin_owner()),
+                    reference.reference(),
+                    Some(value.origin_local_index()),
                     &mut payloads,
                     &mut entries,
                     &mut total_bytes,
@@ -797,6 +799,8 @@ fn select_package_records(
                     role.key(),
                     GraphicEntrySlotV1::Slot(resolution.slot().as_str().to_owned()),
                     resolution.winning_owner(),
+                    resolution.source().reference(),
+                    None,
                     &mut payloads,
                     &mut entries,
                     &mut total_bytes,
@@ -1004,6 +1008,8 @@ pub struct GraphicPackageEntryV1 {
     source_sha256: MediaWorkerDigestV1,
     namespace: AssetNamespace,
     winning_owner: Option<QualifiedOwnerV1>,
+    reference: String,
+    origin_local_index: Option<usize>,
 }
 
 impl GraphicPackageEntryV1 {
@@ -1085,6 +1091,18 @@ impl GraphicPackageEntryV1 {
         self.winning_owner.as_ref()
     }
 
+    /// The authored portable relative reference the winning value named (internal provenance).
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The winning value's own position among its declaring owner's authored values (internal).
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
+    }
+
     /// The privacy-safe outward projection of this entry.
     #[must_use]
     pub fn public_intent(&self) -> PublicGraphicPackageEntryV1 {
@@ -1113,6 +1131,8 @@ fn materialise_slot_v1(
     role: PropertyKey,
     slot: GraphicEntrySlotV1,
     winning_owner: Option<&QualifiedOwnerV1>,
+    reference: &str,
+    origin_local_index: Option<usize>,
     payloads: &mut Vec<GraphicPackagePayloadV1>,
     entries: &mut Vec<GraphicPackageEntryV1>,
     total_bytes: &mut u64,
@@ -1172,6 +1192,8 @@ fn materialise_slot_v1(
         source_sha256: staged_digest,
         namespace: inspection.namespace(),
         winning_owner: winning_owner.cloned(),
+        reference: reference.to_owned(),
+        origin_local_index,
     });
     Ok(())
 }

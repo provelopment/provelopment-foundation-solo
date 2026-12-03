@@ -14,11 +14,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{
-    ApprovedPageMediaV1, ContentRootCapability, PageProjectionRefusalKindV1,
-    PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1, RequestResolverV1, RootProvenanceV1,
-    SiteManifestSourceV2, TrustedRequestV1, parse_platform_asset_catalogue_v1,
-    prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
-    project_sealed_page_v1, seal_whole_candidate_v1,
+    ContentRootCapability, PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1,
+    RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
+    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
+    project_candidate_page_v1, unify_candidate_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -64,26 +63,6 @@ fn png() -> Vec<u8> {
         }
     }
     out
-}
-
-/// A second, deliberately different PNG for the same authored path.
-///
-/// A one-byte-different IHDR payload would change the image, but the accepted inspector must still accept it, so
-/// this is the same fixture with a distinct trailing chunk byte sequence appended to the IDAT-free tail: it keeps
-/// the accepted 2×2 PNG structure while changing the bytes and therefore the digest.
-fn alt_png() -> Vec<u8> {
-    let mut bytes = png();
-    // Append a private ancillary chunk (type `soLo`) with four bytes of payload and its CRC placeholder. The
-    // inspector accepts unknown ancillary chunks, and the bytes now differ from the canonical fixture.
-    let payload: [u8; 4] = [0x52, 0x34, 0x33, 0x01];
-    let length = u32::try_from(payload.len()).expect("four bytes");
-    let mut chunk: Vec<u8> = Vec::new();
-    chunk.extend_from_slice(&length.to_be_bytes());
-    chunk.extend_from_slice(b"soLo");
-    chunk.extend_from_slice(&payload);
-    chunk.extend_from_slice(&[0, 0, 0, 0]);
-    bytes.splice(bytes.len() - 12..bytes.len() - 12, chunk);
-    bytes
 }
 
 /// The filesystem the scratch roots are created on.
@@ -571,47 +550,46 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
-        &entity.capability(),
+        &held,
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("the mixed candidate must package: {refusal:?}"));
-    assert_eq!(approved.entry_count(), 3);
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+    assert_eq!(candidate.package().entry_count(), 3);
     assert_eq!(
-        approved.payload_count(),
+        candidate.package().payload_count(),
         2,
         "two identical PNGs share one payload"
     );
-
-    let held = entity.capability();
-    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
+    // One held root, one revision: the seal and the media state the same evidence.
+    assert_eq!(
+        candidate.entity_root(),
+        candidate.seal().root_evidence(),
+        "both halves came from the one held root"
+    );
     let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
     let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
     assert_eq!(resolution.code(), 200);
-    let page = project_sealed_page_v1(
-        &seal,
-        &snapshot,
-        resolver.ledger(),
-        &resolution,
-        &approved.page_media(),
-    )
-    .expect("the approved media render into the candidate's own page");
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect("the approved media render into the candidate's own page");
 
     // Real integrated HTML: the authored body is the document and the governed graphics are referenced.
     assert!(page.html().starts_with("<!DOCTYPE html>"));
     assert!(page.html().contains("<h1 id=\"home\">Home</h1>"));
     assert!(page.html().contains("The governed page body."));
-    assert_eq!(page.candidate_digest(), Some(seal.digest()));
+    assert_eq!(page.candidate_digest(), Some(candidate.seal().digest()));
 
     // Immutable retained media: the page carries exactly the package's own approved bytes.
     assert_eq!(page.media().len(), 3, "one media item per retained entry");
     for item in page.media() {
-        let retained = approved
+        let retained = candidate
+            .package()
             .delivery()
             .retained_of(item.content_key())
             .expect("the approved package retains this identity");
@@ -683,10 +661,10 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     assert_eq!(page.rendered_sha256().len(), 64);
     assert_eq!(page.body_sha256().len(), 64);
     println!(
-        "r42_01 html={} media={} payloads={} rendered={}",
+        "r42_01 html={} media={} records={} rendered={}",
         page.html().len(),
         page.media().len(),
-        approved.payload_count(),
+        page.delivery_records().len(),
         &page.rendered_sha256()[..12]
     );
 }
@@ -708,29 +686,22 @@ fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
-        &entity.capability(),
+        &held,
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
 
-    let held = entity.capability();
-    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
     let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
     let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    let refused = project_sealed_page_v1(
-        &seal,
-        &snapshot,
-        resolver.ledger(),
-        &resolution,
-        &approved.page_media(),
-    )
-    .expect_err("a direct Markdown image refuses the governed page");
+    let refused = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect_err("a direct Markdown image refuses the governed page");
     assert_eq!(
         refused.kind(),
         solo_adapters::PageProjectionRefusalKindV1::DirectImageUnsupported
@@ -738,89 +709,169 @@ fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
     println!("r42_02 direct image -> {}", refused.kind().token());
 }
 
-/// `r43_01` — media read from another Entity root can never be attached to this candidate's Page.
+/// `r44_01` — the immutable delivery index maps every emitted reference to its exact retained payload.
 ///
-/// Two roots hold the **same manifest bytes** and the same body, but different asset bytes, so the seal digest
-/// alone cannot tell them apart. The package records the physical identity of the root it read; the seal records
-/// the identity of the root it read; the Page refuses when they differ.
+/// The Page is rendered from one unified candidate, so the index it carries is the candidate's own: ordered by
+/// approved entry, each record naming the derived path, the content identity, the digest, the MIME, the
+/// geometry and the authored provenance of the payload it delivers.
 #[test]
-fn r43_01_media_from_another_entity_root_is_refused() {
-    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
-    let packaging_root = Root::new("r43-root-a", &[("favicon.png", &png())]);
-    packaging_root.write("pages/home.en-001.md", b"# Home\n\nRoot A body.\n");
-    // The second root holds a *different* PNG at the same path, and the same body.
-    let rendering_root = Root::new("r43-root-b", &[("favicon.png", &alt_png())]);
-    rendering_root.write("pages/home.en-001.md", b"# Home\n\nRoot A body.\n");
-    let platform_root = PlatformRoot::new("root");
+fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("background", "bg.png"),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let entity = Root::new("r44-index", &[("bg.png", &png()), ("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nIndex body.\n");
+    let platform_root = PlatformRoot::new("index");
     let catalogue = Catalogue::load();
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
-        &packaging_root.capability(),
+        &held,
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
 
-    let held = rendering_root.capability();
-    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
-    assert_ne!(
-        approved.entity_root(),
-        seal.root_evidence(),
-        "the fixture really does hold two distinct roots"
-    );
+    // The index and the approved entries can never disagree: same count, same order, same identities.
+    assert_eq!(candidate.index().len(), candidate.package().entry_count());
+    assert_eq!(candidate.index().len(), 3);
+    for (record, payload) in candidate
+        .index()
+        .records()
+        .iter()
+        .zip(candidate.package().delivery().payloads())
+    {
+        assert_eq!(record.content_key(), payload.content_key());
+        assert_eq!(record.output_sha256(), payload.output_sha256());
+        assert_eq!(record.role(), payload.role());
+        assert_eq!(record.reference(), payload.reference());
+    }
+
     let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
     let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    let refused = project_sealed_page_v1(
-        &seal,
-        &snapshot,
-        resolver.ledger(),
-        &resolution,
-        &approved.page_media(),
-    )
-    .expect_err("media read through another root refuses the Page");
-    assert_eq!(refused.kind(), PageProjectionRefusalKindV1::ForeignRoot);
-    println!("r43_01 foreign root -> {}", refused.kind().token());
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect("a unified candidate renders its own page");
+    assert_eq!(page.delivery_records(), candidate.index().records());
+
+    // Every record is reachable at exactly its own derived path, and its bytes are the retained payload.
+    for record in page.delivery_records() {
+        assert!(
+            record.suffix().starts_with(RESERVED_MEDIA_ROUTE_PREFIX_V1),
+            "every path lives under the reserved prefix: {}",
+            record.suffix()
+        );
+        assert_eq!(
+            candidate
+                .index()
+                .record_at(record.suffix())
+                .map(solo_adapters::DeliveryRecordV1::output_sha256),
+            Some(record.output_sha256())
+        );
+        let retained = candidate
+            .package()
+            .delivery()
+            .retained_of(record.content_key())
+            .expect("the approved package retains this identity");
+        assert_eq!(
+            record.output_bytes(),
+            u64::try_from(retained.len()).expect("a byte length")
+        );
+        assert_eq!(
+            sha256_media_worker_bytes_v1(retained).to_hex(),
+            record.output_sha256()
+        );
+    }
+
+    // The favicon record carries the authored provenance of the value it came from.
+    let favicon = page
+        .delivery_records()
+        .iter()
+        .find(|record| record.role() == PropertyKey::GraphicFavicon)
+        .expect("the favicon record");
+    assert_eq!(favicon.reference(), "favicon.png");
+    assert_eq!(favicon.origin_local_index(), Some(0));
+    assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+    assert_eq!(favicon.mime(), "image/png");
+    assert_eq!(favicon.slot(), None, "a parity value has no slot identity");
+    assert!(
+        page.html()
+            .contains(&format!("href=\"{}\"", favicon.suffix())),
+        "the emitted favicon reference is the record's own path"
+    );
+
+    // The background stays a typed ordered record: no presentation is invented for it.
+    let background = page
+        .delivery_records()
+        .iter()
+        .find(|record| record.role() == PropertyKey::GraphicBackground)
+        .expect("the background record");
+    assert_eq!(background.reference(), "bg.png");
+    assert!(
+        !page.html().contains(background.suffix()),
+        "an unimplemented presentation is not emitted"
+    );
+
+    println!(
+        "r44_01 records={} favicon={} html={}",
+        page.delivery_records().len(),
+        favicon.suffix(),
+        page.html().len()
+    );
 }
 
-/// `r43_02` — media that do not cover this page's eligible graphics refuse the Page.
+/// `r44_02` — a candidate that authored no graphic still unifies, and renders with an empty index.
 ///
-/// The empty test seam can no longer hide governed media: a page whose candidate authors a favicon refuses a
-/// media set that does not carry it, so "no media" is never a silent success.
+/// This is the accepted no-graphic case at the unified boundary: it is a real candidate, not a fabricated media
+/// token, and it proves the renderer needs no later read of the body it sealed.
 #[test]
-fn r43_02_missing_media_refuses_instead_of_dropping_a_graphic() {
-    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
-    let entity = Root::new("r43-missing", &[("favicon.png", &png())]);
-    entity.write("pages/home.en-001.md", b"# Home\n\nBody.\n");
-    let platform_root = PlatformRoot::new("missing");
+fn r44_02_no_graphic_candidate_renders_with_an_empty_delivery_index() {
+    let text = manifest(&properties(&[]));
+    let entity = Root::new("r44-none", &[]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nNo graphics here.\n");
+    let platform_root = PlatformRoot::new("none");
     let catalogue = Catalogue::load();
 
     let snapshot = snapshot(&text);
     let target = target_of(&snapshot);
-    let approved = prepare_v2_graphic_package_from_held_roots_v1(
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
         &snapshot,
         &target,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
-        &entity.capability(),
+        &held,
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
-    assert_eq!(approved.entry_count(), 1, "one authored favicon");
+    .unwrap_or_else(|refusal| panic!("a no-graphic candidate still unifies: {refusal}"));
+    assert_eq!(candidate.package().entry_count(), 0);
+    assert!(candidate.index().is_empty());
 
-    let held = entity.capability();
-    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
     let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
     let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    let empty = ApprovedPageMediaV1::test_seam_empty_v1(&snapshot.source_digest());
-    let refused = project_sealed_page_v1(&seal, &snapshot, resolver.ledger(), &resolution, &empty)
-        .expect_err("a page that selects a graphic cannot render without its media");
-    assert_eq!(refused.kind(), PageProjectionRefusalKindV1::MediaIncomplete);
-    println!("r43_02 missing media -> {}", refused.kind().token());
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect("a candidate without graphics renders");
+    assert!(page.media().is_empty());
+    assert!(page.delivery_records().is_empty());
+    assert!(!page.html().contains("<img"));
+    assert!(!page.html().contains("rel=\"icon\""));
+    assert!(page.html().contains("No graphics here."));
+
+    // The body came from the seal itself, not from a second read of the source.
+    let sealed_body = candidate
+        .seal()
+        .representations()
+        .iter()
+        .find(|sealed| sealed.declared_route() == "/en-001/home")
+        .map(|sealed| sealed.chosen_sha256().to_owned());
+    assert_eq!(Some(page.body_sha256().to_owned()), sealed_body);
+    println!("r44_02 records=0 html={}", page.html().len());
 }

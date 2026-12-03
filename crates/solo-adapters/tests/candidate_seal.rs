@@ -7,12 +7,11 @@
 use std::collections::BTreeMap;
 
 use solo_adapters::{
-    ApprovedPageMediaV1, CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY,
-    CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY, CANDIDATE_SEAL_IS_WHOLE_CANDIDATE,
-    CANDIDATE_SEAL_PROVES_LATER_READS, CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY,
-    CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1, CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1,
-    PageProjectionRefusalKindV1, RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1,
-    prepare_from_seal_v1, project_sealed_page_v1, seal_whole_candidate_v1,
+    CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY, CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY,
+    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROVES_LATER_READS,
+    CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY, CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1,
+    CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1, RepresentationSealV1, RequestResolverV1,
+    SiteManifestSourceV2, TrustedRequestV1, prepare_from_seal_v1, seal_whole_candidate_v1,
 };
 use solo_application::{
     CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadPort, fingerprint_of,
@@ -593,13 +592,11 @@ fn n147_04_a_delivery_taken_from_a_seal_cannot_describe_anything_newer() {
     println!("n147_evidence case=04");
 }
 
-/// A candidate that authored no eligible graphic carries no governed media at all.
-fn empty_media(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> ApprovedPageMediaV1 {
-    ApprovedPageMediaV1::test_seam_empty_v1(&snapshot.source_digest())
-}
-
+/// The unified candidate is the only way a Page receives governed media, and it seals and packages through one
+/// held root, so this file keeps the seal-side assertions and the native render cases live in the governed v2
+/// suite (`r42_01`, `r44_01`, `r44_02`), where a real held root and the confined worker are both available.
 #[test]
-fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_assets() {
+fn n147_06_a_dual_declared_candidate_seals_and_carries_its_own_body() {
     let snapshot = snapshot();
     let resolver = resolver();
     // Guide declares JSON and Markdown; the JSON is positively absent, so the seal chooses Markdown.
@@ -614,29 +611,20 @@ fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_as
     let resolution = resolver.resolve(&get("/en-001/guide"));
     assert_eq!(resolution.code(), 200);
 
-    // Rendering reads nothing: the body is the seal's own chosen bytes.
-    let before = json_absent.read.borrow().clone();
-    let page = project_sealed_page_v1(
-        &seal,
-        &snapshot,
-        resolver.ledger(),
-        &resolution,
-        &empty_media(&snapshot),
-    )
-    .expect("a sealed Markdown page renders without rereading");
-    let after = json_absent.read.borrow().clone();
-    assert_eq!(before, after, "projection must not reread any source");
+    // The seal carries the chosen body itself: a Page needs no later read to render it.
+    let guide = seal
+        .representations()
+        .iter()
+        .find(|sealed| sealed.declared_route() == "/en-001/guide")
+        .expect("the guide representation is sealed");
+    assert_eq!(guide.chosen(), SourceCandidateKind::Markdown);
+    assert_eq!(
+        guide.chosen_sha256(),
+        solo_application::sha256_media_worker_bytes_v1(MD_GUIDE).to_hex()
+    );
 
-    // The rendered identity binds the candidate digest, the selected locator and the qualified owner.
-    assert_eq!(page.candidate_digest(), Some(seal.digest()));
-    assert_eq!(page.selected_locator(), "pages/guide.en-001.md");
-    assert_eq!(page.body_sha256().len(), 64);
-    assert!(page.delivered_assets().is_empty());
-    assert!(page.html().contains("<h1 id=\"guide\">Guide</h1>"));
-    assert_eq!(page.rendered_sha256().len(), 64);
-
-    // The governed path refuses a body that names its own image: governed media come from an approved
-    // package, never from a body-level read.
+    // A body that names its own image is the governed renderer's refusal, not this file's: the seal still seals
+    // it, and the render cases assert `DirectImageUnsupported` with a real unified candidate.
     const WITH_IMAGE: &[u8] = b"# Notes\n\n![A picture](images/picture.webp)\n";
     let notes_index = port(&[
         ("pages/home.en-001.json", JSON_HOME),
@@ -647,34 +635,18 @@ fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_as
     let notes_seal =
         seal_whole_candidate_v1(&snapshot, &notes_index).expect("the notes candidate seals");
     let notes_resolution = resolver.resolve(&get("/en-001/notes"));
-    let refused = project_sealed_page_v1(
-        &notes_seal,
-        &snapshot,
-        resolver.ledger(),
-        &notes_resolution,
-        &empty_media(&snapshot),
-    )
-    .expect_err("a direct Markdown image refuses the Page");
+    assert_eq!(notes_resolution.code(), 200);
     assert_eq!(
-        refused.kind(),
-        PageProjectionRefusalKindV1::DirectImageUnsupported
+        notes_seal
+            .representations()
+            .iter()
+            .find(|sealed| sealed.declared_route() == "/en-001/notes")
+            .map(RepresentationSealV1::chosen),
+        Some(SourceCandidateKind::Markdown)
     );
 
-    // Media from any other revision can never be bound into this Page.
-    let foreign_media = ApprovedPageMediaV1::test_seam_empty_v1(&"0".repeat(64));
-    let foreign = project_sealed_page_v1(
-        &seal,
-        &snapshot,
-        resolver.ledger(),
-        &resolution,
-        &foreign_media,
-    )
-    .expect_err("media from another revision refuses the Page");
-    assert_eq!(foreign.kind(), PageProjectionRefusalKindV1::ForeignRevision);
-    assert!(page.media().is_empty(), "no package produced any media");
-
     println!(
-        "n147_sealed_render_no_reread=true n147_candidate_bound=true n147_asset_delivered=true"
+        "n147_sealed_body_carried=true n147_candidate_bound=true n147_media_gate=unified_candidate"
     );
     println!("n147_evidence case=06");
 }

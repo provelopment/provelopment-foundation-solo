@@ -113,6 +113,8 @@ pub struct GovernedGraphicPayloadV1 {
     source_sha256: String,
     namespace: solo_domain::AssetNamespace,
     winning_owner: Option<QualifiedOwnerV1>,
+    reference: String,
+    origin_local_index: Option<usize>,
 }
 
 impl GovernedGraphicPayloadV1 {
@@ -131,6 +133,8 @@ impl GovernedGraphicPayloadV1 {
             source_sha256: entry.source_sha256().to_hex(),
             namespace: entry.namespace(),
             winning_owner: entry.winning_owner().cloned(),
+            reference: entry.reference().to_owned(),
+            origin_local_index: entry.origin_local_index(),
         }
     }
 
@@ -192,6 +196,18 @@ impl GovernedGraphicPayloadV1 {
     #[must_use]
     pub const fn namespace(&self) -> solo_domain::AssetNamespace {
         self.namespace
+    }
+
+    /// The authored portable relative reference the winning value named (internal evidence).
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The winning value's position among its declaring owner's authored values (internal).
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
     }
 
     /// The owner that authored the winning value, or `None` for a root-layer default.
@@ -449,9 +465,8 @@ impl ApprovedV2PackageV1 {
     /// This is the only way a Page projection can receive governed media: the media carry the package's own
     /// retained bytes and content identities, so a Page cannot name media that no approved package produced.
     #[must_use]
-    pub fn page_media(&self) -> crate::page_projection::ApprovedPageMediaV1 {
-        let media = self
-            .delivery
+    pub(crate) fn media_items(&self) -> Vec<crate::page_projection::ProjectedMediaV1> {
+        self.delivery
             .payloads()
             .iter()
             .map(|payload| {
@@ -459,7 +474,7 @@ impl ApprovedV2PackageV1 {
                     .delivery
                     .retained_of(payload.content_key())
                     .map_or_else(Vec::new, <[u8]>::to_vec);
-                crate::page_projection::ApprovedPageMediaV1::item(
+                crate::page_projection::ProjectedMediaV1::item(
                     payload.role(),
                     payload.slot().map(str::to_owned),
                     payload.namespace(),
@@ -468,16 +483,12 @@ impl ApprovedV2PackageV1 {
                     payload.height(),
                     payload.content_key().to_owned(),
                     payload.output_sha256().to_owned(),
+                    payload.reference().to_owned(),
+                    payload.origin_local_index(),
                     bytes,
                 )
             })
-            .collect();
-        crate::page_projection::ApprovedPageMediaV1::from_parts(
-            self.manifest_sha256.clone(),
-            self.owner.clone(),
-            self.entity_root,
-            media,
-        )
+            .collect()
     }
 
     /// The physical identity of the one Entity root this package was prepared through, when it was held.
@@ -731,6 +742,162 @@ impl ApprovedV2PackageV1 {
         self.entity_root = evidence;
         self
     }
+}
+
+/// One coherent candidate: the sealed sources and the approved media of **that same** held root.
+///
+/// The only constructor is [`unify_candidate_v1`], which takes one Entity root capability and one verified
+/// Platform library root, seals the sources through the first, and packages the authored graphics through the
+/// same capability. A Page can therefore only be rendered from a candidate whose body and whose media were
+/// observed from one root, for one owner, in one revision. There is deliberately no way to hand a renderer a
+/// media token on its own, and no test seam that can fabricate retained bytes.
+#[derive(Debug)]
+pub struct UnifiedCandidateV1 {
+    seal: crate::candidate_seal::SealedCandidateV1,
+    package: ApprovedV2PackageV1,
+    media: Vec<crate::page_projection::ProjectedMediaV1>,
+    index: crate::page_projection::DeliveryIndexV1,
+}
+
+impl UnifiedCandidateV1 {
+    /// The sealed sources of this candidate.
+    #[must_use]
+    pub const fn seal(&self) -> &crate::candidate_seal::SealedCandidateV1 {
+        &self.seal
+    }
+
+    /// The approved media of this candidate.
+    #[must_use]
+    pub fn media(&self) -> &[crate::page_projection::ProjectedMediaV1] {
+        &self.media
+    }
+
+    /// The immutable ordered delivery index of this candidate.
+    #[must_use]
+    pub const fn index(&self) -> &crate::page_projection::DeliveryIndexV1 {
+        &self.index
+    }
+
+    /// The exact SHA-256 of the manifest bytes both halves came from.
+    #[must_use]
+    pub fn manifest_sha256(&self) -> &str {
+        self.package.manifest_sha256()
+    }
+
+    /// The qualified owner the media were approved for.
+    #[must_use]
+    pub const fn owner(&self) -> &QualifiedOwnerV1 {
+        self.package.owner()
+    }
+
+    /// The physical identity of the one Entity root both halves were read through.
+    #[must_use]
+    pub const fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.package.entity_root()
+    }
+
+    /// The approved package behind this candidate.
+    #[must_use]
+    pub const fn package(&self) -> &ApprovedV2PackageV1 {
+        &self.package
+    }
+}
+
+/// Why one candidate could not be unified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedCandidateRefusalV1 {
+    kind: &'static str,
+    detail: String,
+}
+
+impl UnifiedCandidateRefusalV1 {
+    fn new(kind: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+        }
+    }
+
+    /// The stable diagnostic token.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    /// The underlying safe detail.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+impl core::fmt::Display for UnifiedCandidateRefusalV1 {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(formatter, "{}: {}", self.kind, self.detail)
+    }
+}
+
+/// Seals the candidate's sources and approves its media through **one** held Entity root capability.
+///
+/// The order matters: the seal runs first, so the media are approved only for a candidate whose sources were
+/// observed and settled; both halves then state the same manifest and the same root, and the delivery index is
+/// built from the approved entries. Nothing here reopens a source per Page, and nothing here grants serving or
+/// publication authority.
+///
+/// # Errors
+///
+/// `seal-refused` when the sources cannot be sealed, `package-refused` when the graphics cannot be approved,
+/// `root-unavailable` when the capability cannot state its root, or `revision-mismatch` when the two halves
+/// disagree about the revision or the owner.
+pub fn unify_candidate_v1(
+    snapshot: &IntegratedSiteSnapshotV1,
+    target: &QualifiedOwnerV1,
+    limits: GraphicPackageLimitsV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity: &crate::ContentRootCapability,
+    platform_root: &crate::PlatformRootCapabilityV1,
+    executable: &Path,
+) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1> {
+    let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, entity)
+        .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
+    let package = prepare_v2_graphic_package_from_held_roots_v1(
+        snapshot,
+        target,
+        limits,
+        platform,
+        entity,
+        platform_root,
+        executable,
+    )
+    .map_err(|refusal| UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}")))?;
+    if seal.manifest_sha256() != package.manifest_sha256() {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "revision-mismatch",
+            "manifest",
+        ));
+    }
+    let Some(root) = package.entity_root() else {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "root-unavailable",
+            "capability did not state its root",
+        ));
+    };
+    match seal.root_evidence() {
+        Some(sealed_root) if sealed_root == root => {}
+        _ => {
+            return Err(UnifiedCandidateRefusalV1::new("revision-mismatch", "root"));
+        }
+    }
+    let media = package.media_items();
+    let index = crate::page_projection::DeliveryIndexV1::of(&media).map_err(|refusal| {
+        UnifiedCandidateRefusalV1::new("index-inconsistent", format!("{refusal:?}"))
+    })?;
+    Ok(UnifiedCandidateV1 {
+        seal,
+        package,
+        media,
+        index,
+    })
 }
 
 /// The same approved package, prepared through **one held Entity root capability** and one held Platform library
