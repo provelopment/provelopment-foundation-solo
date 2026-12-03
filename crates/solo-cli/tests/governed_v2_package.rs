@@ -889,3 +889,163 @@ fn r44_02_no_graphic_candidate_renders_with_an_empty_delivery_index() {
     assert_eq!(Some(page.body_sha256().to_owned()), sealed_body);
     println!("r44_02 records=0 html={}", page.html().len());
 }
+
+/// `r45_01` — one whole-Entity acquisition supports every validated representation without a second one.
+///
+/// The acquisition observes the whole declared source set twice, retains the bytes it checked, and the seal then
+/// reads **through** it. This case proves that by reproducing the seal from the retained evidence alone, and by
+/// deleting the source body from the root and rendering the same Page anyway.
+#[test]
+fn r45_01_one_acquisition_supports_the_representations_without_reacquiring() {
+    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r45-acquire", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe acquired body.\n");
+    let platform_root = PlatformRoot::new("acquire");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    // Two independent passes over the whole declared set, with the checked bytes retained.
+    let acquisition = candidate.acquisition();
+    assert_eq!(
+        acquisition.passes(),
+        solo_adapters::ENTITY_ACQUISITION_PASSES_V1
+    );
+    assert_eq!(acquisition.member_count(), 1, "one declared source member");
+    assert_eq!(acquisition.manifest_sha256(), snapshot.source_digest());
+    assert_eq!(acquisition.root(), candidate.entity_root());
+    let member = &acquisition.members()[0];
+    assert!(member.present());
+    assert_eq!(member.path(), "pages/home.en-001.md");
+    assert!(acquisition.retained_bytes(member.sha256()).is_some());
+
+    // The Page validates from what was observed: its body digest is the acquired member's own digest.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+        .expect("the candidate renders");
+    let body_digest = page.body_sha256().to_owned();
+    assert_eq!(body_digest, member.sha256());
+    assert_eq!(
+        member.byte_length() as usize,
+        b"# Home\n\nThe acquired body.\n".len()
+    );
+
+    // Remove the source from the root entirely: the candidate still validates and renders its own representation.
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    let resealed = solo_adapters::seal_whole_candidate_v1(&snapshot, acquisition)
+        .expect("the retained evidence still seals the candidate");
+    assert_eq!(resealed.digest(), candidate.seal().digest());
+    let again = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+        .expect("the candidate renders without its source on disk");
+    assert_eq!(again.body_sha256(), body_digest);
+    assert_eq!(again.rendered_sha256(), page.rendered_sha256());
+    assert_eq!(again.delivery_records(), page.delivery_records());
+
+    println!(
+        "r45_01 passes={} members={} retained={} html={}",
+        acquisition.passes(),
+        acquisition.member_count(),
+        acquisition.retained_count(),
+        page.html().len()
+    );
+}
+
+/// `r45_02` — the portable candidate identity, and the physical root kept separate from it.
+///
+/// Two roots holding the same manifest and the same bytes are the same candidate: one portable identity, two
+/// physical roots. Change one body and the identity moves, because the identity covers the observed sources
+/// themselves and not the directory they happen to live in.
+#[test]
+fn r45_02_portable_identity_is_the_content_and_not_the_root() {
+    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let catalogue = Catalogue::load();
+    let platform_root = PlatformRoot::new("portable");
+
+    let build = |tag: &str, body: &'static [u8]| {
+        let entity = Root::new(tag, &[("favicon.png", &png())]);
+        entity.write("pages/home.en-001.md", body);
+        let held = entity.capability();
+        let inner = snapshot(&text);
+        let inner_target = target_of(&inner);
+        let candidate = unify_candidate_v1(
+            &inner,
+            &inner_target,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &held,
+            &platform_root.capability(),
+            Path::new(BIN),
+        )
+        .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+        (entity, inner, candidate)
+    };
+
+    let (first_root, _first_snapshot, first) =
+        build("r45-twin-a", b"# Home\n\nThe acquired body.\n");
+    let (_second_root, _second_snapshot, second) =
+        build("r45-twin-b", b"# Home\n\nThe acquired body.\n");
+
+    // Same manifest, same content: one candidate identity, two different physical roots.
+    assert_eq!(first.manifest_sha256(), second.manifest_sha256());
+    assert_eq!(first.source_identity(), second.source_identity());
+    assert_eq!(first.portable_identity(), second.portable_identity());
+    assert_ne!(
+        first.entity_root(),
+        second.entity_root(),
+        "the physical root is separate from the portable identity"
+    );
+    assert_eq!(first.portable_identity().len(), 64);
+    assert_eq!(first_root.dir, first_root.dir);
+
+    // A different body under the same manifest is a different candidate.
+    let (_third_root, _third_snapshot, third) =
+        build("r45-twin-c", b"# Home\n\nA different body entirely.\n");
+    assert_eq!(third.manifest_sha256(), first.manifest_sha256());
+    assert_ne!(third.source_identity(), first.source_identity());
+    assert_ne!(third.portable_identity(), first.portable_identity());
+
+    // The identity is exactly reproducible from the candidate's own stated evidence, and it covers the manifest,
+    // the observed sources, the verified Platform pin and every approved output identity.
+    let mut canonical = String::from("solo.candidate.v1\n");
+    canonical.push_str(first.manifest_sha256());
+    canonical.push('\n');
+    canonical.push_str(first.source_identity());
+    canonical.push('\n');
+    for evidence in first.package().platform_evidence() {
+        canonical.push_str("platform\t");
+        canonical.push_str(evidence);
+        canonical.push('\n');
+    }
+    for record in first.index().records() {
+        canonical.push_str(&format!(
+            "delivery\t{}\t{}\t{}\t{}\n",
+            record.suffix(),
+            record.output_sha256(),
+            record.mime(),
+            record.output_bytes()
+        ));
+    }
+    assert_eq!(
+        first.portable_identity(),
+        solo_application::sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex()
+    );
+    assert_eq!(first.index().len(), 1, "one approved output identity");
+
+    println!(
+        "r45_02 twins_equal=true root_separate=true changed_body_differs=true identity={}",
+        &first.portable_identity()[..12]
+    );
+}

@@ -608,6 +608,32 @@ fn representation_owners(
     owners
 }
 
+/// Every source member the manifest declares, in declaration order.
+///
+/// The set is the manifest's own and it is deliberately **not** filtered by what any representation ends up
+/// choosing: the acquisition observes all of it, so a candidate cannot settle on the subset one selector happened
+/// to look at.
+pub(crate) fn declared_source_members(
+    snapshot: &IntegratedSiteSnapshotV1,
+) -> Vec<(SourceCandidateKind, solo_domain::SourceCandidatePathV1)> {
+    let mut members = Vec::new();
+    for (owner, _, _) in representation_owners(snapshot) {
+        let Some((_, declaration)) =
+            crate::page_delivery_preparation::declaration_of(snapshot, &owner)
+        else {
+            continue;
+        };
+        let declared = declaration.source_candidates().clone();
+        if let Some(locator) = declared.json() {
+            members.push((SourceCandidateKind::Json, locator.clone()));
+        }
+        if let Some(locator) = declared.markdown() {
+            members.push((SourceCandidateKind::Markdown, locator.clone()));
+        }
+    }
+    members
+}
+
 /// Reads one declared member through the held root and records exactly what it observed.
 ///
 /// A refusal is returned rather than converted into absence, and a body whose length disagrees with the length its

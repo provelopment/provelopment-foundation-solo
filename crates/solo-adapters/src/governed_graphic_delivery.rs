@@ -753,6 +753,7 @@ impl ApprovedV2PackageV1 {
 /// media token on its own, and no test seam that can fabricate retained bytes.
 #[derive(Debug)]
 pub struct UnifiedCandidateV1 {
+    acquisition: crate::entity_acquisition::EntityAcquisitionV1,
     seal: crate::candidate_seal::SealedCandidateV1,
     package: ApprovedV2PackageV1,
     media: Vec<crate::page_projection::ProjectedMediaV1>,
@@ -760,6 +761,51 @@ pub struct UnifiedCandidateV1 {
 }
 
 impl UnifiedCandidateV1 {
+    /// The one whole-Entity acquisition both halves came from.
+    #[must_use]
+    pub const fn acquisition(&self) -> &crate::entity_acquisition::EntityAcquisitionV1 {
+        &self.acquisition
+    }
+
+    /// The portable content identity of the observed sources, which is the same through any root.
+    #[must_use]
+    pub fn source_identity(&self) -> &str {
+        self.acquisition.source_identity()
+    }
+
+    /// The portable identity of this candidate as a whole.
+    ///
+    /// It binds the manifest, the observed source identity, the verified Platform pin and every approved output
+    /// identity, and it deliberately excludes the physical root: the same content through two roots is the same
+    /// candidate, and the root is stated separately by [`Self::entity_root`].
+    #[must_use]
+    pub fn portable_identity(&self) -> String {
+        let mut canonical = String::from(
+            "solo.candidate.v1
+",
+        );
+        canonical.push_str(self.manifest_sha256());
+        canonical.push('\n');
+        canonical.push_str(self.source_identity());
+        canonical.push('\n');
+        for evidence in self.package.platform_evidence() {
+            canonical.push_str("platform\t");
+            canonical.push_str(evidence);
+            canonical.push('\n');
+        }
+        for record in self.index.records() {
+            canonical.push_str(&format!(
+                "delivery\t{}\t{}\t{}\t{}
+",
+                record.suffix(),
+                record.output_sha256(),
+                record.mime(),
+                record.output_bytes()
+            ));
+        }
+        solo_application::sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex()
+    }
+
     /// The sealed sources of this candidate.
     #[must_use]
     pub const fn seal(&self) -> &crate::candidate_seal::SealedCandidateV1 {
@@ -858,7 +904,13 @@ pub fn unify_candidate_v1(
     platform_root: &crate::PlatformRootCapabilityV1,
     executable: &Path,
 ) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1> {
-    let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, entity)
+    // One acquisition, twice over the whole declared set, through the one capability the caller holds.
+    let acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
+        })?;
+    // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
+    let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
     let package = prepare_v2_graphic_package_from_held_roots_v1(
         snapshot,
@@ -870,6 +922,12 @@ pub fn unify_candidate_v1(
         executable,
     )
     .map_err(|refusal| UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}")))?;
+    if acquisition.manifest_sha256() != seal.manifest_sha256() {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "revision-mismatch",
+            "acquisition",
+        ));
+    }
     if seal.manifest_sha256() != package.manifest_sha256() {
         return Err(UnifiedCandidateRefusalV1::new(
             "revision-mismatch",
@@ -888,11 +946,25 @@ pub fn unify_candidate_v1(
             return Err(UnifiedCandidateRefusalV1::new("revision-mismatch", "root"));
         }
     }
+    // Every body the seal chose must be a body this one acquisition observed and retained.
+    for member in seal.representations() {
+        let observed = acquisition
+            .members()
+            .iter()
+            .any(|acquired| acquired.present() && acquired.sha256() == member.chosen_sha256());
+        if !observed {
+            return Err(UnifiedCandidateRefusalV1::new(
+                "content-mismatch",
+                member.declared_route(),
+            ));
+        }
+    }
     let media = package.media_items();
     let index = crate::page_projection::DeliveryIndexV1::of(&media).map_err(|refusal| {
         UnifiedCandidateRefusalV1::new("index-inconsistent", format!("{refusal:?}"))
     })?;
     Ok(UnifiedCandidateV1 {
+        acquisition,
         seal,
         package,
         media,
