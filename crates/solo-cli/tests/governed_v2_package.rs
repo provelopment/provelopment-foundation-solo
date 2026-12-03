@@ -305,8 +305,8 @@ fn run(
 fn r40_01_mixed_v2_candidate_retains_real_media() {
     let text = manifest(&properties(&[
         public_platform("logo", HOME_ID),
-        public_entity("background", "assets/bg.png"),
-        public_entity("favicon", "assets/favicon.png"),
+        public_entity("background", "bg.png"),
+        public_entity("favicon", "favicon.png"),
     ]));
     let entity = Root::new("r40-mixed", &[("bg.png", &png()), ("favicon.png", &png())]);
     let platform_root = PlatformRoot::new("mixed");
@@ -409,8 +409,8 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
 #[test]
 fn r40_02_entity_only_candidate_packages_without_platform_reads() {
     let text = manifest(&properties(&[
-        public_entity("background", "assets/bg.png"),
-        public_entity("favicon", "assets/favicon.png"),
+        public_entity("background", "bg.png"),
+        public_entity("favicon", "favicon.png"),
     ]));
     let entity = Root::new(
         "r40-entity-only",
@@ -459,20 +459,14 @@ fn r40_04_malformed_and_missing_sources_refuse_whole_package() {
     let catalogue = Catalogue::load();
 
     // Present, but not a PNG at all: the confined inspector refuses it and no package exists.
-    let corrupt = manifest(&properties(&[public_entity(
-        "favicon",
-        "assets/favicon.png",
-    )]));
+    let corrupt = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
     let entity = Root::new("r40-corrupt", &[("favicon.png", b"not a png")]);
     let refused = run(&corrupt, &entity, &platform_root, &catalogue)
         .expect_err("malformed bytes cannot package");
     println!("r40_04 malformed -> {refused:?}");
 
     // Absent: the confined reader refuses it, again with no partial package.
-    let missing = manifest(&properties(&[public_entity(
-        "favicon",
-        "assets/absent.png",
-    )]));
+    let missing = manifest(&properties(&[public_entity("favicon", "absent.png")]));
     let entity = Root::new("r40-missing", &[("favicon.png", &png())]);
     let refused = run(&missing, &entity, &platform_root, &catalogue)
         .expect_err("a missing source cannot package");
@@ -485,10 +479,10 @@ fn r40_04_malformed_and_missing_sources_refuse_whole_package() {
 /// declaration an `internal` exposure suppresses can never be skipped on the way to a package.
 #[test]
 fn r40_05_internal_invalid_obligation_refuses_whole_candidate() {
-    let hidden = "\n\"graphic.socialPreview\": { \"inheritance\": \"inherit\", \"currentContext\": [\n\
-        { \"source\": { \"namespace\": \"entity\", \"reference\": \"assets/hidden.png\" }, \"exposure\": \"internal\" } ] }";
+    let hidden = "\n\"graphic.social-preview\": { \"inheritance\": \"inherit\", \"currentContext\": [\n\
+        { \"source\": { \"namespace\": \"entity\", \"reference\": \"hidden.png\" }, \"exposure\": \"internal\" } ] }";
     let text = manifest(&properties(&[
-        public_entity("favicon", "assets/favicon.png"),
+        public_entity("favicon", "favicon.png"),
         hidden.to_owned(),
     ]));
     let entity = Root::new("r40-internal", &[("favicon.png", &png())]);
