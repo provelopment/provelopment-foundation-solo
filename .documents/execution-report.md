@@ -1,132 +1,135 @@
 # Execution report
 
-**Work item:** R42 — close the package-boundary defects and integrate governed media into candidate-bound Page rendering.
+**Work item:** R43 — unify the candidate and render actual governed graphics into its Page.
 
 ```text
 status=PRIMARY_REQUIREMENT_MET
-package_boundary_defects=closed
-renderer_integration=approved_media_bound_into_the_candidate_page
-integrated_html=real_body_no_invented_media_url
+integrated_html=real_body_plus_referenced_favicon_and_logo
+media_references=derived_content_paths_under_one_reserved_prefix
+candidate_root_binding=seal_and_package_share_one_held_root_or_refuse
+owner_binding=package_owner_must_equal_sealed_owner
+empty_media_bypass=closed_by_per_graphic_completeness
 retained_media=immutable_package_bytes_bound_into_the_page_identity
-raw_asset_port=removed_from_the_governed_render_path
-direct_markdown_images=refused_by_kind
-parity_resolution=unchanged
-v2_selection_grammar=none
+serving_authority=false
 publication_authority=false
 ```
 
-The v2 candidate's approved media now render into that candidate's own Page, on Ubuntu and Windows, with the
-real authored body as the document and the package's own retained bytes as the media evidence. The raw asset
-port is gone from the governed render path, and a body that names its own image refuses.
+A schema 2.0.0 candidate now produces approved retained media, seals its own sources through the **same held
+Entity root**, and renders a Page whose HTML references those graphics by a derived content-addressed path.
+The two substitution risks the review named and the empty-media bypass are refused by kind, on Ubuntu and
+Windows.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `0e3f257` |
-| Documentation synchronized from `main` | `0554800` |
-| Boundary defects and renderer integration | `e2e9116` |
-| Direct-image fixture correction | `07ec2d0` |
-| **Verified head** | **`07ec2d0`** |
-| `main` before this report | `1fb7f31` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `07ec2d0` |
+| Documentation synchronized from `main` | `1a374fc` |
+| Root/owner binding, completeness, HTML references | `11dbfce` |
+| Content-key shape correction for the derived path | `2b6892c` |
+| **Verified head** | **`2b6892c`** |
+| `main` before this report | `abc4a86` |
 
 Branch `solo-wo-118-avif-v4-r01` remains unmerged; `main` carries documentation only.
 
-## 2. Package boundary defects closed
+## 2. Candidate-root substitution
 
-**Legacy identity is explicit, never a guessed slot.** A package entry now records
-`GraphicEntrySlotV1`: the exact slot a registration or selection named, or `LegacyEnvelope` for the parity
-case, which reports **no** slot name at all. The invented `"primary"` token is gone. The public view keeps
-the same typed identity; the preflight and governed views carry it through; `slot()` became `Option`, and
-`payload_for_role` exists so a renderer cannot silently miss every legacy value.
+* `SourceReadPort` gained one defaulted query, `root_evidence()`, returning the physical identity of the single
+  root a port reads through. `ContentRootCapability` returns its own held handle's identity; in-memory ports
+  return nothing, so they cannot claim a root.
+* `SealedCandidateV1` records the evidence of the root it sealed through.
+* `ApprovedV2PackageV1` records the root it was prepared through, and the **only** constructor that can set it
+  is `prepare_v2_graphic_package_from_held_roots_v1`, which takes the held capability and reads the evidence
+  from it. The generic entry point records `None`, and its setter is private.
+* `project_sealed_page_v1` refuses `ForeignRoot` unless the media's root equals the seal's root, so a package
+  prepared from root A cannot be attached to a body sealed from root B even when both hold the same manifest
+  bytes.
 
-**Completeness replaced the blanket count.** The parity selection tallies exactly the eligible scoped
-effective public values and refuses `InspectionIncomplete` if it does not select every one of them. An
-internal, suppressed, unrelated or unlisted candidate still packages empty **after** complete validation, so
-the earlier `NothingRetained(plan.len())` rule — which also fired on legitimate empty packages — is removed.
+## 3. Owner substitution
 
-**Counts are separated.** `ApprovedV2PackageV1` now reports authored obligations, selected entries, distinct
-retained payloads and total bytes independently. `payload_count()` returns distinct payloads, not the plan
-length; two identical PNGs are one payload and two entries.
+The approved media carry the owner the package was prepared for, and the projection refuses
+`OwnerSubstitution` when it is not the sealed owner. A package prepared for another branch can no longer be
+attached to this Page.
 
-**The parity binding is no longer trust-on-syntax.** Before a parity binding exists, the catalogue digest and
-library version must be the accepted pin **and** the parsed catalogue's own version must agree with the
-requested version. An arbitrary digest or mismatched catalogue can no longer present itself as verified, and
-the Entity-only path still performs zero Platform asset reads.
+## 4. The empty-media bypass
 
-## 3. Renderer integration
+The projection now requires exactly one media item per eligible effective public graphic the page selects
+(`MediaIncomplete` when one is missing, `MediaForeignRole` when one is duplicated or unselected), so neither an
+empty nor a partial media set can silently drop or add a graphic. The test seam stays empty by construction —
+no bytes, no key, no owner — and is refused outright whenever the page selects a graphic.
 
-`project_sealed_page_v1` no longer takes a `&dyn GraphicAssetReadPort`. It takes
-`ApprovedPageMediaV1`:
+## 5. Actual HTML graphic references
 
-* the media must belong to **this** candidate revision, or the Page refuses `ForeignRevision("media")`;
-* a body that names its own Markdown image refuses `DirectImageUnsupported` — there is no ungoverned read to
-  fall back on;
-* the Page carries `ProjectedMediaV1` items: role, slot identity, namespace, canonical MIME, geometry, derived
-  content key, output digest and the **immutable retained bytes**;
-* the delivered identity folded into `rendered_sha256` is now content-key based, not a source path.
+* The favicon is emitted as `<link rel="icon" type="image/png" href="…">`; the logo as
+  `<header><img src="…" alt="<document title>" width="…" height="…"></header>`.
+* Both paths are derived from the approved content key alone:
+  `{site base}/_solo/media/sha256/<64 lowercase hex>.<safe extension>`. The digest is checked byte by byte and
+  the extension is a short lowercase alphanumeric token, so the path carries no scheme, no traversal and no
+  authored filename.
+* `RESERVED_MEDIA_ROUTE_PREFIX_V1` is documented as a **derived identity path** under a reserved routing
+  contract for a later transport. `PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1` stays `false`: emitting a
+  reference grants no authority, and a content key is still not a URL.
+* Every other role (for example the background) stays a typed ordered record on the Page; no presentation is
+  invented for it, and no graphic role is invented at all. A body that names its own Markdown image still
+  refuses `DirectImageUnsupported`.
 
-The only production constructor is `ApprovedV2PackageV1::page_media()`. The test seam
-`ApprovedPageMediaV1::test_seam_empty_v1` is empty by construction — it cannot carry bytes, a content key or a
-digest — so no test can manufacture retained media evidence.
+## 6. Executed cases and two-host evidence
 
-## 4. Executed cases and two-host evidence
-
-Run **`47029278291`** at `07ec2d0`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
-`143989840930`, `verify (windows-2025)` `143989841241`, `avif-reference-oracle` `143989841366`.
+Run **`47036889020`** at `2b6892c`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
+`144015235622`, `verify (windows-2025)` `144015235893`, `avif-reference-oracle` `144015235938`.
 
 | Case | What it proves | Ubuntu | Windows |
 |---|---|---|---|
-| `r42_01_governed_media_render_into_the_candidate_bound_page` | Real authored Markdown becomes the document (`<h1 id="home">Home</h1>`, body text, no `<img>`, no `src=`); three media items whose bytes equal the package's retained payloads and whose digests recompute; 2×2 PNG favicon with **no** slot identity; Platform SVG logo; delivered identities equal the media content keys; candidate digest and rendered digest bound | ok | ok |
-| `r42_02_direct_markdown_images_are_refused_by_the_governed_page` | A body naming `images/picture.webp` refuses `DirectImageUnsupported` | ok | ok |
-| `r40_01_mixed_v2_candidate_retains_real_media` | Retained media with independent digest recomputation, geometry, namespaces, winning owner, visibility, bound revision | ok | ok |
-| `r40_02_entity_only_candidate_packages_without_platform_reads` | Verified parity binding, no Platform read, retained payloads | ok | ok |
-| `r40_03` / `r40_04` / `r40_05` | No-graphic candidate packages empty; malformed and missing sources refuse; an invalid `internal` obligation still refuses the whole candidate | ok | ok |
-| `n130_04` | Limits and atomic refusal unchanged; the parity package carries its authored value with the legacy-envelope identity, real geometry, real digest, positive total, and still no publication authority and no route | ok | ok |
-| `n147_06` | A sealed page renders without re-reading; a direct Markdown image now refuses `DirectImageUnsupported`; media from another revision refuses `ForeignRevision` | ok | ok |
+| `r42_01_governed_media_render_into_the_candidate_bound_page` | The authored body is the document and the governed graphics are referenced: the exact `<link rel="icon" …>` and `<img src=… alt="Home">` derived from the media content keys; three media items whose bytes equal the package's retained payloads with independently recomputed digests; 2×2 PNG favicon with no slot identity; Platform SVG logo; content-key delivered identities; bound candidate digest | ok | ok |
+| `r43_01_media_from_another_entity_root_is_refused` | Package from root A, seal from root B holding the same manifest bytes and body but different asset bytes → `ForeignRoot` | ok | ok |
+| `r43_02_missing_media_refuses_instead_of_dropping_a_graphic` | A page that selects a favicon and receives the empty seam → `MediaIncomplete` | ok | ok |
+| `r42_02_direct_markdown_images_are_refused_by_the_governed_page` | A body naming `images/picture.webp` → `DirectImageUnsupported` | ok | ok |
+| `r40_01…05`, `n130_04`, `n147_06` | Retained media, verified parity binding, empty no-graphic package, malformed/missing/internal refusals, limits and atomic refusal, and a sealed page that re-reads nothing — all unchanged | ok | ok |
 
 Local gates at the verified head: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
---all-features --locked -- -D warnings` **zero** findings; `check-architecture` legal; `cargo test --workspace`
-green except the five accepted R03 reflink snapshot proofs, which need the CI btrfs mount and run there.
+--all-features --locked -- -D warnings` **zero**; `cargo test --workspace` green except the five accepted R03
+reflink snapshot proofs, which need the CI btrfs mount and run there.
 
-## 5. Files touched
+## 7. Files touched
 
 | File | Change |
 |---|---|
-| `crates/solo-application/src/graphic_delivery_preparation.rs` | Typed `GraphicEntrySlotV1`, completeness tally, one shared `materialise_slot_v1`, parity selection over the accepted legacy values |
-| `crates/solo-application/src/graphic_visibility_preflight.rs` | Carries the typed slot identity through |
-| `crates/solo-adapters/src/governed_graphic_delivery.rs` | Approved-only boundary, separated counts, accepted-pin parity binding, `page_media()`, `payload_for_role` |
-| `crates/solo-adapters/src/page_projection.rs` | `ApprovedPageMediaV1` / `ProjectedMediaV1`, revision binding, direct-image refusal, content-key identity, no raw asset port |
-| `crates/solo-adapters/src/graphic_image_inspection.rs`, `lib.rs` | Export the new types; test seam mirrors the token |
-| `crates/solo-adapters/tests/candidate_seal.rs` | `n147_06` exercises the governed path: no re-read, direct image refused, foreign media refused |
-| `crates/solo-cli/tests/governed_v2_package.rs` | `r42_01`, `r42_02`; `r40_01`/`r40_02` moved to the new counts and role lookup |
-| `crates/solo-cli/tests/media_worker_host_smoke.rs` | `n130_04` parity expectation and the slot-identity accessor |
+| `crates/solo-application/src/source_read.rs` | Defaulted `SourceReadPort::root_evidence()` |
+| `crates/solo-adapters/src/source_read.rs` | `ContentRootCapability` states its held handle's identity |
+| `crates/solo-adapters/src/candidate_seal.rs` | `SealedCandidateV1` records the root it read |
+| `crates/solo-adapters/src/governed_graphic_delivery.rs` | Root evidence on the approved package, private setter, `prepare_v2_graphic_package_from_held_roots_v1` |
+| `crates/solo-adapters/src/page_projection.rs` | Root and owner binding, per-graphic completeness, `RenderedGraphicMediaV1`, `media_path`, reserved media prefix, favicon/logo markup, four new refusal kinds |
+| `crates/solo-adapters/src/lib.rs` | Exports the new constructor, constants and refusal surface |
+| `crates/solo-cli/tests/governed_v2_package.rs` | `r42_01` now asserts the derived references; new `r43_01` (foreign root) and `r43_02` (missing media) |
 
-## 6. Residual scope
+## 8. Residual scope
 
-1. Unlisted direct delivery (an unlisted representation still produces no discoverable package entry, by
-   design); typed public location values; secondary source-read evidence; C1 separate pure-CommonMark and
-   admitted-GFM oracles; self-describing artefact envelope; JSON modules; transport.
-2. The Page still renders Markdown only; JSON bodies remain refused by kind, unchanged.
+1. Unlisted direct delivery; the direct-content acquisition and governed URL mapping that direct Markdown
+   images would need before they can be admitted.
+2. Typed public location values, secondary source-read evidence, the separate pure-CommonMark and admitted-GFM
+   oracles, and the self-describing artefact envelope.
+3. JSON modules and a transport that actually answers the reserved media prefix. The prefix is emitted, and no
+   component serves it yet: the projection deliberately grants no serving authority.
+4. The seal remains a two-pass observation proof, not an atomic whole-candidate snapshot, and it says so.
 
-## 7. Outcome facts
+## 9. Outcome facts
 
 ```text
-package_entries=r42_01:3 r40_02:2
-distinct_payloads=r42_01:2 (identical PNGs shared) r40_02:1
-page_media_bytes=equal_to_approved_retained_bytes
-page_media_digests=independently_recomputed
-page_html=real_body_no_img_no_src
-direct_markdown_image=refused_direct-image-unsupported
-foreign_revision_media=refused_foreign-revision
-slot_identity=explicit_or_legacy_envelope
-completeness=per_eligible_value
-parity_binding=accepted_pin_verified
-raw_asset_port_in_render_path=none
+package_root_evidence=held_capability_identity
+seal_root_evidence=recorded
+page_media_root_binding=enforced
+page_media_owner_binding=enforced
+media_completeness=one_item_per_selected_graphic
+empty_seam_with_selected_graphic=refused_media-incomplete
+html_favicon=<link rel="icon" type="image/png" href="/_solo/media/sha256/…">
+html_logo=<img src="/_solo/media/sha256/…" alt="<title>" width height>
+content_key_shape=sha256/<64 lowercase hex>.<safe extension>
+reserved_prefix=/_solo/media
+serving_authority=false
+publication_authority=false
 new_dependency_roots=0
 architecture_edges=222
-publication_authority=false
-http_listener=false
+live_listener=false
 activation=false
 merge=false
 ```
