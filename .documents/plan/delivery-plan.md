@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete exact inspected-plan trust, full combined observation evidence, owner-independent identity, shared payload storage and Site-qualified mapping. Complete typed location values, C1 and stored self-describing artifact. Preserve accepted distinct qualified graphics across Sites, retained body bytes, Entity asset content settle and hidden-asset identity.
+- Complete resolved-owner binding, ordered provenance, shared payload storage, complete combined physical observation and Site-qualified delivery mapping. Consolidate the accepted owner-independent candidate digest and require all required public projections. Complete typed location values, C1 and stored self-describing artifact. Preserve accepted private inspected-byte coupling, distinct qualified graphics and retained rendering.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
