@@ -576,7 +576,7 @@ impl core::fmt::Debug for SealedPageDeliveryV1 {
 }
 
 /// Enumerates every representation owner of one snapshot, in authored order.
-fn representation_owners(
+pub(crate) fn representation_owners(
     snapshot: &IntegratedSiteSnapshotV1,
 ) -> Vec<(QualifiedOwnerV1, String, String)> {
     let entity = snapshot.entity().clone();

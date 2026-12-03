@@ -558,6 +558,13 @@ impl ApprovedV2PackageV1 {
     }
 }
 
+/// One owner this candidate can project, with the display intent the ledger gives it.
+pub type ProjectableOwnerV1 = (
+    QualifiedOwnerV1,
+    PrepublicationDisplayEligibilityV1,
+    &'static str,
+);
+
 /// The whole-candidate graphic acquisition: one plan, one staged inspection, the exact retained source bytes.
 ///
 /// `acquire_candidate_assets_v1` builds it. It is the graphics half of the same candidate the body acquisition
@@ -574,10 +581,9 @@ pub struct CandidateAssetsV1 {
     set: solo_application::GraphicMixedInspectionSetV1,
     staged: Vec<Vec<u8>>,
     target: QualifiedOwnerV1,
-    eligibility: PrepublicationDisplayEligibilityV1,
-    visibility_token: &'static str,
     platform_evidence: Vec<String>,
     evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
+    owners: Vec<ProjectableOwnerV1>,
 }
 
 impl CandidateAssetsV1 {
@@ -614,7 +620,7 @@ impl CandidateAssetsV1 {
         &self.platform_evidence
     }
 
-    /// Selects and materialises the scoped public-intent package from **these** bytes.
+    /// Selects and materialises the scoped public-intent package of the owner this acquisition was scoped to.
     ///
     /// Nothing is acquired, inspected or reopened here: the plan, the inspection records and the staged bytes are
     /// the ones this acquisition already holds, and the accepted selection decides the rest.
@@ -622,16 +628,41 @@ impl CandidateAssetsV1 {
     /// # Errors
     ///
     /// A typed refusal when the package refuses, or when the selection cannot be matched to this candidate.
-    pub fn materialise(
+    /// The owners this candidate can project, in declaration order.
+    #[must_use]
+    pub fn owners(&self) -> &[ProjectableOwnerV1] {
+        &self.owners
+    }
+
+    /// Selects and materialises the package of **one** owner from these bytes.
+    ///
+    /// This is what makes the candidate owner-neutral: the whole plan was acquired once, and each representation
+    /// then selects its own winning public slots from the same retained payloads. No inspection, no worker, no
+    /// source read happens here, and the bytes cannot differ between owners.
+    ///
+    /// # Errors
+    ///
+    /// A typed refusal when the owner is not part of this candidate, or when the accepted selection refuses.
+    pub fn materialise_for(
         &self,
+        owner: &QualifiedOwnerV1,
         limits: GraphicPackageLimitsV1,
         platform: PlatformSourceRequestV1<'_>,
     ) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1> {
+        let Some((_, eligibility, visibility_token)) =
+            self.owners.iter().find(|(known, _, _)| known == owner)
+        else {
+            return Err(GovernedV2PackageRefusalV1::Visibility(
+                "owner-not-in-ledger".to_owned(),
+            ));
+        };
+        let (eligibility, visibility_token) = (*eligibility, *visibility_token);
+
         let request = GraphicPackageRequestV1 {
             input: &self.input,
             plan: &self.plan,
-            target: &self.target,
-            eligibility: self.eligibility,
+            target: owner,
+            eligibility,
             limits,
             platform,
         };
@@ -672,9 +703,9 @@ impl CandidateAssetsV1 {
         };
         Ok(ApprovedV2PackageV1 {
             manifest_sha256: self.manifest_sha256.clone(),
-            owner: self.target.clone(),
-            eligibility: self.eligibility.as_str(),
-            visibility: self.visibility_token,
+            owner: owner.clone(),
+            eligibility: eligibility.as_str(),
+            visibility: visibility_token,
             platform_evidence: self.platform_evidence.clone(),
             plan_roles: self.plan.len(),
             entry_count: delivery.payloads().len(),
@@ -683,6 +714,19 @@ impl CandidateAssetsV1 {
             entity_root: None,
             delivery,
         })
+    }
+
+    /// Projects the owner this acquisition was scoped to.
+    ///
+    /// # Errors
+    ///
+    /// The same refusals as [`Self::materialise_for`].
+    pub fn materialise(
+        &self,
+        limits: GraphicPackageLimitsV1,
+        platform: PlatformSourceRequestV1<'_>,
+    ) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1> {
+        self.materialise_for(&self.target, limits, platform)
     }
 }
 
@@ -721,6 +765,8 @@ where
             "target-not-in-ledger".to_owned(),
         ));
     };
+    let _ = entry.effective();
+    #[allow(unused_variables)]
     let (eligibility, visibility_token) = match entry.effective() {
         solo_domain::RepresentationVisibilityV1::Public => {
             (PrepublicationDisplayEligibilityV1::Public, "public")
@@ -764,6 +810,28 @@ where
     }
 
     let evidence = asset_evidence_v1(&set, &staged)?;
+    // Every representation of this candidate, with the display intent its own ledger entry gives it. The
+    // projections are then selected per owner from exactly these bytes.
+    let mut owners: Vec<ProjectableOwnerV1> = Vec::new();
+    for (owner, _, _) in crate::candidate_seal::representation_owners(snapshot) {
+        let Some(entry) = snapshot.ledger().for_owner(&owner) else {
+            continue;
+        };
+        let (display, token) = match entry.effective() {
+            solo_domain::RepresentationVisibilityV1::Public => {
+                (PrepublicationDisplayEligibilityV1::Public, "public")
+            }
+            solo_domain::RepresentationVisibilityV1::Unlisted => {
+                (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
+            }
+        };
+        owners.push((owner, display, token));
+    }
+    if !owners.iter().any(|(owner, _, _)| owner == target) {
+        return Err(GovernedV2PackageRefusalV1::Visibility(
+            "target-not-in-ledger".to_owned(),
+        ));
+    }
     Ok(CandidateAssetsV1 {
         manifest_sha256: snapshot.source_digest().to_owned(),
         input,
@@ -771,10 +839,9 @@ where
         set,
         staged,
         target: target.clone(),
-        eligibility,
-        visibility_token,
         platform_evidence,
         evidence,
+        owners,
     })
 }
 
@@ -940,6 +1007,79 @@ impl ApprovedV2PackageV1 {
     }
 }
 
+/// One representation's immutable projection: the package selected for that owner and its delivery index.
+///
+/// Everything here derives from the candidate's single acquisition. Two projections share the retained payloads
+/// and differ only in what their own owner selects, which is what a candidate with several representations needs.
+#[derive(Debug)]
+pub struct OwnerProjectionV1 {
+    owner: QualifiedOwnerV1,
+    state: ProjectionStateV1,
+}
+
+/// One owner's approved selection: its package, its media and its delivery index.
+#[derive(Debug)]
+pub struct ApprovedProjectionV1 {
+    /// The approved package of exactly this owner.
+    package: ApprovedV2PackageV1,
+    /// The approved media of this owner, in index order.
+    media: Vec<crate::page_projection::ProjectedMediaV1>,
+    /// The immutable ordered delivery index of this owner.
+    index: crate::page_projection::DeliveryIndexV1,
+}
+
+/// What one owner's selection produced.
+#[derive(Debug)]
+pub enum ProjectionStateV1 {
+    /// The owner selected a package and its delivery index.
+    Approved(Box<ApprovedProjectionV1>),
+    /// The accepted selection refused this owner: it renders nothing, and the reason is recorded.
+    Refused {
+        /// The stable refusal token.
+        code: String,
+    },
+}
+
+impl OwnerProjectionV1 {
+    /// The qualified owner this projection belongs to.
+    #[must_use]
+    pub const fn owner(&self) -> &QualifiedOwnerV1 {
+        &self.owner
+    }
+
+    /// Whether this owner selected a package.
+    #[must_use]
+    pub const fn is_approved(&self) -> bool {
+        matches!(self.state, ProjectionStateV1::Approved(_))
+    }
+
+    /// The package, media and index of an owner that selected one.
+    #[must_use]
+    pub fn approved(
+        &self,
+    ) -> Option<(
+        &ApprovedV2PackageV1,
+        &[crate::page_projection::ProjectedMediaV1],
+        &crate::page_projection::DeliveryIndexV1,
+    )> {
+        match &self.state {
+            ProjectionStateV1::Approved(approved) => {
+                Some((&approved.package, &approved.media, &approved.index))
+            }
+            ProjectionStateV1::Refused { .. } => None,
+        }
+    }
+
+    /// Why this owner selected nothing, when it selected nothing.
+    #[must_use]
+    pub fn refusal_code(&self) -> Option<&str> {
+        match &self.state {
+            ProjectionStateV1::Approved(_) => None,
+            ProjectionStateV1::Refused { code } => Some(code),
+        }
+    }
+}
+
 /// One coherent candidate: the sealed sources and the approved media of **that same** held root.
 ///
 /// The only constructor is [`unify_candidate_v1`], which takes one Entity root capability and one verified
@@ -951,12 +1091,51 @@ impl ApprovedV2PackageV1 {
 pub struct UnifiedCandidateV1 {
     acquisition: crate::entity_acquisition::EntityAcquisitionV1,
     seal: crate::candidate_seal::SealedCandidateV1,
-    package: ApprovedV2PackageV1,
-    media: Vec<crate::page_projection::ProjectedMediaV1>,
-    index: crate::page_projection::DeliveryIndexV1,
+    projections: Vec<OwnerProjectionV1>,
+    default_owner: QualifiedOwnerV1,
 }
 
 impl UnifiedCandidateV1 {
+    /// Every owner projection this candidate holds, in declaration order.
+    #[must_use]
+    pub fn projections(&self) -> &[OwnerProjectionV1] {
+        &self.projections
+    }
+
+    /// How many representations this candidate can project.
+    #[must_use]
+    pub fn projection_count(&self) -> usize {
+        self.projections.len()
+    }
+
+    /// How many of them selected a package.
+    #[must_use]
+    pub fn approved_projection_count(&self) -> usize {
+        self.projections
+            .iter()
+            .filter(|projection| projection.is_approved())
+            .count()
+    }
+
+    /// The immutable projection of one owner, when this candidate holds that owner.
+    #[must_use]
+    pub fn projection_for(&self, owner: &QualifiedOwnerV1) -> Option<&OwnerProjectionV1> {
+        self.projections
+            .iter()
+            .find(|projection| projection.owner() == owner)
+    }
+
+    /// The projection of the owner this candidate was constructed for.
+    ///
+    /// # Panics
+    ///
+    /// Never: [`unify_candidate_v1`] refuses a candidate whose default owner has no approved projection.
+    #[must_use]
+    pub fn default_projection(&self) -> &OwnerProjectionV1 {
+        self.projection_for(&self.default_owner)
+            .expect("the default owner always has a projection")
+    }
+
     /// The one whole-Entity acquisition both halves came from.
     #[must_use]
     pub const fn acquisition(&self) -> &crate::entity_acquisition::EntityAcquisitionV1 {
@@ -984,12 +1163,12 @@ impl UnifiedCandidateV1 {
         canonical.push('\n');
         canonical.push_str(self.source_identity());
         canonical.push('\n');
-        for evidence in self.package.platform_evidence() {
+        for evidence in self.platform_evidence() {
             canonical.push_str("platform\t");
             canonical.push_str(evidence);
             canonical.push('\n');
         }
-        for record in self.index.records() {
+        for record in self.index().records() {
             canonical.push_str(&format!(
                 "delivery\t{}\t{}\t{}\t{}
 ",
@@ -1005,7 +1184,7 @@ impl UnifiedCandidateV1 {
     /// The exact approved Platform identifiers this candidate's media were bound to, in declaration order.
     #[must_use]
     pub fn platform_evidence(&self) -> &[String] {
-        self.package.platform_evidence()
+        self.package().platform_evidence()
     }
 
     /// The sealed sources of this candidate.
@@ -1017,37 +1196,46 @@ impl UnifiedCandidateV1 {
     /// The approved media of this candidate.
     #[must_use]
     pub fn media(&self) -> &[crate::page_projection::ProjectedMediaV1] {
-        &self.media
+        self.default_projection()
+            .approved()
+            .map(|(_, media, _)| media)
+            .unwrap_or(&[])
     }
 
     /// The immutable ordered delivery index of this candidate.
     #[must_use]
-    pub const fn index(&self) -> &crate::page_projection::DeliveryIndexV1 {
-        &self.index
+    pub fn index(&self) -> &crate::page_projection::DeliveryIndexV1 {
+        self.default_projection()
+            .approved()
+            .map(|(_, _, index)| index)
+            .expect("the default owner's projection is approved")
     }
 
     /// The exact SHA-256 of the manifest bytes both halves came from.
     #[must_use]
     pub fn manifest_sha256(&self) -> &str {
-        self.package.manifest_sha256()
+        self.package().manifest_sha256()
     }
 
     /// The qualified owner the media were approved for.
     #[must_use]
     pub const fn owner(&self) -> &QualifiedOwnerV1 {
-        self.package.owner()
+        &self.default_owner
     }
 
     /// The physical identity of the one Entity root both halves were read through.
     #[must_use]
-    pub const fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
-        self.package.entity_root()
+    pub fn entity_root(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.package().entity_root()
     }
 
     /// The approved package behind this candidate.
     #[must_use]
-    pub const fn package(&self) -> &ApprovedV2PackageV1 {
-        &self.package
+    pub fn package(&self) -> &ApprovedV2PackageV1 {
+        self.default_projection()
+            .approved()
+            .map(|(package, _, _)| package)
+            .expect("the default owner's projection is approved")
     }
 }
 
@@ -1127,14 +1315,53 @@ pub fn unify_candidate_v1(
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
-    // The package is materialised from the bytes the acquisition already holds: no second inspection, no
-    // second worker run, no source reopened by path.
-    let package = assets
-        .materialise(limits, platform)
-        .map_err(|refusal| {
-            UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}"))
-        })?
-        .with_entity_root(solo_application::SourceReadPort::root_evidence(entity));
+    // Every representation of this candidate is projected from the bytes the acquisition already holds: no
+    // second inspection, no second worker run, no source reopened by path. The projections are immutable, so
+    // rendering a second representation re-selects nothing and re-acquires nothing.
+    let root = solo_application::SourceReadPort::root_evidence(entity);
+    let mut projections: Vec<OwnerProjectionV1> = Vec::with_capacity(assets.owners().len());
+    for (owner, _, _) in assets.owners() {
+        let state = match assets.materialise_for(owner, limits, platform) {
+            Ok(package) => {
+                let package = package.with_entity_root(root);
+                let media = package.media_items();
+                match crate::page_projection::DeliveryIndexV1::of(&media) {
+                    Ok(index) => ProjectionStateV1::Approved(Box::new(ApprovedProjectionV1 {
+                        package,
+                        media,
+                        index,
+                    })),
+                    Err(refusal) => ProjectionStateV1::Refused {
+                        code: format!("index-inconsistent: {refusal:?}"),
+                    },
+                }
+            }
+            Err(refusal) => ProjectionStateV1::Refused {
+                code: format!("{refusal:?}"),
+            },
+        };
+        projections.push(OwnerProjectionV1 {
+            owner: owner.clone(),
+            state,
+        });
+    }
+    let Some(default_index) = projections
+        .iter()
+        .position(|projection| projection.owner() == target)
+    else {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "package-refused",
+            "target-not-projected",
+        ));
+    };
+    let Some((package, _, _)) = projections[default_index].approved() else {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "package-refused",
+            projections[default_index]
+                .refusal_code()
+                .unwrap_or("projection-refused"),
+        ));
+    };
     // The media half and the source half must describe one candidate: the same manifest, the same root, and
     // exactly the obligations the acquisition recorded.
     if acquisition.asset_count() != package.obligation_count()
@@ -1182,16 +1409,11 @@ pub fn unify_candidate_v1(
             ));
         }
     }
-    let media = package.media_items();
-    let index = crate::page_projection::DeliveryIndexV1::of(&media).map_err(|refusal| {
-        UnifiedCandidateRefusalV1::new("index-inconsistent", format!("{refusal:?}"))
-    })?;
     Ok(UnifiedCandidateV1 {
         acquisition,
         seal,
-        package,
-        media,
-        index,
+        projections,
+        default_owner: target.clone(),
     })
 }
 

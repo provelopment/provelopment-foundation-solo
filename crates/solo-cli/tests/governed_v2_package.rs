@@ -1293,3 +1293,218 @@ fn r46_02_hidden_asset_change_moves_the_candidate_identity() {
         first.acquisition().asset_count()
     );
 }
+/// The second Page's owner, from the two-page fixture.
+fn second_page_owner(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> QualifiedOwnerV1 {
+    let entity = snapshot.candidate().entity();
+    QualifiedOwnerV1::representation(
+        entity.id().clone(),
+        entity.facets()[0].id().clone(),
+        entity.facets()[0].sites()[0].id().clone(),
+        entity.facets()[0].sites()[0].pages()[1].id().clone(),
+        LocaleKeyV1::from_already_canonical("en-001").expect("canonical locale"),
+    )
+}
+
+/// `r47_01` — one candidate renders **both** representations, and neither needs a second acquisition.
+#[test]
+fn r47_01_one_candidate_renders_every_representation() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r47-render", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("render");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let guide_owner = second_page_owner(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    assert_eq!(candidate.projection_count(), 2, "both representations");
+    assert_eq!(candidate.approved_projection_count(), 2);
+    assert_eq!(candidate.acquisition().member_count(), 2);
+    assert!(candidate.projection_for(&guide_owner).is_some());
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let home_resolution =
+        resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let guide_resolution =
+        resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/guide"));
+    let home =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
+            .expect("the first representation renders");
+    let guide =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
+            .expect("the second representation renders from the same candidate");
+
+    assert_ne!(home.body_sha256(), guide.body_sha256());
+    assert!(home.html().contains("The home body."));
+    assert!(guide.html().contains("The guide body."));
+    assert_eq!(
+        home.delivery_records(),
+        guide.delivery_records(),
+        "both inherit the same authored graphic"
+    );
+
+    // Nothing is on disk any more, and both representations still render.
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+    let home_again =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
+            .expect("the first representation still renders");
+    let guide_again =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
+            .expect("the second representation still renders");
+    assert_eq!(home_again.rendered_sha256(), home.rendered_sha256());
+    assert_eq!(guide_again.rendered_sha256(), guide.rendered_sha256());
+
+    println!(
+        "r47_01 projections={} approved={} home_records={} guide_records={}",
+        candidate.projection_count(),
+        candidate.approved_projection_count(),
+        home.delivery_records().len(),
+        guide.delivery_records().len()
+    );
+}
+/// A two-Page candidate whose second representation authors its **own** graphic selection.
+fn two_page_override_manifest(entity_graphics: &str, guide_properties: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{entity_graphics}\n\
+    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
+      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+        \"pages\": [\n\
+          {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }},\n\
+          {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [\"/guide\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/guide.en-001.md\" }}{guide_properties} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// `r47_02` — two representations of one candidate select **different** graphics from the one acquisition.
+#[test]
+fn r47_02_each_representation_selects_its_own_graphic() {
+    let guide_properties = format!(",{}", properties(&[public_entity("favicon", "guide.png")]));
+    let text = two_page_override_manifest(
+        &properties(&[public_entity("favicon", "favicon.png")]),
+        &guide_properties,
+    );
+    let entity = Root::new(
+        "r47-select",
+        &[("favicon.png", &png()), ("guide.png", &png_with_marker())],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("select");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let guide_owner = second_page_owner(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    assert_eq!(candidate.projection_count(), 2);
+    assert_eq!(candidate.approved_projection_count(), 2);
+    // Both obligations were acquired even though each owner selects only one of them.
+    assert_eq!(candidate.acquisition().asset_count(), 2);
+
+    let home = candidate
+        .projection_for(&target)
+        .and_then(|projection| projection.approved())
+        .expect("the first owner projects");
+    let guide = candidate
+        .projection_for(&guide_owner)
+        .and_then(|projection| projection.approved())
+        .expect("the second owner projects");
+    assert_eq!(home.2.records().len(), 1);
+    assert_eq!(guide.2.records().len(), 1);
+    assert_eq!(home.2.records()[0].suffix(), guide.2.records()[0].suffix());
+    assert_ne!(
+        home.2.records()[0].output_sha256(),
+        guide.2.records()[0].output_sha256(),
+        "each representation selected its own authored graphic"
+    );
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let home_resolution =
+        resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let guide_resolution =
+        resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/guide"));
+    let home_page =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
+            .expect("the first representation renders");
+    let guide_page =
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
+            .expect("the second representation renders");
+
+    assert!(home_page.html().contains(home.2.records()[0].suffix()));
+    assert!(guide_page.html().contains(guide.2.records()[0].suffix()));
+    assert_eq!(home_page.delivery_records().len(), 1);
+    assert_eq!(
+        home_page.delivery_records()[0].suffix(),
+        home.2.records()[0].suffix()
+    );
+    assert_eq!(
+        home_page.delivery_records()[0].output_sha256(),
+        home.2.records()[0].output_sha256()
+    );
+    assert_eq!(
+        guide_page.delivery_records()[0].suffix(),
+        guide.2.records()[0].suffix()
+    );
+    assert_eq!(
+        guide_page.delivery_records()[0].output_sha256(),
+        guide.2.records()[0].output_sha256()
+    );
+
+    // Nothing is reopened: the whole root can disappear and both still render.
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("assets/guide.png")).expect("fixture removal");
+    assert_eq!(
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
+            .expect("the first representation still renders")
+            .rendered_sha256(),
+        home_page.rendered_sha256()
+    );
+    assert_eq!(
+        project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
+            .expect("the second representation still renders")
+            .rendered_sha256(),
+        guide_page.rendered_sha256()
+    );
+
+    println!(
+        "r47_02 projections={} obligations={} distinct_outputs=true",
+        candidate.projection_count(),
+        candidate.acquisition().asset_count()
+    );
+}

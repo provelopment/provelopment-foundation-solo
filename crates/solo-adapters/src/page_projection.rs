@@ -408,8 +408,6 @@ pub fn project_candidate_page_v1(
     use PageProjectionRefusalKindV1 as Kind;
 
     let seal = candidate.seal();
-    let media = candidate.media();
-    let index = candidate.index();
     let sealed =
         crate::candidate_seal::prepare_from_seal_v1(seal, resolution).map_err(|refusal| {
             PageProjectionRefusalV1::new(Kind::DeliveryRefused, refusal.to_string())
@@ -432,13 +430,21 @@ pub fn project_candidate_page_v1(
         ));
     }
     let owner = sealed.owner().clone();
-    if candidate.owner() != &owner {
+    // The candidate is owner-neutral: each representation has its own immutable projection over the one
+    // acquisition, and only the projection of exactly this owner may supply this Page's media.
+    let Some(projection) = candidate.projection_for(&owner) else {
         return Err(PageProjectionRefusalV1::new(
             Kind::OwnerSubstitution,
             "owner",
         ));
-    }
-    match (candidate.entity_root(), seal.root_evidence()) {
+    };
+    let Some((package, media, index)) = projection.approved() else {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::DeliveryRefused,
+            "projection-refused",
+        ));
+    };
+    match (package.entity_root(), seal.root_evidence()) {
         (Some(media_root), Some(seal_root)) if media_root == seal_root => {}
         _ => return Err(PageProjectionRefusalV1::new(Kind::ForeignRoot, "root")),
     }
