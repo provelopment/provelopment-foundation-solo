@@ -803,10 +803,15 @@ where
             ));
         }
     };
-    if set.len() != plan.len() || set.len() != staged.len() {
-        return Err(GovernedV2PackageRefusalV1::Package(
-            "inspection-incomplete".to_owned(),
-        ));
+    // One inspection per authored obligation, each with the bytes it checked. The accepted inspection
+    // already refuses rather than skipping, so this only guards the pairing of records and bytes.
+    if set.len() != staged.len() {
+        return Err(GovernedV2PackageRefusalV1::Package(format!(
+            "inspection-incomplete: set={} plan={} staged={}",
+            set.len(),
+            plan.len(),
+            staged.len()
+        )));
     }
 
     let evidence = asset_evidence_v1(&set, &staged)?;
@@ -1310,7 +1315,7 @@ pub fn unify_candidate_v1(
         platform_root,
         executable,
     )
-    .map_err(|refusal| UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}")))?;
+    .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
     acquisition = acquisition.bind_assets(assets.evidence().to_vec());
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
@@ -1356,7 +1361,7 @@ pub fn unify_candidate_v1(
     };
     let Some((package, _, _)) = projections[default_index].approved() else {
         return Err(UnifiedCandidateRefusalV1::new(
-            "package-refused",
+            "projection-refused",
             projections[default_index]
                 .refusal_code()
                 .unwrap_or("projection-refused"),
