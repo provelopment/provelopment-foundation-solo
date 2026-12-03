@@ -585,7 +585,6 @@ pub struct CandidateAssetsV1 {
     input: GraphicCascadeInputV1,
     plan: solo_application::MixedGraphicPlanV1,
     checked: solo_application::CheckedMixedGraphicCandidateV1,
-    graph: solo_domain::ResolvedGraphicCascadeGraphV1,
     target: QualifiedOwnerV1,
     platform_evidence: Vec<String>,
     evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
@@ -685,46 +684,38 @@ impl CandidateAssetsV1 {
             limits,
             platform,
         };
-        // The graph was resolved once, for the whole candidate; the checked result carries the
-        // inspections, the exact bytes and the approved pin, so nothing is re-resolved or re-read here.
-        let Some(resolved) = self.graph.for_owner(owner) else {
-            return Err(GovernedV2PackageRefusalV1::Package(
-                "owner-not-projected".to_owned(),
-            ));
-        };
-        let delivery = match solo_application::materialise_mixed_graphic_package_v1(
-            &request,
-            &self.checked,
-            resolved,
-        ) {
-            solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
-                approved(&package)
-            }
-            solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
-                return Err(GovernedV2PackageRefusalV1::Package(
-                    refusal.detail().to_owned(),
-                ));
-            }
-            solo_application::GraphicDeliveryPackageOutcomeV1::SourceRefused(outcome) => {
-                return Err(GovernedV2PackageRefusalV1::Package(
-                    outcome
-                        .refusal_detail()
-                        .unwrap_or("graphic-source-refused")
-                        .to_owned(),
-                ));
-            }
-            // The accepted cascade keeps its own typed failure instead of being flattened.
-            solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure) => {
-                return Err(GovernedV2PackageRefusalV1::Package(format!(
-                    "cascade-refused: {failure:?}"
-                )));
-            }
-            solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
-                return Err(GovernedV2PackageRefusalV1::Package(
-                    "owner-not-projected".to_owned(),
-                ));
-            }
-        };
+        // The checked result carries the inspections, the exact bytes, the approved pin and the one graph
+        // resolution; the owner is retrieved from that resolution inside the accepted seam.
+        let delivery =
+            match solo_application::materialise_mixed_graphic_package_v1(&request, &self.checked) {
+                solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
+                    approved(&package)
+                }
+                solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
+                    return Err(GovernedV2PackageRefusalV1::Package(
+                        refusal.detail().to_owned(),
+                    ));
+                }
+                solo_application::GraphicDeliveryPackageOutcomeV1::SourceRefused(outcome) => {
+                    return Err(GovernedV2PackageRefusalV1::Package(
+                        outcome
+                            .refusal_detail()
+                            .unwrap_or("graphic-source-refused")
+                            .to_owned(),
+                    ));
+                }
+                // The accepted cascade keeps its own typed failure instead of being flattened.
+                solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure) => {
+                    return Err(GovernedV2PackageRefusalV1::Package(format!(
+                        "cascade-refused: {failure:?}"
+                    )));
+                }
+                solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+                    return Err(GovernedV2PackageRefusalV1::Package(
+                        "owner-not-projected".to_owned(),
+                    ));
+                }
+            };
         if let Some(code) = delivery.refusal_code() {
             return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
         }
@@ -868,12 +859,6 @@ where
             ));
         }
     };
-    // The graph is resolved exactly once for the whole candidate: every owner projection is selected
-    // from it, so no owner re-resolves the cascade and none can disagree with another.
-    let graph = input.resolve_graphic_cascade_all_v1().map_err(|failure| {
-        GovernedV2PackageRefusalV1::Package(format!("cascade-refused: {failure:?}"))
-    })?;
-
     // The combined settle: the same sources are observed again after the whole plan was inspected.
     settle_entity_assets_v1(&plan, checked.inspections(), entity_root)?;
     let evidence = asset_evidence_v1(checked.inspections(), checked.staged_bytes())?;
@@ -904,7 +889,6 @@ where
         input,
         plan,
         checked,
-        graph,
         target: target.clone(),
         platform_evidence,
         evidence,
@@ -1274,39 +1258,17 @@ impl UnifiedCandidateV1 {
         self.acquisition.source_identity()
     }
 
-    /// The portable identity of this candidate as a whole.
+    /// The one authoritative portable identity of this candidate.
     ///
-    /// It binds the manifest, the observed source identity, the verified Platform pin and every approved output
-    /// identity, and it deliberately excludes the physical root: the same content through two roots is the same
-    /// candidate, and the root is stated separately by [`Self::entity_root`].
+    /// R49 replaced the earlier body-and-default-index framing with [`Self::candidate_digest`], which covers the
+    /// manifest, every observed body, every qualified asset source, the approved Platform pin and **every** owner
+    /// output mapping. This name is kept as an alias so there is exactly one identity and no competing digest: it
+    /// returns the same value, and it still excludes the physical root, which is stated separately by
+    /// [`Self::entity_root`].
     #[must_use]
     pub fn portable_identity(&self) -> String {
-        let mut canonical = String::from(
-            "solo.candidate.v1
-",
-        );
-        canonical.push_str(self.manifest_sha256());
-        canonical.push('\n');
-        canonical.push_str(self.source_identity());
-        canonical.push('\n');
-        for evidence in self.platform_evidence() {
-            canonical.push_str("platform\t");
-            canonical.push_str(evidence);
-            canonical.push('\n');
-        }
-        for record in self.index().records() {
-            canonical.push_str(&format!(
-                "delivery\t{}\t{}\t{}\t{}
-",
-                record.suffix(),
-                record.output_sha256(),
-                record.mime(),
-                record.output_bytes()
-            ));
-        }
-        solo_application::sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex()
+        self.candidate_digest().to_owned()
     }
-
     /// The exact approved Platform identifiers this candidate's media were bound to, in declaration order.
     #[must_use]
     pub fn platform_evidence(&self) -> &[String] {

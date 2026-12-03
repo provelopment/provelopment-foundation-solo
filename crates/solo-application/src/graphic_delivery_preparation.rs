@@ -27,7 +27,8 @@
 use solo_domain::{
     AssetNamespace, AssetReferenceV1, GraphicCascadeFailureV1, GraphicCascadeInputV1,
     GraphicSlotResolutionV1, GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1,
-    QualifiedOwnerV1, ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
+    QualifiedOwnerV1, ResolvedGraphicCascadeGraphV1, ResolvedGraphicOwnerV1,
+    project_public_graphic_slots_v1,
 };
 
 use crate::graphic_asset_inventory::{
@@ -610,15 +611,25 @@ impl CheckedPlatformPinV1 {
 ///
 /// It carries no source bytes outside the staged payloads, no filesystem path, no internal value and no
 /// publication, routing or release authority.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CheckedMixedGraphicCandidateV1 {
     obligations: Vec<MixedGraphicObligationV1>,
     set: GraphicMixedInspectionSetV1,
     staged: Vec<Vec<u8>>,
     pin: CheckedPlatformPinV1,
+    graph: ResolvedGraphicCascadeGraphV1,
 }
 
 impl CheckedMixedGraphicCandidateV1 {
+    /// The cascade graph resolved **once** from that same validated candidate.
+    ///
+    /// A caller can only ask this resolution for an owner by its exact qualified name, so no independently
+    /// supplied resolved owner — and therefore no caller-computed effective values — can enter a package.
+    #[must_use]
+    pub const fn graph(&self) -> &ResolvedGraphicCascadeGraphV1 {
+        &self.graph
+    }
+
     /// The exact ordered obligations this result answers.
     #[must_use]
     pub fn obligations(&self) -> &[MixedGraphicObligationV1] {
@@ -739,6 +750,15 @@ where
         }
     };
 
+    // The graph this result carries is resolved from exactly the validated candidate whose plan it answers.
+    let graph = match request.input.resolve_graphic_cascade_all_v1() {
+        Ok(graph) => graph,
+        Err(failure) => {
+            return Err(GraphicDeliveryPackageOutcomeV1::CascadeRefused(Box::new(
+                failure,
+            )));
+        }
+    };
     let checked = CheckedMixedGraphicCandidateV1 {
         obligations: request.plan.obligations().to_vec(),
         set,
@@ -748,6 +768,7 @@ where
             catalogue_sha256: sha256_media_worker_bytes_v1(request.platform.catalogue_bytes)
                 .to_hex(),
         },
+        graph,
     };
     if !checked.couples_every_source() {
         return Err(GraphicDeliveryPackageOutcomeV1::Refused(
@@ -820,20 +841,11 @@ where
             Err(outcome) => return outcome,
         };
 
-    // 3. Resolve the graph once, keep the cascade's own typed failure, then materialise through the result.
-    let graph = match request.input.resolve_graphic_cascade_all_v1() {
-        Ok(graph) => graph,
-        Err(failure) => {
-            return GraphicDeliveryPackageOutcomeV1::CascadeRefused(Box::new(failure));
-        }
-    };
-    let Some(resolved) = graph.for_owner(request.target) else {
-        return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
-    };
-
-    // 4. Materialise the scoped public-intent selection from exactly that result.
-    materialise_mixed_graphic_package_v1(request, &checked, resolved)
+    // 3. Materialise the scoped public-intent selection from exactly that result: the owner is retrieved from the
+    //    resolution the result already holds, so nothing is resolved or supplied a second time here.
+    materialise_mixed_graphic_package_v1(request, &checked)
 }
+
 /// Materialises the scoped public-intent selection from a checked whole-plan result.
 ///
 /// The request supplies the validated candidate, its own plan, the eligibility and the limits; the resolved owner is
@@ -851,7 +863,6 @@ where
 pub fn materialise_mixed_graphic_package_v1(
     request: &GraphicPackageRequestV1<'_>,
     checked: &CheckedMixedGraphicCandidateV1,
-    resolved: &ResolvedGraphicOwnerV1,
 ) -> GraphicDeliveryPackageOutcomeV1 {
     let Ok(expected) = collect_mixed_graphic_obligations_v1(request.input) else {
         return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
@@ -874,17 +885,11 @@ pub fn materialise_mixed_graphic_package_v1(
             GraphicPackageRefusalKindV1::StageRecheckFailed,
         ));
     }
-    // The checked result was built for this exact candidate, and this owner is one of its resolved owners.
-    match request.input.resolve_graphic_cascade_all_v1() {
-        Ok(graph) => {
-            if graph.for_owner(resolved.owner()).is_none() {
-                return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
-            }
-        }
-        Err(failure) => {
-            return GraphicDeliveryPackageOutcomeV1::CascadeRefused(Box::new(failure));
-        }
-    }
+    // The resolved owner is retrieved from **this result's own** resolution by its exact qualified name, so no
+    // independently supplied resolved owner — and no caller-computed effective value — can enter a package.
+    let Some(resolved) = checked.graph().for_owner(request.target) else {
+        return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
+    };
     match select_package_records(
         request,
         resolved,
@@ -959,6 +964,7 @@ fn select_package_records(
                     role.key(),
                     reference,
                     value.origin_owner(),
+                    value.origin_local_index(),
                 )?;
                 let inspection = &set.inspections()[index];
                 let bytes = staged.get(index).ok_or_else(|| {
@@ -1447,6 +1453,7 @@ fn locate_legacy_inspection(
     role: PropertyKey,
     reference: &AssetReferenceV1,
     owner: &QualifiedOwnerV1,
+    local_index: usize,
 ) -> Result<usize, GraphicPackageRefusalV1> {
     if set.len() != plan.len() {
         return Err(GraphicPackageRefusalV1::of(
@@ -1455,10 +1462,16 @@ fn locate_legacy_inspection(
     }
     let mut found: Option<usize> = None;
     for (index, obligation) in plan.obligations().iter().enumerate() {
+        // Exact ordered provenance, not a role/reference match: the authored local index, the absent slot of a
+        // legacy envelope value and the public exposure must agree with the effective entry being materialised, so
+        // the same reference at two distinct indices — or two owners authoring the same bytes — stays distinct.
         if obligation.role() != role
             || obligation.reference().reference() != reference.reference()
-            || obligation.namespace() != reference.namespace()
+            || obligation.reference().namespace() != reference.namespace()
             || obligation.declaring_owner() != Some(owner)
+            || obligation.local_index() != local_index
+            || obligation.slot().is_some()
+            || !obligation.exposure().is_public()
         {
             continue;
         }

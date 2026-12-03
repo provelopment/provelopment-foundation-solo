@@ -1781,3 +1781,245 @@ fn r49_01_candidate_identity_is_owner_independent_and_covers_every_output() {
         preferring_corporate.approved_projection_count()
     );
 }
+
+/// One candidate that authors **three ordered background layers**, two of which hold identical bytes from different
+/// paths, beside a favicon.
+const ORDERED_LAYERS_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme",
+    "properties": {
+      "graphic.favicon": { "inheritance": "inherit", "currentContext": [
+        { "source": { "namespace": "entity", "reference": "favicon.png" }, "exposure": "public" } ] },
+      "graphic.background": { "inheritance": "inherit", "currentContext": [
+        { "source": { "namespace": "entity", "reference": "layers/a.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layers/b.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layers/a-copy.png" }, "exposure": "public" } ] } },
+    "facets": [ { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] } ] } ] } ] }
+}"#;
+
+/// Two representations that select the **same** authored graphic, so one acquisition feeds two owners one payload.
+const SHARED_SELECTION_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme",
+    "properties": { "graphic.favicon": { "inheritance": "inherit", "currentContext": [
+      { "source": { "namespace": "entity", "reference": "favicon.png" }, "exposure": "public" } ] } },
+    "facets": [ { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] },
+          { "id": "guide", "label": "Guide", "entryPaths": ["/guide"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/guide" },
+              "sourceCandidates": { "markdown": "pages/guide.en-001.md" } } ] } ] } ] } ] }
+}"#;
+
+/// `r50_01` — three ordered background layers, two of them identical bytes from different paths, from one
+/// acquisition, and every layer kept in order.
+#[test]
+fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
+    let a = png_tagged("layer-a");
+    let b = png_tagged("layer-b");
+    let entity = Root::new(
+        "r50-layers",
+        &[
+            ("favicon.png", &png()),
+            ("layers/a.png", &a),
+            ("layers/b.png", &b),
+            // Identical bytes to `layers/a.png`, from a different path: bytes dedup, provenance does not.
+            ("layers/a-copy.png", &a),
+        ],
+    );
+    entity.write(
+        "pages/home.en-001.md",
+        b"# Layered home\n\nThe layered home body.\n",
+    );
+    let platform_root = PlatformRoot::new("layers");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(ORDERED_LAYERS_MANIFEST);
+    let owner = site_page_owner(&snapshot, 0, 0);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the layered candidate must unify: {refusal}"));
+
+    // Four authored obligations, four inspected sources: the favicon and three ordered layers.
+    assert_eq!(candidate.acquisition().asset_count(), 4);
+    let (package, media, index) = candidate
+        .projection_for(&owner)
+        .and_then(|projection| projection.approved())
+        .expect("approved projection");
+    assert_eq!(media.len(), 4, "favicon plus three ordered layers");
+    assert_eq!(package.entry_count(), 4);
+    assert_eq!(index.records().len(), 4);
+
+    // The layers stay in authored order, and the identical-bytes pair stays two distinct entries.
+    let layers: Vec<&str> = media
+        .iter()
+        .filter(|item| item.role() == PropertyKey::GraphicBackground)
+        .map(|item| item.reference())
+        .collect();
+    assert_eq!(
+        layers,
+        vec!["layers/a.png", "layers/b.png", "layers/a-copy.png"]
+    );
+
+    // Bytes dedup by content, not by declaration: two entries, one content key for the identical pair.
+    let keys: Vec<&str> = media
+        .iter()
+        .filter(|item| item.role() == PropertyKey::GraphicBackground)
+        .map(|item| item.content_key())
+        .collect();
+    assert_eq!(keys[0], keys[2], "identical bytes share one content key");
+    assert_ne!(keys[0], keys[1], "different bytes keep different keys");
+
+    // Every record is its own delivery: three layer suffixes, one favicon suffix.
+    let suffixes: Vec<&str> = index.records().iter().map(|row| row.suffix()).collect();
+    assert_eq!(suffixes.len(), 4);
+    let mut unique = suffixes.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "each ordered entry keeps its own path");
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
+        .unwrap_or_else(|refusal| panic!("the layered Page must render: {refusal:?}"));
+    assert_eq!(page.delivery_records().len(), 4);
+    let rendered = page.rendered_sha256().to_owned();
+
+    for relative in [
+        "pages/home.en-001.md",
+        "assets/favicon.png",
+        "assets/layers/a.png",
+        "assets/layers/b.png",
+        "assets/layers/a-copy.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative))
+            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
+    }
+    let again = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
+        .expect("the layered Page must still render without its sources");
+    assert_eq!(again.rendered_sha256(), rendered);
+
+    println!(
+        "r50_01 entries={} media={} records={} shared_keys={}",
+        package.entry_count(),
+        media.len(),
+        index.records().len(),
+        keys[0] == keys[2]
+    );
+}
+
+/// `r50_02` — two representations select the same authored graphic: one acquisition, one payload identity, two
+/// owners, and one authoritative candidate identity that both Pages report.
+#[test]
+fn r50_02_one_shared_payload_serves_two_owners_and_one_identity() {
+    let entity = Root::new("r50-shared", &[("favicon.png", &png())]);
+    entity.write(
+        "pages/home.en-001.md",
+        b"# Shared home\n\nThe shared home body.\n",
+    );
+    entity.write(
+        "pages/guide.en-001.md",
+        b"# Shared guide\n\nThe shared guide body.\n",
+    );
+    let platform_root = PlatformRoot::new("shared");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(SHARED_SELECTION_MANIFEST);
+    let home_owner = site_page_owner(&snapshot, 0, 0);
+    let guide_owner = site_page_owner(&snapshot, 0, 1);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &home_owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the shared candidate must unify: {refusal}"));
+
+    assert_eq!(
+        candidate.acquisition().asset_count(),
+        1,
+        "one authored graphic"
+    );
+    assert_eq!(candidate.approved_projection_count(), 2);
+
+    let (home_package, home_media, home_index) = candidate
+        .projection_for(&home_owner)
+        .and_then(|projection| projection.approved())
+        .expect("the home owner selects");
+    let (guide_package, guide_media, guide_index) = candidate
+        .projection_for(&guide_owner)
+        .and_then(|projection| projection.approved())
+        .expect("the guide owner selects");
+
+    // One payload identity across both owners: same content key, same digest, one authored source.
+    assert_eq!(home_media.len(), 1);
+    assert_eq!(guide_media.len(), 1);
+    assert_eq!(home_media[0].content_key(), guide_media[0].content_key());
+    assert_eq!(
+        home_media[0].output_sha256(),
+        guide_media[0].output_sha256()
+    );
+    assert_eq!(home_media[0].reference(), guide_media[0].reference());
+    assert_eq!(home_package.payload_count(), 1);
+    assert_eq!(guide_package.payload_count(), 1);
+    // Provenance is not deduplicated: each owner keeps its own entry, record and total.
+    assert_eq!(home_package.entry_count(), 1);
+    assert_eq!(guide_package.entry_count(), 1);
+    assert_eq!(home_index.records().len(), 1);
+    assert_eq!(guide_index.records().len(), 1);
+
+    // One authoritative identity, and it is the same one every Page reports.
+    assert_eq!(
+        candidate.portable_identity(),
+        candidate.candidate_digest(),
+        "the legacy name is an alias of the one identity, not a competitor"
+    );
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let mut digests: Vec<String> = Vec::new();
+    for path in ["/en-001/home", "/en-001/guide"] {
+        let resolution = resolved.resolve(&TrustedRequestV1::get("example.org", 443, path));
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        assert_eq!(
+            page.candidate_digest(),
+            Some(candidate.candidate_digest()),
+            "every Page reports the one identity"
+        );
+        digests.push(page.rendered_sha256().to_owned());
+    }
+    assert_ne!(digests[0], digests[1], "the two Pages still differ");
+
+    println!(
+        "r50_02 shared_key={} owners=2 entries=2 payloads=2 identity={}",
+        home_media[0].content_key(),
+        candidate.candidate_digest()
+    );
+}
