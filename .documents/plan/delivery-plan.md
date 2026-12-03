@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete unified source/media candidate identity and actual governed HTML references; close exact legacy provenance, owner/root substitution and empty-evidence bypass; complete typed location values, remaining source evidence, C1 and stored self-describing artifact. Preserve accepted native media, scoped completeness, counts and v2 property contracts.
+- Complete unified source/media candidate acquisition and immutable delivery index, close exact legacy provenance, multi-background regression and empty-evidence bypass; complete typed location values, C1 and stored self-describing artifact. Preserve accepted native media and actual logo/favicon HTML, qualified root/owner comparisons, scoped completeness, counts and v2 property contracts.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
