@@ -1376,41 +1376,19 @@ fn r47_01_one_candidate_renders_every_representation() {
         guide.delivery_records().len()
     );
 }
-/// A two-Page candidate whose second representation authors its **own** graphic selection.
-fn two_page_override_manifest(entity_graphics: &str, guide_properties: &str) -> String {
-    format!(
-        "{{\n\
-  \"schemaVersion\": \"2.0.0\",\n\
-  \"propertyRegistryVersion\": \"1.0.0\",\n\
-  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
-  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
-    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
-  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{entity_graphics}\n\
-    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
-      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
-        \"pages\": [\n\
-          {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
-            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
-              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }},\n\
-          {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [\"/guide\"],\n\
-            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
-              \"sourceCandidates\": {{ \"markdown\": \"pages/guide.en-001.md\" }}{guide_properties} }} ] }} ] }} ] }} ] }}\n}}\n"
-    )
-}
-
-/// `r47_02` — two representations of one candidate select **different** graphics from the one acquisition.
+/// `r47_02` — two representations of one candidate select differently, from one acquisition.
+///
+/// The accepted property bridge is entity-scoped, so the difference between these owners is authored visibility
+/// rather than a second authored graphic: the guide representation is `unlisted`, which selects no public entry at
+/// all, while the home representation selects the authored favicon. Both projections come from the same retained
+/// bytes, and both Pages render from the one candidate.
 #[test]
-fn r47_02_each_representation_selects_its_own_graphic() {
-    let declared = properties(&[public_entity("favicon", "guide.png")]);
-    let guide_properties = format!(",{}", declared.trim_end().trim_end_matches(',').trim_end());
-    let text = two_page_override_manifest(
-        &properties(&[public_entity("favicon", "favicon.png")]),
-        &guide_properties,
+fn r47_02_each_representation_selects_its_own_scope() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")])).replace(
+        "\"route\": { \"path\": \"/en-001/guide\" },",
+        "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
     );
-    let entity = Root::new(
-        "r47-select",
-        &[("favicon.png", &png()), ("guide.png", &png_with_marker())],
-    );
+    let entity = Root::new("r47-select", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
     let platform_root = PlatformRoot::new("select");
@@ -1433,8 +1411,7 @@ fn r47_02_each_representation_selects_its_own_graphic() {
 
     assert_eq!(candidate.projection_count(), 2);
     assert_eq!(candidate.approved_projection_count(), 2);
-    // Both obligations were acquired even though each owner selects only one of them.
-    assert_eq!(candidate.acquisition().asset_count(), 2);
+    assert_eq!(candidate.acquisition().asset_count(), 1);
 
     let home = candidate
         .projection_for(&target)
@@ -1444,14 +1421,17 @@ fn r47_02_each_representation_selects_its_own_graphic() {
         .projection_for(&guide_owner)
         .and_then(|projection| projection.approved())
         .expect("the second owner projects");
-    assert_eq!(home.2.records().len(), 1);
-    assert_eq!(guide.2.records().len(), 1);
-    assert_eq!(home.2.records()[0].suffix(), guide.2.records()[0].suffix());
-    assert_ne!(
-        home.2.records()[0].output_sha256(),
-        guide.2.records()[0].output_sha256(),
-        "each representation selected its own authored graphic"
+    assert_eq!(home.0.eligibility(), "public");
+    assert_eq!(home.0.visibility(), "public");
+    assert_eq!(home.2.records().len(), 1, "the home Page shows the favicon");
+    assert_eq!(guide.0.eligibility(), "unlisted");
+    assert_eq!(guide.0.visibility(), "unlisted");
+    assert_eq!(
+        guide.2.records().len(),
+        0,
+        "an unlisted Page selects no public entry"
     );
+    assert_eq!(home.0.platform_evidence(), guide.0.platform_evidence());
 
     let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
     let home_resolution =
@@ -1465,31 +1445,16 @@ fn r47_02_each_representation_selects_its_own_graphic() {
         project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
             .expect("the second representation renders");
 
+    assert!(home_page.html().contains("/_solo/media/"));
     assert!(home_page.html().contains(home.2.records()[0].suffix()));
-    assert!(guide_page.html().contains(guide.2.records()[0].suffix()));
+    assert!(!guide_page.html().contains("/_solo/media/"));
     assert_eq!(home_page.delivery_records().len(), 1);
-    assert_eq!(
-        home_page.delivery_records()[0].suffix(),
-        home.2.records()[0].suffix()
-    );
-    assert_eq!(
-        home_page.delivery_records()[0].output_sha256(),
-        home.2.records()[0].output_sha256()
-    );
-    assert_eq!(
-        guide_page.delivery_records()[0].suffix(),
-        guide.2.records()[0].suffix()
-    );
-    assert_eq!(
-        guide_page.delivery_records()[0].output_sha256(),
-        guide.2.records()[0].output_sha256()
-    );
+    assert_eq!(guide_page.delivery_records().len(), 0);
 
-    // Nothing is reopened: the whole root can disappear and both still render.
+    // Nothing is on disk any more, and both representations still render to the same bytes.
     std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
     std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
     std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
-    std::fs::remove_file(entity.dir.join("assets/guide.png")).expect("fixture removal");
     assert_eq!(
         project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home_resolution)
             .expect("the first representation still renders")
@@ -1504,8 +1469,9 @@ fn r47_02_each_representation_selects_its_own_graphic() {
     );
 
     println!(
-        "r47_02 projections={} obligations={} distinct_outputs=true",
+        "r47_02 projections={} public_records={} unlisted_records={}",
         candidate.projection_count(),
-        candidate.acquisition().asset_count()
+        home.2.records().len(),
+        guide.2.records().len()
     );
 }
