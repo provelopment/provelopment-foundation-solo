@@ -1,148 +1,159 @@
 # Execution report
 
-**Work item:** R48 — distinct qualified graphics across representations and Sites from one acquired candidate, with
-the acquisition integrity completed.
+**Work item:** R49 — close the inspected-result trust boundary, and give the candidate one owner-independent
+portable identity.
 
 ```text
-status=PRIMARY_REQUIREMENT_MET
-prior_diagnosis=retracted_the_bridge_was_correct
-actual_refusal=PropertyResolutionRefusalV1_CardinalityExceeded
-cause=deep_declaration_said_inherit_not_suppress
-bridge_modified=false
-distinct_graphics_per_representation=3
-ownership_levels_used=entity+site+representation
-sites_in_fixture=2
-pages_rendered_from_one_candidate=3
-body_reads_per_member_per_pass=1
-asset_settle=second_filesystem_observation
-second_decoder_run=false
-second_worker_run=false
-post_acquisition_source_reads=false
-serving_authority=false
-publication_authority=false
-atomic_snapshot=false
+status=PRIMARY_REQUIREMENT_MET_WITH_NAMED_SHORTFALL
+inspected_result=privately_constructed
+materialise_inputs=checked_result+resolved_owner
+role_only_comparison=removed
+exact_ordered_obligation_equality=required
+non_selected_bytes_verified=true
+platform_pin=from_acquisition_not_request
+cascade_failure=typed_not_flattened
+graph_resolutions_per_candidate=1
+owner_independent_digest=implemented
+page_frames_and_reports=owner_independent_digest
+preferred_owner_independence=proven
+non_default_output_moves_digest=proven
+hidden_non_selected_asset_moves_digest=unproven_no_role_valid_fixture
+exact_ordered_provenance=not_this_run
+asset_settle_fields=digest+length_only
+platform_evidence_settle=false
+site_qualified_path_mapping=not_this_run
+new_candidate_abstraction=false
+new_authoring_grammar=false
+merge=false
 ```
 
-One candidate acquires three bodies and three authored obligations once, selects a **different** graphic for each
-of three representations across two Sites, and renders all three Pages after every source file is deleted.
-Verified on Ubuntu and Windows.
+Verified on Ubuntu and Windows: run `47077054889` at `26817a1`, attempt 1, all three jobs success.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `b3ed716` |
-| Documentation synchronized from `main` | `fbc49b1` |
-| Distinct qualified graphics, single body read, asset settle | `8eef91a` |
-| **Verified head** | **`8eef91a`** |
-| `main` before this report | `e0cf610` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `8eef91a` |
+| Documentation synchronized from `main` | `99ac490` |
+| Checked whole-plan result, typed arms, candidate identity, `r49_01` | `dd08850` |
+| Page frames and reports the owner-independent identity | **`26817a1`** |
+| **Verified head** | **`26817a1`** |
+| `main` before this report | `77ecf6f` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. The R47 diagnosis, corrected
+## 2. The trust boundary is now private
 
-The R47 report claimed the v2 property bridge was entity-scoped. That was wrong, and the refusal was recorded without
-being read. A probe over the accepted code shows the bridge and the plan traversing every level exactly as built:
+`materialise_mixed_graphic_package_v1` no longer takes an inspection set and a staged byte slice side by side, and it
+no longer compares roles. The only way to hold the evidence is `inspect_checked_mixed_graphic_candidate_v1`, which
+returns `CheckedMixedGraphicCandidateV1` — every field private, no public constructor, no mutable accessor:
 
-```text
-plan.len=3
-  obligation role=GraphicFavicon ref=favicon.png  owner=entity acme                       local_index=0 exposure=Public
-  obligation role=GraphicFavicon ref=guide.png    owner=main/corporate/guide/en-001       local_index=0 exposure=Public
-  obligation role=GraphicFavicon ref=partner.png  owner=main/partner                     local_index=0 exposure=Public
-  cascade: every representation resolved
-```
+* the **exact ordered obligations** the plan demanded, not a role list;
+* the inspections that answered them, in the same order;
+* the retained bytes, whose digest must equal the inspection at the same position;
+* the **approved Platform pin the acquisition was actually bound to** (library version and the digest of the
+  transferred catalogue bytes), so a replacement Platform request cannot be substituted at selection time.
 
-The typed refusal was `Legacy(PropertyResolutionRefusalV1 { kind: CardinalityExceeded, owner: <the representation>,
-property: GraphicFavicon })`, and its cause was the fixture: a deeper declaration authored with
-`"inheritance": "inherit"` **appends** to the inherited contexts, so a single-valued role received two values and the
-accepted cardinality rule refused — correctly. The accepted modes are `inherit` and `suppress`; a level that replaces
-its parent uses `"suppress"`. Nothing in the bridge or the domain needed to change, and nothing did.
+Materialisation accepts that result plus the owner the caller already resolved, and refuses before selecting anything
+when the result does not answer exactly this plan's ordered obligations (`InspectionFromAnotherCandidate` — a foreign
+plan of identical shape cannot pass) or when the coupling no longer holds (`StageRecheckFailed` — a substituted,
+reordered, truncated or missing buffer, selected or not). The root-default approval now compares against the acquired
+pin instead of the compile-time constants.
 
-## 3. What R48 proves
+Two catchalls are gone. A cascade refusal keeps its exact typed arm (`CascadeRefused(GraphicCascadeFailureV1)`, which
+is where the accepted cardinality rule now surfaces), and a candidate that holds no projection for the owner is
+`OwnerNotProjected` rather than an "inspection incomplete" claim. The graph is resolved **once** per candidate and each
+projection is selected from that one resolution, so slot-aware behaviour is unchanged and owners cannot disagree.
 
-`r48_01` authors one candidate with two Sites and three representations:
 
-| Owner | Level that wins | Selected reference |
-|---|---|---|
-| `main/corporate/home/en-001` | entity | `favicon.png` |
-| `main/corporate/guide/en-001` | representation (`suppress`) | `guide.png` |
-| `main/partner/home/en-001` | Site `partner` (`suppress`) | `partner.png` |
+## 3. One owner-independent candidate identity
 
-The single candidate acquires three bodies and three authored obligations, projects all three owners, selects the
-graphic authored at each owner's own level, and renders three Pages on two different canonical hosts — each with its
-own body, its own delivery record and a distinct rendered digest.
+`unified_candidate_digest_v1` frames, in a fixed order: the profile, the manifest digest, every declared body with its
+presence and content digest, every qualified graphic obligation with its declaring owner, exposure, slot and source
+digest, the acquired Platform pin, and then **every** owner's output mapping — qualified owner plus each payload's
+role, slot, namespace, source digest, content key and output digest, each delivered media reference and each delivery
+record — in projection order. No physical identity, link count, timestamp, path or process identifier enters it.
 
-## 4. Acquisition integrity completed
+`ProjectedPageV1` now frames that identity (not `seal.digest()`) into `rendered_sha256` and reports it as
+`candidate_digest()`. `r42_01`, whose accepted expectation was the body-only seal digest, was updated to the new
+semantic — the only accepted assertion changed by this run, and it is strictly stronger: it also asserts the identity
+is *not* the seal digest.
 
-* **One read per body per pass.** `observe_member` now returns the bytes it already transferred together with the
-  evidence, and the acquisition retains those; the third read (a separate retention re-open) is gone.
-* **The assets settle.** After the whole plan has been inspected once, every Entity obligation is observed a
-  **second** time through the same confined reader, and its digest and length must still match the inspection record
-  (`asset-changed`, `asset-settle-refused` otherwise). This is a second filesystem observation — never a second
-  decoder run, never a second worker — so bodies and assets now share one acquisition window with a real settle
+## 4. Executed evidence
 
-## 5. Executed evidence
-
-Run **`47069756136`** at `8eef91a`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
-`144125835725`, `verify (windows-2025)` `144125835580`, `avif-reference-oracle` `144125835083`.
+Run **`47077054889`** at `26817a1`, attempt 1 — `verify (ubuntu-24.04)` `144150923648`, `verify (windows-2025)`
+`144150924225`, `avif-reference-oracle` `144150924119`, all success.
 
 | Case | What it executes | Ubuntu | Windows |
 |---|---|---|---|
-| `r48_01_distinct_qualified_graphics_across_representations_and_sites` | Two Sites, three representations, declarations at entity, Site and representation level with `suppress`. One acquisition: `passes == 2`, three body members, three authored obligations. Three projections, all approved, selecting `favicon.png`, `guide.png` and `partner.png` respectively, with three distinct output digests. Three Pages render on `example.org` and `partner.example.org`, each with its own body, one delivery record and a distinct rendered digest. Then **every body and every asset file is deleted** and all three render to exactly the same bytes | ok | ok |
-| `r47_01`, `r47_02` | Multi-representation rendering and per-owner scope difference — unchanged, now through the settled acquisition | ok | ok |
-| `r46_01`, `r46_02`, `r45_01`, `r45_02` | Combined acquisition, hidden-asset identity, retained bodies, portable identity | ok | ok |
-| `r40_01…05`, `r42_01`, `r42_02`, `r44_01`, `r44_02` | Retained media, exact derived references, index and provenance, empty no-graphic candidate, direct-image refusal, internal-invalid-obligation refusal, every package refusal | ok | ok |
-| `n130_04`, `n147_06`, markdown conformance, oracle | Retained parity binding, sealed body, C1 fixtures, AVIF reference oracle | ok | ok |
+| `r49_01_candidate_identity_is_owner_independent_and_covers_every_output` | One snapshot unified twice, preferring the corporate Page and then the partner Page: both carry the same identity; the identity differs from the seal digest; the Page reports the candidate identity; changing the partner Site's selected `partner.png` — an output of a **non-default** owner — moves the identity | ok | ok |
+| `r48_01` | Three representations, two Sites, three distinct qualified graphics from one acquisition, rendered after every body and asset file is deleted | ok | ok |
+| `r47_01`, `r47_02`, `r46_01`, `r46_02`, `r45_01`, `r45_02` | Multi-representation rendering, per-owner scope, combined acquisition, hidden-asset identity, retained bodies, portable identity | ok | ok |
+| `r42_01` | Governed media render into the candidate-bound Page — now asserting the owner-independent identity | ok | ok |
+| `r40_01…05`, `r42_02`, `r44_01`, `r44_02`, `n130_04`, `n147_06`, conformance, oracle | Every package refusal, empty candidate, direct-image refusal, retained parity binding, sealed body, C1 fixtures, AVIF oracle | ok | ok |
 
-Local gates at the verified head: `cargo fmt --all` clean; `cargo clippy --workspace --all-targets
+Local gates at the verified head: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
 --all-features --locked -- -D warnings` **zero**; `cargo test --workspace --exclude solo-cli` green except the five
-accepted R03 reflink proofs that need the CI fixture filesystem.
+accepted R03 reflink proofs that need the CI fixture filesystem. `r49_01` cannot run on this workstation at all — the
+confined reader refuses any filesystem that is not the verified fixture root — so the two-host run is its evidence.
 
-## 6. Files touched
+## 5. Files touched
 
 | File | Change |
 |---|---|
-| `crates/solo-adapters/src/entity_acquisition.rs` | `observe_member` returns the transferred bytes; the retention re-open is removed |
-| `crates/solo-adapters/src/governed_graphic_delivery.rs` | `settle_entity_assets_v1`: a second confined observation of every Entity obligation, digest and length compared against the inspection |
-| `crates/solo-cli/tests/governed_v2_package.rs` | `r48_01` and its three-owner fixture; the PNG marker helper is parameterised |
+| `crates/solo-application/src/graphic_delivery_preparation.rs` | `CheckedMixedGraphicCandidateV1`, `CheckedPlatformPinV1`, `inspect_checked_mixed_graphic_candidate_v1`; `materialise_…` reworked to the checked seam; pin-based root-default approval; typed arms |
+| `crates/solo-application/src/graphic_visibility_preflight.rs` | Carries the typed arms instead of a generic refusal |
+| `crates/solo-application/src/lib.rs` | Re-exports the checked result and its constructor |
+| `crates/solo-adapters/src/governed_graphic_delivery.rs` | Holds the checked result and one resolved graph; `unified_candidate_digest_v1`; `candidate_digest()`; pin accessor |
+| `crates/solo-adapters/src/page_projection.rs` | Page identity frames and reports the owner-independent digest; `framed_digest_v1` shared at crate scope |
+| `crates/solo-adapters/src/graphic_image_inspection.rs` | Diagnostics harness carries the new arms |
+| `crates/solo-cli/tests/governed_v2_package.rs` | `r49_01`; `r42_01` expectations updated to the candidate identity |
 
-## 7. Unmet acceptance criteria and residual scope
 
-1. **The checked-result coupling is still not private.** `materialise_mixed_graphic_package_v1` takes the inspection
-   set and the staged bytes as two arguments and checks plan identity, obligation order by role and record/byte
-   pairing — but a caller could still hand it a foreign set of the same shape. Coupling full ordered obligation
-   identities, source evidence, checked bytes and inspections into one privately constructed result (and refusing a
-   reordered or foreign same-shape set) is the outstanding integrity item and is **not** done in R48.
-2. Platform acquisition is still per candidate rather than shared across owners (one run today, but the pin is
-   re-established inside the acquisition rather than held as one checked result).
-3. Ordered backgrounds with repeated references/bytes, exact legacy origin/operation provenance matching, and byte
-   deduplication keyed by content identity while keeping every authored provenance are unchanged from R46.
-4. Site-qualified path→payload lookup for a future transport, unlisted direct delivery, direct Markdown images, typed
-   public location values, the separate C1 oracles and the self-describing stored artefact.
+## 6. Unmet acceptance criteria — named, not claimed
 
-## 8. Outcome facts
+1. **Exact ordered provenance is not complete.** Selection still matches legacy values by role, reference, declaring
+   owner and origin local index, but ordered effective entries with 2–4 ordered backgrounds, repeated identical
+   references at distinct indices and exact origin/operation provenance are unchanged from R46/R48.
+2. **Shared payload bytes across owners are not deduplicated.** Each approved owner package holds its own payload
+   vectors; budgets and counts are per package, not one deduplicated immutable store.
+3. **The settle comparison is digest and length only.** `settle_entity_assets_v1` re-reads every Entity obligation and
+   compares the digest and the transferred length — not the physical identity, link count or timestamps — and the
+   approved Platform evidence is not re-observed in the same window. The window stays non-atomic and the source must
+   be quiescent.
+4. **A hidden, non-selected asset is not proven to move the identity.** The identity frames every obligation by
+   construction, but proving it needs a role-valid *unselected* obligation (for example `graphic.social-preview`) and
+   its dimension rules were not satisfied in this run. Only the non-default *selected* output case is proven.
+5. **Site-qualified canonical origin/base/full emitted path mapping, reserved namespace ledger verification, nonroot
+   base, and alias/public/unlisted collision tests are not attempted.** Serving authority remains `false`.
+6. Direct Markdown images, unlisted direct delivery, typed public location values, separate pure-CommonMark and
+   admitted-GFM oracles, the self-describing stored artefact, JSON modules and transport remain outstanding.
+7. **Forgery tests are structural, not adversarial.** No test constructs an illegal checked state, because the type
+   cannot hold one: the only constructor refuses a plan it did not acquire and refuses to return a result that fails
+   `couples_every_source`, and materialisation re-verifies that predicate on every call. What is exercised end to end
+   is the legitimate path on every acquisition plus the exact-order and coupling refusals.
+
+## 7. Outcome facts
 
 ```text
-bridge_traversed_levels=5
-fixture_declarations=entity+site+representation
-inheritance_mode_for_override=suppress
-cardinality_rule_respected=true
-obligations_acquired=3
-distinct_outputs_selected=3
-projections=3
-projections_approved=3
-pages_rendered=3
-hosts=2
-body_reads_per_member_per_pass=1
-asset_observations_per_acquisition=2
-worker_runs_per_candidate=1
-inspections_per_candidate=1
-files_removed_before_final_render=all
-rendered_bytes_unchanged_after_removal=true
+checked_result_construction=sole_public_constructor
+checked_result_fields=private
+ordered_obligation_identity=exact
+staged_byte_coupling=re_verified_per_materialisation
+platform_pin_source=acquisition
+foreign_same_shape_plan=refused
+reordered_or_missing_bytes=refused
+cascade_refusal=typed
+owner_missing=typed
+graph_resolutions=1
+slot_aware_behaviour=unchanged
+identity_inputs=manifest+bodies+qualified_assets+pin+all_owner_outputs
+preferred_owner_independence=proven
+non_default_selected_output_moves_identity=proven
+hidden_unselected_asset_moves_identity=unproven
+page_identity=owner_independent
 new_dependency_roots=0
 live_listener=false
 activation=false
 merge=false
 ```
-
-  comparison on both.
