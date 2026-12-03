@@ -651,7 +651,10 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     assert!(page.html().starts_with("<!DOCTYPE html>"));
     assert!(page.html().contains("<h1 id=\"home\">Home</h1>"));
     assert!(page.html().contains("The governed page body."));
-    assert_eq!(page.candidate_digest(), Some(candidate.seal().digest()));
+    // R49: the Page frames and reports the one owner-independent candidate identity, not the body-only seal
+    // digest, so a graphic-only change is visible in the Page's own identity.
+    assert_eq!(page.candidate_digest(), Some(candidate.candidate_digest()));
+    assert_ne!(candidate.candidate_digest(), candidate.seal().digest());
 
     // Immutable retained media: the page carries exactly the package's own approved bytes.
     assert_eq!(page.media().len(), 3, "one media item per retained entry");
