@@ -1246,11 +1246,22 @@ where
             )));
         }
     }
-    for (observation, inspection) in again.iter().zip(set.inspections()) {
+    // The settled evidence must be the evidence of the bytes that were actually inspected. The inspection set
+    // covers every obligation, Platform ones included, so the comparison is by obligation reference rather than by
+    // position: an Entity observation is matched with the inspection of the same authored reference.
+    for (obligation, inspection) in plan.obligations().iter().zip(set.inspections()) {
+        if obligation.namespace() != solo_domain::AssetNamespace::Entity {
+            continue;
+        }
+        let reference = obligation.reference().reference();
+        let Some(observation) = again.iter().find(|entry| entry.reference == reference) else {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "asset-changed: {reference}"
+            )));
+        };
         if observation.sha256 != inspection.source_digest().to_hex() {
             return Err(GovernedV2PackageRefusalV1::Package(format!(
-                "asset-inspected-mismatch: {}",
-                observation.reference
+                "asset-inspected-mismatch: {reference}"
             )));
         }
     }
