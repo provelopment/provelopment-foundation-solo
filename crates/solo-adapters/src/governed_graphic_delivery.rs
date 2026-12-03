@@ -393,6 +393,12 @@ pub enum GovernedV2PackageRefusalV1 {
     Visibility(String),
     /// The verified binding refused the acquired evidence.
     Binding(String),
+    /// The accepted driver approved a package that retained nothing, while the plan demanded entries.
+    ///
+    /// This is never a success: a candidate whose obligations are complete but whose delivery holds no
+    /// payload has not produced governed media, so the boundary reports the count instead of handing back
+    /// an empty "approved" package.
+    NothingRetained(usize),
     /// The accepted package path refused; the code is the accepted one.
     Package(String),
 }
@@ -406,6 +412,7 @@ impl GovernedV2PackageRefusalV1 {
             Self::Plan(refusal) => refusal.detail(),
             Self::PlatformRead(detail) | Self::Binding(detail) => detail,
             Self::Visibility(detail) => detail.as_str(),
+            Self::NothingRetained(_) => "approved-package-retained-nothing",
             Self::Package(code) => code,
         }
     }
@@ -604,6 +611,11 @@ where
         prepare_governed_graphic_package_v1(&request, entity_root, platform_root, &worker, &worker);
     if let Some(code) = delivery.refusal_code() {
         return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
+    }
+    // An approved package that retained nothing is not governed media. The plan demanded entries, so this
+    // boundary reports the gap instead of handing back an empty package as success.
+    if plan_roles > 0 && delivery.payloads().is_empty() {
+        return Err(GovernedV2PackageRefusalV1::NothingRetained(plan_roles));
     }
     Ok(ApprovedV2PackageV1 {
         manifest_sha256: snapshot.source_digest(),

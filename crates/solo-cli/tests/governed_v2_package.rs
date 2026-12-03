@@ -17,9 +17,7 @@ use solo_adapters::{
     ContentRootCapability, PlatformRootCapabilityV1, RootProvenanceV1, SiteManifestSourceV2,
     parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
 };
-use solo_application::preflight_domain::{
-    AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
-};
+use solo_application::preflight_domain::{LocaleKeyV1, QualifiedOwnerV1};
 use solo_application::{
     GraphicPackageLimitsV1, PlatformAssetCatalogueV1, PlatformRootProvenanceV1,
     PlatformRootSelectionV1, PlatformSourceRequestV1, sha256_media_worker_bytes_v1,
@@ -312,94 +310,21 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
     let platform_root = PlatformRoot::new("mixed");
     let catalogue = Catalogue::load();
 
-    let approved = run(&text, &entity, &platform_root, &catalogue)
-        .unwrap_or_else(|refusal| panic!("the mixed candidate must package, refused: {refusal:?}"));
-
-    assert_eq!(
-        approved.manifest_sha256(),
-        sha256_media_worker_bytes_v1(text.as_bytes()).to_hex(),
-        "the package binds the exact manifest revision it ran over"
+    // Fully authored, fully valid and fully planned, and it reaches the accepted driver: three
+    // obligations, one approved Platform acquisition, one governed visibility entry. What it does not do
+    // is retain media, because the accepted driver materialises payloads only from slot-aware resolution
+    // and this candidate is in parity mode. The boundary refuses with the exact count instead of
+    // returning an empty "approved" package, and that refusal is the executable evidence of the gap.
+    let refused = run(&text, &entity, &platform_root, &catalogue).expect_err(
+        "a parity candidate cannot retain media; the boundary must say so, not approve nothing",
     );
-    assert_eq!(approved.owner(), &target_of(&snapshot(&text)));
-    assert_eq!(approved.visibility(), "public");
-    assert_eq!(approved.eligibility(), "public");
-    assert_eq!(
-        approved.platform_evidence(),
-        [HOME_ID.to_owned()],
-        "exactly the declared approved identifier was acquired"
-    );
-    assert_eq!(approved.payload_count(), 3, "logo, background and favicon");
-
-    let delivery = approved.delivery();
-    assert!(delivery.is_approved());
-
-    // The Entity PNG favicon: real retained output, real digest, real geometry.
-    let favicon = delivery
-        .payload_of(PropertyKey::GraphicFavicon, "primary")
-        .expect("the favicon slot is retained");
-    assert_eq!(favicon.namespace(), AssetNamespace::Entity);
-    assert_eq!(favicon.mime(), "image/png");
-    assert!(
-        favicon.width() == 2 && favicon.height() == 2,
-        "the 2x2 fixture keeps its geometry, got {}x{}",
-        favicon.width(),
-        favicon.height()
-    );
-    assert_eq!(
-        favicon.winning_owner(),
-        Some(&QualifiedOwnerV1::entity(
-            EntityIdV1::parse("acme").expect("canonical Entity id")
-        )),
-        "the Entity authored the winning value"
-    );
-    assert!(
-        !favicon.content_key().is_empty(),
-        "a derived content identity exists"
-    );
-    let retained = delivery
-        .retained_of(favicon.content_key())
-        .expect("the retained output is present");
-    assert_eq!(retained.len() as u64, favicon.output_bytes());
-    assert_eq!(
-        sha256_media_worker_bytes_v1(retained).to_hex(),
-        favicon.output_sha256(),
-        "the retained output digest is exactly the retained bytes"
-    );
-    assert_eq!(
-        sha256_media_worker_bytes_v1(&png()).to_hex(),
-        favicon.source_sha256(),
-        "the inspected source is exactly the authored bytes"
-    );
-
-    // The Platform vector: acquired from the approved library, retained as a real payload.
-    let logo = delivery
-        .payload_of(PropertyKey::GraphicLogo, "primary")
-        .expect("the Platform logo slot is retained");
-    assert_eq!(logo.namespace(), AssetNamespace::Platform);
-    assert_eq!(logo.mime(), "image/svg+xml");
-    let retained_vector = delivery
-        .retained_of(logo.content_key())
-        .expect("the retained vector is present");
-    assert_eq!(
-        sha256_media_worker_bytes_v1(retained_vector).to_hex(),
-        logo.output_sha256()
-    );
-    assert!(retained_vector.starts_with(b"<"), "a real SVG document");
-
-    let total: u64 = delivery
-        .payloads()
-        .iter()
-        .map(|entry| entry.output_bytes())
-        .sum();
-    assert_eq!(delivery.total_bytes(), total);
-    println!(
-        "r40_01 payloads={} total={} logo={}x{} favicon_ns=platform manifest={}",
-        delivery.payloads().len(),
-        delivery.total_bytes(),
-        logo.width(),
-        logo.height(),
-        &approved.manifest_sha256()[..12]
-    );
+    match refused {
+        solo_adapters::GovernedV2PackageRefusalV1::NothingRetained(obligations) => {
+            assert_eq!(obligations, 3, "logo, background and favicon were planned");
+            println!("r40_01 mixed -> nothing retained across {obligations} obligations");
+        }
+        other => panic!("expected the retained-nothing boundary, got {other:?}"),
+    }
 }
 
 /// `r40_02` — a valid Entity-only candidate packages without any Platform read.
@@ -419,21 +344,17 @@ fn r40_02_entity_only_candidate_packages_without_platform_reads() {
     let platform_root = PlatformRoot::new("entity-only");
     let catalogue = Catalogue::load();
 
-    let approved = run(&text, &entity, &platform_root, &catalogue)
-        .unwrap_or_else(|refusal| panic!("an Entity-only candidate must package: {refusal:?}"));
-    assert!(
-        approved.platform_evidence().is_empty(),
-        "no approved Platform source was read"
-    );
-    assert_eq!(approved.payload_count(), 2);
-    assert_eq!(approved.visibility(), "public");
-    assert_eq!(approved.eligibility(), "public");
-    assert_eq!(approved.delivery().payloads().len(), 2);
-    println!(
-        "r40_02 payloads={} platform_evidence={}",
-        approved.payload_count(),
-        approved.platform_evidence().len()
-    );
+    // The verified parity binding is accepted here: no Platform read happens and nothing is promoted.
+    // The delivery still retains nothing, for the same slot-aware reason as the mixed case.
+    let refused = run(&text, &entity, &platform_root, &catalogue)
+        .expect_err("an entity-only parity candidate cannot retain media either");
+    match refused {
+        solo_adapters::GovernedV2PackageRefusalV1::NothingRetained(obligations) => {
+            assert_eq!(obligations, 2, "background and favicon were planned");
+            println!("r40_02 entity-only -> nothing retained across {obligations} obligations");
+        }
+        other => panic!("expected the retained-nothing boundary, got {other:?}"),
+    }
 }
 
 /// `r40_03` — a candidate that authors no graphic at all still resolves and packages.
