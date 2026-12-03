@@ -1384,10 +1384,13 @@ fn r47_01_one_candidate_renders_every_representation() {
 /// bytes, and both Pages render from the one candidate.
 #[test]
 fn r47_02_each_representation_selects_its_own_scope() {
-    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")])).replace(
-        "\"route\": { \"path\": \"/en-001/guide\" },",
-        "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
-    );
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
+        )
+        // A Page with no public representation may not author entry paths.
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],");
     let entity = Root::new("r47-select", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
