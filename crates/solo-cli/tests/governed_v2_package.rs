@@ -658,7 +658,7 @@ fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
     let entity = Root::new("r42-direct", &[("favicon.png", &png())]);
     entity.write(
         "pages/home.en-001.md",
-        b"# Home\n\n![A picture](picture.png)\n",
+        b"# Home\n\n![A picture](images/picture.webp)\n",
     );
     let platform_root = PlatformRoot::new("direct");
     let catalogue = Catalogue::load();
