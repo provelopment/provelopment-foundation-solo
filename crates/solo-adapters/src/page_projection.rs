@@ -495,40 +495,62 @@ pub fn project_candidate_page_v1(
             record.output_sha256().to_owned(),
         ));
     }
+    // Every ordered entry, not only the unique paths: this Page's identity must follow a repeated layer's own
+    // position and provenance even though the delivered path stays shared.
+    let mut associations: Vec<Vec<u8>> = Vec::with_capacity(index.association_count());
+    for association in index.associations() {
+        associations.push(
+            format!(
+                "entry\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                association.entry_position(),
+                association.role().name(),
+                association.namespace_token(),
+                association.reference(),
+                association
+                    .origin_local_index()
+                    .map_or_else(|| "none".to_owned(), |index| index.to_string()),
+                association.suffix(),
+                association.output_sha256()
+            )
+            .into_bytes(),
+        );
+    }
 
     let facts_of = effective_property_facts(snapshot, &owner)?;
     // Every eligible effective public graphic must be present exactly once, from exactly the source that was
     // selected: same role, same namespace and same authored reference. A different asset under the same role is
     // a substitution, not a match, and an empty or partial set can never silently drop a graphic.
-    let mut matched = 0_usize;
-    for graphic in &facts_of.graphics {
-        let mut items = media.iter().filter(|item| {
-            item.role() == graphic.role()
-                && item.namespace() == graphic.namespace()
-                && item.reference() == graphic.reference()
+    // Exact **ordered** provenance, not set membership: the page's own effective graphics and the media must be
+    // the same sequence, entry by entry, on role, namespace and authored reference. A repeated reference is
+    // therefore expected and correct — two ordered layers may name the same asset — while a substituted asset or a
+    // reordered, missing or extra entry is still refused. Requiring "exactly one" match per graphic rejected the
+    // legitimate repeated case and is what this replaces.
+    if media.len() != facts_of.graphics.len() {
+        let foreign = media.iter().any(|item| {
+            !facts_of
+                .graphics
+                .iter()
+                .any(|graphic| graphic.role() == item.role())
         });
-        if items.next().is_none() {
-            if media.iter().any(|item| item.role() == graphic.role()) {
-                return Err(PageProjectionRefusalV1::new(
-                    Kind::MediaSourceMismatch,
-                    "reference",
-                ));
-            }
-            return Err(PageProjectionRefusalV1::new(Kind::MediaIncomplete, "media"));
-        }
-        if items.next().is_some() {
+        return Err(PageProjectionRefusalV1::new(
+            if foreign {
+                Kind::MediaForeignRole
+            } else {
+                Kind::MediaIncomplete
+            },
+            "cardinality",
+        ));
+    }
+    for (graphic, item) in facts_of.graphics.iter().zip(media.iter()) {
+        if item.role() != graphic.role()
+            || item.namespace() != graphic.namespace()
+            || item.reference() != graphic.reference()
+        {
             return Err(PageProjectionRefusalV1::new(
-                Kind::MediaForeignRole,
-                "duplicate",
+                Kind::MediaSourceMismatch,
+                "sequence",
             ));
         }
-        matched += 1;
-    }
-    if media.len() != matched {
-        return Err(PageProjectionRefusalV1::new(
-            Kind::MediaForeignRole,
-            "media",
-        ));
     }
     let graphics = RenderedGraphicMediaV1::derive(index, &base_prefix)?;
     let facts = QualifiedPageFactsV1 {
@@ -575,6 +597,9 @@ pub fn project_candidate_page_v1(
         identity.push(reference.as_bytes().to_vec());
         identity.push(digest.as_bytes().to_vec());
     }
+    for association in &associations {
+        identity.push(association.clone());
+    }
     identity.push(html.as_bytes().to_vec());
     let borrowed: Vec<&[u8]> = identity.iter().map(Vec::as_slice).collect();
     let rendered_sha256 = framed_digest_v1(&borrowed);
@@ -612,7 +637,8 @@ pub struct ProjectedMediaV1 {
     output_sha256: String,
     reference: String,
     origin_local_index: Option<usize>,
-    bytes: Vec<u8>,
+    /// The retained payload, held as one shared immutable allocation per distinct content identity.
+    bytes: std::sync::Arc<[u8]>,
 }
 
 impl ProjectedMediaV1 {
@@ -704,7 +730,7 @@ impl ProjectedMediaV1 {
         output_sha256: String,
         reference: String,
         origin_local_index: Option<usize>,
-        bytes: Vec<u8>,
+        bytes: std::sync::Arc<[u8]>,
     ) -> Self {
         Self {
             role,
@@ -719,6 +745,15 @@ impl ProjectedMediaV1 {
             origin_local_index,
             bytes,
         }
+    }
+
+    /// Whether these two media hold **the same immutable allocation**, not merely equal bytes.
+    ///
+    /// Two representations that select the same authored graphic share one retained buffer through the
+    /// candidate-wide payload store, which is what makes the sharing real rather than a cloned `Vec`.
+    #[must_use]
+    pub fn shares_allocation_with(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.bytes, &other.bytes)
     }
 }
 
@@ -925,6 +960,90 @@ impl DeliveryRecordV1 {
     }
 }
 
+/// One ordered entry of the delivery sequence: exactly which authored entry a delivered payload answers.
+///
+/// The index keeps **both** facts, because they are different facts: the ordered entry sequence (one association per
+/// authored value, so a value can never lose its provenance) and the unique path-to-payload map (one record per
+/// distinct content identity, so two entries holding identical bytes share one delivered path and no second URL is
+/// ever invented).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryAssociationV1 {
+    entry_position: usize,
+    content_key: String,
+    suffix: String,
+    role: solo_domain::PropertyKey,
+    slot: Option<String>,
+    namespace: solo_domain::AssetNamespace,
+    reference: String,
+    origin_local_index: Option<usize>,
+    output_sha256: String,
+}
+
+impl DeliveryAssociationV1 {
+    /// The position of this authored entry in the package's own entry order.
+    #[must_use]
+    pub const fn entry_position(&self) -> usize {
+        self.entry_position
+    }
+
+    /// The content identity this entry is delivered as.
+    #[must_use]
+    pub fn content_key(&self) -> &str {
+        &self.content_key
+    }
+
+    /// The derived path suffix this entry resolves to; several entries may share it.
+    #[must_use]
+    pub fn suffix(&self) -> &str {
+        &self.suffix
+    }
+
+    /// The graphic role this entry answers.
+    #[must_use]
+    pub const fn role(&self) -> solo_domain::PropertyKey {
+        self.role
+    }
+
+    /// The explicit slot, absent for a legacy envelope value.
+    #[must_use]
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
+    }
+
+    /// The typed asset namespace.
+    #[must_use]
+    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
+        self.namespace
+    }
+
+    /// The validated authored reference.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The authored local index of the value that produced this entry.
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
+    }
+
+    /// The SHA-256 of the retained payload this entry is delivered as.
+    #[must_use]
+    pub fn output_sha256(&self) -> &str {
+        &self.output_sha256
+    }
+
+    /// The stable namespace token this entry was read from.
+    #[must_use]
+    pub const fn namespace_token(&self) -> &'static str {
+        match self.namespace {
+            solo_domain::AssetNamespace::Entity => "entity",
+            solo_domain::AssetNamespace::Platform => "platform",
+        }
+    }
+}
+
 /// The immutable, ordered delivery index of one candidate.
 ///
 /// Order is the package's own entry order, so the index and the approved entries can never disagree about what
@@ -933,6 +1052,7 @@ impl DeliveryRecordV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryIndexV1 {
     records: Vec<DeliveryRecordV1>,
+    associations: Vec<DeliveryAssociationV1>,
 }
 
 impl DeliveryIndexV1 {
@@ -942,34 +1062,50 @@ impl DeliveryIndexV1 {
     /// share a path, or the index is refused instead of silently serving one of them.
     pub(crate) fn of(media: &[ProjectedMediaV1]) -> Result<Self, PageProjectionRefusalV1> {
         let mut records: Vec<DeliveryRecordV1> = Vec::with_capacity(media.len());
-        for item in media {
+        let mut associations: Vec<DeliveryAssociationV1> = Vec::with_capacity(media.len());
+        for (entry_position, item) in media.iter().enumerate() {
             let suffix = media_path("", item.content_key()).ok_or_else(|| {
                 PageProjectionRefusalV1::new(
                     PageProjectionRefusalKindV1::MediaReferenceInvalid,
                     "key",
                 )
             })?;
+            let source = DeliverySourceV1 {
+                role: item.role(),
+                slot: item.slot().map(str::to_owned),
+                namespace: item.namespace(),
+                reference: item.reference().to_owned(),
+                origin_local_index: item.origin_local_index(),
+            };
+            // Every ordered entry is recorded as its own association, whether or not an earlier entry already holds
+            // the same bytes: dropping a same-role entry would lose the provenance of an ordered layer while adding
+            // nothing to delivery, because the path stays shared.
+            associations.push(DeliveryAssociationV1 {
+                entry_position,
+                content_key: item.content_key().to_owned(),
+                suffix: suffix.clone(),
+                role: item.role(),
+                slot: item.slot().map(str::to_owned),
+                namespace: item.namespace(),
+                reference: item.reference().to_owned(),
+                origin_local_index: item.origin_local_index(),
+                output_sha256: item.output_sha256().to_owned(),
+            });
             if let Some(existing) = records.iter_mut().find(|record| record.suffix == suffix) {
-                // The same content identity is one delivery: the payload must agree exactly, and the role joins
-                // the record instead of duplicating it.
+                // The same content identity is one delivery: the payload must agree exactly, and this entry joins
+                // the record's own ordered source list instead of duplicating the record.
                 if existing.output_sha256 != item.output_sha256()
                     || existing.output_bytes != item.output_bytes()
                     || existing.mime != item.mime()
+                    || existing.width != item.width()
+                    || existing.height != item.height()
                 {
                     return Err(PageProjectionRefusalV1::new(
                         PageProjectionRefusalKindV1::MediaSourceMismatch,
                         "shared-key",
                     ));
                 }
-                if !existing.serves(item.role()) {
-                    existing.sources.push(DeliverySourceV1 {
-                        role: item.role(),
-                        slot: item.slot().map(str::to_owned),
-                        namespace: item.namespace(),
-                        reference: item.reference().to_owned(),
-                        origin_local_index: item.origin_local_index(),
-                    });
-                }
+                existing.sources.push(source);
                 continue;
             }
             records.push(DeliveryRecordV1 {
@@ -980,19 +1116,37 @@ impl DeliveryIndexV1 {
                 output_bytes: item.output_bytes(),
                 width: item.width(),
                 height: item.height(),
-                sources: vec![DeliverySourceV1 {
-                    role: item.role(),
-                    slot: item.slot().map(str::to_owned),
-                    namespace: item.namespace(),
-                    reference: item.reference().to_owned(),
-                    origin_local_index: item.origin_local_index(),
-                }],
+                sources: vec![source],
             });
         }
-        Ok(Self { records })
+        Ok(Self {
+            records,
+            associations,
+        })
     }
 
-    /// Every record, in package entry order.
+    /// Every ordered entry association, in package entry order, one per authored value.
+    ///
+    /// This is the provenance side of the index: it answers "what did entry *n* deliver" without inventing a path
+    /// per entry, and several associations may name the same record.
+    #[must_use]
+    pub fn associations(&self) -> &[DeliveryAssociationV1] {
+        &self.associations
+    }
+
+    /// How many ordered entries the index accounts for.
+    #[must_use]
+    pub fn association_count(&self) -> usize {
+        self.associations.len()
+    }
+
+    /// How many distinct delivered payloads the index carries.
+    #[must_use]
+    pub fn unique_payload_count(&self) -> usize {
+        self.records.len()
+    }
+
+    /// Every record, in the order its first entry appeared.
     #[must_use]
     pub fn records(&self) -> &[DeliveryRecordV1] {
         &self.records

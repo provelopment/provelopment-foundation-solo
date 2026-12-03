@@ -444,6 +444,76 @@ impl GovernedV2PackageRefusalV1 {
     }
 }
 
+/// The candidate-wide immutable payload store: **one allocation per distinct content identity**.
+///
+/// Every representation and every Page projection of one candidate draws its retained bytes from here, so two
+/// owners that select the same authored graphic share one buffer instead of holding content-equal clones. The store
+/// is keyed by the approved content key and refuses a key that would name different bytes, so an identical key
+/// always means the exact same immutable payload.
+#[derive(Debug, Default, Clone)]
+pub struct SharedPayloadStoreV1 {
+    entries: std::cell::RefCell<Vec<(String, std::sync::Arc<[u8]>)>>,
+    total_bytes: std::cell::Cell<u64>,
+}
+
+impl SharedPayloadStoreV1 {
+    /// The one immutable allocation for this content key, interning the bytes on first use.
+    fn intern(
+        &self,
+        content_key: &str,
+        bytes: &[u8],
+    ) -> Result<std::sync::Arc<[u8]>, GovernedV2PackageRefusalV1> {
+        if let Some(existing) = self
+            .entries
+            .borrow()
+            .iter()
+            .find(|(key, _)| key == content_key)
+        {
+            if existing.1.as_ref() != bytes {
+                return Err(GovernedV2PackageRefusalV1::Package(
+                    "shared-payload-mismatch".to_owned(),
+                ));
+            }
+            return Ok(std::sync::Arc::clone(&existing.1));
+        }
+        let shared: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes);
+        self.total_bytes
+            .set(self.total_bytes.get() + u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        self.entries
+            .borrow_mut()
+            .push((content_key.to_owned(), std::sync::Arc::clone(&shared)));
+        Ok(shared)
+    }
+
+    /// How many distinct payloads the whole candidate retains.
+    #[must_use]
+    pub fn unique_payload_count(&self) -> usize {
+        self.entries.borrow().len()
+    }
+
+    /// The exact retained bytes summed over distinct payloads, never over authored entries.
+    #[must_use]
+    pub fn unique_payload_bytes(&self) -> u64 {
+        self.total_bytes.get()
+    }
+
+    /// The shared allocation for one content key, when the candidate retains it.
+    #[must_use]
+    pub fn allocation(&self, content_key: &str) -> Option<std::sync::Arc<[u8]>> {
+        self.entries
+            .borrow()
+            .iter()
+            .find(|(key, _)| key == content_key)
+            .map(|(_, bytes)| std::sync::Arc::clone(bytes))
+    }
+
+    /// Whether holding this store grants publication authority. Always `false`.
+    #[must_use]
+    pub const fn grants_publication_authority(&self) -> bool {
+        false
+    }
+}
+
 /// One **approved** native v2 package: the candidate it ran over, its visibility, and its retained output.
 ///
 /// This type is the success boundary. A caller cannot hold it unless the accepted driver actually
@@ -469,18 +539,26 @@ impl ApprovedV2PackageV1 {
     /// The approved media of this package, bound to this exact candidate revision.
     ///
     /// This is the only way a Page projection can receive governed media: the media carry the package's own
-    /// retained bytes and content identities, so a Page cannot name media that no approved package produced.
-    #[must_use]
-    pub(crate) fn media_items(&self) -> Vec<crate::page_projection::ProjectedMediaV1> {
-        self.delivery
-            .payloads()
-            .iter()
-            .map(|payload| {
-                let bytes = self
+    /// retained bytes and content identities, so a Page cannot name media that no approved package produced. The
+    /// bytes come from the candidate-wide store, so an owner that selects an already-retained content identity shares
+    /// the existing immutable allocation instead of holding a clone.
+    pub(crate) fn media_items(
+        &self,
+        store: &SharedPayloadStoreV1,
+    ) -> Result<Vec<crate::page_projection::ProjectedMediaV1>, GovernedV2PackageRefusalV1> {
+        let mut items: Vec<crate::page_projection::ProjectedMediaV1> = Vec::new();
+        for payload in self.delivery.payloads() {
+            {
+                let retained = self
                     .delivery
                     .retained_of(payload.content_key())
-                    .map_or_else(Vec::new, <[u8]>::to_vec);
-                crate::page_projection::ProjectedMediaV1::item(
+                    .ok_or_else(|| {
+                        GovernedV2PackageRefusalV1::Package("retained-payload-missing".to_owned())
+                    })?;
+                // One immutable allocation per distinct content identity, shared by every owner of this
+                // candidate; a key that would name different bytes is refused rather than silently coexisting.
+                let bytes = store.intern(payload.content_key(), retained)?;
+                items.push(crate::page_projection::ProjectedMediaV1::item(
                     payload.role(),
                     payload.slot().map(str::to_owned),
                     payload.namespace(),
@@ -492,9 +570,10 @@ impl ApprovedV2PackageV1 {
                     payload.reference().to_owned(),
                     payload.origin_local_index(),
                     bytes,
-                )
-            })
-            .collect()
+                ));
+            }
+        }
+        Ok(items)
     }
 
     /// The physical identity of the one Entity root this package was prepared through, when it was held.
@@ -589,6 +668,7 @@ pub struct CandidateAssetsV1 {
     platform_evidence: Vec<String>,
     evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
     owners: Vec<ProjectableOwnerV1>,
+    store: SharedPayloadStoreV1,
 }
 
 impl CandidateAssetsV1 {
@@ -644,6 +724,12 @@ impl CandidateAssetsV1 {
     #[must_use]
     pub fn platform_pin(&self) -> &solo_application::CheckedPlatformPinV1 {
         self.checked.pin()
+    }
+
+    /// The candidate-wide immutable payload store every owner draws from.
+    #[must_use]
+    pub const fn payload_store(&self) -> &SharedPayloadStoreV1 {
+        &self.store
     }
 
     /// The privately coupled inspected result this acquisition holds.
@@ -893,6 +979,7 @@ where
         platform_evidence,
         evidence,
         owners,
+        store: SharedPayloadStoreV1::default(),
     })
 }
 
@@ -1194,6 +1281,7 @@ pub struct UnifiedCandidateV1 {
     projections: Vec<OwnerProjectionV1>,
     default_owner: QualifiedOwnerV1,
     candidate_digest: String,
+    payload_store: SharedPayloadStoreV1,
 }
 
 impl UnifiedCandidateV1 {
@@ -1201,6 +1289,30 @@ impl UnifiedCandidateV1 {
     #[must_use]
     pub fn projections(&self) -> &[OwnerProjectionV1] {
         &self.projections
+    }
+
+    /// The candidate-wide immutable payload store every representation and Page draws from.
+    #[must_use]
+    pub const fn payload_store(&self) -> &SharedPayloadStoreV1 {
+        &self.payload_store
+    }
+
+    /// How many **distinct** payloads this whole candidate retains, across every representation.
+    #[must_use]
+    pub fn shared_payload_count(&self) -> usize {
+        self.payload_store.unique_payload_count()
+    }
+
+    /// The retained bytes summed over distinct payloads, never over authored entries.
+    #[must_use]
+    pub fn shared_payload_bytes(&self) -> u64 {
+        self.payload_store.unique_payload_bytes()
+    }
+
+    /// The one shared allocation for a content key, when this candidate retains it.
+    #[must_use]
+    pub fn shared_allocation(&self, content_key: &str) -> Option<std::sync::Arc<[u8]>> {
+        self.payload_store.allocation(content_key)
     }
 
     /// The one owner-independent portable identity of this candidate.
@@ -1412,7 +1524,18 @@ pub fn unify_candidate_v1(
         let state = match assets.materialise_for(owner, limits, platform) {
             Ok(package) => {
                 let package = package.with_entity_root(root);
-                let media = package.media_items();
+                let media = match package.media_items(assets.payload_store()) {
+                    Ok(media) => media,
+                    Err(refusal) => {
+                        projections.push(OwnerProjectionV1 {
+                            owner: owner.clone(),
+                            state: ProjectionStateV1::Refused {
+                                code: format!("{refusal:?}"),
+                            },
+                        });
+                        continue;
+                    }
+                };
                 match crate::page_projection::DeliveryIndexV1::of(&media) {
                     Ok(index) => ProjectionStateV1::Approved(Box::new(ApprovedProjectionV1 {
                         package,
@@ -1509,6 +1632,7 @@ pub fn unify_candidate_v1(
         projections,
         default_owner: target.clone(),
         candidate_digest,
+        payload_store: assets.payload_store().clone(),
     })
 }
 

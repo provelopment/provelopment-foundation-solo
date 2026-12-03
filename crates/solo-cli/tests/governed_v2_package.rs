@@ -1855,13 +1855,14 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
     // Every authored value keeps its own entry and its own media item, including the pair that holds identical
     // bytes: provenance is preserved through selection.
     assert_eq!(package.entry_count(), 4);
-    // The delivery index, however, keys rows by content, so the identical pair currently collapses to one
-    // delivered path. That is the recorded R50 shortfall: bytes are deduplicated at the index by losing one
-    // authored layer rather than by sharing a payload while keeping both rows.
+    // Three distinct payloads are delivered under three derived content-addressed paths — one per distinct content
+    // identity, never one per authored entry — while the index still accounts for every ordered entry.
+    assert_eq!(index.unique_payload_count(), 3);
+    assert_eq!(index.records().len(), 3);
     assert_eq!(
-        index.records().len(),
-        3,
-        "the index still collapses identical bytes"
+        index.association_count(),
+        4,
+        "one association per ordered entry"
     );
 
     // The layers stay in authored order, and the identical-bytes pair stays two distinct entries.
@@ -1885,14 +1886,57 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
     assert_ne!(keys[0], keys[1], "different bytes keep different keys");
 
     // Every record is its own delivery: three layer suffixes, one favicon suffix.
+    // Ordered association lookup: entry *n* delivers exactly the payload of that authored value, and the two
+    // entries holding identical bytes resolve to the same derived path without a second URL being invented.
+    let ordered: Vec<(usize, &str, &str)> = index
+        .associations()
+        .iter()
+        .map(|association| {
+            (
+                association.entry_position(),
+                association.reference(),
+                association.suffix(),
+            )
+        })
+        .collect();
+    assert_eq!(ordered.len(), 4);
+    assert_eq!(ordered[0].1, "favicon.png");
+    assert_eq!(ordered[1].1, "layer-a.png");
+    assert_eq!(ordered[2].1, "layer-b.png");
+    assert_eq!(ordered[3].1, "layer-a-copy.png");
+    for (position, entry) in ordered.iter().enumerate() {
+        assert_eq!(entry.0, position, "the entry sequence is exact");
+    }
+    assert_eq!(
+        ordered[1].2, ordered[3].2,
+        "identical bytes resolve to one derived path"
+    );
+    assert_ne!(
+        ordered[1].2, ordered[2].2,
+        "different bytes keep different paths"
+    );
     let suffixes: Vec<&str> = index.records().iter().map(|row| row.suffix()).collect();
     assert_eq!(suffixes.len(), 3);
+    let shared = index
+        .records()
+        .iter()
+        .find(|record| record.suffix() == ordered[1].2)
+        .expect("the shared record");
+    assert_eq!(
+        shared.sources().len(),
+        2,
+        "both authored entries are recorded"
+    );
 
     let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
     let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
     let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
         .unwrap_or_else(|refusal| panic!("the layered Page must render: {refusal:?}"));
-    assert_eq!(page.delivery_records().len(), 3);
+    assert_eq!(
+        page.delivery_records().len(),
+        3,
+        "three unique delivered paths"
+    );
     let rendered = page.rendered_sha256().to_owned();
 
     for relative in [
@@ -1981,6 +2025,23 @@ fn r50_02_one_shared_payload_serves_two_owners_and_one_identity() {
     assert_eq!(home_index.records().len(), 1);
     assert_eq!(guide_index.records().len(), 1);
 
+    // The sharing is a real one: both owners hold the **same immutable allocation** for that content key, and the
+    // candidate counts one distinct payload rather than one per owner.
+    assert!(
+        home_media[0].shares_allocation_with(&guide_media[0]),
+        "both owners share one retained buffer"
+    );
+    assert_eq!(candidate.shared_payload_count(), 1);
+    assert_eq!(
+        candidate.shared_payload_bytes(),
+        home_media[0].bytes().len() as u64,
+        "unique bytes, not bytes per entry"
+    );
+    let shared = candidate
+        .shared_allocation(home_media[0].content_key())
+        .expect("the shared allocation");
+    assert_eq!(shared.as_ref(), home_media[0].bytes());
+
     // One authoritative identity, and it is the same one every Page reports.
     assert_eq!(
         candidate.portable_identity(),
@@ -2002,9 +2063,155 @@ fn r50_02_one_shared_payload_serves_two_owners_and_one_identity() {
     }
     assert_ne!(digests[0], digests[1], "the two Pages still differ");
 
+    // The shared bytes survive the deletion of every source: the store owns them, not the filesystem.
+    for relative in [
+        "pages/home.en-001.md",
+        "pages/guide.en-001.md",
+        "assets/favicon.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative))
+            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
+    }
+    for path in ["/en-001/home", "/en-001/guide"] {
+        let resolution = resolved.resolve(&TrustedRequestV1::get("example.org", 443, path));
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+            .expect("the Page must still render without its sources");
+        assert_eq!(page.media().len(), 1);
+        assert_eq!(page.media()[0].bytes(), shared.as_ref());
+    }
+
     println!(
-        "r50_02 shared_key={} owners=2 entries=2 payloads=2 identity={}",
+        "r50_02 shared_key={} owners=2 entries=2 unique_payloads={} identity={}",
+        candidate.shared_payload_count(),
         home_media[0].content_key(),
         candidate.candidate_digest()
+    );
+}
+
+/// One candidate that names the **same authored reference twice**, at two distinct local indices, beside a layer that
+/// holds identical bytes under a different path.
+const REPEATED_REFERENCE_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme",
+    "properties": {
+      "graphic.background": { "inheritance": "inherit", "currentContext": [
+        { "source": { "namespace": "entity", "reference": "layer-a.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-b.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-a.png" }, "exposure": "public" },
+        { "source": { "namespace": "entity", "reference": "layer-a-copy.png" }, "exposure": "public" } ] } },
+    "facets": [ { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] } ] } ] } ] }
+}"#;
+
+/// `r51_01` — the same authored reference twice at two distinct local indices, plus identical bytes under a
+/// different path: four ordered entries, two unique payloads, two unique delivered paths, and every entry preserved.
+#[test]
+fn r51_01_repeated_reference_keeps_ordered_provenance() {
+    let a = png_tagged("layer-a");
+    let b = png_tagged("layer-b");
+    let entity = Root::new(
+        "r51-repeated",
+        &[
+            ("layer-a.png", &a),
+            ("layer-b.png", &b),
+            ("layer-a-copy.png", &a),
+        ],
+    );
+    entity.write(
+        "pages/home.en-001.md",
+        b"# Repeated layers\n\nThe repeated-layer body.\n",
+    );
+    let platform_root = PlatformRoot::new("repeated");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(REPEATED_REFERENCE_MANIFEST);
+    let owner = site_page_owner(&snapshot, 0, 0);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the repeated-reference candidate must unify: {refusal}"));
+
+    let (package, media, index) = candidate
+        .projection_for(&owner)
+        .and_then(|projection| projection.approved())
+        .expect("approved projection");
+    assert_eq!(media.len(), 4, "four ordered background layers");
+    assert_eq!(package.entry_count(), 4);
+    assert_eq!(index.association_count(), 4, "one association per entry");
+    assert_eq!(index.unique_payload_count(), 2, "two distinct payloads");
+
+    // The sequence is exact, including the repeat of the same reference at indices 0 and 2.
+    let references: Vec<&str> = media.iter().map(|item| item.reference()).collect();
+    assert_eq!(
+        references,
+        vec![
+            "layer-a.png",
+            "layer-b.png",
+            "layer-a.png",
+            "layer-a-copy.png"
+        ]
+    );
+    let associations = index.associations();
+    assert_eq!(associations[0].reference(), "layer-a.png");
+    assert_eq!(associations[2].reference(), "layer-a.png");
+    assert_eq!(
+        associations[0].suffix(),
+        associations[2].suffix(),
+        "one content identity, one derived path"
+    );
+    assert_eq!(
+        associations[0].suffix(),
+        associations[3].suffix(),
+        "identical bytes from another path keep the same path"
+    );
+    assert_eq!(associations[1].entry_position(), 1);
+    assert_eq!(associations[2].entry_position(), 2);
+    // The content keys name the payloads, not the declarations.
+    assert_eq!(media[0].content_key(), media[2].content_key());
+    assert_eq!(media[0].content_key(), media[3].content_key());
+    assert_ne!(media[0].content_key(), media[1].content_key());
+
+    // Two unique delivered paths for four ordered entries, and the Page still renders.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
+        .unwrap_or_else(|refusal| panic!("the repeated-reference Page must render: {refusal:?}"));
+    assert_eq!(page.delivery_records().len(), 2);
+    let rendered = page.rendered_sha256().to_owned();
+
+    for relative in [
+        "pages/home.en-001.md",
+        "assets/layer-a.png",
+        "assets/layer-b.png",
+        "assets/layer-a-copy.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative))
+            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
+    }
+    let again = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
+        .expect("the Page must still render without its sources");
+    assert_eq!(again.rendered_sha256(), rendered);
+
+    println!(
+        "r51_01 entries={} associations={} payloads={} paths={}",
+        package.entry_count(),
+        index.association_count(),
+        index.unique_payload_count(),
+        page.delivery_records().len()
     );
 }
