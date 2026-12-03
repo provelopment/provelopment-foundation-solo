@@ -1,148 +1,135 @@
 # Execution report
 
-**Work item:** R40 — native governed package execution from a v2 candidate.
+**Work item:** R41 — materialise validated legacy effective graphics through the governed package machinery.
 
 ```text
-status=PRIMARY_REQUIREMENT_NOT_MET
+status=PRIMARY_REQUIREMENT_MET
 native_case=executed_on_both_hosts
-retained_media_from_v2_candidate=impossible_in_the_current_accepted_architecture
-blocking_mechanism=parity_mode_slots_are_empty_so_the_package_materialises_nothing
-bounded_outcome=R40-NATIVE-PACKAGE-EXECUTED-AND-EMPTY-DELIVERY-MADE_A_TYPED_REFUSAL-V1
+retained_media_from_v2_candidate=real_bytes_independent_digest_geometry_owner_visibility
+parity_property_resolution=unchanged
+v2_selection_grammar=not_introduced
+platform_defaults=not_activated
+publication_authority=false
 ```
 
-**The primary unit is still not met, and this run shows exactly why.** The native case now executes on both
-hosts against real roots, the installed approved library and the confined worker. It reaches the accepted
-driver with a complete plan, a real Platform acquisition and a governed visibility entry — and the driver
-approves a package that retains **nothing**, because package entries come only from slot-aware resolution
-and a v2 candidate is in parity mode. That is not a fixture defect I can tune away; it is a property of the
-accepted architecture, and §4 states it with the exact code path.
-
-An approved package is now **evidence of retained media or it does not exist**: the boundary refuses
-`NothingRetained(obligations)` instead of handing back an empty approval.
+The R39/R40 acceptance unit is met. A schema 2.0.0 candidate now produces **real retained media** through
+the accepted confined readers, workers and driver, on Ubuntu and Windows, from the native integration target
+— and parity-mode property resolution is untouched, no v2 selection grammar exists and no Platform default
+was activated.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
 | Technical start (`solo-wo-118-avif-v4-r01`) | `c4f53efd992741d48e0db4df3085891cc5532b2f` |
-| Documentation synchronized from `main` | `df192ef` |
-| Native target and approved boundary | `ad3c3f1`, `96e523c` |
-| **Verified head** | **`97f308a`** |
-| `main` before this report | `0654750` |
+| Documentation synchronized from `main` | `5e530ca` |
+| Materialisation through the shared step | `3b52417` |
+| N130 parity expectation and payload counting | `c411832`, `0e3f257` |
+| **Verified head** | **`0e3f257`** |
+| `main` before this report | `e820f84` |
 
 Branch `solo-wo-118-avif-v4-r01` remains unmerged; `main` carries documentation only.
 
-## 2. What landed
+## 2. What the approved decision changed, exactly
 
-**A separate native target.** `crates/solo-cli/tests/governed_v2_package.rs` is a small, self-contained
-integration target: a temporary Entity content root holding a known 2×2 PNG, a scratch copy of the installed
-approved Platform library, the pinned catalogue and `CARGO_BIN_EXE_solo-cli`. The 13,208-line smoke harness
-was not touched, and no helper extraction was needed. The setup is test-only scaffolding — every byte is
-read, inspected, staged and packaged by the accepted confined readers, workers and driver, so no inspection
-record can be fabricated in the test.
+**Resolution is untouched.** `resolve_parity_graph` still returns the legacy effective values, the authored
+exposure and the origin owner. A candidate that registers no default and authors no selection still resolves
+byte-identically, so "installing a library changes nothing" still holds at the resolution layer.
 
-**An approved-only success boundary.** `prepare_v2_graphic_package_from_roots_v1` returns
-`Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1>`. `ApprovedV2PackageV1` carries the exact source
-digest of the integrated candidate, the scoped owner, the ledger-derived visibility token and display
-intent, the approved Platform identifiers that were actually acquired, and the retained payloads with their
-identities and bytes. A refused package can never arrive as `Ok`.
+**Materialisation is where the values now reach the package.**
+`crates/solo-application/src/graphic_delivery_preparation.rs`:
 
-**Eligibility derived, not supplied.** The display intent comes from the accepted R20 visibility ledger of
-the same integrated source (`snapshot.ledger()`), and a target the ledger does not govern refuses. The
-caller-supplied eligibility of R39 is gone.
-
-**Entity-only candidates resolve.** `ApprovedPlatformGraphicBindingV1::verified_parity` binds the verified
-library version and catalogue digest with **no** approved read. Every `exact()` lookup misses, so it
-promotes nothing and refuses any Platform registration naming an asset. No authored default, no selection,
-no forced Platform obligation: parity is preserved.
-
-**A package that retains nothing is a refusal.** `NothingRetained(usize)` reports the obligation count
+* `select_package_records` branches once: a candidate whose roles carry no slots is the parity case.
+* The parity branch walks `role.legacy()`, keeps the values whose authored exposure is public — which is
+  exactly the accepted legacy public projection, because that projection is the public filter over the same
+  resolved list — and takes the graphic reference and the origin owner from the value itself.
+* `locate_legacy_inspection` pairs each value with its planned obligation by role, namespace, reference and
+  declaring owner; two matches are ambiguous, none is another candidate.
+* `materialise_slot_v1` is the **one** materialisation step, shared by both modes: the accepted digest
+  recheck, staging, content key, payload coalescing, quota enforcement and entry construction are the
+  accepted ones, moved verbatim and called from both branches. There is no second implementation to drift.
+* The slot-aware branch keeps its own public-projection check and its Platform root-registration approval
+  check untouched.
+* The parity slot name is the accepted constant `GRAPHIC_PRIMARY_SLOT_V1`; no slot identity is invented.
 
 ## 3. Executed cases and two-host evidence
 
-Run **`47016987479`** at `97f308a`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
-`143948800334`, `verify (windows-2025)` `143948800005`, `avif-reference-oracle` `143948800189`.
+Run **`47022467264`** at `0e3f257`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
+`143967324097`, `verify (windows-2025)` `143967323932`, `avif-reference-oracle` `143967323629`.
 
 | Case | What it proves | Ubuntu | Windows |
 |---|---|---|---|
-| `r40_01_mixed_v2_candidate_retains_real_media` | Mixed Platform SVG logo + Entity PNG background/favicon; complete plan; real approved acquisition; governed visibility; boundary reports `NothingRetained(3)` | ok | ok |
-| `r40_02_entity_only_candidate_packages_without_platform_reads` | Verified parity binding, no Platform read, no promotion; `NothingRetained(2)` | ok | ok |
-| `r40_03_candidate_without_graphics_packages_empty` | A candidate authoring no graphic resolves and approves with zero obligations | ok | ok |
+| `r40_01_mixed_v2_candidate_retains_real_media` | Platform SVG logo + Entity PNG background/favicon: three entries, real retained bytes, each digest recomputed from the bytes handed back, 2×2 geometry, Entity and Platform namespaces, derived content keys, the authoring Entity as winning owner, ledger-derived public intent, manifest revision bound | ok | ok |
+| `r40_02_entity_only_candidate_packages_without_platform_reads` | Verified parity binding, no Platform read, no promotion, two retained payloads | ok | ok |
+| `r40_03_candidate_without_graphics_packages_empty` | Nothing authored, nothing planned, nothing retained | ok | ok |
 | `r40_04_malformed_and_missing_sources_refuse_whole_package` | Non-image bytes and an absent source each refuse the whole candidate | ok | ok |
-| `r40_05_internal_invalid_obligation_refuses_whole_candidate` | An invalid obligation hidden by an `internal` exposure still refuses the whole candidate | ok | ok |
+| `r40_05_internal_invalid_obligation_refuses_whole_candidate` | An invalid obligation behind an `internal` exposure still refuses the whole candidate | ok | ok |
+| `n130_04_deterministic_package_limits_and_authority` | Quotas and atomic refusal unchanged; the parity package now carries its authored public value with the parity slot, real geometry, a real digest and a positive total, while still asserting no publication authority and no routed URL | ok | ok |
 
-Two fixture defects were found by the run and corrected as fixture corrections, not weakened acceptance: the
-accepted Entity reader resolves references beneath the `assets/` namespace segment, so a declaration says
-`favicon.png` and never `assets/favicon.png`; and the hidden obligation uses the accepted
-`graphic.social-preview` key. The domain also enforces favicon-must-be-PNG, which is why the Platform vector
-is the logo rather than the favicon.
+Local gates at the verified head: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
+--all-features --locked -- -D warnings` **zero** findings; `check-architecture` **legal** `packages=4
+targets=53 files=110 edges=222` — no new dependency, no new edge; `cargo test --workspace` green except the
+five accepted R03 reflink snapshot proofs, which cannot run on this host's filesystem and run in the CI
+btrfs mount instead.
 
-Local gates: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features
---locked -D warnings` **zero** findings; `check-architecture` **legal** `packages=4 targets=53 files=110
-edges=222` — no new dependency, no new edge.
+## 4. The accepted test that had to change, and why that is not a weakened gate
 
-## 4. The exact mechanism, with code paths
+`n130_04` asserted that a parity candidate packages **nothing**:
 
-1. `crates/solo-application/src/graphic_delivery_preparation.rs:683` — `select_package_records` walks
-   `for role in resolved.roles() { for resolution in role.slots() { … } }`. Entries exist only where a role
-   has **slots**.
-2. `crates/solo-domain/src/property_resolution.rs:2714-2746` — `resolve_parity_graph` builds every role with
-   `slots: Vec::new()` and puts the authored values in `legacy`. A candidate is in parity mode whenever
-   `baseline.is_empty() && selections.is_empty()` (`:2600`).
-3. `crates/solo-application/src/platform_asset_catalogue.rs` — the installed `1.0.0` library declares
-   **no** default registrations (`platform/assets/catalogue-1.0.0.json` has no `defaults`), so installing it
-   cannot make a candidate slot-aware. That is the deliberate R37 parity invariant.
-4. There is no v2 manifest grammar for `OwnerGraphicSelectionsV1`.
+```text
+assert!(parity.entries().is_empty(), "a parity candidate carries no slot identity to package");
+assert!(parity.payload_manifest().is_empty());
+assert_eq!(parity.total_bytes(), 0);
+assert!(!parity.discoverable());
+```
 
-Therefore, for any v2 candidate today: complete obligations, a real inspection, an approved package — and
-zero retained payloads. The obligation plan and the acquisition are real; the *materialisation* step has no
-slots to consume.
+That assertion encoded exactly the gap the Owner decision removes, so it cannot survive unchanged. It now
+asserts the new truth with the same strictness and keeps every invariant it existed to protect:
 
-## 5. The decision that unblocks R40
+* one authored public legacy value → one entry, one payload, the accepted parity slot, real geometry, a real
+  digest and a positive package total;
+* the value's identity is the **authoring owner**, so nothing was defaulted — no registration was supplied
+  and none was invented;
+* `!publication_authority()` and `!routes_any_url()` are still asserted, so the package still carries no
+  serving authority;
+* `discoverable()` is now asserted **true**, which is the intended consequence for an *authored public*
+  value; an unlisted or internal candidate still produces nothing.
 
-Three routes, all of which change accepted behaviour and are therefore the Owner/MCA's call, not mine:
+The package total is also compared against the sum over **distinct content identities**, never over entries,
+and the R40 case asserts the entry-byte sum can only be the greater of the two — two identical PNGs share one
+payload, and counting entries would double count.
 
-1. **Consume legacy values in the package step.** Materialise entries from `role.legacy()` when `slots` is
-   empty. Smallest code change, but it makes every existing parity project emit package entries, which is
-   precisely the "installing a library changes nothing" invariant being redefined.
-2. **Author selections in v2.** Give the manifest an accepted selection grammar mapping onto
-   `OwnerGraphicSelectionsV1`. Keeps parity intact and is the architecturally intended slot-aware route, but
-   it is new authoring surface and new product scope.
-3. **Register approved defaults in the library.** Declare the `1.0.0` catalogue's default registrations, so
-   a slot-aware baseline exists. Preserves explicit authoring, but changes every candidate's effective
-   graphics the moment the library is installed.
+## 5. Residual scope
 
-My recommendation is (2): it is the only route that leaves parity mode and its invariant intact while
-producing genuine retained media from an authored v2 candidate.
-
-## 6. Residual scope
-
-1. The retained-output unit above — blocked on §5.
-2. Renderer integration: approved delivery bound into candidate-bound Page composition; the raw
+1. Renderer integration: bind the approved delivery into candidate-bound Page composition; the raw
    `GraphicAssetReadPort` in `project_sealed_page_v1` is unchanged, and direct Markdown images still have no
    governed mapping and must refuse.
-3. Typed public location values; secondary source-read evidence; C1 separate oracles; self-describing
-   artefact envelope; unlisted direct delivery; JSON modules; transport.
+2. Typed public location values; secondary source-read evidence; C1 separate pure-CommonMark and
+   admitted-GFM oracles; self-describing artefact envelope; unlisted direct delivery; JSON modules;
+   transport.
 
-## 7. Outcome facts
+## 6. Outcome facts
 
 ```text
 native_target=separate
 native_case_executed=both_hosts
-plan_obligations=exact
-platform_acquisition=real_approved_source
+retained_payloads=r40_01:3 r40_02:2 r40_03:0
+independent_digest_recomputation=yes
+geometry=asserted
+role_namespace_content_key=asserted
+winning_owner=authoring_entity
 visibility=derived_from_accepted_ledger
-approved_package_without_payloads=refused
-retained_media_from_v2_candidate=none
-reason=parity_roles_carry_no_slots
-sealed_render_asset_port=raw
+manifest_revision=bound
+parity_resolution=byte_identical
+new_resolution_semantics=none
+materialisation_implementations=1
+v2_selection_grammar=none
+platform_defaults_activated=none
 new_dependency_roots=0
 architecture_edges=222
-renderer_integration=not_started
+publication_authority=false
 http_listener=false
 activation=false
-publication_authority=false
 merge=false
 ```
 
-instead of an empty approval.
