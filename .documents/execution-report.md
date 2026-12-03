@@ -1,122 +1,148 @@
 # Execution report
 
-**Work item:** R47 — the trusted owner-neutral inspected candidate and actual multi-representation rendering.
+**Work item:** R48 — distinct qualified graphics across representations and Sites from one acquired candidate, with
+the acquisition integrity completed.
 
 ```text
 status=PRIMARY_REQUIREMENT_MET
-candidate=owner_neutral
-projections=one_per_representation
-payload_store=shared_from_one_acquisition
-second_inspection=false
+prior_diagnosis=retracted_the_bridge_was_correct
+actual_refusal=PropertyResolutionRefusalV1_CardinalityExceeded
+cause=deep_declaration_said_inherit_not_suppress
+bridge_modified=false
+distinct_graphics_per_representation=3
+ownership_levels_used=entity+site+representation
+sites_in_fixture=2
+pages_rendered_from_one_candidate=3
+body_reads_per_member_per_pass=1
+asset_settle=second_filesystem_observation
+second_decoder_run=false
 second_worker_run=false
-source_reopened_by_path=false
-render_path=projection_of_the_resolved_owner
-representations_rendered_from_one_candidate=2
-per_owner_selection_differs=true
+post_acquisition_source_reads=false
 serving_authority=false
 publication_authority=false
 atomic_snapshot=false
 ```
 
-A candidate is no longer scoped to one representation. It holds one acquisition, one seal and an immutable
-projection per representation, all selected from the same retained payloads, and a Page is rendered from the
-projection of exactly its own owner. Verified on Ubuntu and Windows.
+One candidate acquires three bodies and three authored obligations once, selects a **different** graphic for each
+of three representations across two Sites, and renders all three Pages after every source file is deleted.
+Verified on Ubuntu and Windows.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `b026cfd` |
-| Documentation synchronized from `main` | `c54ba8d` |
-| Owner-neutral candidate and multi-representation rendering | `730b5d3`, `1cd0dc6`, `b3ed716` |
-| **Verified head** | **`b3ed716`** |
-| `main` before this report | `67e0ec6` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `b3ed716` |
+| Documentation synchronized from `main` | `fbc49b1` |
+| Distinct qualified graphics, single body read, asset settle | `8eef91a` |
+| **Verified head** | **`8eef91a`** |
+| `main` before this report | `e0cf610` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. What changed
+## 2. The R47 diagnosis, corrected
 
-* `CandidateAssetsV1` carries every projectable owner of the candidate with the display intent its own ledger entry
-  gives it, and `materialise_for(owner, …)` selects one owner's package from the **same** staged bytes. Selection
-  is per owner; acquisition is not.
-* `UnifiedCandidateV1` drops its single scoped package for `projections: Vec<OwnerProjectionV1>` plus the default
-  owner. Each projection is either `Approved { package, media, index }` or `Refused { code }`, so an owner that
-  selects nothing says so instead of disappearing. `package()`, `media()`, `index()`, `owner()` and `entity_root()`
-  keep their meaning for existing callers by resolving to the default owner's projection.
-* `unify_candidate_v1` projects **every** representation of the candidate from the one acquisition and refuses only
-  if the default owner cannot be projected (`projection-refused`) — an assets refusal now says `assets-refused`, so
-  a failure names its half.
-* `project_candidate_page_v1` selects `candidate.projection_for(resolved_owner)` instead of demanding that the
-  candidate be scoped to that owner, and takes the package's own root evidence from that projection. The
-  `owner-substitution` refusal now means "this candidate holds no projection for that owner".
-* The graphics-side guard pairs records with the bytes they checked rather than comparing counts with the plan: the
+The R47 report claimed the v2 property bridge was entity-scoped. That was wrong, and the refusal was recorded without
+being read. A probe over the accepted code shows the bridge and the plan traversing every level exactly as built:
 
-## 3. Executed evidence
+```text
+plan.len=3
+  obligation role=GraphicFavicon ref=favicon.png  owner=entity acme                       local_index=0 exposure=Public
+  obligation role=GraphicFavicon ref=guide.png    owner=main/corporate/guide/en-001       local_index=0 exposure=Public
+  obligation role=GraphicFavicon ref=partner.png  owner=main/partner                     local_index=0 exposure=Public
+  cascade: every representation resolved
+```
 
-Run **`47064158559`** at `b3ed716`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
-`144106735339`, `verify (windows-2025)` `144106735508`, `avif-reference-oracle` `144106734956`.
+The typed refusal was `Legacy(PropertyResolutionRefusalV1 { kind: CardinalityExceeded, owner: <the representation>,
+property: GraphicFavicon })`, and its cause was the fixture: a deeper declaration authored with
+`"inheritance": "inherit"` **appends** to the inherited contexts, so a single-valued role received two values and the
+accepted cardinality rule refused — correctly. The accepted modes are `inherit` and `suppress`; a level that replaces
+its parent uses `"suppress"`. Nothing in the bridge or the domain needed to change, and nothing did.
+
+## 3. What R48 proves
+
+`r48_01` authors one candidate with two Sites and three representations:
+
+| Owner | Level that wins | Selected reference |
+|---|---|---|
+| `main/corporate/home/en-001` | entity | `favicon.png` |
+| `main/corporate/guide/en-001` | representation (`suppress`) | `guide.png` |
+| `main/partner/home/en-001` | Site `partner` (`suppress`) | `partner.png` |
+
+The single candidate acquires three bodies and three authored obligations, projects all three owners, selects the
+graphic authored at each owner's own level, and renders three Pages on two different canonical hosts — each with its
+own body, its own delivery record and a distinct rendered digest.
+
+## 4. Acquisition integrity completed
+
+* **One read per body per pass.** `observe_member` now returns the bytes it already transferred together with the
+  evidence, and the acquisition retains those; the third read (a separate retention re-open) is gone.
+* **The assets settle.** After the whole plan has been inspected once, every Entity obligation is observed a
+  **second** time through the same confined reader, and its digest and length must still match the inspection record
+  (`asset-changed`, `asset-settle-refused` otherwise). This is a second filesystem observation — never a second
+  decoder run, never a second worker — so bodies and assets now share one acquisition window with a real settle
+
+## 5. Executed evidence
+
+Run **`47069756136`** at `8eef91a`, attempt 1 — all three jobs success: `verify (ubuntu-24.04)`
+`144125835725`, `verify (windows-2025)` `144125835580`, `avif-reference-oracle` `144125835083`.
 
 | Case | What it executes | Ubuntu | Windows |
 |---|---|---|---|
-| `r47_01_one_candidate_renders_every_representation` | A candidate with two Pages and two representations: `projection_count() == 2`, both approved, two acquired body members, one authored obligation. `/en-001/home` and `/en-001/guide` both render **from the same candidate**, with different body digests, their own body text, and the same inherited delivery records. Both bodies are then deleted from the root and both still render to the identical digests | ok | ok |
-| `r47_02_each_representation_selects_its_own_scope` | The second representation is authored `unlisted` (with the entry paths the route policy requires it to omit). Both projections are approved and share the same acquisition and Platform evidence, but the home projection selects the authored favicon while the unlisted projection selects **no public entry**; the home Page renders and carries exactly its one record, and the unlisted representation is refused by the accepted delivery boundary (`no-effective-source`) rather than rendered with unapproved graphics. After the bodies and the asset are deleted the home Page still renders identically | ok | ok |
-| `r46_01`, `r46_02`, `r45_01`, `r45_02` | Two-representation combined acquisition, hidden-asset identity, retained bodies and portable identity — unchanged and green through the owner-neutral candidate | ok | ok |
+| `r48_01_distinct_qualified_graphics_across_representations_and_sites` | Two Sites, three representations, declarations at entity, Site and representation level with `suppress`. One acquisition: `passes == 2`, three body members, three authored obligations. Three projections, all approved, selecting `favicon.png`, `guide.png` and `partner.png` respectively, with three distinct output digests. Three Pages render on `example.org` and `partner.example.org`, each with its own body, one delivery record and a distinct rendered digest. Then **every body and every asset file is deleted** and all three render to exactly the same bytes | ok | ok |
+| `r47_01`, `r47_02` | Multi-representation rendering and per-owner scope difference — unchanged, now through the settled acquisition | ok | ok |
+| `r46_01`, `r46_02`, `r45_01`, `r45_02` | Combined acquisition, hidden-asset identity, retained bodies, portable identity | ok | ok |
 | `r40_01…05`, `r42_01`, `r42_02`, `r44_01`, `r44_02` | Retained media, exact derived references, index and provenance, empty no-graphic candidate, direct-image refusal, internal-invalid-obligation refusal, every package refusal | ok | ok |
 | `n130_04`, `n147_06`, markdown conformance, oracle | Retained parity binding, sealed body, C1 fixtures, AVIF reference oracle | ok | ok |
 
 Local gates at the verified head: `cargo fmt --all` clean; `cargo clippy --workspace --all-targets
---all-features --locked -- -D warnings` **zero**; `check-architecture` legal `packages=4 targets=53 files=111
-edges=222`; `cargo test --workspace --exclude solo-cli` green except the five accepted R03 reflink proofs that need
-the CI fixture filesystem.
+--all-features --locked -- -D warnings` **zero**; `cargo test --workspace --exclude solo-cli` green except the five
+accepted R03 reflink proofs that need the CI fixture filesystem.
 
-## 4. Files touched
+## 6. Files touched
 
 | File | Change |
 |---|---|
-| `crates/solo-adapters/src/governed_graphic_delivery.rs` | `ProjectableOwnerV1`, `OwnerProjectionV1`, `ProjectionStateV1`, `ApprovedProjectionV1`, `materialise_for`, the projection loop in `unify_candidate_v1`, owner-neutral accessors |
-| `crates/solo-adapters/src/page_projection.rs` | Renders from the projection of the resolved owner |
-| `crates/solo-adapters/src/candidate_seal.rs` | The declared-owner enumeration is shared with the projection build |
-| `crates/solo-cli/tests/governed_v2_package.rs` | `r47_01`, `r47_02` |
+| `crates/solo-adapters/src/entity_acquisition.rs` | `observe_member` returns the transferred bytes; the retention re-open is removed |
+| `crates/solo-adapters/src/governed_graphic_delivery.rs` | `settle_entity_assets_v1`: a second confined observation of every Entity obligation, digest and length compared against the inspection |
+| `crates/solo-cli/tests/governed_v2_package.rs` | `r48_01` and its three-owner fixture; the PNG marker helper is parameterised |
 
-## 5. Unmet acceptance criteria and residual scope
+## 7. Unmet acceptance criteria and residual scope
 
-1. **Per-owner distinct authored graphics is not reachable.** The accepted v2 property bridge is entity-scoped:
-   a representation-level `properties` declaration is not part of the cascade input, so `unify_candidate_v1`
-   correctly refused (`projection-refused`, `inspection-incomplete`) instead of inventing a selection. The
-   candidate now *would* carry such a difference — the projection machinery is per owner — but authoring it needs
-   the property bridge to project representation-scoped declarations first. R47 therefore proves per-owner
-   selection with authored **visibility**, which the ledger does carry.
-2. **A disjoint Site/Facet with repeated IDs across owners** is still not exercised; it needs the same bridge work
-   plus a second Site fixture.
-3. **Unlisted direct delivery** is not implemented: an unlisted representation selects an empty package and is
-   refused by the delivery boundary (`no-effective-source`), and no component serves `/_solo/media/…`.
-4. Direct Markdown image admission, typed public location values, the separate pure-CommonMark and admitted-GFM
-   oracles, and the self-describing stored artefact.
-5. Asset settle remains one pass (body settle is two); the observation window stays explicitly non-atomic.
+1. **The checked-result coupling is still not private.** `materialise_mixed_graphic_package_v1` takes the inspection
+   set and the staged bytes as two arguments and checks plan identity, obligation order by role and record/byte
+   pairing — but a caller could still hand it a foreign set of the same shape. Coupling full ordered obligation
+   identities, source evidence, checked bytes and inspections into one privately constructed result (and refusing a
+   reordered or foreign same-shape set) is the outstanding integrity item and is **not** done in R48.
+2. Platform acquisition is still per candidate rather than shared across owners (one run today, but the pin is
+   re-established inside the acquisition rather than held as one checked result).
+3. Ordered backgrounds with repeated references/bytes, exact legacy origin/operation provenance matching, and byte
+   deduplication keyed by content identity while keeping every authored provenance are unchanged from R46.
+4. Site-qualified path→payload lookup for a future transport, unlisted direct delivery, direct Markdown images, typed
+   public location values, the separate C1 oracles and the self-describing stored artefact.
 
-## 6. Outcome facts
+## 8. Outcome facts
 
 ```text
-projections_per_candidate=one_per_representation
-projection_states=approved_or_refused
-projection_storage=immutable
-payloads=shared_across_projections
-acquisition_transactions_per_candidate=1
+bridge_traversed_levels=5
+fixture_declarations=entity+site+representation
+inheritance_mode_for_override=suppress
+cardinality_rule_respected=true
+obligations_acquired=3
+distinct_outputs_selected=3
+projections=3
+projections_approved=3
+pages_rendered=3
+hosts=2
+body_reads_per_member_per_pass=1
+asset_observations_per_acquisition=2
+worker_runs_per_candidate=1
 inspections_per_candidate=1
-confined_worker_runs_per_candidate=1
-body_passes=2
-render_selection=resolved_owner_projection
-pages_rendered_from_one_candidate=2
-unlisted_projection_records=0
-unlisted_render=refused_no_effective_source
-files_removed_before_render=all_sources_and_assets
+files_removed_before_final_render=all
 rendered_bytes_unchanged_after_removal=true
-default_owner_semantics_preserved=true
 new_dependency_roots=0
-architecture_edges=222
 live_listener=false
 activation=false
 merge=false
 ```
 
-  accepted inspection refuses rather than skipping, so a count comparison could only reject a valid candidate.
+  comparison on both.
