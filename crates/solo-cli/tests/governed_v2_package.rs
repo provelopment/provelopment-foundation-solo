@@ -740,18 +740,17 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
     )
     .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
 
-    // The index and the approved entries can never disagree: same count, same order, same identities.
-    assert_eq!(candidate.index().len(), candidate.package().entry_count());
-    assert_eq!(candidate.index().len(), 3);
-    for (record, payload) in candidate
-        .index()
-        .records()
-        .iter()
-        .zip(candidate.package().delivery().payloads())
-    {
+    // The index holds one record per distinct retained payload, and every approved entry maps onto one: identical
+    // bytes are one delivery, so the three entries (Platform logo, background, favicon) share two records.
+    assert_eq!(candidate.index().len(), candidate.package().payload_count());
+    assert_eq!(candidate.index().len(), 2);
+    for payload in candidate.package().delivery().payloads() {
+        let record = candidate
+            .index()
+            .record_for_role(payload.role())
+            .expect("every entry has a delivery record");
         assert_eq!(record.content_key(), payload.content_key());
         assert_eq!(record.output_sha256(), payload.output_sha256());
-        assert_eq!(record.role(), payload.role());
         assert_eq!(record.reference(), payload.reference());
     }
 
@@ -794,7 +793,7 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
     let favicon = page
         .delivery_records()
         .iter()
-        .find(|record| record.role() == PropertyKey::GraphicFavicon)
+        .find(|record| record.serves(PropertyKey::GraphicFavicon))
         .expect("the favicon record");
     assert_eq!(favicon.reference(), "favicon.png");
     assert_eq!(favicon.origin_local_index(), Some(0));
@@ -807,17 +806,22 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
         "the emitted favicon reference is the record's own path"
     );
 
-    // The background stays a typed ordered record: no presentation is invented for it.
+    // The background authored the same bytes as the favicon, so it shares that one delivery; it still gets no
+    // presentation of its own, and nothing in the document is invented for it.
+    assert!(
+        favicon.serves(PropertyKey::GraphicBackground),
+        "identical bytes are one delivery that both roles share"
+    );
+    assert!(
+        !page.html().contains("background"),
+        "an unimplemented presentation is not emitted"
+    );
     let background = page
         .delivery_records()
         .iter()
-        .find(|record| record.role() == PropertyKey::GraphicBackground)
-        .expect("the background record");
-    assert_eq!(background.reference(), "bg.png");
-    assert!(
-        !page.html().contains(background.suffix()),
-        "an unimplemented presentation is not emitted"
-    );
+        .find(|record| record.serves(PropertyKey::GraphicBackground))
+        .expect("the background role has a delivery record");
+    assert_eq!(background.suffix(), favicon.suffix());
 
     println!(
         "r44_01 records={} favicon={} html={}",

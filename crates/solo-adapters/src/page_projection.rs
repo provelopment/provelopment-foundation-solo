@@ -744,11 +744,16 @@ impl RenderedGraphicMediaV1 {
         let mut favicon = None;
         let mut logo = None;
         for record in index.records() {
-            let path = format!("{base}{}", record.suffix());
-            if record.role() == solo_domain::PropertyKey::GraphicFavicon {
-                favicon = Some((path, record.mime()));
-            } else if record.role() == solo_domain::PropertyKey::GraphicLogo {
-                logo = Some((path, record.mime(), record.width(), record.height()));
+            if record.serves(solo_domain::PropertyKey::GraphicFavicon) {
+                favicon = Some((format!("{base}{}", record.suffix()), record.mime()));
+            }
+            if record.serves(solo_domain::PropertyKey::GraphicLogo) {
+                logo = Some((
+                    format!("{base}{}", record.suffix()),
+                    record.mime(),
+                    record.width(),
+                    record.height(),
+                ));
             }
         }
         Ok(Self { favicon, logo })
@@ -801,7 +806,7 @@ pub struct DeliveryRecordV1 {
     output_bytes: u64,
     width: u32,
     height: u32,
-    role: solo_domain::PropertyKey,
+    roles: Vec<solo_domain::PropertyKey>,
     slot: Option<String>,
     namespace: solo_domain::AssetNamespace,
     reference: String,
@@ -851,10 +856,19 @@ impl DeliveryRecordV1 {
         self.height
     }
 
-    /// The graphic role this record serves.
+    /// Every graphic role this one payload serves, in entry order.
+    ///
+    /// Identical bytes are one delivery, so more than one role can share a record: two roles that author the same
+    /// asset map to the same derived path and the same retained payload.
     #[must_use]
-    pub const fn role(&self) -> solo_domain::PropertyKey {
-        self.role
+    pub fn roles(&self) -> &[solo_domain::PropertyKey] {
+        &self.roles
+    }
+
+    /// Whether this record serves the given role.
+    #[must_use]
+    pub fn serves(&self, role: solo_domain::PropertyKey) -> bool {
+        self.roles.contains(&role)
     }
 
     /// The explicit slot, absent for the legacy envelope.
@@ -898,7 +912,7 @@ impl DeliveryIndexV1 {
     /// Every record's path, digest and MIME must agree with the retained payload it names, and no two records may
     /// share a path, or the index is refused instead of silently serving one of them.
     pub(crate) fn of(media: &[ProjectedMediaV1]) -> Result<Self, PageProjectionRefusalV1> {
-        let mut records = Vec::with_capacity(media.len());
+        let mut records: Vec<DeliveryRecordV1> = Vec::with_capacity(media.len());
         for item in media {
             let suffix = media_path("", item.content_key()).ok_or_else(|| {
                 PageProjectionRefusalV1::new(
@@ -906,14 +920,22 @@ impl DeliveryIndexV1 {
                     "key",
                 )
             })?;
-            if records
-                .iter()
-                .any(|record: &DeliveryRecordV1| record.suffix == suffix)
-            {
-                return Err(PageProjectionRefusalV1::new(
-                    PageProjectionRefusalKindV1::MediaForeignRole,
-                    "duplicate-path",
-                ));
+            if let Some(existing) = records.iter_mut().find(|record| record.suffix == suffix) {
+                // The same content identity is one delivery: the payload must agree exactly, and the role joins
+                // the record instead of duplicating it.
+                if existing.output_sha256 != item.output_sha256()
+                    || existing.output_bytes != item.output_bytes()
+                    || existing.mime != item.mime()
+                {
+                    return Err(PageProjectionRefusalV1::new(
+                        PageProjectionRefusalKindV1::MediaSourceMismatch,
+                        "shared-key",
+                    ));
+                }
+                if !existing.roles.contains(&item.role()) {
+                    existing.roles.push(item.role());
+                }
+                continue;
             }
             records.push(DeliveryRecordV1 {
                 suffix,
@@ -923,7 +945,7 @@ impl DeliveryIndexV1 {
                 output_bytes: item.output_bytes(),
                 width: item.width(),
                 height: item.height(),
-                role: item.role(),
+                roles: vec![item.role()],
                 slot: item.slot().map(str::to_owned),
                 namespace: item.namespace(),
                 reference: item.reference().to_owned(),
@@ -949,6 +971,12 @@ impl DeliveryIndexV1 {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
+    }
+
+    /// The record that delivers this role, if the index holds one.
+    #[must_use]
+    pub fn record_for_role(&self, role: solo_domain::PropertyKey) -> Option<&DeliveryRecordV1> {
+        self.records.iter().find(|record| record.serves(role))
     }
 
     /// The record delivered at this path suffix, if the index holds one.
