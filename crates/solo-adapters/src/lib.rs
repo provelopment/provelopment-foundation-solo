@@ -244,11 +244,12 @@ pub use page_delivery_preparation::{
     prepare_provisional_page_delivery_v1,
 };
 pub use page_projection::{
-    MAX_DELIVERED_ASSET_BYTES_V1, PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1,
-    PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1, PAGE_PROJECTION_PROFILE_V1,
-    PAGE_PROJECTION_PROJECTS_PROPERTIES_V1, PAGE_PROJECTION_RENDERS_JSON_BODIES_V1,
-    PageProjectionRefusalKindV1, PageProjectionRefusalV1, ProjectedPageV1, QualifiedPageFactsV1,
-    project_provisional_page_v1, project_sealed_page_v1,
+    ApprovedPageMediaV1, MAX_DELIVERED_ASSET_BYTES_V1,
+    PAGE_PROJECTION_GRANTS_PUBLICATION_AUTHORITY_V1, PAGE_PROJECTION_GRANTS_SERVING_AUTHORITY_V1,
+    PAGE_PROJECTION_PROFILE_V1, PAGE_PROJECTION_PROJECTS_PROPERTIES_V1,
+    PAGE_PROJECTION_RENDERS_JSON_BODIES_V1, PageProjectionRefusalKindV1, PageProjectionRefusalV1,
+    ProjectedMediaV1, ProjectedPageV1, QualifiedPageFactsV1, project_provisional_page_v1,
+    project_sealed_page_v1,
 };
 pub use platform_asset_catalogue::{
     MAX_PLATFORM_CATALOGUE_BYTES_V1, parse_platform_asset_catalogue_v1,

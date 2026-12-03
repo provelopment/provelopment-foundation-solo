@@ -25,9 +25,9 @@
 //! response, a derivative publication or a release. Stage 04/05/07 still own those.
 
 use solo_domain::{
-    AssetNamespace, AssetReferenceV1, GRAPHIC_PRIMARY_SLOT_V1, GraphicCascadeInputV1,
-    GraphicSlotResolutionV1, GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1,
-    QualifiedOwnerV1, ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
+    AssetNamespace, AssetReferenceV1, GraphicCascadeInputV1, GraphicSlotResolutionV1,
+    GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1, QualifiedOwnerV1,
+    ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
 };
 
 use crate::graphic_asset_inventory::{
@@ -299,7 +299,7 @@ impl GraphicPackagePayloadV1 {
 pub struct PublicGraphicPackageEntryV1 {
     content_key: String,
     role: PropertyKey,
-    slot: String,
+    slot: GraphicEntrySlotV1,
     mime: &'static str,
     width: u32,
     height: u32,
@@ -320,9 +320,15 @@ impl PublicGraphicPackageEntryV1 {
         self.role
     }
 
-    /// The named slot.
+    /// The named slot, absent for the legacy envelope.
     #[must_use]
-    pub fn slot(&self) -> &str {
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.named()
+    }
+
+    /// How this entry identifies its slot: an explicit name, or the legacy envelope.
+    #[must_use]
+    pub const fn slot_identity(&self) -> &GraphicEntrySlotV1 {
         &self.slot
     }
 
@@ -684,6 +690,22 @@ fn select_package_records(
     // are the accepted legacy resolution. Their public subset **is** the accepted legacy public
     // projection, so materialising it adds no new resolution semantics: the values, the exposure rule
     // and the winning owner are the ones the legacy resolver already produced.
+    // Completeness is measured against exactly the eligible scoped effective public values: each one must
+    // produce exactly one entry, while an internal or non-graphic value produces none. A package that is
+    // empty for a legitimate reason stays valid; a package that drops an eligible value does not.
+    let expected_entries: usize = resolved
+        .roles()
+        .iter()
+        .map(|role| {
+            role.legacy()
+                .iter()
+                .filter(|value| {
+                    value.exposure().is_public()
+                        && matches!(value.data(), PropertyValueV1::Graphic(_))
+                })
+                .count()
+        })
+        .sum();
     if resolved.roles().iter().all(|role| role.slots().is_empty()) {
         for role in resolved.roles() {
             for value in role.legacy() {
@@ -711,13 +733,18 @@ fn select_package_records(
                     inspection,
                     bytes,
                     role.key(),
-                    GRAPHIC_PRIMARY_SLOT_V1,
+                    GraphicEntrySlotV1::LegacyEnvelope,
                     Some(value.origin_owner()),
                     &mut payloads,
                     &mut entries,
                     &mut total_bytes,
                 )?;
             }
+        }
+        if entries.len() != expected_entries {
+            return Err(GraphicPackageRefusalV1::of(
+                GraphicPackageRefusalKindV1::InspectionIncomplete,
+            ));
         }
     } else {
         for role in resolved.roles() {
@@ -768,7 +795,7 @@ fn select_package_records(
                     inspection,
                     bytes,
                     role.key(),
-                    resolution.slot().as_str(),
+                    GraphicEntrySlotV1::Slot(resolution.slot().as_str().to_owned()),
                     resolution.winning_owner(),
                     &mut payloads,
                     &mut entries,
@@ -925,15 +952,49 @@ fn content_key_of(
     Ok(key)
 }
 
+/// How one package entry identifies its slot.
 ///
-/// It keeps the exact internal provenance (namespace, source digest, declaring owner) so a reviewer
-/// can audit the transition, and it deliberately exposes a separate, narrower
+/// The two resolution shapes must never be confused: a slot-aware entry names the exact slot the
+/// registration or selection named, while a legacy entry has **no** slot identity at all. Reporting the
+/// legacy case as some invented slot string would claim an authored identity that does not exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GraphicEntrySlotV1 {
+    /// The explicit slot the candidate or its registration named.
+    Slot(String),
+    /// The accepted legacy envelope: an authored value with no slot identity.
+    LegacyEnvelope,
+}
+
+impl GraphicEntrySlotV1 {
+    /// The exact named slot, absent for the legacy envelope.
+    #[must_use]
+    pub fn named(&self) -> Option<&str> {
+        match self {
+            Self::Slot(name) => Some(name),
+            Self::LegacyEnvelope => None,
+        }
+    }
+
+    /// The stable diagnostic token: the slot name, or the legacy envelope marker.
+    #[must_use]
+    pub fn token(&self) -> &str {
+        match self {
+            Self::Slot(name) => name,
+            Self::LegacyEnvelope => "legacy-envelope",
+        }
+    }
+}
+
+/// One selected package entry: the winning value of one graphic role, with its retained output.
+///
+/// It keeps the exact internal provenance (namespace, source digest, declaring owner, slot identity) so
+/// a reviewer can audit the transition, and it deliberately exposes a separate, narrower
 /// [`PublicGraphicPackageEntryV1`] for any outward view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicPackageEntryV1 {
     content_key: String,
     role: PropertyKey,
-    slot: String,
+    slot: GraphicEntrySlotV1,
     format: GraphicImageFormatV3,
     mime: &'static str,
     width: u32,
@@ -958,9 +1019,15 @@ impl GraphicPackageEntryV1 {
         self.role
     }
 
-    /// The named slot this entry satisfies.
+    /// The named slot this entry satisfies, absent for the legacy envelope.
     #[must_use]
-    pub fn slot(&self) -> &str {
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.named()
+    }
+
+    /// How this entry identifies its slot: an explicit name, or the legacy envelope.
+    #[must_use]
+    pub const fn slot_identity(&self) -> &GraphicEntrySlotV1 {
         &self.slot
     }
 
@@ -1044,7 +1111,7 @@ fn materialise_slot_v1(
     inspection: &GraphicMixedInspectionV1,
     bytes: &[u8],
     role: PropertyKey,
-    slot: &str,
+    slot: GraphicEntrySlotV1,
     winning_owner: Option<&QualifiedOwnerV1>,
     payloads: &mut Vec<GraphicPackagePayloadV1>,
     entries: &mut Vec<GraphicPackageEntryV1>,
@@ -1092,7 +1159,7 @@ fn materialise_slot_v1(
     entries.push(GraphicPackageEntryV1 {
         content_key,
         role,
-        slot: slot.to_owned(),
+        slot,
         format: inspection.format(),
         mime: inspection.mime(),
         width: inspection.width(),

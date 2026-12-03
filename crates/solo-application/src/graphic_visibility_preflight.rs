@@ -465,7 +465,7 @@ where
                 .iter()
                 .map(|entry| GraphicVisibilityPreflightEntryV1 {
                     role: entry.role(),
-                    slot: entry.slot().to_owned(),
+                    slot: entry.slot().unwrap_or("legacy-envelope").to_owned(),
                     namespace: entry.namespace(),
                     mime: entry.mime(),
                     content_key: entry.content_key().to_owned(),

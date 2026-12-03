@@ -104,7 +104,7 @@ pub fn graphic_obligation_plan_v1(
 pub struct GovernedGraphicPayloadV1 {
     content_key: String,
     role: PropertyKey,
-    slot: String,
+    slot: Option<String>,
     mime: &'static str,
     width: u32,
     height: u32,
@@ -122,7 +122,7 @@ impl GovernedGraphicPayloadV1 {
         Self {
             content_key: entry.content_key().to_owned(),
             role: entry.role(),
-            slot: entry.slot().to_owned(),
+            slot: entry.slot().map(str::to_owned),
             mime: entry.mime(),
             width: entry.width(),
             height: entry.height(),
@@ -146,10 +146,10 @@ impl GovernedGraphicPayloadV1 {
         self.role
     }
 
-    /// The exact role slot.
+    /// The explicit slot this payload satisfies, absent when it came from the legacy envelope.
     #[must_use]
-    pub fn slot(&self) -> &str {
-        &self.slot
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
     }
 
     /// The canonical MIME of the retained output.
@@ -275,12 +275,23 @@ impl GovernedGraphicDeliveryV1 {
         }
     }
 
+    /// The payload serving one graphic role, whatever its slot identity.
+    ///
+    /// This is the governed lookup a renderer needs: a parity entry has no slot name, so asking for one by
+    /// slot would silently miss every legacy value.
+    #[must_use]
+    pub fn payload_for_role(&self, role: PropertyKey) -> Option<&GovernedGraphicPayloadV1> {
+        self.payloads()
+            .iter()
+            .find(|payload| payload.role() == role)
+    }
+
     /// The payload serving one role slot, if the package retained it.
     #[must_use]
     pub fn payload_of(&self, role: PropertyKey, slot: &str) -> Option<&GovernedGraphicPayloadV1> {
         self.payloads()
             .iter()
-            .find(|payload| payload.role() == role && payload.slot() == slot)
+            .find(|payload| payload.role() == role && payload.slot() == Some(slot))
     }
 
     /// The approved retained bytes of one content key, if the package retained them.
@@ -393,12 +404,6 @@ pub enum GovernedV2PackageRefusalV1 {
     Visibility(String),
     /// The verified binding refused the acquired evidence.
     Binding(String),
-    /// The accepted driver approved a package that retained nothing, while the plan demanded entries.
-    ///
-    /// This is never a success: a candidate whose obligations are complete but whose delivery holds no
-    /// payload has not produced governed media, so the boundary reports the count instead of handing back
-    /// an empty "approved" package.
-    NothingRetained(usize),
     /// The accepted package path refused; the code is the accepted one.
     Package(String),
 }
@@ -412,7 +417,6 @@ impl GovernedV2PackageRefusalV1 {
             Self::Plan(refusal) => refusal.detail(),
             Self::PlatformRead(detail) | Self::Binding(detail) => detail,
             Self::Visibility(detail) => detail.as_str(),
-            Self::NothingRetained(_) => "approved-package-retained-nothing",
             Self::Package(code) => code,
         }
     }
@@ -432,10 +436,44 @@ pub struct ApprovedV2PackageV1 {
     visibility: &'static str,
     platform_evidence: Vec<String>,
     plan_roles: usize,
+    entry_count: usize,
+    payload_count: usize,
+    total_bytes: u64,
     delivery: GovernedGraphicDeliveryV1,
 }
 
 impl ApprovedV2PackageV1 {
+    /// The approved media of this package, bound to this exact candidate revision.
+    ///
+    /// This is the only way a Page projection can receive governed media: the media carry the package's own
+    /// retained bytes and content identities, so a Page cannot name media that no approved package produced.
+    #[must_use]
+    pub fn page_media(&self) -> crate::page_projection::ApprovedPageMediaV1 {
+        let media = self
+            .delivery
+            .payloads()
+            .iter()
+            .map(|payload| {
+                let bytes = self
+                    .delivery
+                    .retained_of(payload.content_key())
+                    .map_or_else(Vec::new, <[u8]>::to_vec);
+                crate::page_projection::ApprovedPageMediaV1::item(
+                    payload.role(),
+                    payload.slot().map(str::to_owned),
+                    payload.namespace(),
+                    payload.mime(),
+                    payload.width(),
+                    payload.height(),
+                    payload.content_key().to_owned(),
+                    payload.output_sha256().to_owned(),
+                    bytes,
+                )
+            })
+            .collect();
+        crate::page_projection::ApprovedPageMediaV1::from_parts(self.manifest_sha256.clone(), media)
+    }
+
     /// The exact SHA-256 of the manifest bytes this package was prepared from.
     #[must_use]
     pub fn manifest_sha256(&self) -> &str {
@@ -466,10 +504,28 @@ impl ApprovedV2PackageV1 {
         &self.platform_evidence
     }
 
-    /// How many retained payloads the package holds.
+    /// Every authored graphic obligation the plan demanded, inspected whether or not it is eligible.
+    #[must_use]
+    pub fn obligation_count(&self) -> usize {
+        self.plan_roles
+    }
+
+    /// Every selected, retained entry: one per eligible effective public value.
+    #[must_use]
+    pub fn entry_count(&self) -> usize {
+        self.entry_count
+    }
+
+    /// Every **distinct** retained payload. Identical bytes and MIME share one payload, never one per entry.
     #[must_use]
     pub fn payload_count(&self) -> usize {
-        self.plan_roles
+        self.payload_count
+    }
+
+    /// The exact retained byte total across distinct payloads.
+    #[must_use]
+    pub fn total_bytes(&self) -> u64 {
+        self.total_bytes
     }
 
     /// The approved payloads and their retained bytes.
@@ -532,9 +588,19 @@ where
     // 3. The Platform acquisition: exactly the declared identifiers, or none at all.
     let mut evidence: Vec<String> = Vec::new();
     let binding = if inventory.platform_references().is_empty() {
-        // Parity: the catalogue is verified, nothing was read, and nothing is promoted.
+        // Parity: the catalogue is verified against the accepted pin, nothing is read, nothing is promoted.
+        // The digest and version here are the *accepted* ones, never whatever a caller presents: an arbitrary
+        // or mismatched catalogue would otherwise be able to call itself verified.
         let digest =
             solo_application::sha256_media_worker_bytes_v1(platform.catalogue_bytes).to_hex();
+        if platform.selected_version != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1
+            || digest != solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1
+            || platform.catalogue.version() != platform.selected_version
+        {
+            return Err(GovernedV2PackageRefusalV1::Binding(
+                "catalogue-is-not-the-approved-pin".to_owned(),
+            ));
+        }
         match solo_domain::ApprovedPlatformGraphicBindingV1::verified_parity(
             platform.selected_version,
             &digest,
@@ -612,11 +678,19 @@ where
     if let Some(code) = delivery.refusal_code() {
         return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
     }
-    // An approved package that retained nothing is not governed media. The plan demanded entries, so this
-    // boundary reports the gap instead of handing back an empty package as success.
-    if plan_roles > 0 && delivery.payloads().is_empty() {
-        return Err(GovernedV2PackageRefusalV1::NothingRetained(plan_roles));
-    }
+    // The accepted driver already refuses any candidate whose eligible value could not be selected, so there
+    // is deliberately no second emptiness rule here: an empty package for a candidate that authored nothing
+    // eligible is valid, and the counts below state exactly what was obligated, selected and retained.
+    let distinct_payloads = {
+        let mut keys: Vec<&str> = delivery
+            .payloads()
+            .iter()
+            .map(GovernedGraphicPayloadV1::content_key)
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys.len()
+    };
     Ok(ApprovedV2PackageV1 {
         manifest_sha256: snapshot.source_digest(),
         owner: target.clone(),
@@ -624,6 +698,9 @@ where
         visibility: visibility_token,
         platform_evidence: evidence,
         plan_roles,
+        entry_count: delivery.payloads().len(),
+        payload_count: distinct_payloads,
+        total_bytes: delivery.total_bytes(),
         delivery,
     })
 }

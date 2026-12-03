@@ -7,12 +7,12 @@
 use std::collections::BTreeMap;
 
 use solo_adapters::{
-    CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY, CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY,
-    CANDIDATE_SEAL_IS_WHOLE_CANDIDATE, CANDIDATE_SEAL_PROVES_LATER_READS,
-    CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY, CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1,
-    CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1, PageProjectionRefusalKindV1,
-    RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, prepare_from_seal_v1,
-    project_sealed_page_v1, seal_whole_candidate_v1,
+    ApprovedPageMediaV1, CANDIDATE_SEAL_GRANTS_PUBLICATION_AUTHORITY,
+    CANDIDATE_SEAL_GRANTS_SERVING_AUTHORITY, CANDIDATE_SEAL_IS_WHOLE_CANDIDATE,
+    CANDIDATE_SEAL_PROVES_LATER_READS, CANDIDATE_SEAL_PROVES_OBSERVATION_STABILITY,
+    CANDIDATE_SEAL_TRANSACTION_BOUNDARY_V1, CandidateSealRefusalKindV1, IntegratedSiteSnapshotV1,
+    PageProjectionRefusalKindV1, RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1,
+    prepare_from_seal_v1, project_sealed_page_v1, seal_whole_candidate_v1,
 };
 use solo_application::{
     CandidateBodyV1, CandidateProbeV1, PhysicalIdentityV1, SourceReadPort, fingerprint_of,
@@ -593,33 +593,9 @@ fn n147_04_a_delivery_taken_from_a_seal_cannot_describe_anything_newer() {
     println!("n147_evidence case=04");
 }
 
-/// An asset port that delivers exactly the bytes a case supplies, and refuses everything else.
-struct AssetsPort {
-    bytes: Option<Vec<u8>>,
-}
-
-impl solo_application::GraphicAssetReadPort for AssetsPort {
-    fn read_entity_asset(
-        &self,
-        _reference: &solo_domain::AssetReferenceV1,
-        _max_bytes: u64,
-    ) -> solo_application::EntityAssetSourceV1 {
-        match &self.bytes {
-            Some(bytes) => solo_application::EntityAssetSourceV1::Present {
-                bytes: bytes.clone(),
-                identity: PhysicalIdentityV1::new(7, 7, 0),
-                length: bytes.len() as u64,
-                links: 1,
-                changed_nanos: (1, 1),
-                fingerprint: fingerprint_of(bytes),
-            },
-            None => solo_application::EntityAssetSourceV1::Refused(
-                solo_application::GraphicAssetReadRefusalV1::of(
-                    solo_application::GraphicAssetReadRefusalKind::MissingSource,
-                ),
-            ),
-        }
-    }
+/// A candidate that authored no eligible graphic carries no governed media at all.
+fn empty_media(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> ApprovedPageMediaV1 {
+    ApprovedPageMediaV1::test_seam_empty_v1(&snapshot.source_digest())
 }
 
 #[test]
@@ -645,7 +621,7 @@ fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_as
         &snapshot,
         resolver.ledger(),
         &resolution,
-        &AssetsPort { bytes: None },
+        &empty_media(&snapshot),
     )
     .expect("a sealed Markdown page renders without rereading");
     let after = json_absent.read.borrow().clone();
@@ -659,7 +635,8 @@ fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_as
     assert!(page.html().contains("<h1 id=\"guide\">Guide</h1>"));
     assert_eq!(page.rendered_sha256().len(), 64);
 
-    // A rendered Page with an asset must bind delivered asset bytes; a refused asset refuses the Page.
+    // The governed path refuses a body that names its own image: governed media come from an approved
+    // package, never from a body-level read.
     const WITH_IMAGE: &[u8] = b"# Notes\n\n![A picture](images/picture.webp)\n";
     let notes_index = port(&[
         ("pages/home.en-001.json", JSON_HOME),
@@ -675,27 +652,26 @@ fn n147_06_a_dual_declared_page_renders_directly_from_the_seal_with_delivered_as
         &snapshot,
         resolver.ledger(),
         &notes_resolution,
-        &AssetsPort { bytes: None },
+        &empty_media(&snapshot),
     )
-    .expect_err("an undelivered asset refuses the Page");
+    .expect_err("a direct Markdown image refuses the Page");
     assert_eq!(
         refused.kind(),
-        PageProjectionRefusalKindV1::ImageNotDelivered
+        PageProjectionRefusalKindV1::DirectImageUnsupported
     );
 
-    let delivered = project_sealed_page_v1(
-        &notes_seal,
+    // Media from any other revision can never be bound into this Page.
+    let foreign_media = ApprovedPageMediaV1::test_seam_empty_v1(&"0".repeat(64));
+    let foreign = project_sealed_page_v1(
+        &seal,
         &snapshot,
         resolver.ledger(),
-        &notes_resolution,
-        &AssetsPort {
-            bytes: Some(b"RIFF-not-really".to_vec()),
-        },
+        &resolution,
+        &foreign_media,
     )
-    .expect("a delivered asset binds the Page");
-    assert_eq!(delivered.delivered_assets().len(), 1);
-    assert_eq!(delivered.delivered_assets()[0].0, "images/picture.webp");
-    assert_eq!(delivered.delivered_assets()[0].1.len(), 64);
+    .expect_err("media from another revision refuses the Page");
+    assert_eq!(foreign.kind(), PageProjectionRefusalKindV1::ForeignRevision);
+    assert!(page.media().is_empty(), "no package produced any media");
 
     println!(
         "n147_sealed_render_no_reread=true n147_candidate_bound=true n147_asset_delivered=true"

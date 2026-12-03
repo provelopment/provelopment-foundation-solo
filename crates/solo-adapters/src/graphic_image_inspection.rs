@@ -3855,7 +3855,7 @@ pub fn prepare_unpublished_graphic_package_from_roots_v1(
                 .map(|entry| TestPreparedEntryV1 {
                     content_key: entry.content_key().to_owned(),
                     role: entry.role().name().to_owned(),
-                    slot: entry.slot().to_owned(),
+                    slot: entry.slot().unwrap_or("legacy-envelope").to_owned(),
                     mime: entry.mime(),
                     format: format_token_v3(entry.format()),
                     width: entry.width(),

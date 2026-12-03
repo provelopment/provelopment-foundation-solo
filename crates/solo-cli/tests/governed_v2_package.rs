@@ -14,8 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{
-    ContentRootCapability, PlatformRootCapabilityV1, RootProvenanceV1, SiteManifestSourceV2,
-    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
+    ContentRootCapability, PlatformRootCapabilityV1, RequestResolverV1, RootProvenanceV1,
+    SiteManifestSourceV2, TrustedRequestV1, parse_platform_asset_catalogue_v1,
+    prepare_v2_graphic_package_from_roots_v1, project_sealed_page_v1, seal_whole_candidate_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -98,6 +99,15 @@ impl Root {
             fs::write(dir.join("assets").join(name), bytes).expect("fixture write");
         }
         Self { dir }
+    }
+
+    /// Writes one extra member into the root, creating its directories.
+    fn write(&self, relative: &str, bytes: &[u8]) {
+        let path = self.dir.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("scratch directory");
+        }
+        fs::write(path, bytes).expect("fixture write");
     }
 
     fn capability(&self) -> ContentRootCapability {
@@ -328,14 +338,19 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
         [HOME_ID.to_owned()],
         "exactly the declared approved identifier was acquired"
     );
-    assert_eq!(approved.payload_count(), 3, "logo, background and favicon");
+    assert_eq!(approved.entry_count(), 3, "logo, background and favicon");
+    assert_eq!(
+        approved.payload_count(),
+        2,
+        "two identical PNGs share one payload"
+    );
 
     let delivery = approved.delivery();
     assert!(delivery.is_approved());
 
     // The Entity PNG favicon: real retained output, real digest, real geometry.
     let favicon = delivery
-        .payload_of(PropertyKey::GraphicFavicon, "primary")
+        .payload_for_role(PropertyKey::GraphicFavicon)
         .expect("the favicon slot is retained");
     assert_eq!(favicon.namespace(), AssetNamespace::Entity);
     assert_eq!(favicon.mime(), "image/png");
@@ -373,7 +388,7 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
 
     // The Platform vector: acquired from the approved library and retained as a real payload.
     let logo = delivery
-        .payload_of(PropertyKey::GraphicLogo, "primary")
+        .payload_for_role(PropertyKey::GraphicLogo)
         .expect("the Platform logo slot is retained");
     assert_eq!(logo.namespace(), AssetNamespace::Platform);
     assert_eq!(logo.mime(), "image/svg+xml");
@@ -437,7 +452,12 @@ fn r40_02_entity_only_candidate_packages_without_platform_reads() {
         approved.platform_evidence().is_empty(),
         "no approved Platform source was read"
     );
-    assert_eq!(approved.payload_count(), 2);
+    assert_eq!(approved.entry_count(), 2);
+    assert_eq!(
+        approved.payload_count(),
+        1,
+        "two identical PNGs share one payload"
+    );
     assert_eq!(approved.visibility(), "public");
     assert_eq!(approved.eligibility(), "public");
     assert_eq!(approved.delivery().payloads().len(), 2);
@@ -504,4 +524,173 @@ fn r40_05_internal_invalid_obligation_refuses_whole_candidate() {
     let refused = run(&text, &entity, &platform_root, &catalogue)
         .expect_err("an invalid internal obligation must refuse the whole candidate");
     println!("r40_05 internal -> {refused:?}");
+}
+
+/// `r42_01` — the approved media of a v2 candidate render into that candidate's own Page.
+///
+/// The body is a real Markdown member of the same candidate, the seal reads it through the same held content
+/// root, and the page receives the package's own retained bytes. Nothing here re-reads a source and nothing
+/// invents a URL: the media identity is the derived content key, and the same bytes are handed back to the
+/// test so the digest can be recomputed independently.
+#[test]
+fn r42_01_governed_media_render_into_the_candidate_bound_page() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("background", "bg.png"),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let entity = Root::new("r42-page", &[("bg.png", &png()), ("favicon.png", &png())]);
+    entity.write(
+        "pages/home.en-001.md",
+        b"# Home\n\nThe governed page body.\n",
+    );
+    let platform_root = PlatformRoot::new("page");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let approved = prepare_v2_graphic_package_from_roots_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must package: {refusal:?}"));
+    assert_eq!(approved.entry_count(), 3);
+    assert_eq!(
+        approved.payload_count(),
+        2,
+        "two identical PNGs share one payload"
+    );
+
+    let held = entity.capability();
+    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    assert_eq!(resolution.code(), 200);
+    let page = project_sealed_page_v1(
+        &seal,
+        &snapshot,
+        resolver.ledger(),
+        &resolution,
+        &approved.page_media(),
+    )
+    .expect("the approved media render into the candidate's own page");
+
+    // Real integrated HTML: the authored body is the document, and no media element or URL was invented.
+    assert!(page.html().starts_with("<!DOCTYPE html>"));
+    assert!(page.html().contains("<h1 id=\"home\">Home</h1>"));
+    assert!(page.html().contains("The governed page body."));
+    assert!(!page.html().contains("<img"), "no invented media element");
+    assert!(!page.html().contains("src="), "no invented asset URL");
+    assert_eq!(page.candidate_digest(), Some(seal.digest()));
+
+    // Immutable retained media: the page carries exactly the package's own approved bytes.
+    assert_eq!(page.media().len(), 3, "one media item per retained entry");
+    for item in page.media() {
+        let retained = approved
+            .delivery()
+            .retained_of(item.content_key())
+            .expect("the approved package retains this identity");
+        assert_eq!(
+            item.bytes(),
+            retained,
+            "the page carries the approved retained bytes, not a re-read"
+        );
+        assert_eq!(
+            sha256_media_worker_bytes_v1(item.bytes()).to_hex(),
+            item.output_sha256(),
+            "the digest is exactly the bytes the page carries"
+        );
+    }
+
+    let favicon = page
+        .media()
+        .iter()
+        .find(|item| item.role() == PropertyKey::GraphicFavicon)
+        .expect("the favicon media");
+    assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+    assert_eq!(favicon.mime(), "image/png");
+    assert_eq!((favicon.width(), favicon.height()), (2, 2));
+    assert_eq!(
+        favicon.slot(),
+        None,
+        "a parity value has no slot identity to report"
+    );
+
+    let logo = page
+        .media()
+        .iter()
+        .find(|item| item.role() == PropertyKey::GraphicLogo)
+        .expect("the logo media");
+    assert_eq!(logo.namespace(), AssetNamespace::Platform);
+    assert_eq!(logo.mime(), "image/svg+xml");
+    assert!(logo.bytes().starts_with(b"<"), "a real SVG document");
+
+    // The delivered identity is content-addressed and folds into the rendered identity.
+    assert_eq!(page.delivered_assets().len(), page.media().len());
+    for (position, (key, digest)) in page.delivered_assets().iter().enumerate() {
+        assert_eq!(key, page.media()[position].content_key());
+        assert_eq!(digest, page.media()[position].output_sha256());
+        assert_eq!(digest.len(), 64);
+    }
+    assert_eq!(page.rendered_sha256().len(), 64);
+    assert_eq!(page.body_sha256().len(), 64);
+    println!(
+        "r42_01 html={} media={} payloads={} rendered={}",
+        page.html().len(),
+        page.media().len(),
+        approved.payload_count(),
+        &page.rendered_sha256()[..12]
+    );
+}
+
+/// `r42_02` — a body that names its own image refuses the governed page.
+///
+/// The governed path has no raw asset port to fall back on, so a direct Markdown image is refused by kind
+/// rather than delivered through an ungoverned read.
+#[test]
+fn r42_02_direct_markdown_images_are_refused_by_the_governed_page() {
+    let text = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r42-direct", &[("favicon.png", &png())]);
+    entity.write(
+        "pages/home.en-001.md",
+        b"# Home\n\n![A picture](picture.png)\n",
+    );
+    let platform_root = PlatformRoot::new("direct");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let approved = prepare_v2_graphic_package_from_roots_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must package: {refusal:?}"));
+
+    let held = entity.capability();
+    let seal = seal_whole_candidate_v1(&snapshot, &held).expect("the candidate seals");
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let refused = project_sealed_page_v1(
+        &seal,
+        &snapshot,
+        resolver.ledger(),
+        &resolution,
+        &approved.page_media(),
+    )
+    .expect_err("a direct Markdown image refuses the governed page");
+    assert_eq!(
+        refused.kind(),
+        solo_adapters::PageProjectionRefusalKindV1::DirectImageUnsupported
+    );
+    println!("r42_02 direct image -> {}", refused.kind().token());
 }

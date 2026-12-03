@@ -21,9 +21,7 @@
 //! digest over revision, canonical URL, language, title and the exact HTML. A caller can therefore tell whether two
 //! rendered pages differ because the content changed or because the revision did.
 
-use solo_application::{
-    EntityAssetSourceV1, GraphicAssetReadPort, SourceReadOutcomeV1, sha256_media_worker_bytes_v1,
-};
+use solo_application::{SourceReadOutcomeV1, sha256_media_worker_bytes_v1};
 use solo_domain::{QualifiedOwnerV1, RepresentationVisibilityV1, SourceCandidateKind};
 
 use crate::manifest_request_resolution::{CacheIntentV1, RequestResolutionV1};
@@ -66,6 +64,8 @@ pub enum PageProjectionRefusalKindV1 {
     MarkdownRefused,
     /// A named Entity asset could not be delivered, so the image is not bound to real bytes.
     ImageNotDelivered,
+    /// The body names a direct Markdown image, which the governed media path does not support.
+    DirectImageUnsupported,
     /// The governed property catalogue refused a declaration anywhere in this candidate.
     PropertyRefused,
 }
@@ -81,6 +81,7 @@ impl PageProjectionRefusalKindV1 {
             Self::JsonBodyNotRendered => "json-body-not-rendered",
             Self::MarkdownRefused => "markdown-refused",
             Self::ImageNotDelivered => "image-not-delivered",
+            Self::DirectImageUnsupported => "direct-image-unsupported",
             Self::PropertyRefused => "property-refused",
         }
     }
@@ -239,6 +240,7 @@ pub struct ProjectedPageV1 {
     candidate_digest: Option<String>,
     selected_locator: String,
     delivered_assets: Vec<(String, String)>,
+    media: Vec<ProjectedMediaV1>,
 }
 
 impl ProjectedPageV1 {
@@ -264,6 +266,15 @@ impl ProjectedPageV1 {
     #[must_use]
     pub fn delivered_assets(&self) -> &[(String, String)] {
         &self.delivered_assets
+    }
+
+    /// Every approved media item bound into this Page, with its immutable retained bytes.
+    ///
+    /// The identity of each item is its derived content key, so a Page names its media without inventing a
+    /// route, a path or a URL.
+    #[must_use]
+    pub fn media(&self) -> &[ProjectedMediaV1] {
+        &self.media
     }
 
     /// The visible content title: the Markdown H1's text, never EFS identity or URL authority.
@@ -365,7 +376,7 @@ pub fn project_sealed_page_v1(
     snapshot: &IntegratedSiteSnapshotV1,
     ledger: &RouteClaimLedgerV1,
     resolution: &RequestResolutionV1,
-    assets: &dyn GraphicAssetReadPort,
+    media: &ApprovedPageMediaV1,
 ) -> Result<ProjectedPageV1, PageProjectionRefusalV1> {
     use PageProjectionRefusalKindV1 as Kind;
 
@@ -380,6 +391,10 @@ pub fn project_sealed_page_v1(
             Kind::ForeignRevision,
             "ledger",
         ));
+    }
+    // The media must belong to exactly this candidate revision, or the page would be bound to another run.
+    if media.manifest_sha256() != snapshot.source_digest() {
+        return Err(PageProjectionRefusalV1::new(Kind::ForeignRevision, "media"));
     }
     let owner = sealed.owner().clone();
     let Some((origin, base_prefix)) = binding_of(snapshot, &owner) else {
@@ -411,31 +426,23 @@ pub fn project_sealed_page_v1(
         PageProjectionRefusalV1::new(Kind::MarkdownRefused, refusal.to_string())
     })?;
 
-    // Every named asset must be delivered, and its digest joins the rendered identity.
+    // Governed media only. A body that names its own images would have to be bound through the raw asset
+    // port, so the governed path refuses it outright instead of inventing a read or a URL.
+    if !rendered.images().is_empty() {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::DirectImageUnsupported,
+            "image",
+        ));
+    }
+
+    // The delivered media are the approved package's own retained payloads, identified by their derived
+    // content keys. Nothing here reads a source, and nothing here constructs a URL.
     let mut delivered: Vec<(String, String)> = Vec::new();
-    for reference in rendered.images() {
-        let Ok(typed) =
-            solo_domain::AssetReferenceV1::parse(solo_domain::AssetNamespace::Entity, reference)
-        else {
-            return Err(PageProjectionRefusalV1::new(
-                Kind::ImageNotDelivered,
-                "reference",
-            ));
-        };
-        match assets.read_entity_asset(&typed, MAX_DELIVERED_ASSET_BYTES_V1) {
-            EntityAssetSourceV1::Present { bytes, length, .. } if length == bytes.len() as u64 => {
-                delivered.push((
-                    reference.clone(),
-                    sha256_media_worker_bytes_v1(&bytes).to_hex(),
-                ));
-            }
-            _ => {
-                return Err(PageProjectionRefusalV1::new(
-                    Kind::ImageNotDelivered,
-                    "asset",
-                ));
-            }
-        }
+    for item in media.media() {
+        delivered.push((
+            item.content_key().to_owned(),
+            item.output_sha256().to_owned(),
+        ));
     }
 
     let facts_of = effective_property_facts(snapshot, &owner)?;
@@ -498,7 +505,155 @@ pub fn project_sealed_page_v1(
         candidate_digest: Some(seal.digest().to_owned()),
         selected_locator: sealed.locator().to_owned(),
         delivered_assets: delivered,
+        media: media.media().to_vec(),
     })
+}
+
+/// One approved media item bound into a projected Page.
+///
+/// The bytes are the **retained approved output**, never a re-read source: a Page carries what the accepted
+/// driver approved, and the identity is the derived content key — an identity, never a URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedMediaV1 {
+    role: solo_domain::PropertyKey,
+    slot: Option<String>,
+    namespace: solo_domain::AssetNamespace,
+    mime: &'static str,
+    width: u32,
+    height: u32,
+    content_key: String,
+    output_sha256: String,
+    bytes: Vec<u8>,
+}
+
+impl ProjectedMediaV1 {
+    /// The graphic role this media satisfies.
+    #[must_use]
+    pub const fn role(&self) -> solo_domain::PropertyKey {
+        self.role
+    }
+
+    /// The explicit slot, absent when the value came from the legacy envelope.
+    #[must_use]
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
+    }
+
+    /// The typed asset namespace this media came from.
+    #[must_use]
+    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
+        self.namespace
+    }
+
+    /// The canonical MIME of the retained output.
+    #[must_use]
+    pub const fn mime(&self) -> &'static str {
+        self.mime
+    }
+
+    /// The accepted intrinsic width.
+    #[must_use]
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// The accepted intrinsic height.
+    #[must_use]
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The derived immutable content identity.
+    #[must_use]
+    pub fn content_key(&self) -> &str {
+        &self.content_key
+    }
+
+    /// The SHA-256 of exactly the retained bytes.
+    #[must_use]
+    pub fn output_sha256(&self) -> &str {
+        &self.output_sha256
+    }
+
+    /// The immutable retained output bytes.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// The approved media of exactly one candidate revision, as a Page projection consumes it.
+///
+/// The only production constructor is [`crate::ApprovedV2PackageV1::page_media`], so a Page cannot be handed
+/// media that no approved package produced. The test seam below is empty by construction: it can stand in for
+/// a candidate that authored no eligible graphic, and it can never manufacture retained bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedPageMediaV1 {
+    manifest_sha256: String,
+    media: Vec<ProjectedMediaV1>,
+}
+
+impl ApprovedPageMediaV1 {
+    /// Builds the media view of one approved package.
+    #[must_use]
+    pub(crate) fn from_parts(manifest_sha256: String, media: Vec<ProjectedMediaV1>) -> Self {
+        Self {
+            manifest_sha256,
+            media,
+        }
+    }
+
+    /// A Page-level constructor used by the approved package only.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub(crate) fn item(
+        role: solo_domain::PropertyKey,
+        slot: Option<String>,
+        namespace: solo_domain::AssetNamespace,
+        mime: &'static str,
+        width: u32,
+        height: u32,
+        content_key: String,
+        output_sha256: String,
+        bytes: Vec<u8>,
+    ) -> ProjectedMediaV1 {
+        ProjectedMediaV1 {
+            role,
+            slot,
+            namespace,
+            mime,
+            width,
+            height,
+            content_key,
+            output_sha256,
+            bytes,
+        }
+    }
+
+    /// The candidate revision these media belong to.
+    #[must_use]
+    pub fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
+    }
+
+    /// Every approved media item, in package entry order.
+    #[must_use]
+    pub fn media(&self) -> &[ProjectedMediaV1] {
+        &self.media
+    }
+
+    /// An **empty** media view for the named candidate revision.
+    ///
+    /// Test-only: it carries no bytes and no content key, so it can stand in for a candidate that authored no
+    /// eligible graphic but can never manufacture retained media evidence.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn test_seam_empty_v1(manifest_sha256: &str) -> Self {
+        Self {
+            manifest_sha256: manifest_sha256.to_owned(),
+            media: Vec::new(),
+        }
+    }
 }
 
 /// The validated effective public facts of one owner, as the governed catalogue exposes them.
@@ -841,6 +996,7 @@ pub fn project_provisional_page_v1(
         candidate_digest: None,
         selected_locator: preparation.locator().to_owned(),
         delivered_assets: Vec::new(),
+        media: Vec::new(),
         title,
         lang,
         html,

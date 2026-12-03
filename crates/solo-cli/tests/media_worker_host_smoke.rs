@@ -12030,8 +12030,8 @@ mod n130 {
         );
         let parity_entry = entry_of(&parity, "graphic.favicon");
         assert_eq!(
-            parity_entry.slot, "primary",
-            "the parity slot, not a slot identity"
+            parity_entry.slot, "legacy-envelope",
+            "a parity value reports the legacy envelope, not an invented slot"
         );
         assert_eq!(parity_entry.mime, "image/png");
         assert!(
