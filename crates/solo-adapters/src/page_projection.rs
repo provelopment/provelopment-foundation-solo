@@ -789,7 +789,11 @@ impl RenderedGraphicMediaV1 {
 /// The key must be the accepted `sha256/<lowercase hex>` shape, so the derived path can carry no scheme, no
 /// traversal and no authored filename.
 fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
-    let digest = content_key.strip_prefix("sha256/")?;
+    let remainder = content_key.strip_prefix("sha256/")?;
+    let (digest, extension) = match remainder.split_once('.') {
+        Some((digest, extension)) => (digest, Some(extension)),
+        None => (remainder, None),
+    };
     if digest.len() != 64
         || !digest
             .bytes()
@@ -797,9 +801,18 @@ fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
     {
         return None;
     }
+    if let Some(extension) = extension
+        && (extension.is_empty()
+            || extension.len() > 16
+            || !extension
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase()))
+    {
+        return None;
+    }
     let base = base_prefix.trim_end_matches('/');
     Some(format!(
-        "{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/sha256/{digest}"
+        "{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/sha256/{remainder}"
     ))
 }
 
