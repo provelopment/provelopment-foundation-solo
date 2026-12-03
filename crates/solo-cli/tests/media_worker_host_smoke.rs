@@ -11992,8 +11992,11 @@ mod n130 {
             Err("invalid-limits")
         );
 
-        // The accepted legacy envelope stays exactly as it was: one public value, no slot identity, and
-        // therefore no slot-aware package record and no invented default.
+        // The accepted legacy envelope stays exactly as it was: one public value, no slot identity and
+        // **no invented default**. What the R41 decision adds is that the author's own effective value is
+        // materialised through the same governed machinery, so the package carries the authored source
+        // rather than an empty shell. It still activates nothing by itself: no registration was supplied,
+        // so the value's identity is the authoring owner and its slot is the parity slot.
         let parity = prepare(
             &entity,
             &platform,
@@ -12015,13 +12018,30 @@ mod n130 {
             },
         );
         prepared(&parity, "N130_04 parity");
-        assert!(
-            parity.entries().is_empty(),
-            "a parity candidate carries no slot identity to package"
+        assert_eq!(
+            parity.entries().len(),
+            1,
+            "the one authored public legacy value is materialised"
         );
-        assert!(parity.payload_manifest().is_empty());
-        assert_eq!(parity.total_bytes(), 0);
-        assert!(!parity.discoverable(), "no automatic default is activated");
+        assert_eq!(
+            parity.payload_manifest().len(),
+            1,
+            "one retained payload backs it"
+        );
+        let parity_entry = entry_of(&parity, "graphic.favicon");
+        assert_eq!(
+            parity_entry.slot, "primary",
+            "the parity slot, not a slot identity"
+        );
+        assert_eq!(parity_entry.mime, "image/png");
+        assert!(
+            parity_entry.width == 1 && parity_entry.height == 1 && parity.total_bytes() > 0,
+            "real retained bytes and real geometry, not an empty approval"
+        );
+        assert!(
+            parity.discoverable(),
+            "an authored public value is discoverable for its scoped representation"
+        );
         assert!(!parity.publication_authority());
         assert!(!parity.routes_any_url());
 

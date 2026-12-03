@@ -391,7 +391,19 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
         .iter()
         .map(|entry| entry.output_bytes())
         .sum();
-    assert_eq!(delivery.total_bytes(), total);
+    // Identical retained bytes are shared by one payload, so the package total is the sum over distinct
+    // content identities and never the sum over entries.
+    let mut seen: Vec<&str> = Vec::new();
+    let mut distinct: u64 = 0;
+    for entry in delivery.payloads() {
+        if seen.contains(&entry.content_key()) {
+            continue;
+        }
+        seen.push(entry.content_key());
+        distinct += entry.output_bytes();
+    }
+    assert_eq!(delivery.total_bytes(), distinct);
+    assert!(total >= distinct, "entries may share one payload");
     println!(
         "r40_01 payloads={} total={} manifest={}",
         delivery.payloads().len(),
