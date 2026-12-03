@@ -1401,7 +1401,8 @@ fn two_page_override_manifest(entity_graphics: &str, guide_properties: &str) -> 
 /// `r47_02` — two representations of one candidate select **different** graphics from the one acquisition.
 #[test]
 fn r47_02_each_representation_selects_its_own_graphic() {
-    let guide_properties = format!(",{}", properties(&[public_entity("favicon", "guide.png")]));
+    let declared = properties(&[public_entity("favicon", "guide.png")]);
+    let guide_properties = format!(",{}", declared.trim_end().trim_end_matches(',').trim_end());
     let text = two_page_override_manifest(
         &properties(&[public_entity("favicon", "favicon.png")]),
         &guide_properties,
