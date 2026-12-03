@@ -22,8 +22,9 @@
 //! a public URL, and every authority boolean on it is `false`.
 
 use solo_domain::{
-    AssetNamespace, EfsLevel, GraphicCascadeInputV1, PropertyKey, QualifiedOwnerV1,
-    RepresentationVisibilityLedgerV1, RepresentationVisibilityOriginV1, RepresentationVisibilityV1,
+    AssetNamespace, EfsLevel, GraphicCascadeFailureV1, GraphicCascadeInputV1, PropertyKey,
+    QualifiedOwnerV1, RepresentationVisibilityLedgerV1, RepresentationVisibilityOriginV1,
+    RepresentationVisibilityV1,
 };
 
 use crate::graphic_asset_inventory::MixedGraphicPlanV1;
@@ -313,6 +314,10 @@ pub enum GraphicVisibilityPreflightOutcomeV1 {
     PackageRefused(GraphicPackageRefusalV1),
     /// The accepted composition refused the candidate's sources.
     SourceRefused(Box<MixedGraphicCandidateOutcomeV1>),
+    /// The accepted cascade refused the whole candidate, unchanged and typed.
+    CascadeRefused(Box<GraphicCascadeFailureV1>),
+    /// The candidate holds no resolved projection for the requested owner.
+    OwnerNotProjected,
 }
 
 impl GraphicVisibilityPreflightOutcomeV1 {
@@ -489,6 +494,12 @@ where
         }
         GraphicDeliveryPackageOutcomeV1::SourceRefused(refusal) => {
             GraphicVisibilityPreflightOutcomeV1::SourceRefused(refusal)
+        }
+        GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure) => {
+            GraphicVisibilityPreflightOutcomeV1::CascadeRefused(failure)
+        }
+        GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+            GraphicVisibilityPreflightOutcomeV1::OwnerNotProjected
         }
     }
 }

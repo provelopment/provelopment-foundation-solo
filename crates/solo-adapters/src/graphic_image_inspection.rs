@@ -3908,6 +3908,22 @@ pub fn prepare_unpublished_graphic_package_from_roots_v1(
                 ..refused("source-refused")
             }
         }
+        solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(_failure) => {
+            TestPreparedPackageV1 {
+                construction_refusal: Some("cascade-refused"),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("cascade-refused")
+            }
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+            TestPreparedPackageV1 {
+                construction_refusal: Some("owner-not-projected"),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("owner-not-projected")
+            }
+        }
     };
     TestPreparedPackageV1 {
         construction_refusal: None,

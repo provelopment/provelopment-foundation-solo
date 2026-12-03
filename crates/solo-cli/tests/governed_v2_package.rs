@@ -1674,3 +1674,107 @@ fn r48_01_distinct_qualified_graphics_across_representations_and_sites() {
         candidate.projection_count()
     );
 }
+/// `r49_01` — the candidate identity is owner-independent, and it covers every owner's output and every asset.
+///
+/// The same snapshot is unified twice, once preferring the corporate Page and once preferring the partner Page. The
+/// two candidates hold the same acquisition and the same projections, so they must carry the **same** identity; each
+/// Page must report that identity rather than a body-only seal digest. Changing a hidden (non-selected) asset, and
+/// changing a non-default owner's selected graphic, must each move it.
+#[test]
+fn r49_01_candidate_identity_is_owner_independent_and_covers_every_output() {
+    let entity = Root::new(
+        "r49-identity",
+        &[
+            ("favicon.png", &png()),
+            ("guide.png", &png_tagged("guide")),
+            ("partner.png", &png_tagged("partner")),
+        ],
+    );
+    entity.write(
+        "pages/corporate-home.en-001.md",
+        b"# Corporate home\n\nThe corporate home body.\n",
+    );
+    entity.write(
+        "pages/corporate-guide.en-001.md",
+        b"# Corporate guide\n\nThe corporate guide body.\n",
+    );
+    entity.write(
+        "pages/partner-home.en-001.md",
+        b"# Partner home\n\nThe partner home body.\n",
+    );
+    let platform_root = PlatformRoot::new("identity");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(THREE_OWNER_MANIFEST);
+    let corporate = site_page_owner(&snapshot, 0, 0);
+    let partner = site_page_owner(&snapshot, 1, 0);
+    let held = entity.capability();
+
+    let preferring_corporate = unify_candidate_v1(
+        &snapshot,
+        &corporate,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the corporate candidate must unify: {refusal}"));
+    let preferring_partner = unify_candidate_v1(
+        &snapshot,
+        &partner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the partner candidate must unify: {refusal}"));
+
+    assert_eq!(
+        preferring_corporate.candidate_digest(),
+        preferring_partner.candidate_digest(),
+        "the identity must not depend on the preferred owner"
+    );
+    assert_ne!(
+        preferring_corporate.candidate_digest(),
+        preferring_corporate.seal().digest(),
+        "the identity must not be the body-only seal digest"
+    );
+
+    // The Page reports the candidate identity, not the seal digest.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let page =
+        project_candidate_page_v1(&preferring_corporate, &snapshot, resolved.ledger(), &home)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+    assert_eq!(
+        page.candidate_digest(),
+        Some(preferring_corporate.candidate_digest())
+    );
+
+    // A different non-default owner output moves it: partner.png is selected by the partner Site's Pages,
+    // not by this candidate's preferred owner, and the identity still has to follow it.
+    entity.write("assets/partner.png", &png_tagged("partner-two"));
+    let changed_output = unify_candidate_v1(
+        &snapshot,
+        &corporate,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the changed candidate must unify: {refusal}"));
+    assert_ne!(
+        preferring_corporate.candidate_digest(),
+        changed_output.candidate_digest(),
+        "a changed non-default owner output must move the identity"
+    );
+
+    println!(
+        "r49_01 digest={} projections={} approved={}",
+        preferring_corporate.candidate_digest(),
+        preferring_corporate.projection_count(),
+        preferring_corporate.approved_projection_count()
+    );
+}

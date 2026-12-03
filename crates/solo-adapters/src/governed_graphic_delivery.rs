@@ -375,6 +375,12 @@ where
                     .to_owned(),
             )
         }
+        solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure) => {
+            GovernedGraphicDeliveryV1::refused(format!("cascade-refused: {failure:?}"))
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+            GovernedGraphicDeliveryV1::refused("owner-not-projected".to_owned())
+        }
     }
 }
 
@@ -578,8 +584,8 @@ pub struct CandidateAssetsV1 {
     manifest_sha256: String,
     input: GraphicCascadeInputV1,
     plan: solo_application::MixedGraphicPlanV1,
-    set: solo_application::GraphicMixedInspectionSetV1,
-    staged: Vec<Vec<u8>>,
+    checked: solo_application::CheckedMixedGraphicCandidateV1,
+    graph: solo_domain::ResolvedGraphicCascadeGraphV1,
     target: QualifiedOwnerV1,
     platform_evidence: Vec<String>,
     evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
@@ -596,19 +602,20 @@ impl CandidateAssetsV1 {
     /// How many authored obligations the whole candidate declared.
     #[must_use]
     pub fn obligation_count(&self) -> usize {
-        self.set.len()
+        self.checked.len()
     }
 
     /// How many of them were read from the Entity namespace.
     #[must_use]
     pub fn entity_obligation_count(&self) -> usize {
-        self.set.entity_count()
+        self.checked.inspections().entity_count()
     }
 
     /// The exact retained source byte total across those obligations.
     #[must_use]
     pub fn total_source_bytes(&self) -> u64 {
-        self.staged
+        self.checked
+            .staged_bytes()
             .iter()
             .map(|bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX))
             .sum()
@@ -632,6 +639,18 @@ impl CandidateAssetsV1 {
     #[must_use]
     pub fn owners(&self) -> &[ProjectableOwnerV1] {
         &self.owners
+    }
+
+    /// The approved Platform pin the one acquisition was actually bound to.
+    #[must_use]
+    pub fn platform_pin(&self) -> &solo_application::CheckedPlatformPinV1 {
+        self.checked.pin()
+    }
+
+    /// The privately coupled inspected result this acquisition holds.
+    #[must_use]
+    pub const fn checked(&self) -> &solo_application::CheckedMixedGraphicCandidateV1 {
+        &self.checked
     }
 
     /// Selects and materialises the package of **one** owner from these bytes.
@@ -666,10 +685,17 @@ impl CandidateAssetsV1 {
             limits,
             platform,
         };
+        // The graph was resolved once, for the whole candidate; the checked result carries the
+        // inspections, the exact bytes and the approved pin, so nothing is re-resolved or re-read here.
+        let Some(resolved) = self.graph.for_owner(owner) else {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "owner-not-projected".to_owned(),
+            ));
+        };
         let delivery = match solo_application::materialise_mixed_graphic_package_v1(
             &request,
-            &self.set,
-            &self.staged,
+            &self.checked,
+            resolved,
         ) {
             solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
                 approved(&package)
@@ -685,6 +711,17 @@ impl CandidateAssetsV1 {
                         .refusal_detail()
                         .unwrap_or("graphic-source-refused")
                         .to_owned(),
+                ));
+            }
+            // The accepted cascade keeps its own typed failure instead of being flattened.
+            solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure) => {
+                return Err(GovernedV2PackageRefusalV1::Package(format!(
+                    "cascade-refused: {failure:?}"
+                )));
+            }
+            solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+                return Err(GovernedV2PackageRefusalV1::Package(
+                    "owner-not-projected".to_owned(),
                 ));
             }
         };
@@ -783,18 +820,26 @@ where
         .map_err(GovernedV2PackageRefusalV1::Candidate)?;
     let plan = graphic_obligation_plan_v1(&input).map_err(GovernedV2PackageRefusalV1::Plan)?;
 
-    // 5. The whole plan's sources, once, through the accepted staged inspection and the confined worker.
+    // 5. The whole plan's sources, once, through the accepted staged inspection and the confined worker,
+    //    coupled into the one privately constructed result the materialisation seam accepts.
     let worker = ConfinedGraphicInspectAdapterV4::new(executable);
-    let (set, staged) = match solo_application::inspect_mixed_graphic_candidate_staged_v1(
-        &plan,
+    let package_request = GraphicPackageRequestV1 {
+        input: &input,
+        plan: &plan,
+        target,
+        eligibility,
+        limits: GraphicPackageLimitsV1::hard(),
+        platform,
+    };
+    let checked = match solo_application::inspect_checked_mixed_graphic_candidate_v1(
+        &package_request,
         entity_root,
         platform_root,
-        platform,
         &worker,
         &worker,
     ) {
-        Ok(pair) => pair,
-        Err(outcome) => {
+        Ok(checked) => checked,
+        Err(solo_application::GraphicDeliveryPackageOutcomeV1::SourceRefused(outcome)) => {
             return Err(GovernedV2PackageRefusalV1::Package(
                 outcome
                     .refusal_detail()
@@ -802,21 +847,36 @@ where
                     .to_owned(),
             ));
         }
+        Err(solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal)) => {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                refusal.detail().to_owned(),
+            ));
+        }
+        Err(solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(failure)) => {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "cascade-refused: {failure:?}"
+            )));
+        }
+        Err(solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(_)) => {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "inspection-unavailable".to_owned(),
+            ));
+        }
+        Err(solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected) => {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "owner-not-projected".to_owned(),
+            ));
+        }
     };
-    // One inspection per authored obligation, each with the bytes it checked. The accepted inspection
-    // already refuses rather than skipping, so this only guards the pairing of records and bytes.
-    if set.len() != staged.len() {
-        return Err(GovernedV2PackageRefusalV1::Package(format!(
-            "inspection-incomplete: set={} plan={} staged={}",
-            set.len(),
-            plan.len(),
-            staged.len()
-        )));
-    }
+    // The graph is resolved exactly once for the whole candidate: every owner projection is selected
+    // from it, so no owner re-resolves the cascade and none can disagree with another.
+    let graph = input.resolve_graphic_cascade_all_v1().map_err(|failure| {
+        GovernedV2PackageRefusalV1::Package(format!("cascade-refused: {failure:?}"))
+    })?;
 
     // The combined settle: the same sources are observed again after the whole plan was inspected.
-    settle_entity_assets_v1(&plan, &set, entity_root)?;
-    let evidence = asset_evidence_v1(&set, &staged)?;
+    settle_entity_assets_v1(&plan, checked.inspections(), entity_root)?;
+    let evidence = asset_evidence_v1(checked.inspections(), checked.staged_bytes())?;
     // Every representation of this candidate, with the display intent its own ledger entry gives it. The
     // projections are then selected per owner from exactly these bytes.
     let mut owners: Vec<ProjectableOwnerV1> = Vec::new();
@@ -843,8 +903,8 @@ where
         manifest_sha256: snapshot.source_digest().to_owned(),
         input,
         plan,
-        set,
-        staged,
+        checked,
+        graph,
         target: target.clone(),
         platform_evidence,
         evidence,
@@ -1149,6 +1209,7 @@ pub struct UnifiedCandidateV1 {
     seal: crate::candidate_seal::SealedCandidateV1,
     projections: Vec<OwnerProjectionV1>,
     default_owner: QualifiedOwnerV1,
+    candidate_digest: String,
 }
 
 impl UnifiedCandidateV1 {
@@ -1156,6 +1217,15 @@ impl UnifiedCandidateV1 {
     #[must_use]
     pub fn projections(&self) -> &[OwnerProjectionV1] {
         &self.projections
+    }
+
+    /// The one owner-independent portable identity of this candidate.
+    ///
+    /// It covers the manifest, every observed body, every qualified asset source, the approved Platform pin and
+    /// every owner's selected output, so it is neither body-only nor owner-specific.
+    #[must_use]
+    pub fn candidate_digest(&self) -> &str {
+        &self.candidate_digest
     }
 
     /// How many representations this candidate can project.
@@ -1465,14 +1535,95 @@ pub fn unify_candidate_v1(
             ));
         }
     }
+    let candidate_digest = unified_candidate_digest_v1(
+        &snapshot.source_digest(),
+        &acquisition,
+        &assets,
+        &projections,
+    );
     Ok(UnifiedCandidateV1 {
         acquisition,
         seal,
         projections,
         default_owner: target.clone(),
+        candidate_digest,
     })
 }
 
+/// The one **owner-independent** portable identity of a unified candidate.
+///
+/// It frames, in a fixed order: a profile, the candidate's manifest digest, every declared body the acquisition
+/// observed with its presence and content digest, every qualified graphic obligation with its declaring owner,
+/// exposure, slot and source digest, the approved Platform pin the acquisition was bound to, and then **every**
+/// owner output mapping — the qualified owner and each selected entry's role, slot, namespace, reference, content
+/// key and output digest — in projection order.
+///
+/// Nothing here is a host fact: no physical identity, link count, timestamp, absolute path or process identifier
+/// enters it, so the same authored content yields the same identity on two hosts. Nothing here depends on which
+/// owner the candidate was constructed *for*: two candidates of the same snapshot that differ only in their
+/// preferred owner produce the same identity, while a changed hidden asset or a changed non-default output moves
+/// it.
+fn unified_candidate_digest_v1(
+    manifest_sha256: &str,
+    acquisition: &crate::entity_acquisition::EntityAcquisitionV1,
+    assets: &CandidateAssetsV1,
+    projections: &[OwnerProjectionV1],
+) -> String {
+    let mut fields: Vec<Vec<u8>> = vec![
+        b"solo.unified-candidate.v1".to_vec(),
+        manifest_sha256.as_bytes().to_vec(),
+    ];
+    for member in acquisition.members() {
+        fields.push(format!("{:?}", member.kind()).into_bytes());
+        fields.push(member.path().as_bytes().to_vec());
+        fields.push(if member.present() {
+            b"present".to_vec()
+        } else {
+            b"absent".to_vec()
+        });
+        fields.push(member.sha256().as_bytes().to_vec());
+    }
+    for asset in assets.evidence() {
+        fields.push(asset.namespace().as_bytes().to_vec());
+        fields.push(asset.role().as_bytes().to_vec());
+        fields.push(asset.slot().unwrap_or("").as_bytes().to_vec());
+        fields.push(asset.exposure().as_bytes().to_vec());
+        fields.push(asset.reference().as_bytes().to_vec());
+        fields.push(asset.sha256().as_bytes().to_vec());
+    }
+    fields.push(assets.platform_pin().library_version().as_bytes().to_vec());
+    fields.push(assets.platform_pin().catalogue_sha256().as_bytes().to_vec());
+    for projection in projections {
+        fields.push(projection.owner().describe().into_bytes());
+        if let Some((package, media, index)) = projection.approved() {
+            fields.push(b"approved".to_vec());
+            for payload in package.delivery().payloads() {
+                fields.push(payload.role().name().as_bytes().to_vec());
+                fields.push(payload.slot().unwrap_or("").as_bytes().to_vec());
+                fields.push(match payload.namespace() {
+                    solo_domain::AssetNamespace::Entity => b"entity".to_vec(),
+                    solo_domain::AssetNamespace::Platform => b"platform".to_vec(),
+                });
+                fields.push(payload.content_key().as_bytes().to_vec());
+                fields.push(payload.source_sha256().as_bytes().to_vec());
+                fields.push(payload.output_sha256().as_bytes().to_vec());
+            }
+            for item in media {
+                fields.push(item.reference().as_bytes().to_vec());
+                fields.push(item.content_key().as_bytes().to_vec());
+                fields.push(item.output_sha256().as_bytes().to_vec());
+            }
+            for record in index.records() {
+                fields.push(record.content_key().as_bytes().to_vec());
+                fields.push(record.output_sha256().as_bytes().to_vec());
+            }
+        } else {
+            fields.push(b"refused".to_vec());
+        }
+    }
+    let borrowed: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
+    crate::page_delivery_preparation::framed_digest_v1(&borrowed)
+}
 /// The same approved package, prepared through **one held Entity root capability** and one held Platform library
 /// root, recording the root's physical identity.
 ///

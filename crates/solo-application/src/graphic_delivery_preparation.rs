@@ -25,13 +25,14 @@
 //! response, a derivative publication or a release. Stage 04/05/07 still own those.
 
 use solo_domain::{
-    AssetNamespace, AssetReferenceV1, GraphicCascadeInputV1, GraphicSlotResolutionV1,
-    GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1, QualifiedOwnerV1,
-    ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
+    AssetNamespace, AssetReferenceV1, GraphicCascadeFailureV1, GraphicCascadeInputV1,
+    GraphicSlotResolutionV1, GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1,
+    QualifiedOwnerV1, ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
 };
 
 use crate::graphic_asset_inventory::{
-    MixedGraphicOriginV1, MixedGraphicPlanV1, collect_mixed_graphic_obligations_v1,
+    MixedGraphicObligationV1, MixedGraphicOriginV1, MixedGraphicPlanV1,
+    collect_mixed_graphic_obligations_v1,
 };
 use crate::graphic_asset_read::GraphicAssetReadPort;
 use crate::graphic_image_inspection::{
@@ -40,10 +41,7 @@ use crate::graphic_image_inspection::{
     PlatformSourceRequestV1, inspect_mixed_graphic_candidate_staged_v1,
 };
 use crate::media_worker::{MediaWorkerDigestV1, MediaWorkerPortV1, sha256_media_worker_bytes_v1};
-use crate::platform_asset_read::{
-    APPROVED_PLATFORM_CATALOGUE_SHA256_V1, APPROVED_PLATFORM_LIBRARY_VERSION_V1,
-    PlatformAssetLibraryReadPortV1,
-};
+use crate::platform_asset_read::PlatformAssetLibraryReadPortV1;
 
 /// Whether holding or exporting a package authorizes publication of any kind. Always `false`.
 pub const GRAPHIC_PACKAGE_GRANTS_PUBLICATION_AUTHORITY_V1: bool = false;
@@ -520,6 +518,10 @@ pub enum GraphicDeliveryPackageOutcomeV1 {
     Refused(GraphicPackageRefusalV1),
     /// The accepted mixed driver refused the whole candidate, unchanged.
     SourceRefused(Box<MixedGraphicCandidateOutcomeV1>),
+    /// The accepted cascade refused to resolve this candidate, unchanged and typed.
+    CascadeRefused(Box<GraphicCascadeFailureV1>),
+    /// This candidate holds no resolved projection for the requested owner.
+    OwnerNotProjected,
 }
 
 impl GraphicDeliveryPackageOutcomeV1 {
@@ -528,7 +530,7 @@ impl GraphicDeliveryPackageOutcomeV1 {
     pub fn prepared(&self) -> Option<&GraphicDeliveryPackageV1> {
         match self {
             Self::Prepared(package) => Some(package),
-            Self::Refused(_) | Self::SourceRefused(_) => None,
+            _ => None,
         }
     }
 
@@ -537,7 +539,7 @@ impl GraphicDeliveryPackageOutcomeV1 {
     pub const fn refusal(&self) -> Option<GraphicPackageRefusalV1> {
         match self {
             Self::Refused(refusal) => Some(*refusal),
-            Self::Prepared(_) | Self::SourceRefused(_) => None,
+            _ => None,
         }
     }
 
@@ -546,7 +548,16 @@ impl GraphicDeliveryPackageOutcomeV1 {
     pub fn source_refusal(&self) -> Option<&MixedGraphicCandidateOutcomeV1> {
         match self {
             Self::SourceRefused(outcome) => Some(outcome),
-            Self::Prepared(_) | Self::Refused(_) => None,
+            _ => None,
+        }
+    }
+
+    /// The unchanged typed cascade failure, when the cascade itself refused.
+    #[must_use]
+    pub fn cascade_refusal(&self) -> Option<&GraphicCascadeFailureV1> {
+        match self {
+            Self::CascadeRefused(failure) => Some(failure),
+            _ => None,
         }
     }
 
@@ -567,6 +578,183 @@ impl GraphicDeliveryPackageOutcomeV1 {
     pub const fn routes_any_url(&self) -> bool {
         false
     }
+}
+
+/// The approved Platform pin one checked result actually acquired under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedPlatformPinV1 {
+    library_version: String,
+    catalogue_sha256: String,
+}
+
+impl CheckedPlatformPinV1 {
+    /// The library version the acquisition was bound to.
+    #[must_use]
+    pub fn library_version(&self) -> &str {
+        &self.library_version
+    }
+
+    /// The catalogue digest the acquisition's transferred bytes produced.
+    #[must_use]
+    pub fn catalogue_sha256(&self) -> &str {
+        &self.catalogue_sha256
+    }
+}
+
+/// The privately coupled evidence of one whole-plan inspection.
+///
+/// Holding one of these proves that **this** ordered plan was acquired, inspected and staged once, and that the
+/// staged bytes are exactly the bytes each inspection vouched for. It has no public constructor and no mutable
+/// accessor, so a caller can neither forge one nor swap a set, a byte vector or a pin into it after the fact; the
+/// only way to obtain one is [`inspect_checked_mixed_graphic_candidate_v1`] over a validated candidate.
+///
+/// It carries no source bytes outside the staged payloads, no filesystem path, no internal value and no
+/// publication, routing or release authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedMixedGraphicCandidateV1 {
+    obligations: Vec<MixedGraphicObligationV1>,
+    set: GraphicMixedInspectionSetV1,
+    staged: Vec<Vec<u8>>,
+    pin: CheckedPlatformPinV1,
+}
+
+impl CheckedMixedGraphicCandidateV1 {
+    /// The exact ordered obligations this result answers.
+    #[must_use]
+    pub fn obligations(&self) -> &[MixedGraphicObligationV1] {
+        &self.obligations
+    }
+
+    /// Every inspection, in the same order.
+    #[must_use]
+    pub const fn inspections(&self) -> &GraphicMixedInspectionSetV1 {
+        &self.set
+    }
+
+    /// How many obligation/byte pairs this result couples.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.obligations.len()
+    }
+
+    /// Whether the candidate authored no graphic source at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.obligations.is_empty()
+    }
+
+    /// The approved Platform pin the acquisition was bound to.
+    #[must_use]
+    pub const fn pin(&self) -> &CheckedPlatformPinV1 {
+        &self.pin
+    }
+
+    /// The exact retained bytes, in plan order, one buffer per obligation.
+    ///
+    /// The slice is read-only: it cannot be substituted into this result, and the coupling that
+    /// [`Self::couples_every_source`] proves is the only thing that gives it meaning.
+    #[must_use]
+    pub fn staged_bytes(&self) -> &[Vec<u8>] {
+        &self.staged
+    }
+
+    /// Whether every staged byte string is still exactly the source its inspection recorded.
+    ///
+    /// This is the coupling that makes an independent set/bytes pair impossible: the digest of each staged buffer
+    /// must equal the digest of the inspection at the same position, so a reordered, substituted, truncated or
+    /// missing buffer — selected or not — cannot be held in a checked result.
+    #[must_use]
+    pub fn couples_every_source(&self) -> bool {
+        self.staged.len() == self.obligations.len()
+            && self.set.len() == self.obligations.len()
+            && self
+                .set
+                .inspections()
+                .iter()
+                .zip(self.staged.iter())
+                .enumerate()
+                .all(|(position, (inspection, bytes))| {
+                    self.obligations
+                        .get(position)
+                        .is_some_and(|obligation| inspection.obligation() == obligation)
+                        && sha256_media_worker_bytes_v1(bytes) == *inspection.source_digest()
+                })
+    }
+
+    /// Whether holding this result grants publication authority. Always `false`.
+    #[must_use]
+    pub const fn grants_publication_authority(&self) -> bool {
+        false
+    }
+}
+
+/// Acquires, inspects and couples one whole candidate into a checked result.
+///
+/// This is the only constructor of [`CheckedMixedGraphicCandidateV1`]. It refuses a plan that is not exactly this
+/// candidate's own plan **before** touching a source, runs the accepted staged whole-plan inspection once, and then
+/// proves the coupling: every staged buffer's digest must equal its inspection's recorded source digest, in plan
+/// order. A result that fails that coupling is never produced.
+///
+/// # Errors
+///
+/// The unchanged preparation outcome: a foreign plan is a closed preparation refusal, and every acquisition,
+/// binding or inspection refusal keeps its original typed arm.
+pub fn inspect_checked_mixed_graphic_candidate_v1<E, P, L, A>(
+    request: &GraphicPackageRequestV1<'_>,
+    entity: &E,
+    platform: &P,
+    legacy: &L,
+    avif: &A,
+) -> Result<CheckedMixedGraphicCandidateV1, GraphicDeliveryPackageOutcomeV1>
+where
+    E: GraphicAssetReadPort + ?Sized,
+    P: PlatformAssetLibraryReadPortV1 + ?Sized,
+    L: GraphicImageInspectPortV3,
+    A: MediaWorkerPortV1,
+{
+    let Ok(expected) = collect_mixed_graphic_obligations_v1(request.input) else {
+        return Err(GraphicDeliveryPackageOutcomeV1::Refused(
+            GraphicPackageRefusalV1::of(GraphicPackageRefusalKindV1::PlanDoesNotMatchInput),
+        ));
+    };
+    if &expected != request.plan {
+        return Err(GraphicDeliveryPackageOutcomeV1::Refused(
+            GraphicPackageRefusalV1::of(GraphicPackageRefusalKindV1::PlanDoesNotMatchInput),
+        ));
+    }
+
+    let (set, staged) = match inspect_mixed_graphic_candidate_staged_v1(
+        request.plan,
+        entity,
+        platform,
+        request.platform,
+        legacy,
+        avif,
+    ) {
+        Ok(pair) => pair,
+        Err(outcome) => {
+            return Err(GraphicDeliveryPackageOutcomeV1::SourceRefused(Box::new(
+                outcome,
+            )));
+        }
+    };
+
+    let checked = CheckedMixedGraphicCandidateV1 {
+        obligations: request.plan.obligations().to_vec(),
+        set,
+        staged,
+        pin: CheckedPlatformPinV1 {
+            library_version: request.platform.selected_version.to_owned(),
+            catalogue_sha256: sha256_media_worker_bytes_v1(request.platform.catalogue_bytes)
+                .to_hex(),
+        },
+    };
+    if !checked.couples_every_source() {
+        return Err(GraphicDeliveryPackageOutcomeV1::Refused(
+            GraphicPackageRefusalV1::of(GraphicPackageRefusalKindV1::StageRecheckFailed),
+        ));
+    }
+    Ok(checked)
 }
 
 /// One complete preparation request.
@@ -625,47 +813,36 @@ where
         ));
     }
 
-    // 2. The whole candidate must resolve, and the scoped owner must be part of it.
-    let Ok(graph) = request.input.resolve_graphic_cascade_all_v1() else {
-        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
-        ));
-    };
-    let Some(resolved) = graph.for_owner(request.target) else {
-        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
-        ));
-    };
+    // 2. Acquire, inspect and couple the whole candidate exactly once.
+    let checked =
+        match inspect_checked_mixed_graphic_candidate_v1(request, entity, platform, legacy, avif) {
+            Ok(checked) => checked,
+            Err(outcome) => return outcome,
+        };
 
-    // 3. Acquire and inspect every obligation of the whole candidate, keeping the exact acquired
-    //    bytes of the same in-flight transfer so no source is ever re-opened by path.
-    let (set, staged) = match inspect_mixed_graphic_candidate_staged_v1(
-        request.plan,
-        entity,
-        platform,
-        request.platform,
-        legacy,
-        avif,
-    ) {
-        Ok(pair) => pair,
-        Err(outcome) => {
-            return GraphicDeliveryPackageOutcomeV1::SourceRefused(Box::new(outcome));
+    // 3. Resolve the graph once, keep the cascade's own typed failure, then materialise through the result.
+    let graph = match request.input.resolve_graphic_cascade_all_v1() {
+        Ok(graph) => graph,
+        Err(failure) => {
+            return GraphicDeliveryPackageOutcomeV1::CascadeRefused(Box::new(failure));
         }
     };
+    let Some(resolved) = graph.for_owner(request.target) else {
+        return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
+    };
 
-    // 4. Materialise the scoped public-intent selection.
-    match select_package_records(request, resolved, &set, &staged) {
-        Ok(package) => GraphicDeliveryPackageOutcomeV1::Prepared(Box::new(package)),
-        Err(refusal) => GraphicDeliveryPackageOutcomeV1::Refused(refusal),
-    }
+    // 4. Materialise the scoped public-intent selection from exactly that result.
+    materialise_mixed_graphic_package_v1(request, &checked, resolved)
 }
-
-/// Materialises the scoped public-intent selection from an inspection that already happened.
+/// Materialises the scoped public-intent selection from a checked whole-plan result.
 ///
-/// The plan, the inspection and the bytes must be one candidate's: a plan that is not this input's own plan, or a
-/// set that does not answer that plan's obligations in plan order, is refused before anything is selected. This is
-/// the seam the whole-candidate acquisition uses, so the bytes recorded as source evidence are the same bytes the
-/// package stages — there is no second inspection and no re-open by path.
+/// The request supplies the validated candidate, its own plan, the eligibility and the limits; the resolved owner is
+/// the graph the caller already resolved once, so nothing is resolved twice and slot-aware behaviour is unchanged.
+/// The bytes, the inspections and the approved Platform pin can only come from the checked result — there is no
+/// second set, no second byte slice and no replacement Platform request on this seam.
+///
+/// A checked result that does not answer exactly this plan's ordered obligations, or that no longer couples its own
+/// bytes, is refused before anything is selected; a cascade refusal keeps its exact typed arm.
 ///
 /// # Returns
 ///
@@ -673,14 +850,9 @@ where
 #[must_use]
 pub fn materialise_mixed_graphic_package_v1(
     request: &GraphicPackageRequestV1<'_>,
-    set: &crate::GraphicMixedInspectionSetV1,
-    staged: &[Vec<u8>],
+    checked: &CheckedMixedGraphicCandidateV1,
+    resolved: &ResolvedGraphicOwnerV1,
 ) -> GraphicDeliveryPackageOutcomeV1 {
-    if set.len() != staged.len() || set.len() != request.plan.len() {
-        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
-        ));
-    }
     let Ok(expected) = collect_mixed_graphic_obligations_v1(request.input) else {
         return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
             GraphicPackageRefusalKindV1::PlanDoesNotMatchInput,
@@ -691,33 +863,35 @@ pub fn materialise_mixed_graphic_package_v1(
             GraphicPackageRefusalKindV1::PlanDoesNotMatchInput,
         ));
     }
-    let planned: Vec<solo_domain::PropertyKey> = request
-        .plan
-        .obligations()
-        .iter()
-        .map(|obligation| obligation.role())
-        .collect();
-    let inspected: Vec<solo_domain::PropertyKey> = set
-        .inspections()
-        .iter()
-        .map(|inspection| inspection.obligation().role())
-        .collect();
-    if planned != inspected {
+    // Exact ordered obligation identity, not a role list: a foreign plan of the same shape cannot pass.
+    if checked.obligations() != request.plan.obligations() {
         return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
+            GraphicPackageRefusalKindV1::InspectionFromAnotherCandidate,
         ));
     }
-    let Ok(graph) = request.input.resolve_graphic_cascade_all_v1() else {
+    if !checked.couples_every_source() {
         return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
+            GraphicPackageRefusalKindV1::StageRecheckFailed,
         ));
-    };
-    let Some(resolved) = graph.for_owner(request.target) else {
-        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
-            GraphicPackageRefusalKindV1::InspectionIncomplete,
-        ));
-    };
-    match select_package_records(request, resolved, set, staged) {
+    }
+    // The checked result was built for this exact candidate, and this owner is one of its resolved owners.
+    match request.input.resolve_graphic_cascade_all_v1() {
+        Ok(graph) => {
+            if graph.for_owner(resolved.owner()).is_none() {
+                return GraphicDeliveryPackageOutcomeV1::OwnerNotProjected;
+            }
+        }
+        Err(failure) => {
+            return GraphicDeliveryPackageOutcomeV1::CascadeRefused(Box::new(failure));
+        }
+    }
+    match select_package_records(
+        request,
+        resolved,
+        checked.inspections(),
+        &checked.staged,
+        checked.pin(),
+    ) {
         Ok(package) => GraphicDeliveryPackageOutcomeV1::Prepared(Box::new(package)),
         Err(refusal) => GraphicDeliveryPackageOutcomeV1::Refused(refusal),
     }
@@ -729,6 +903,7 @@ fn select_package_records(
     resolved: &ResolvedGraphicOwnerV1,
     set: &GraphicMixedInspectionSetV1,
     staged: &[Vec<u8>],
+    pin: &CheckedPlatformPinV1,
 ) -> Result<GraphicDeliveryPackageV1, GraphicPackageRefusalV1> {
     let empty = || GraphicDeliveryPackageV1 {
         owner: resolved.owner().clone(),
@@ -845,8 +1020,8 @@ fn select_package_records(
                     let approved = source.binding().is_some_and(|binding| {
                         binding.asset_id() == source.reference()
                             && binding.asset_sha256() == inspection.source_digest().to_hex()
-                            && binding.catalogue_sha256() == APPROVED_PLATFORM_CATALOGUE_SHA256_V1
-                            && binding.library_version() == APPROVED_PLATFORM_LIBRARY_VERSION_V1
+                            && binding.catalogue_sha256() == pin.catalogue_sha256()
+                            && binding.library_version() == pin.library_version()
                     });
                     if !approved {
                         return Err(GraphicPackageRefusalV1::of(

@@ -558,12 +558,12 @@ pub fn project_candidate_page_v1(
         &graphics,
     );
 
-    // The rendered identity: revision, candidate digest, owner, locator, member, language, title, delivered assets and
-    // the exact HTML. Nothing about this Page can be re-attributed without changing it.
+    // The rendered identity: revision, the owner-independent candidate digest, owner, locator, member, language, title,
+    // delivered assets and the exact HTML. Nothing about this Page can be re-attributed without changing it.
     let mut identity: Vec<Vec<u8>> = vec![
         PAGE_PROJECTION_PROFILE_V1.as_bytes().to_vec(),
         seal.manifest_sha256().as_bytes().to_vec(),
-        seal.digest().as_bytes().to_vec(),
+        candidate.candidate_digest().as_bytes().to_vec(),
         owner.describe().into_bytes(),
         sealed.locator().as_bytes().to_vec(),
         sealed.member().member().as_bytes().to_vec(),
@@ -588,7 +588,7 @@ pub fn project_candidate_page_v1(
         rendered_sha256,
         body_sha256: sealed.body_sha256().to_owned(),
         cache: sealed.cache().clone(),
-        candidate_digest: Some(seal.digest().to_owned()),
+        candidate_digest: Some(candidate.candidate_digest().to_owned()),
         selected_locator: sealed.locator().to_owned(),
         delivered_assets: delivered,
         media: media.to_vec(),
