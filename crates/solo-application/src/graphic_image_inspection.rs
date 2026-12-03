@@ -4206,7 +4206,17 @@ where
     }
 }
 
-pub(crate) fn inspect_mixed_graphic_candidate_staged_v1<E, P, L, A>(
+/// The staged form of [`inspect_mixed_graphic_candidate_v1`]: the same whole-candidate inspection, with the exact
+/// bytes it checked handed back alongside the records.
+///
+/// This is the seam the whole-candidate acquisition uses. The bytes returned here are the ones the accepted V4
+/// inspection just vouched for, so a caller that must record per-obligation source evidence does not acquire
+/// anything a second time, and does not re-open a source by path to find what it already holds.
+///
+/// # Errors
+///
+/// The same attributed refusals as the inspection itself; no record survives a failure.
+pub fn inspect_mixed_graphic_candidate_staged_v1<E, P, L, A>(
     plan: &MixedGraphicPlanV1,
     entity: &E,
     platform: &P,

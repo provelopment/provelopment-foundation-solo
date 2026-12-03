@@ -75,7 +75,7 @@ pub use graphic_delivery_preparation::{
     GraphicPackageRefusalV1, GraphicPackageRequestV1, MAX_PACKAGE_CONTENT_KEY_BYTES_V1,
     MAX_PACKAGE_ENTRIES_V1, MAX_PACKAGE_TOTAL_BYTES_V1, PACKAGE_KEY_PREFIX_V1,
     PrepublicationDisplayEligibilityV1, PublicGraphicPackageEntryV1, PublicGraphicPackageV1,
-    prepare_mixed_graphic_package_v1,
+    materialise_mixed_graphic_package_v1, prepare_mixed_graphic_package_v1,
 };
 pub use graphic_image_inspection::{
     AvifEvidenceV4, AvifPlaneEvidenceV4, GRAPHIC_IMAGE_INSPECTION_V4_GRANTS_PUBLICATION_AUTHORITY,
@@ -85,7 +85,8 @@ pub use graphic_image_inspection::{
     GraphicMixedInspectionV1, MIXED_GRAPHIC_INSPECTION_GRANTS_PUBLICATION_AUTHORITY_V1,
     MIXED_GRAPHIC_INSPECTION_PROVES_WHOLE_PUBLICATION_V1, MixedGraphicCandidateOutcomeV1,
     MixedGraphicInspectRefusalKindV1, MixedGraphicInspectRefusalV1, PlatformSourceRequestV1,
-    inspect_graphic_image_source_set_v4, inspect_mixed_graphic_candidate_v1,
+    inspect_graphic_image_source_set_v4, inspect_mixed_graphic_candidate_staged_v1,
+    inspect_mixed_graphic_candidate_v1,
 };
 pub use graphic_image_inspection::{
     GIF87A_SIGNATURE_V2, GIF89A_SIGNATURE_V2,

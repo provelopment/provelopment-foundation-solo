@@ -558,42 +558,160 @@ impl ApprovedV2PackageV1 {
     }
 }
 
-/// Runs the accepted native package path over one v2 candidate and two real roots.
+/// The whole-candidate graphic acquisition: one plan, one staged inspection, the exact retained source bytes.
 ///
-/// Everything here is accepted machinery, composed once:
+/// `acquire_candidate_assets_v1` builds it. It is the graphics half of the same candidate the body acquisition
+/// covers, and it exists so that the evidence folded into the portable identity is the evidence of the very bytes
+/// the package stages — never a second read that happens to agree with the first.
 ///
-/// * the Platform identifiers come from the declaration translation that validated the candidate;
-/// * the approved binding is either the evidence of the read the pinned reader actually performed, or,
-///   for a candidate that declares no Platform graphic, a verified parity binding over this catalogue
-///   that resolves no asset at all;
-/// * the obligation plan is the accepted recomputation over that input;
-/// * the display intent is **derived** from the accepted visibility ledger of the same manifest bytes,
-///   and that ledger must govern the scoped owner;
-/// * the package is the accepted driver's, run exactly once over the confined worker.
+/// It holds every authored obligation of the whole candidate, including obligations no Page selects and
+/// obligations an `internal` exposure hides, and it deliberately does not select anything: selection is per owner,
+/// because two representations of one candidate may show different graphics of the same plan.
+pub struct CandidateAssetsV1 {
+    manifest_sha256: String,
+    input: GraphicCascadeInputV1,
+    plan: solo_application::MixedGraphicPlanV1,
+    set: solo_application::GraphicMixedInspectionSetV1,
+    staged: Vec<Vec<u8>>,
+    target: QualifiedOwnerV1,
+    eligibility: PrepublicationDisplayEligibilityV1,
+    visibility_token: &'static str,
+    platform_evidence: Vec<String>,
+    evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
+}
+
+impl CandidateAssetsV1 {
+    /// One record per authored obligation, in plan order, in every exposure.
+    #[must_use]
+    pub fn evidence(&self) -> &[crate::entity_acquisition::AcquiredAssetV1] {
+        &self.evidence
+    }
+
+    /// How many authored obligations the whole candidate declared.
+    #[must_use]
+    pub fn obligation_count(&self) -> usize {
+        self.set.len()
+    }
+
+    /// How many of them were read from the Entity namespace.
+    #[must_use]
+    pub fn entity_obligation_count(&self) -> usize {
+        self.set.entity_count()
+    }
+
+    /// The exact retained source byte total across those obligations.
+    #[must_use]
+    pub fn total_source_bytes(&self) -> u64 {
+        self.staged
+            .iter()
+            .map(|bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+            .sum()
+    }
+
+    /// The exact approved Platform identifiers that were acquired, in declaration order.
+    #[must_use]
+    pub fn platform_evidence(&self) -> &[String] {
+        &self.platform_evidence
+    }
+
+    /// Selects and materialises the scoped public-intent package from **these** bytes.
+    ///
+    /// Nothing is acquired, inspected or reopened here: the plan, the inspection records and the staged bytes are
+    /// the ones this acquisition already holds, and the accepted selection decides the rest.
+    ///
+    /// # Errors
+    ///
+    /// A typed refusal when the package refuses, or when the selection cannot be matched to this candidate.
+    pub fn materialise(
+        &self,
+        limits: GraphicPackageLimitsV1,
+        platform: PlatformSourceRequestV1<'_>,
+    ) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1> {
+        let request = GraphicPackageRequestV1 {
+            input: &self.input,
+            plan: &self.plan,
+            target: &self.target,
+            eligibility: self.eligibility,
+            limits,
+            platform,
+        };
+        let delivery = match solo_application::materialise_mixed_graphic_package_v1(
+            &request,
+            &self.set,
+            &self.staged,
+        ) {
+            solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
+                approved(&package)
+            }
+            solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
+                return Err(GovernedV2PackageRefusalV1::Package(
+                    refusal.detail().to_owned(),
+                ));
+            }
+            solo_application::GraphicDeliveryPackageOutcomeV1::SourceRefused(outcome) => {
+                return Err(GovernedV2PackageRefusalV1::Package(
+                    outcome
+                        .refusal_detail()
+                        .unwrap_or("graphic-source-refused")
+                        .to_owned(),
+                ));
+            }
+        };
+        if let Some(code) = delivery.refusal_code() {
+            return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
+        }
+        let distinct_payloads = {
+            let mut keys: Vec<&str> = delivery
+                .payloads()
+                .iter()
+                .map(GovernedGraphicPayloadV1::content_key)
+                .collect();
+            keys.sort_unstable();
+            keys.dedup();
+            keys.len()
+        };
+        Ok(ApprovedV2PackageV1 {
+            manifest_sha256: self.manifest_sha256.clone(),
+            owner: self.target.clone(),
+            eligibility: self.eligibility.as_str(),
+            visibility: self.visibility_token,
+            platform_evidence: self.platform_evidence.clone(),
+            plan_roles: self.plan.len(),
+            entry_count: delivery.payloads().len(),
+            payload_count: distinct_payloads,
+            total_bytes: delivery.total_bytes(),
+            entity_root: None,
+            delivery,
+        })
+    }
+}
+
+/// Acquires and inspects **every** authored graphic obligation of one candidate, once, through one held Entity
+/// capability and one pinned Platform library.
+///
+/// The staged inspection is the accepted machinery: it reads the whole plan's sources through the confined worker
+/// the caller names, keeps the exact in-flight bytes of each one, and records the digest it observed. This function
+/// turns that into candidate evidence: one record per obligation, digest and length checked against the bytes that
+/// are retained, so the record cannot describe bytes the package does not stage.
 ///
 /// # Errors
 ///
-/// Returns a typed refusal when the candidate, the manifest visibility, the plan, the approved library,
-/// the binding or the package itself refuses. A refused package is an `Err`, never an `Ok` carrying a
-/// refused delivery: the success boundary is the approved package only.
+/// Returns a typed refusal when the candidate, the visibility ledger, the pinned Platform library, the approved
+/// binding, the obligation plan or any source refuses, and `source-evidence-mismatch` when a record does not
+/// describe exactly the bytes that were retained for it.
 #[allow(clippy::too_many_arguments)]
-pub fn prepare_v2_graphic_package_from_roots_v1<E, P>(
+pub fn acquire_candidate_assets_v1<E, P>(
     snapshot: &IntegratedSiteSnapshotV1,
     target: &QualifiedOwnerV1,
-    limits: GraphicPackageLimitsV1,
     platform: PlatformSourceRequestV1<'_>,
     entity_root: &E,
     platform_root: &P,
     executable: &Path,
-) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1>
+) -> Result<CandidateAssetsV1, GovernedV2PackageRefusalV1>
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
-    // The generic form cannot state which root it read, so it records nothing: a Page that needs the proof
-    // refuses package media carrying no root evidence. Only the held-root entry point below can state one.
-    let entity_root_evidence: Option<solo_application::PhysicalIdentityV1> = None;
-
     // 1. The exact Platform identifiers this candidate declares, from the translation that validated it.
     let inventory = inventory_v1(snapshot).map_err(GovernedV2PackageRefusalV1::Candidate)?;
 
@@ -611,13 +729,69 @@ where
             (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
         }
     };
+    let (binding, platform_evidence) =
+        pinned_platform_binding_v1(&inventory, platform, platform_root)?;
 
-    // 3. The Platform acquisition: exactly the declared identifiers, or none at all.
+    // 4. The input and plan over exactly that candidate and that binding.
+    let input = v2_graphic_cascade_input_v1(snapshot, binding)
+        .map_err(GovernedV2PackageRefusalV1::Candidate)?;
+    let plan = graphic_obligation_plan_v1(&input).map_err(GovernedV2PackageRefusalV1::Plan)?;
+
+    // 5. The whole plan's sources, once, through the accepted staged inspection and the confined worker.
+    let worker = ConfinedGraphicInspectAdapterV4::new(executable);
+    let (set, staged) = match solo_application::inspect_mixed_graphic_candidate_staged_v1(
+        &plan,
+        entity_root,
+        platform_root,
+        platform,
+        &worker,
+        &worker,
+    ) {
+        Ok(pair) => pair,
+        Err(outcome) => {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                outcome
+                    .refusal_detail()
+                    .unwrap_or("graphic-source-refused")
+                    .to_owned(),
+            ));
+        }
+    };
+    if set.len() != plan.len() || set.len() != staged.len() {
+        return Err(GovernedV2PackageRefusalV1::Package(
+            "inspection-incomplete".to_owned(),
+        ));
+    }
+
+    let evidence = asset_evidence_v1(&set, &staged)?;
+    Ok(CandidateAssetsV1 {
+        manifest_sha256: snapshot.source_digest().to_owned(),
+        input,
+        plan,
+        set,
+        staged,
+        target: target.clone(),
+        eligibility,
+        visibility_token,
+        platform_evidence,
+        evidence,
+    })
+}
+
+/// The approved Platform binding and the exact identifiers that were acquired, or none at all.
+///
+/// A candidate that declares no Platform graphic resolves nothing and promotes nothing: its binding is the
+/// verified parity binding of the **accepted** catalogue pin, never whatever a caller presents.
+fn pinned_platform_binding_v1<P>(
+    inventory: &crate::manifest_property_bridge::V2PropertyInventoryV1,
+    platform: PlatformSourceRequestV1<'_>,
+    platform_root: &P,
+) -> Result<(solo_domain::ApprovedPlatformGraphicBindingV1, Vec<String>), GovernedV2PackageRefusalV1>
+where
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
     let mut evidence: Vec<String> = Vec::new();
-    let binding = if inventory.platform_references().is_empty() {
-        // Parity: the catalogue is verified against the accepted pin, nothing is read, nothing is promoted.
-        // The digest and version here are the *accepted* ones, never whatever a caller presents: an arbitrary
-        // or mismatched catalogue would otherwise be able to call itself verified.
+    if inventory.platform_references().is_empty() {
         let digest =
             solo_application::sha256_media_worker_bytes_v1(platform.catalogue_bytes).to_hex();
         if platform.selected_version != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1
@@ -628,7 +802,7 @@ where
                 "catalogue-is-not-the-approved-pin".to_owned(),
             ));
         }
-        match solo_domain::ApprovedPlatformGraphicBindingV1::verified_parity(
+        let binding = match solo_domain::ApprovedPlatformGraphicBindingV1::verified_parity(
             platform.selected_version,
             &digest,
         ) {
@@ -638,99 +812,121 @@ where
                     "parity-binding-refused".to_owned(),
                 ));
             }
-        }
-    } else {
-        let mut requests: Vec<PlatformAssetRefV1> =
-            Vec::with_capacity(inventory.platform_references().len());
-        for id in inventory.platform_references() {
-            match PlatformAssetRefV1::from_identifier(id) {
-                Ok(reference) => requests.push(reference),
-                Err(_refusal) => {
-                    return Err(GovernedV2PackageRefusalV1::PlatformRead(
-                        "platform-reference-not-an-identifier".to_owned(),
-                    ));
-                }
-            }
-        }
-        let set = match read_pinned_platform_sources_v1(
-            platform.selection,
-            platform.selected_version,
-            platform.catalogue,
-            &requests,
-            platform_root,
-        ) {
-            PlatformLibraryReadOutcomeV1::Complete(set) => set,
-            PlatformLibraryReadOutcomeV1::Refused(refusal) => {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-                    "platform-library-refused: {refusal:?}"
-                )));
-            }
         };
-        for item in set.evidence() {
-            evidence.push(item.asset_id().to_owned());
-        }
-        match solo_application::approved_platform_graphic_binding_v1(
-            platform.selected_version,
-            platform.catalogue_bytes,
-            platform.catalogue,
-            &set,
-        ) {
-            Ok(binding) => binding,
+        return Ok((binding, evidence));
+    }
+    let mut requests: Vec<PlatformAssetRefV1> =
+        Vec::with_capacity(inventory.platform_references().len());
+    for id in inventory.platform_references() {
+        match PlatformAssetRefV1::from_identifier(id) {
+            Ok(reference) => requests.push(reference),
             Err(_refusal) => {
-                return Err(GovernedV2PackageRefusalV1::Binding(
-                    "approved-binding-refused".to_owned(),
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(
+                    "platform-reference-not-an-identifier".to_owned(),
                 ));
             }
         }
-    };
-
-    // 4. The input and plan over exactly that candidate and that binding.
-    let input = v2_graphic_cascade_input_v1(snapshot, binding)
-        .map_err(GovernedV2PackageRefusalV1::Candidate)?;
-    let plan = graphic_obligation_plan_v1(&input).map_err(GovernedV2PackageRefusalV1::Plan)?;
-    let plan_roles = plan.len();
-
-    // 5. The accepted driver, over the confined worker the caller names, exactly once.
-    let request = GraphicPackageRequestV1 {
-        input: &input,
-        plan: &plan,
-        target,
-        eligibility,
-        limits,
-        platform,
-    };
-    let worker = ConfinedGraphicInspectAdapterV4::new(executable);
-    let delivery =
-        prepare_governed_graphic_package_v1(&request, entity_root, platform_root, &worker, &worker);
-    if let Some(code) = delivery.refusal_code() {
-        return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
     }
-    // The accepted driver already refuses any candidate whose eligible value could not be selected, so there
-    // is deliberately no second emptiness rule here: an empty package for a candidate that authored nothing
-    // eligible is valid, and the counts below state exactly what was obligated, selected and retained.
-    let distinct_payloads = {
-        let mut keys: Vec<&str> = delivery
-            .payloads()
-            .iter()
-            .map(GovernedGraphicPayloadV1::content_key)
-            .collect();
-        keys.sort_unstable();
-        keys.dedup();
-        keys.len()
+    let set = match read_pinned_platform_sources_v1(
+        platform.selection,
+        platform.selected_version,
+        platform.catalogue,
+        &requests,
+        platform_root,
+    ) {
+        PlatformLibraryReadOutcomeV1::Complete(set) => set,
+        PlatformLibraryReadOutcomeV1::Refused(refusal) => {
+            return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                "platform-library-refused: {refusal:?}"
+            )));
+        }
     };
-    Ok(ApprovedV2PackageV1 {
-        manifest_sha256: snapshot.source_digest(),
-        owner: target.clone(),
-        eligibility: eligibility.as_str(),
-        visibility: visibility_token,
-        platform_evidence: evidence,
-        plan_roles,
-        entry_count: delivery.payloads().len(),
-        payload_count: distinct_payloads,
-        total_bytes: delivery.total_bytes(),
-        entity_root: entity_root_evidence,
-        delivery,
-    })
+    for item in set.evidence() {
+        evidence.push(item.asset_id().to_owned());
+    }
+    match solo_application::approved_platform_graphic_binding_v1(
+        platform.selected_version,
+        platform.catalogue_bytes,
+        platform.catalogue,
+        &set,
+    ) {
+        Ok(binding) => Ok((binding, evidence)),
+        Err(_refusal) => Err(GovernedV2PackageRefusalV1::Binding(
+            "approved-binding-refused".to_owned(),
+        )),
+    }
+}
+
+/// One evidence record per inspected obligation, each checked against the bytes retained for it.
+fn asset_evidence_v1(
+    set: &solo_application::GraphicMixedInspectionSetV1,
+    staged: &[Vec<u8>],
+) -> Result<Vec<crate::entity_acquisition::AcquiredAssetV1>, GovernedV2PackageRefusalV1> {
+    let mut evidence = Vec::with_capacity(set.len());
+    for (inspection, bytes) in set.inspections().iter().zip(staged.iter()) {
+        let digest = inspection.source_digest().to_hex();
+        if solo_application::sha256_media_worker_bytes_v1(bytes).to_hex() != digest {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "source-evidence-mismatch".to_owned(),
+            ));
+        }
+        let obligation = inspection.obligation();
+        let namespace = match inspection.namespace() {
+            solo_domain::AssetNamespace::Entity => "entity",
+            solo_domain::AssetNamespace::Platform => "platform",
+        };
+        evidence.push(crate::entity_acquisition::AcquiredAssetV1::new(
+            namespace,
+            obligation.reference().reference(),
+            obligation.role().name(),
+            obligation.slot().map(str::to_owned),
+            if obligation.is_internal() {
+                "internal"
+            } else {
+                "public"
+            },
+            inspection.logical_path(),
+            u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            &digest,
+        ));
+    }
+    Ok(evidence)
+}
+
+/// Runs the accepted native package path over one v2 candidate and two real roots.
+///
+/// The acquisition is [`acquire_candidate_assets_v1`] — one staged inspection of the whole plan — and the package
+/// is materialised from exactly those bytes, so the composed entry point and the candidate acquisition are one
+/// path rather than two that must be kept in step.
+///
+/// # Errors
+///
+/// Returns a typed refusal when the candidate, the manifest visibility, the plan, the approved library, the
+/// binding or the package itself refuses. A refused package is an `Err`, never an `Ok` carrying a refused
+/// delivery: the success boundary is the approved package only.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_v2_graphic_package_from_roots_v1<E, P>(
+    snapshot: &IntegratedSiteSnapshotV1,
+    target: &QualifiedOwnerV1,
+    limits: GraphicPackageLimitsV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity_root: &E,
+    platform_root: &P,
+    executable: &Path,
+) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    acquire_candidate_assets_v1(
+        snapshot,
+        target,
+        platform,
+        entity_root,
+        platform_root,
+        executable,
+    )?
+    .materialise(limits, platform)
 }
 
 impl ApprovedV2PackageV1 {
@@ -804,6 +1000,12 @@ impl UnifiedCandidateV1 {
             ));
         }
         solo_application::sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex()
+    }
+
+    /// The exact approved Platform identifiers this candidate's media were bound to, in declaration order.
+    #[must_use]
+    pub fn platform_evidence(&self) -> &[String] {
+        self.package.platform_evidence()
     }
 
     /// The sealed sources of this candidate.
@@ -904,24 +1106,45 @@ pub fn unify_candidate_v1(
     platform_root: &crate::PlatformRootCapabilityV1,
     executable: &Path,
 ) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1> {
-    // One acquisition, twice over the whole declared set, through the one capability the caller holds.
-    let acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
+    // One acquisition over the whole Entity, through the one capability the caller holds: every declared body
+    // member first, then every authored graphic obligation through the accepted staged inspection over the same
+    // capability and the same pinned Platform library. Both halves are one candidate, so neither is re-read
+    // later, and no source is ever reopened by path.
+    let mut acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
         .map_err(|refusal| {
             UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
         })?;
-    // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
-    let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
-        .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
-    let package = prepare_v2_graphic_package_from_held_roots_v1(
+    let assets = acquire_candidate_assets_v1(
         snapshot,
         target,
-        limits,
         platform,
         entity,
         platform_root,
         executable,
     )
     .map_err(|refusal| UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}")))?;
+    acquisition = acquisition.bind_assets(assets.evidence().to_vec());
+    // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
+    let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
+        .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
+    // The package is materialised from the bytes the acquisition already holds: no second inspection, no
+    // second worker run, no source reopened by path.
+    let package = assets
+        .materialise(limits, platform)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("package-refused", format!("{refusal:?}"))
+        })?
+        .with_entity_root(solo_application::SourceReadPort::root_evidence(entity));
+    // The media half and the source half must describe one candidate: the same manifest, the same root, and
+    // exactly the obligations the acquisition recorded.
+    if acquisition.asset_count() != package.obligation_count()
+        || assets.obligation_count() != package.obligation_count()
+    {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "content-mismatch",
+            "obligations",
+        ));
+    }
     if acquisition.manifest_sha256() != seal.manifest_sha256() {
         return Err(UnifiedCandidateRefusalV1::new(
             "revision-mismatch",

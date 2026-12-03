@@ -287,6 +287,74 @@ fn target_of(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> QualifiedOwn
     )
 }
 
+/// The same PNG with one extra ancillary text chunk before its trailer.
+///
+/// Two valid encodings of the same pixels, which is exactly what a hidden-asset change is: different source bytes,
+/// identical decoded image.
+fn png_with_marker() -> Vec<u8> {
+    const TRAILER: usize = 12;
+    let base = png();
+    assert!(base.len() > TRAILER, "a complete PNG fixture");
+    let split = base.len() - TRAILER;
+    let data: Vec<u8> = b"Solo\x00r46".to_vec();
+    let mut chunk: Vec<u8> = b"tEXt".to_vec();
+    chunk.extend_from_slice(&data);
+    let mut out: Vec<u8> = Vec::with_capacity(base.len() + chunk.len() + 8);
+    out.extend_from_slice(&base[..split]);
+    out.extend_from_slice(
+        &u32::try_from(data.len())
+            .expect("one chunk length")
+            .to_be_bytes(),
+    );
+    out.extend_from_slice(&chunk);
+    out.extend_from_slice(&crc32(&chunk).to_be_bytes());
+    out.extend_from_slice(&base[split..]);
+    out
+}
+
+/// The CRC-32 a PNG chunk trailer carries.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            let mask = 0u32.wrapping_sub(crc & 1);
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// One `internal` Entity graphic declaration: authored, acquired, never selected.
+fn internal_entity(role: &str, reference: &str) -> String {
+    format!(
+        "\n\"graphic.{role}\": {{ \"inheritance\": \"inherit\", \"currentContext\": [\n\
+        {{ \"source\": {{ \"namespace\": \"entity\", \"reference\": \"{reference}\" }}, \"exposure\": \"internal\" }} ] }}"
+    )
+}
+
+/// The same candidate with a second representation on a second Page.
+fn two_page_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{graphics}\n\
+    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
+      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+        \"pages\": [\n\
+          {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }},\n\
+          {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [\"/guide\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/guide.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
 /// One whole native run over the real roots.
 fn run(
     text: &str,
@@ -1047,5 +1115,181 @@ fn r45_02_portable_identity_is_the_content_and_not_the_root() {
     println!(
         "r45_02 twins_equal=true root_separate=true changed_body_differs=true identity={}",
         &first.portable_identity()[..12]
+    );
+}
+/// `r46_01` — one combined acquisition carries a candidate with several representations.
+///
+/// The acquisition covers every declared body and every authored obligation of the whole candidate in one
+/// transaction, and every representation the seal chose is a body that transaction retained. Both bodies are then
+/// deleted from the root and the candidate still reseals and renders.
+#[test]
+fn r46_01_one_combined_acquisition_supports_every_representation() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r46-combined", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("combined");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    let acquisition = candidate.acquisition();
+    assert_eq!(
+        acquisition.passes(),
+        solo_adapters::ENTITY_ACQUISITION_PASSES_V1
+    );
+    assert_eq!(acquisition.member_count(), 2, "two declared bodies");
+    assert_eq!(acquisition.asset_count(), 1, "one authored obligation");
+    assert_eq!(
+        acquisition.asset_count(),
+        candidate.package().obligation_count(),
+        "the acquisition and the package describe the same whole plan"
+    );
+    let asset = &acquisition.assets()[0];
+    assert_eq!(asset.reference(), "favicon.png");
+    assert_eq!(asset.exposure(), "public");
+    assert_eq!(asset.namespace(), "entity");
+    assert!(asset.byte_length() > 0);
+
+    // Every representation the seal chose is a body this one acquisition retained.
+    let mut sealed = Vec::new();
+    for representation in candidate.seal().representations() {
+        let digest = representation.chosen_sha256().to_owned();
+        assert!(
+            acquisition
+                .members()
+                .iter()
+                .any(|member| member.present() && member.sha256() == digest),
+            "the sealed body is an acquired body"
+        );
+        sealed.push(digest);
+    }
+    assert_eq!(sealed.len(), 2, "two sealed representations");
+    assert_ne!(sealed[0], sealed[1], "each representation has its own body");
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+        .expect("the candidate renders");
+
+    // Both bodies leave the root: the candidate still seals and renders from what it observed.
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+    let resealed = solo_adapters::seal_whole_candidate_v1(&snapshot, acquisition)
+        .expect("the retained evidence still seals the candidate");
+    assert_eq!(resealed.digest(), candidate.seal().digest());
+    let again = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &resolution)
+        .expect("the candidate renders without its sources on disk");
+    assert_eq!(again.rendered_sha256(), page.rendered_sha256());
+    assert_eq!(again.delivery_records(), page.delivery_records());
+
+    println!(
+        "r46_01 members={} sealed={} assets={} obligations={} html={}",
+        acquisition.member_count(),
+        sealed.len(),
+        acquisition.asset_count(),
+        candidate.package().obligation_count(),
+        page.html().len()
+    );
+}
+/// `r46_02` — a change to an **unselected** asset moves the candidate identity and nothing else.
+///
+/// Two roots author the same manifest and the same favicon, and differ only in the bytes of an `internal`
+/// obligation that no Page selects and nothing renders. The approved output is identical, and the candidate is
+/// still a different candidate, because the acquisition observed that obligation's source and folded it into the
+/// portable identity.
+#[test]
+fn r46_02_hidden_asset_change_moves_the_candidate_identity() {
+    let text = manifest(&properties(&[
+        public_entity("favicon", "favicon.png"),
+        internal_entity("background", "hidden.png"),
+    ]));
+    let catalogue = Catalogue::load();
+    let platform_root = PlatformRoot::new("hidden");
+
+    let build = |tag: &str, hidden: Vec<u8>| {
+        let entity = Root::new(tag, &[("favicon.png", &png()), ("hidden.png", &hidden)]);
+        entity.write("pages/home.en-001.md", b"# Home\n\nThe acquired body.\n");
+        let held = entity.capability();
+        let inner = snapshot(&text);
+        let inner_target = target_of(&inner);
+        let candidate = unify_candidate_v1(
+            &inner,
+            &inner_target,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &held,
+            &platform_root.capability(),
+            Path::new(BIN),
+        )
+        .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+        (entity, candidate)
+    };
+
+    let (_first_root, first) = build("r46-hidden-a", png());
+    let (_second_root, second) = build("r46-hidden-b", png_with_marker());
+
+    // Same manifest, same approved output, same everything a Page can see.
+    assert_eq!(first.manifest_sha256(), second.manifest_sha256());
+    assert_eq!(first.index().len(), second.index().len());
+    let first_outputs: Vec<&str> = first
+        .index()
+        .records()
+        .iter()
+        .map(|record| record.output_sha256())
+        .collect();
+    let second_outputs: Vec<&str> = second
+        .index()
+        .records()
+        .iter()
+        .map(|record| record.output_sha256())
+        .collect();
+    assert_eq!(first_outputs, second_outputs, "the same approved output");
+
+    // The hidden obligation is a whole-candidate obligation, so it is acquired, recorded and bound.
+    assert_eq!(first.acquisition().asset_count(), 2);
+    let hidden_of = |candidate: &solo_adapters::UnifiedCandidateV1| {
+        candidate
+            .acquisition()
+            .assets()
+            .iter()
+            .find(|asset| asset.exposure() == "internal")
+            .map(|asset| asset.sha256().to_owned())
+            .expect("the internal obligation was acquired")
+    };
+    assert_eq!(
+        first
+            .acquisition()
+            .assets()
+            .iter()
+            .filter(|asset| asset.exposure() == "internal")
+            .count(),
+        1
+    );
+    assert_ne!(
+        hidden_of(&first),
+        hidden_of(&second),
+        "the two roots differ in exactly that source"
+    );
+
+    // ...and the candidate identity says so, while the approved delivery does not.
+    assert_ne!(first.source_identity(), second.source_identity());
+    assert_ne!(first.portable_identity(), second.portable_identity());
+
+    println!(
+        "r46_02 obligations={} hidden_differs=true output_equal=true identity_moves=true",
+        first.acquisition().asset_count()
     );
 }

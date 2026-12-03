@@ -660,6 +660,69 @@ where
     }
 }
 
+/// Materialises the scoped public-intent selection from an inspection that already happened.
+///
+/// The plan, the inspection and the bytes must be one candidate's: a plan that is not this input's own plan, or a
+/// set that does not answer that plan's obligations in plan order, is refused before anything is selected. This is
+/// the seam the whole-candidate acquisition uses, so the bytes recorded as source evidence are the same bytes the
+/// package stages — there is no second inspection and no re-open by path.
+///
+/// # Returns
+///
+/// The same outcome the composed entry point returns, without acquiring or inspecting anything.
+#[must_use]
+pub fn materialise_mixed_graphic_package_v1(
+    request: &GraphicPackageRequestV1<'_>,
+    set: &crate::GraphicMixedInspectionSetV1,
+    staged: &[Vec<u8>],
+) -> GraphicDeliveryPackageOutcomeV1 {
+    if set.len() != staged.len() || set.len() != request.plan.len() {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::InspectionIncomplete,
+        ));
+    }
+    let Ok(expected) = collect_mixed_graphic_obligations_v1(request.input) else {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::PlanDoesNotMatchInput,
+        ));
+    };
+    if &expected != request.plan {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::PlanDoesNotMatchInput,
+        ));
+    }
+    let planned: Vec<solo_domain::PropertyKey> = request
+        .plan
+        .obligations()
+        .iter()
+        .map(|obligation| obligation.role())
+        .collect();
+    let inspected: Vec<solo_domain::PropertyKey> = set
+        .inspections()
+        .iter()
+        .map(|inspection| inspection.obligation().role())
+        .collect();
+    if planned != inspected {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::InspectionIncomplete,
+        ));
+    }
+    let Ok(graph) = request.input.resolve_graphic_cascade_all_v1() else {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::InspectionIncomplete,
+        ));
+    };
+    let Some(resolved) = graph.for_owner(request.target) else {
+        return GraphicDeliveryPackageOutcomeV1::Refused(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::InspectionIncomplete,
+        ));
+    };
+    match select_package_records(request, resolved, set, staged) {
+        Ok(package) => GraphicDeliveryPackageOutcomeV1::Prepared(Box::new(package)),
+        Err(refusal) => GraphicDeliveryPackageOutcomeV1::Refused(refusal),
+    }
+}
+
 /// Chooses exactly the winning public slots of the scoped owner and stages their payloads.
 fn select_package_records(
     request: &GraphicPackageRequestV1<'_>,

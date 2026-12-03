@@ -107,9 +107,9 @@ pub use entity_acquisition::{
     ENTITY_ACQUISITION_RETAINS_CHECKED_BYTES_V1, EntityAcquisitionV1, acquire_whole_entity_v1,
 };
 pub use governed_graphic_delivery::{
-    ApprovedV2PackageV1, GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1,
+    ApprovedV2PackageV1, CandidateAssetsV1, GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1,
     GovernedV2PackageRefusalV1, UnifiedCandidateRefusalV1, UnifiedCandidateV1,
-    graphic_obligation_plan_v1, prepare_governed_graphic_package_v1,
+    acquire_candidate_assets_v1, graphic_obligation_plan_v1, prepare_governed_graphic_package_v1,
     prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
     unify_candidate_v1, v2_graphic_cascade_input_v1,
 };

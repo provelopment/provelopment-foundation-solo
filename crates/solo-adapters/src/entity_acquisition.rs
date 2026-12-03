@@ -135,6 +135,111 @@ fn member_token(kind: SourceCandidateKind) -> &'static str {
     }
 }
 
+/// One authored graphic obligation, as the accepted staged inspection observed it.
+///
+/// The bytes behind this record are the bytes the inspection just vouched for and the bytes the package stages,
+/// so a candidate's graphic evidence is not a second read that happens to agree with the first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcquiredAssetV1 {
+    namespace: &'static str,
+    reference: String,
+    role: &'static str,
+    slot: Option<String>,
+    exposure: &'static str,
+    logical_path: String,
+    byte_length: u64,
+    sha256: String,
+}
+
+impl AcquiredAssetV1 {
+    /// Records one inspected obligation's exact source evidence.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        namespace: &'static str,
+        reference: &str,
+        role: &'static str,
+        slot: Option<String>,
+        exposure: &'static str,
+        logical_path: &str,
+        byte_length: u64,
+        sha256: &str,
+    ) -> Self {
+        Self {
+            namespace,
+            reference: reference.to_owned(),
+            role,
+            slot,
+            exposure,
+            logical_path: logical_path.to_owned(),
+            byte_length,
+            sha256: sha256.to_owned(),
+        }
+    }
+
+    /// The namespace the bytes were read from.
+    #[must_use]
+    pub const fn namespace(&self) -> &'static str {
+        self.namespace
+    }
+
+    /// The exact authored reference.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The role the obligation was authored under.
+    #[must_use]
+    pub const fn role(&self) -> &'static str {
+        self.role
+    }
+
+    /// The authored slot, when the obligation named one.
+    #[must_use]
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
+    }
+
+    /// The authored exposure, including the non-public ones.
+    #[must_use]
+    pub const fn exposure(&self) -> &'static str {
+        self.exposure
+    }
+
+    /// The confined logical path the bytes came from.
+    #[must_use]
+    pub fn logical_path(&self) -> &str {
+        &self.logical_path
+    }
+
+    /// The exact source byte length.
+    #[must_use]
+    pub const fn byte_length(&self) -> u64 {
+        self.byte_length
+    }
+
+    /// The SHA-256 of exactly those source bytes.
+    #[must_use]
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    /// The portable canonical line this obligation contributes to the source identity.
+    fn canonical_line(&self) -> String {
+        format!(
+            "asset\t{}\t{}\t{}\t{}\t{}\t{}\t{}
+",
+            self.namespace,
+            self.reference,
+            self.role,
+            self.slot.as_deref().unwrap_or("-"),
+            self.exposure,
+            self.byte_length,
+            self.sha256
+        )
+    }
+}
 /// The one whole-Entity acquisition of one candidate revision.
 ///
 /// It holds the checked bytes and the two-pass evidence for every declared member, and it is itself the port the
@@ -146,6 +251,8 @@ pub struct EntityAcquisitionV1 {
     passes: u32,
     members: Vec<AcquiredMemberV1>,
     retained: BTreeMap<String, Vec<u8>>,
+    canonical_prefix: String,
+    assets: Vec<AcquiredAssetV1>,
     source_identity: String,
 }
 
@@ -210,6 +317,41 @@ impl EntityAcquisitionV1 {
             .sum()
     }
 
+    /// Every authored graphic obligation this candidate was observed to have, in plan order.
+    ///
+    /// It covers the whole plan, including obligations no Page selects and obligations an `internal` exposure
+    /// hides, because a candidate is the state of all of them and not of the subset one render happens to use.
+    #[must_use]
+    pub fn assets(&self) -> &[AcquiredAssetV1] {
+        &self.assets
+    }
+
+    /// How many authored graphic obligations were observed.
+    #[must_use]
+    pub fn asset_count(&self) -> usize {
+        self.assets.len()
+    }
+
+    /// The exact total source byte count across those obligations.
+    #[must_use]
+    pub fn asset_source_bytes(&self) -> u64 {
+        self.assets.iter().map(|asset| asset.byte_length).sum()
+    }
+
+    /// Folds the observed graphic obligations into this acquisition, recomputing the portable source identity.
+    ///
+    /// The assets are observed by the accepted staged inspection, over the same held capability and the same
+    /// in-flight bytes the package stages, so this is one acquisition of one candidate rather than two that agree.
+    #[must_use]
+    pub fn bind_assets(mut self, assets: Vec<AcquiredAssetV1>) -> Self {
+        let mut canonical = self.canonical_prefix.clone();
+        for asset in &assets {
+            canonical.push_str(&asset.canonical_line());
+        }
+        self.source_identity = sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex();
+        self.assets = assets;
+        self
+    }
     /// The checked body of one declared member, straight from the retained bytes.
     ///
     /// This is what makes a validated representation cheap: the candidate answers from what it already observed, so
@@ -354,19 +496,21 @@ pub fn acquire_whole_entity_v1(
     }
 
     let members = first.unwrap_or_default();
-    let mut canonical = String::from("solo.entity.source.v1\n");
-    canonical.push_str(&snapshot.source_digest());
-    canonical.push('\n');
+    let mut canonical_prefix = String::from("solo.entity.source.v1\n");
+    canonical_prefix.push_str(&snapshot.source_digest());
+    canonical_prefix.push('\n');
     for member in &members {
-        canonical.push_str(&member.canonical_line());
+        canonical_prefix.push_str(&member.canonical_line());
     }
-    let source_identity = sha256_media_worker_bytes_v1(canonical.as_bytes()).to_hex();
+    let source_identity = sha256_media_worker_bytes_v1(canonical_prefix.as_bytes()).to_hex();
     Ok(EntityAcquisitionV1 {
         manifest_sha256: snapshot.source_digest().to_owned(),
         root: port.root_evidence(),
         passes: ENTITY_ACQUISITION_PASSES_V1,
         members,
         retained,
+        canonical_prefix,
+        assets: Vec::new(),
         source_identity,
     })
 }
