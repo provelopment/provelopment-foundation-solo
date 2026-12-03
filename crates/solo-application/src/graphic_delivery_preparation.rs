@@ -25,9 +25,9 @@
 //! response, a derivative publication or a release. Stage 04/05/07 still own those.
 
 use solo_domain::{
-    AssetNamespace, GraphicCascadeInputV1, GraphicSlotResolutionV1, GraphicSourceKindV1,
-    GraphicSourceV1, PropertyKey, QualifiedOwnerV1, ResolvedGraphicOwnerV1,
-    project_public_graphic_slots_v1,
+    AssetNamespace, AssetReferenceV1, GRAPHIC_PRIMARY_SLOT_V1, GraphicCascadeInputV1,
+    GraphicSlotResolutionV1, GraphicSourceKindV1, GraphicSourceV1, PropertyKey, PropertyValueV1,
+    QualifiedOwnerV1, ResolvedGraphicOwnerV1, project_public_graphic_slots_v1,
 };
 
 use crate::graphic_asset_inventory::{
@@ -680,104 +680,101 @@ fn select_package_records(
     let mut payloads: Vec<GraphicPackagePayloadV1> = Vec::new();
     let mut total_bytes: u64 = 0;
 
-    for role in resolved.roles() {
-        for resolution in role.slots() {
-            let source = resolution.source();
-            // `internal` contributes nothing and never resurrects an ancestor or Platform default.
-            if !source.exposure().is_public() {
-                continue;
+    // A parity candidate registered no slot default and authored no selection, so its effective values
+    // are the accepted legacy resolution. Their public subset **is** the accepted legacy public
+    // projection, so materialising it adds no new resolution semantics: the values, the exposure rule
+    // and the winning owner are the ones the legacy resolver already produced.
+    if resolved.roles().iter().all(|role| role.slots().is_empty()) {
+        for role in resolved.roles() {
+            for value in role.legacy() {
+                if !value.exposure().is_public() {
+                    continue;
+                }
+                let PropertyValueV1::Graphic(reference) = value.data() else {
+                    continue;
+                };
+                let index = locate_legacy_inspection(
+                    request.plan,
+                    set,
+                    role.key(),
+                    reference,
+                    value.origin_owner(),
+                )?;
+                let inspection = &set.inspections()[index];
+                let bytes = staged.get(index).ok_or_else(|| {
+                    GraphicPackageRefusalV1::of(
+                        GraphicPackageRefusalKindV1::InspectionFromAnotherCandidate,
+                    )
+                })?;
+                materialise_slot_v1(
+                    request,
+                    inspection,
+                    bytes,
+                    role.key(),
+                    GRAPHIC_PRIMARY_SLOT_V1,
+                    Some(value.origin_owner()),
+                    &mut payloads,
+                    &mut entries,
+                    &mut total_bytes,
+                )?;
             }
-            // The exported set must be exactly the accepted public projection, not a wider guess.
-            let projected = projection.slots_of(role.key()).iter().any(|slot| {
-                slot.slot() == resolution.slot().as_str() && slot.reference() == source.reference()
-            });
-            if !projected {
-                return Err(GraphicPackageRefusalV1::of(
-                    GraphicPackageRefusalKindV1::PrivateLeakage,
-                ));
-            }
-
-            let index = locate_inspection(request.plan, set, role.key(), resolution, source)?;
-            let inspection = &set.inspections()[index];
-            let bytes = staged.get(index).ok_or_else(|| {
-                GraphicPackageRefusalV1::of(
-                    GraphicPackageRefusalKindV1::InspectionFromAnotherCandidate,
-                )
-            })?;
-
-            // A root-layer Platform default must be exactly the approved asset it claims: same
-            // identifier, same approved digest, same pinned catalogue and library version. A
-            // registration that names an unapproved or modified asset never becomes a payload.
-            if matches!(source.kind(), GraphicSourceKindV1::PlatformRootDefault) {
-                let approved = source.binding().is_some_and(|binding| {
-                    binding.asset_id() == source.reference()
-                        && binding.asset_sha256() == inspection.source_digest().to_hex()
-                        && binding.catalogue_sha256() == APPROVED_PLATFORM_CATALOGUE_SHA256_V1
-                        && binding.library_version() == APPROVED_PLATFORM_LIBRARY_VERSION_V1
+        }
+    } else {
+        for role in resolved.roles() {
+            for resolution in role.slots() {
+                let source = resolution.source();
+                // `internal` contributes nothing and never resurrects an ancestor or Platform default.
+                if !source.exposure().is_public() {
+                    continue;
+                }
+                // The exported set must be exactly the accepted public projection, not a wider guess.
+                let projected = projection.slots_of(role.key()).iter().any(|slot| {
+                    slot.slot() == resolution.slot().as_str()
+                        && slot.reference() == source.reference()
                 });
-                if !approved {
+                if !projected {
                     return Err(GraphicPackageRefusalV1::of(
-                        GraphicPackageRefusalKindV1::UnapprovedPlatformSource,
+                        GraphicPackageRefusalKindV1::PrivateLeakage,
                     ));
                 }
-            }
 
-            let staged_digest = sha256_media_worker_bytes_v1(bytes);
-            if &staged_digest != inspection.source_digest() {
-                return Err(GraphicPackageRefusalV1::of(
-                    GraphicPackageRefusalKindV1::SourceDigestMismatch,
-                ));
-            }
+                let index = locate_inspection(request.plan, set, role.key(), resolution, source)?;
+                let inspection = &set.inspections()[index];
+                let bytes = staged.get(index).ok_or_else(|| {
+                    GraphicPackageRefusalV1::of(
+                        GraphicPackageRefusalKindV1::InspectionFromAnotherCandidate,
+                    )
+                })?;
 
-            let (output, output_digest) = materialise_output(inspection, bytes, staged_digest)?;
-            let content_key = content_key_of(output_digest, inspection.format())?;
-
-            // Identical final bytes and MIME may share one payload; anything else must not coalesce.
-            if let Some(existing) = payloads
-                .iter()
-                .find(|payload| payload.content_key == content_key)
-            {
-                if existing.bytes != output || existing.sha256 != output_digest {
-                    return Err(GraphicPackageRefusalV1::of(
-                        GraphicPackageRefusalKindV1::ContentCollision,
-                    ));
+                // A root-layer Platform default must be exactly the approved asset it claims: same
+                // identifier, same approved digest, same pinned catalogue and library version. A
+                // registration that names an unapproved or modified asset never becomes a payload.
+                if matches!(source.kind(), GraphicSourceKindV1::PlatformRootDefault) {
+                    let approved = source.binding().is_some_and(|binding| {
+                        binding.asset_id() == source.reference()
+                            && binding.asset_sha256() == inspection.source_digest().to_hex()
+                            && binding.catalogue_sha256() == APPROVED_PLATFORM_CATALOGUE_SHA256_V1
+                            && binding.library_version() == APPROVED_PLATFORM_LIBRARY_VERSION_V1
+                    });
+                    if !approved {
+                        return Err(GraphicPackageRefusalV1::of(
+                            GraphicPackageRefusalKindV1::UnapprovedPlatformSource,
+                        ));
+                    }
                 }
-            } else {
-                total_bytes = total_bytes.saturating_add(output.len() as u64);
-                if total_bytes > request.limits.max_total_bytes {
-                    return Err(GraphicPackageRefusalV1::of(
-                        GraphicPackageRefusalKindV1::QuotaExceeded,
-                    ));
-                }
-                payloads.push(GraphicPackagePayloadV1 {
-                    content_key: content_key.clone(),
-                    sha256: output_digest,
-                    bytes: output,
-                });
-            }
 
-            if entries.len() >= request.limits.max_entries {
-                return Err(GraphicPackageRefusalV1::of(
-                    GraphicPackageRefusalKindV1::QuotaExceeded,
-                ));
+                materialise_slot_v1(
+                    request,
+                    inspection,
+                    bytes,
+                    role.key(),
+                    resolution.slot().as_str(),
+                    resolution.winning_owner(),
+                    &mut payloads,
+                    &mut entries,
+                    &mut total_bytes,
+                )?;
             }
-            entries.push(GraphicPackageEntryV1 {
-                content_key,
-                role: role.key(),
-                slot: resolution.slot().as_str().to_owned(),
-                format: inspection.format(),
-                mime: inspection.mime(),
-                width: inspection.width(),
-                height: inspection.height(),
-                output_bytes: payloads
-                    .iter()
-                    .find(|payload| payload.sha256 == output_digest)
-                    .map_or(0, GraphicPackagePayloadV1::len),
-                output_sha256: output_digest,
-                source_sha256: staged_digest,
-                namespace: inspection.namespace(),
-                winning_owner: resolution.winning_owner().cloned(),
-            });
         }
     }
 
@@ -1035,4 +1032,116 @@ impl GraphicPackageEntryV1 {
             output_sha256: self.output_sha256.to_hex(),
         }
     }
+}
+/// Stages one already-located inspection as a payload and its entry.
+///
+/// This is the single materialisation step shared by both resolution modes: the slot-aware path and the
+/// parity path differ only in where the winning value and its slot name come from. Every check here is
+/// the accepted one, unchanged and in the accepted order.
+#[allow(clippy::too_many_arguments)]
+fn materialise_slot_v1(
+    request: &GraphicPackageRequestV1<'_>,
+    inspection: &GraphicMixedInspectionV1,
+    bytes: &[u8],
+    role: PropertyKey,
+    slot: &str,
+    winning_owner: Option<&QualifiedOwnerV1>,
+    payloads: &mut Vec<GraphicPackagePayloadV1>,
+    entries: &mut Vec<GraphicPackageEntryV1>,
+    total_bytes: &mut u64,
+) -> Result<(), GraphicPackageRefusalV1> {
+    let staged_digest = sha256_media_worker_bytes_v1(bytes);
+    if &staged_digest != inspection.source_digest() {
+        return Err(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::SourceDigestMismatch,
+        ));
+    }
+
+    let (output, output_digest) = materialise_output(inspection, bytes, staged_digest)?;
+    let content_key = content_key_of(output_digest, inspection.format())?;
+
+    // Identical final bytes and MIME may share one payload; anything else must not coalesce.
+    if let Some(existing) = payloads
+        .iter()
+        .find(|payload| payload.content_key == content_key)
+    {
+        if existing.bytes != output || existing.sha256 != output_digest {
+            return Err(GraphicPackageRefusalV1::of(
+                GraphicPackageRefusalKindV1::ContentCollision,
+            ));
+        }
+    } else {
+        *total_bytes = total_bytes.saturating_add(output.len() as u64);
+        if *total_bytes > request.limits.max_total_bytes {
+            return Err(GraphicPackageRefusalV1::of(
+                GraphicPackageRefusalKindV1::QuotaExceeded,
+            ));
+        }
+        payloads.push(GraphicPackagePayloadV1 {
+            content_key: content_key.clone(),
+            sha256: output_digest,
+            bytes: output,
+        });
+    }
+
+    if entries.len() >= request.limits.max_entries {
+        return Err(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::QuotaExceeded,
+        ));
+    }
+    entries.push(GraphicPackageEntryV1 {
+        content_key,
+        role,
+        slot: slot.to_owned(),
+        format: inspection.format(),
+        mime: inspection.mime(),
+        width: inspection.width(),
+        height: inspection.height(),
+        output_bytes: payloads
+            .iter()
+            .find(|payload| payload.sha256 == output_digest)
+            .map_or(0, GraphicPackagePayloadV1::len),
+        output_sha256: output_digest,
+        source_sha256: staged_digest,
+        namespace: inspection.namespace(),
+        winning_owner: winning_owner.cloned(),
+    });
+    Ok(())
+}
+
+/// Finds the one planned obligation that is exactly this authored legacy value.
+///
+/// The match is the accepted one: same role, same namespace, same reference and the same declaring owner,
+/// and two matches are ambiguous rather than a preference. A missing match means the inspection belongs to
+/// another candidate and refuses.
+fn locate_legacy_inspection(
+    plan: &MixedGraphicPlanV1,
+    set: &GraphicMixedInspectionSetV1,
+    role: PropertyKey,
+    reference: &AssetReferenceV1,
+    owner: &QualifiedOwnerV1,
+) -> Result<usize, GraphicPackageRefusalV1> {
+    if set.len() != plan.len() {
+        return Err(GraphicPackageRefusalV1::of(
+            GraphicPackageRefusalKindV1::InspectionFromAnotherCandidate,
+        ));
+    }
+    let mut found: Option<usize> = None;
+    for (index, obligation) in plan.obligations().iter().enumerate() {
+        if obligation.role() != role
+            || obligation.reference().reference() != reference.reference()
+            || obligation.namespace() != reference.namespace()
+            || obligation.declaring_owner() != Some(owner)
+        {
+            continue;
+        }
+        if found.replace(index).is_some() {
+            return Err(GraphicPackageRefusalV1::of(
+                GraphicPackageRefusalKindV1::AmbiguousOwnership,
+            ));
+        }
+    }
+    found.ok_or_else(|| {
+        GraphicPackageRefusalV1::of(GraphicPackageRefusalKindV1::InspectionIncomplete)
+    })
 }
