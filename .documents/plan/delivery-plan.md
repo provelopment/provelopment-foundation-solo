@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete whole-Entity source/media acquisition, portable content identity and Site-qualified delivery mapping; close exact legacy provenance and ordered repeated-value defects. Complete typed location values, C1 and stored self-describing artifact. Preserve accepted private candidate composition, native media, logo/favicon HTML and deduplicated delivery records.
+- Extend retained-body acquisition into combined body/graphic acquisition; complete portable whole-Entity identity, reusable per-owner materialisation, Site-qualified delivery mapping and exact ordered provenance. Complete typed location values, C1 and stored self-describing artifact. Preserve accepted retained body port, native media and actual HTML.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
