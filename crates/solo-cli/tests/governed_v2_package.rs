@@ -2150,8 +2150,20 @@ fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() 
     assert!(message.contains("DuplicateGraphicSource"), "{message}");
     assert!(message.contains("GraphicBackground"), "{message}");
 
-    // The reachable repeated-payload case: a second path holding identical bytes.
-    entity.write("assets/layer-a-copy.png", &a);
+    // The reachable repeated-payload case: a second path holding identical bytes, in its own root.
+    let copied_root = Root::new(
+        "r51-copied",
+        &[
+            ("layer-a.png", &a),
+            ("layer-b.png", &b),
+            ("layer-a-copy.png", &a),
+        ],
+    );
+    copied_root.write(
+        "pages/home.en-001.md",
+        b"# Repeated layers\n\nThe repeated-layer body.\n",
+    );
+    let held = copied_root.capability();
     let copied = snapshot(COPIED_LAYERS_MANIFEST);
     let owner = site_page_owner(&copied, 0, 0);
     let candidate = unify_candidate_v1(
