@@ -227,7 +227,7 @@ enum DeliveryStateV1 {
         owner: QualifiedOwnerV1,
         eligibility: &'static str,
         payloads: Vec<GovernedGraphicPayloadV1>,
-        retained: Vec<Vec<u8>>,
+        retained: Vec<std::sync::Arc<[u8]>>,
         total_bytes: u64,
     },
     Refused {
@@ -275,7 +275,7 @@ impl GovernedGraphicDeliveryV1 {
 
     /// The retained output bytes positionally paired with [`Self::payloads`].
     #[must_use]
-    pub fn retained(&self) -> &[Vec<u8>] {
+    pub fn retained(&self) -> &[std::sync::Arc<[u8]>] {
         match &self.state {
             DeliveryStateV1::Approved { retained, .. } => retained,
             DeliveryStateV1::Refused { .. } => &[],
@@ -317,7 +317,7 @@ impl GovernedGraphicDeliveryV1 {
             .payloads()
             .iter()
             .position(|payload| payload.content_key() == content_key)?;
-        self.retained().get(position).map(Vec::as_slice)
+        self.retained().get(position).map(std::sync::Arc::as_ref)
     }
 
     /// Whether this outcome approved a delivery.
@@ -363,7 +363,17 @@ where
     A: solo_application::MediaWorkerPortV1,
 {
     match prepare_mixed_graphic_package_v1(request, entity, platform, legacy, avif) {
-        solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => approved(&package),
+        solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
+            // The scoped API uses the same store locally: one allocation per content identity under the same
+            // bounds, so the scoped and candidate-wide paths cannot disagree about what fits.
+            let store = SharedPayloadStoreV1::default();
+            match intern_package_bytes(&store, &package, request.limits) {
+                Ok(()) => approved(&package, &store).unwrap_or_else(|refusal| {
+                    GovernedGraphicDeliveryV1::refused(format!("{refusal:?}"))
+                }),
+                Err(refusal) => GovernedGraphicDeliveryV1::refused(format!("{refusal:?}")),
+            }
+        }
         solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
             GovernedGraphicDeliveryV1::refused(refusal.detail().to_owned())
         }
@@ -384,33 +394,77 @@ where
     }
 }
 
+/// Retains one package's output bytes in the store, under its own budget, before any view of them exists.
+///
+/// Interning is the only way bytes enter an approved delivery: the store decides whether the whole candidate still
+/// fits, and a package that does not fit contributes nothing at all.
+fn intern_package_bytes(
+    store: &SharedPayloadStoreV1,
+    package: &GraphicDeliveryPackageV1,
+    limits: solo_application::GraphicPackageLimitsV1,
+) -> Result<(), GovernedV2PackageRefusalV1> {
+    for entry in package.entries() {
+        let payload = GovernedGraphicPayloadV1::of(entry);
+        let Some(source) = package.payload(payload.content_key()) else {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "governed-payload-missing".to_owned(),
+            ));
+        };
+        store.intern(
+            payload.content_key(),
+            source.bytes(),
+            limits.max_entries(),
+            limits.max_total_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
 /// Converts one accepted package into the governed view, keeping identities and bytes together.
-fn approved(package: &GraphicDeliveryPackageV1) -> GovernedGraphicDeliveryV1 {
+fn approved(
+    package: &GraphicDeliveryPackageV1,
+    store: &SharedPayloadStoreV1,
+) -> Result<GovernedGraphicDeliveryV1, GovernedV2PackageRefusalV1> {
     let payloads: Vec<GovernedGraphicPayloadV1> = package
         .entries()
         .iter()
         .map(GovernedGraphicPayloadV1::of)
         .collect();
-    let mut retained: Vec<Vec<u8>> = Vec::with_capacity(payloads.len());
+    let mut retained: Vec<std::sync::Arc<[u8]>> = Vec::with_capacity(payloads.len());
     for payload in &payloads {
-        match package.payload(payload.content_key()) {
-            Some(source) => retained.push(source.bytes().to_vec()),
-            None => {
-                // An entry without its retained bytes is not a package; the accepted path cannot emit one, so this is a
-                // refusal rather than a delivery with a hole in it.
-                return GovernedGraphicDeliveryV1::refused("governed-payload-missing".to_owned());
-            }
-        }
+        let Some(_source) = package.payload(payload.content_key()) else {
+            // An entry without its retained bytes is not a package; the accepted path cannot emit one, so this is a
+            // refusal rather than a delivery with a hole in it.
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "governed-payload-missing".to_owned(),
+            ));
+        };
+        retained.push(store.allocation(payload.content_key()).ok_or_else(|| {
+            GovernedV2PackageRefusalV1::Package("governed-payload-missing".to_owned())
+        })?);
     }
-    GovernedGraphicDeliveryV1 {
+    // Unique bytes, not bytes per entry: two entries holding one content identity contribute it once.
+    let mut total_bytes: u64 = 0;
+    let mut counted: Vec<&str> = Vec::new();
+    for payload in &payloads {
+        if counted.contains(&payload.content_key()) {
+            continue;
+        }
+        counted.push(payload.content_key());
+        let length = retained
+            .get(counted.len() - 1)
+            .map_or(0, |bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        total_bytes = total_bytes.saturating_add(length);
+    }
+    Ok(GovernedGraphicDeliveryV1 {
         state: DeliveryStateV1::Approved {
             owner: package.owner().clone(),
             eligibility: package.eligibility().as_str(),
             payloads,
             retained,
-            total_bytes: package.total_bytes(),
+            total_bytes,
         },
-    }
+    })
 }
 
 /// Why one native v2 package run could not be assembled, before or inside the accepted driver.
@@ -462,6 +516,8 @@ impl SharedPayloadStoreV1 {
         &self,
         content_key: &str,
         bytes: &[u8],
+        max_payloads: usize,
+        max_bytes: u64,
     ) -> Result<std::sync::Arc<[u8]>, GovernedV2PackageRefusalV1> {
         if let Some(existing) = self
             .entries
@@ -476,9 +532,19 @@ impl SharedPayloadStoreV1 {
             }
             return Ok(std::sync::Arc::clone(&existing.1));
         }
+        // The budget is decided before anything is retained: a package that would push the whole candidate past
+        // either bound retains nothing at all, so no partial approved result can exist.
+        let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        let retained = self.total_bytes.get().checked_add(length).ok_or_else(|| {
+            GovernedV2PackageRefusalV1::Package("payload-budget-overflow".to_owned())
+        })?;
+        if self.entries.borrow().len() >= max_payloads || retained > max_bytes {
+            return Err(GovernedV2PackageRefusalV1::Package(
+                "payload-budget-exceeded".to_owned(),
+            ));
+        }
         let shared: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes);
-        self.total_bytes
-            .set(self.total_bytes.get() + u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        self.total_bytes.set(retained);
         self.entries
             .borrow_mut()
             .push((content_key.to_owned(), std::sync::Arc::clone(&shared)));
@@ -495,6 +561,12 @@ impl SharedPayloadStoreV1 {
     #[must_use]
     pub fn unique_payload_bytes(&self) -> u64 {
         self.total_bytes.get()
+    }
+
+    /// The candidate-wide payload ceiling this store enforces, if one was bound.
+    #[must_use]
+    pub fn permits(&self, payloads: usize, bytes: u64) -> bool {
+        self.unique_payload_count() <= payloads && self.unique_payload_bytes() <= bytes
     }
 
     /// The shared allocation for one content key, when the candidate retains it.
@@ -555,9 +627,12 @@ impl ApprovedV2PackageV1 {
                     .ok_or_else(|| {
                         GovernedV2PackageRefusalV1::Package("retained-payload-missing".to_owned())
                     })?;
-                // One immutable allocation per distinct content identity, shared by every owner of this
-                // candidate; a key that would name different bytes is refused rather than silently coexisting.
-                let bytes = store.intern(payload.content_key(), retained)?;
+                // The allocation the package already interned: the media, the package's own retained vector and
+                // the index therefore name one buffer per content identity, not three copies of it.
+                let bytes = store.allocation(payload.content_key()).ok_or_else(|| {
+                    GovernedV2PackageRefusalV1::Package("retained-payload-missing".to_owned())
+                })?;
+                debug_assert_eq!(bytes.as_ref(), retained);
                 items.push(crate::page_projection::ProjectedMediaV1::item(
                     payload.role(),
                     payload.slot().map(str::to_owned),
@@ -775,7 +850,8 @@ impl CandidateAssetsV1 {
         let delivery =
             match solo_application::materialise_mixed_graphic_package_v1(&request, &self.checked) {
                 solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
-                    approved(&package)
+                    intern_package_bytes(&self.store, &package, limits)?;
+                    approved(&package, &self.store)?
                 }
                 solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
                     return Err(GovernedV2PackageRefusalV1::Package(
@@ -1201,6 +1277,8 @@ impl ApprovedV2PackageV1 {
 #[derive(Debug)]
 pub struct OwnerProjectionV1 {
     owner: QualifiedOwnerV1,
+    /// The ledger's own display intent for this representation: `public` or `unlisted`.
+    eligibility: &'static str,
     state: ProjectionStateV1,
 }
 
@@ -1232,6 +1310,18 @@ impl OwnerProjectionV1 {
     #[must_use]
     pub const fn owner(&self) -> &QualifiedOwnerV1 {
         &self.owner
+    }
+
+    /// The ledger's own display intent for this representation.
+    #[must_use]
+    pub const fn eligibility(&self) -> &'static str {
+        self.eligibility
+    }
+
+    /// Whether this representation is required, i.e. public.
+    #[must_use]
+    pub const fn is_required(&self) -> bool {
+        matches!(self.eligibility.as_bytes(), b"public")
     }
 
     /// Whether this owner selected a package.
@@ -1520,41 +1610,70 @@ pub fn unify_candidate_v1(
     // rendering a second representation re-selects nothing and re-acquires nothing.
     let root = solo_application::SourceReadPort::root_evidence(entity);
     let mut projections: Vec<OwnerProjectionV1> = Vec::with_capacity(assets.owners().len());
-    for (owner, _, _) in assets.owners() {
-        let state = match assets.materialise_for(owner, limits, platform) {
-            Ok(package) => {
+    // Every representation must say what it needs before any of them is projected, so a required projection that
+    // cannot succeed refuses the whole candidate without leaving an approved subset behind.
+    for (owner, _, token) in assets.owners() {
+        let route = crate::page_projection::site_route_of(snapshot, owner);
+        let state = match (
+            route.clone(),
+            assets.materialise_for(owner, limits, platform),
+        ) {
+            (None, _) => ProjectionStateV1::Refused {
+                code: "missing-binding".to_owned(),
+            },
+            (Some(_), Ok(package)) => {
                 let package = package.with_entity_root(root);
-                let media = match package.media_items(assets.payload_store()) {
-                    Ok(media) => media,
-                    Err(refusal) => {
-                        projections.push(OwnerProjectionV1 {
-                            owner: owner.clone(),
-                            state: ProjectionStateV1::Refused {
-                                code: format!("{refusal:?}"),
-                            },
-                        });
-                        continue;
+                match package
+                    .media_items(assets.payload_store())
+                    .and_then(|media| {
+                        let index = crate::page_projection::DeliveryIndexV1::of(
+                            &media,
+                            route.as_ref().expect("the route was required above"),
+                        )
+                        .map_err(|refusal| {
+                            GovernedV2PackageRefusalV1::Package(format!(
+                                "index-inconsistent: {refusal:?}"
+                            ))
+                        })?;
+                        Ok((media, index))
+                    }) {
+                    Ok((media, index)) => {
+                        ProjectionStateV1::Approved(Box::new(ApprovedProjectionV1 {
+                            package,
+                            media,
+                            index,
+                        }))
                     }
-                };
-                match crate::page_projection::DeliveryIndexV1::of(&media) {
-                    Ok(index) => ProjectionStateV1::Approved(Box::new(ApprovedProjectionV1 {
-                        package,
-                        media,
-                        index,
-                    })),
                     Err(refusal) => ProjectionStateV1::Refused {
-                        code: format!("index-inconsistent: {refusal:?}"),
+                        code: format!("{refusal:?}"),
                     },
                 }
             }
-            Err(refusal) => ProjectionStateV1::Refused {
+            (Some(_), Err(refusal)) => ProjectionStateV1::Refused {
                 code: format!("{refusal:?}"),
             },
         };
         projections.push(OwnerProjectionV1 {
             owner: owner.clone(),
+            eligibility: token,
             state,
         });
+    }
+    // Required projection approval: a **public** representation is required, so a refused public projection is a
+    // candidate refusal whichever owner was preferred. The only tolerated refusal is the one an unlisted
+    // representation is allowed to produce — the accepted "this owner projects nothing" outcome — and it stays an
+    // explicit exclusion with its own typed code rather than becoming an approved empty page.
+    for projection in &projections {
+        let Some(code) = projection.refusal_code() else {
+            continue;
+        };
+        let tolerated = projection.eligibility() == "unlisted" && code == "owner-not-projected";
+        if !tolerated {
+            return Err(UnifiedCandidateRefusalV1::new(
+                "required-projection-refused",
+                format!("{}: {code}", projection.owner().describe()),
+            ));
+        }
     }
     let Some(default_index) = projections
         .iter()

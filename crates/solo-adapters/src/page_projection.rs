@@ -76,6 +76,10 @@ pub enum PageProjectionRefusalKindV1 {
     MediaForeignRole,
     /// An approved content key is not the accepted content-addressed shape.
     MediaReferenceInvalid,
+    /// A derived media path collides with a route or alias the Site's own ledger already claims.
+    MediaPathCollision,
+    /// The delivery index was derived for a different Site binding than this Page's own.
+    MediaSiteMismatch,
     /// Media exist for the role, but they name a different authored source than the page selected.
     MediaSourceMismatch,
     /// The governed property catalogue refused a declaration anywhere in this candidate.
@@ -99,6 +103,8 @@ impl PageProjectionRefusalKindV1 {
             Self::MediaIncomplete => "media-incomplete",
             Self::MediaForeignRole => "media-foreign-role",
             Self::MediaReferenceInvalid => "media-reference-invalid",
+            Self::MediaPathCollision => "media-path-collision",
+            Self::MediaSiteMismatch => "media-site-mismatch",
             Self::MediaSourceMismatch => "media-source-mismatch",
             Self::PropertyRefused => "property-refused",
         }
@@ -552,7 +558,33 @@ pub fn project_candidate_page_v1(
             ));
         }
     }
-    let graphics = RenderedGraphicMediaV1::derive(index, &base_prefix)?;
+    // The index must have been derived under this Page's own Site binding, and no emitted media path may collide
+    // with a route or alias this Site's ledger already claims. Both checks are exact string comparisons over the
+    // stored paths, so a foreign Site's index and a reserved-namespace collision are refused rather than rendered.
+    let route = SiteRouteV1::new(origin.as_str(), base_prefix.as_str());
+    if index.route() != &route {
+        return Err(PageProjectionRefusalV1::new(
+            Kind::MediaSiteMismatch,
+            "site",
+        ));
+    }
+    let claimed = authorised_paths(ledger, &origin, &owner);
+    let prefix = route.origin_and_base();
+    for record in index.records() {
+        let relative = record
+            .emitted_path()
+            .strip_prefix(&prefix)
+            .ok_or_else(|| PageProjectionRefusalV1::new(Kind::MediaSiteMismatch, "prefix"))?;
+        if claimed.iter().any(|path| path == relative)
+            || claimed.iter().any(|path| path == record.emitted_path())
+        {
+            return Err(PageProjectionRefusalV1::new(
+                Kind::MediaPathCollision,
+                "route",
+            ));
+        }
+    }
+    let graphics = RenderedGraphicMediaV1::derive(index)?;
     let facts = QualifiedPageFactsV1 {
         owner: owner.clone(),
         site_label,
@@ -599,6 +631,9 @@ pub fn project_candidate_page_v1(
     }
     for association in &associations {
         identity.push(association.clone());
+    }
+    for record in index.records() {
+        identity.push(record.emitted_path().as_bytes().to_vec());
     }
     identity.push(html.as_bytes().to_vec());
     let borrowed: Vec<&[u8]> = identity.iter().map(Vec::as_slice).collect();
@@ -780,17 +815,16 @@ impl RenderedGraphicMediaV1 {
     /// Only roles whose governed presentation exists are rendered: the favicon and the logo. Every other role
     /// stays a typed ordered record on the Page, so nothing is invented for it. Each emitted path is the exact
     /// record's suffix under this Site's base, so the HTML and the index cannot disagree.
-    fn derive(index: &DeliveryIndexV1, base_prefix: &str) -> Result<Self, PageProjectionRefusalV1> {
-        let base = base_prefix.trim_end_matches('/');
+    fn derive(index: &DeliveryIndexV1) -> Result<Self, PageProjectionRefusalV1> {
         let mut favicon = None;
         let mut logo = None;
         for record in index.records() {
             if record.serves(solo_domain::PropertyKey::GraphicFavicon) {
-                favicon = Some((format!("{base}{}", record.suffix()), record.mime()));
+                favicon = Some((record.emitted_path().to_owned(), record.mime()));
             }
             if record.serves(solo_domain::PropertyKey::GraphicLogo) {
                 logo = Some((
-                    format!("{base}{}", record.suffix()),
+                    record.emitted_path().to_owned(),
                     record.mime(),
                     record.width(),
                     record.height(),
@@ -833,6 +867,58 @@ fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
     ))
 }
 
+/// The validated Site binding one Page's media paths are emitted under: canonical origin and base.
+///
+/// It is resolved once from the accepted Site binding, and every emitted media path is `origin + base + suffix`.
+/// Nothing is assembled from an authored source path at render time, and holding this value grants no serving
+/// authority: it is the address a path would be *derived under*, not permission to answer it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteRouteV1 {
+    origin: String,
+    base: String,
+}
+
+impl SiteRouteV1 {
+    /// One route from the validated origin and base.
+    #[must_use]
+    pub fn new(origin: impl Into<String>, base: impl Into<String>) -> Self {
+        Self {
+            origin: origin.into(),
+            base: base.into().trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// The canonical origin, e.g. `https://example.org`.
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The canonical base prefix, empty at the root.
+    #[must_use]
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// The exact emitted path of one derived suffix under this route.
+    #[must_use]
+    pub fn emitted(&self, suffix: &str) -> String {
+        format!("{}{suffix}", self.origin_and_base())
+    }
+
+    /// The Site-qualified prefix every emitted path starts with.
+    #[must_use]
+    pub fn origin_and_base(&self) -> String {
+        format!("{}{}", self.origin, self.base)
+    }
+
+    /// Whether holding this route grants serving authority. Always `false`.
+    #[must_use]
+    pub const fn grants_serving_authority(&self) -> bool {
+        false
+    }
+}
+
 /// One immutable delivery record: the exact retained payload one derived path names.
 ///
 /// The record is the whole mapping — derived path suffix, content identity, digest, MIME, geometry and the
@@ -841,6 +927,7 @@ fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryRecordV1 {
     suffix: String,
+    emitted_path: String,
     content_key: String,
     output_sha256: String,
     mime: &'static str,
@@ -900,6 +987,15 @@ impl DeliveryRecordV1 {
     #[must_use]
     pub fn suffix(&self) -> &str {
         &self.suffix
+    }
+
+    /// The exact Site-qualified path this payload is delivered under.
+    ///
+    /// It is `canonical origin + base + derived suffix`, resolved once when the index was built. A renderer emits
+    /// this string directly; nothing re-assembles a path from a suffix or from an authored source at render time.
+    #[must_use]
+    pub fn emitted_path(&self) -> &str {
+        &self.emitted_path
     }
 
     /// The derived content identity of the retained payload.
@@ -971,6 +1067,7 @@ pub struct DeliveryAssociationV1 {
     entry_position: usize,
     content_key: String,
     suffix: String,
+    emitted_path: String,
     role: solo_domain::PropertyKey,
     slot: Option<String>,
     namespace: solo_domain::AssetNamespace,
@@ -1028,6 +1125,12 @@ impl DeliveryAssociationV1 {
         self.origin_local_index
     }
 
+    /// The exact Site-qualified path this entry is delivered under; several entries may share it.
+    #[must_use]
+    pub fn emitted_path(&self) -> &str {
+        &self.emitted_path
+    }
+
     /// The SHA-256 of the retained payload this entry is delivered as.
     #[must_use]
     pub fn output_sha256(&self) -> &str {
@@ -1051,6 +1154,7 @@ impl DeliveryAssociationV1 {
 /// from an authored source path, and the index grants no route or serving authority by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryIndexV1 {
+    route: SiteRouteV1,
     records: Vec<DeliveryRecordV1>,
     associations: Vec<DeliveryAssociationV1>,
 }
@@ -1060,7 +1164,10 @@ impl DeliveryIndexV1 {
     ///
     /// Every record's path, digest and MIME must agree with the retained payload it names, and no two records may
     /// share a path, or the index is refused instead of silently serving one of them.
-    pub(crate) fn of(media: &[ProjectedMediaV1]) -> Result<Self, PageProjectionRefusalV1> {
+    pub(crate) fn of(
+        media: &[ProjectedMediaV1],
+        route: &SiteRouteV1,
+    ) -> Result<Self, PageProjectionRefusalV1> {
         let mut records: Vec<DeliveryRecordV1> = Vec::with_capacity(media.len());
         let mut associations: Vec<DeliveryAssociationV1> = Vec::with_capacity(media.len());
         for (entry_position, item) in media.iter().enumerate() {
@@ -1070,6 +1177,7 @@ impl DeliveryIndexV1 {
                     "key",
                 )
             })?;
+            let emitted_path = route.emitted(&suffix);
             let source = DeliverySourceV1 {
                 role: item.role(),
                 slot: item.slot().map(str::to_owned),
@@ -1084,6 +1192,7 @@ impl DeliveryIndexV1 {
                 entry_position,
                 content_key: item.content_key().to_owned(),
                 suffix: suffix.clone(),
+                emitted_path: emitted_path.clone(),
                 role: item.role(),
                 slot: item.slot().map(str::to_owned),
                 namespace: item.namespace(),
@@ -1110,6 +1219,7 @@ impl DeliveryIndexV1 {
             }
             records.push(DeliveryRecordV1 {
                 suffix,
+                emitted_path,
                 content_key: item.content_key().to_owned(),
                 output_sha256: item.output_sha256().to_owned(),
                 mime: item.mime(),
@@ -1120,9 +1230,35 @@ impl DeliveryIndexV1 {
             });
         }
         Ok(Self {
+            route: route.clone(),
             records,
             associations,
         })
+    }
+
+    /// The validated Site route every emitted path in this index was derived under.
+    #[must_use]
+    pub const fn route(&self) -> &SiteRouteV1 {
+        &self.route
+    }
+
+    /// The exact record one Site-qualified emitted path delivers, if this index delivers it.
+    ///
+    /// This is the whole lookup a transport or a renderer needs: one exact path in, one immutable record out. No
+    /// suffix arithmetic, no source path, and no inference from a file name.
+    #[must_use]
+    pub fn lookup(&self, emitted_path: &str) -> Option<&DeliveryRecordV1> {
+        self.records
+            .iter()
+            .find(|record| record.emitted_path == emitted_path)
+    }
+
+    /// The ordered entry association that is delivered under one exact emitted path.
+    #[must_use]
+    pub fn lookup_entry(&self, emitted_path: &str) -> Option<&DeliveryAssociationV1> {
+        self.associations
+            .iter()
+            .find(|association| association.emitted_path == emitted_path)
     }
 
     /// Every ordered entry association, in package entry order, one per authored value.
@@ -1399,6 +1535,13 @@ fn declared_labels(
 }
 
 /// The origin and base prefix of one Site's canonical binding.
+pub(crate) fn site_route_of(
+    snapshot: &IntegratedSiteSnapshotV1,
+    owner: &QualifiedOwnerV1,
+) -> Option<SiteRouteV1> {
+    binding_of(snapshot, owner).map(|(origin, base)| SiteRouteV1::new(origin, base))
+}
+
 fn binding_of(
     snapshot: &IntegratedSiteSnapshotV1,
     owner: &QualifiedOwnerV1,

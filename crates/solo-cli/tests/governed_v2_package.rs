@@ -2224,3 +2224,323 @@ const COPIED_LAYERS_MANIFEST: &str = r#"{
             "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
               "sourceCandidates": { "markdown": "pages/home.en-001.md" } } ] } ] } ] } ] }
 }"#;
+
+/// One representation override that gives the second Page its own two public graphics.
+fn two_graphic_override() -> String {
+    "\"route\": { \"path\": \"/en-001/guide\" }, \"properties\": { \"graphic.favicon\": { \"inheritance\": \
+     \"suppress\", \"currentContext\": [ { \"source\": { \"namespace\": \"entity\", \"reference\": \
+     \"guide-one.png\" }, \"exposure\": \"public\" } ] }, \"graphic.logo\": { \"inheritance\": \"suppress\", \
+     \"currentContext\": [ { \"source\": { \"namespace\": \"entity\", \"reference\": \"guide-logo.png\" }, \
+     \"exposure\": \"public\" } ] } },"
+        .to_owned()
+}
+
+/// One representation override that gives the second Page a single graphic of its own.
+fn single_graphic_override(reference: &str) -> String {
+    format!(
+        "\"route\": {{ \"path\": \"/en-001/guide\" }}, \"properties\": {{ \"graphic.favicon\": {{ \
+         \"inheritance\": \"suppress\", \"currentContext\": [ {{ \"source\": {{ \"namespace\": \"entity\", \
+         \"reference\": \"{reference}\" }}, \"exposure\": \"public\" }} ] }} }},"
+    )
+}
+
+/// `r52_01` — a required public projection that cannot succeed refuses the whole candidate, whichever owner was
+/// preferred, and a candidate whose scoped packages each fit is approved at the same limits.
+///
+/// The two Pages of this fixture both select a graphic, so both are required. The entry ceiling is one, which fits
+/// the first Page's single graphic and cannot fit the second Page's two. That is a *failed projection*, not an
+/// empty discovery: nothing is approved, and the refusal names the owner and the code rather than becoming an
+/// exclusion.
+#[test]
+fn r52_01_required_projection_refusal_is_owner_independent() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")])).replace(
+        "\"route\": { \"path\": \"/en-001/guide\" },",
+        &two_graphic_override(),
+    );
+    let entity = Root::new(
+        "r52-required",
+        &[
+            ("favicon.png", &png()),
+            ("guide-one.png", &png_tagged("guide-one")),
+            ("guide-logo.png", &png_tagged("guide-logo")),
+        ],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("required");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let home_owner = target_of(&snapshot);
+    let guide_owner = second_page_owner(&snapshot);
+    let held = entity.capability();
+    let narrow = GraphicPackageLimitsV1::new(1, 8 * 1024 * 1024).expect("one-entry limit");
+
+    let from_home = unify_candidate_v1(
+        &snapshot,
+        &home_owner,
+        narrow,
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .expect_err("a required projection that cannot fit refuses the candidate");
+    let from_guide = unify_candidate_v1(
+        &snapshot,
+        &guide_owner,
+        narrow,
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .expect_err("the preferred owner does not change the refusal");
+    assert_eq!(
+        from_home.kind(),
+        "required-projection-refused",
+        "{from_home}"
+    );
+    assert_eq!(
+        from_guide.kind(),
+        "required-projection-refused",
+        "{from_guide}"
+    );
+    assert!(
+        from_home.detail().contains("Guide") || from_home.detail().contains("guide"),
+        "the refusal names the failed owner: {from_home}"
+    );
+
+    // The same fixture under the hard limits: every scoped package fits, so every projection is approved and no
+    // publication authority is granted by any of it.
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &home_owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+    assert_eq!(candidate.projection_count(), 2);
+    assert_eq!(candidate.approved_projection_count(), 2);
+    let home = candidate
+        .projection_for(&home_owner)
+        .and_then(|projection| projection.approved())
+        .expect("the home projection");
+    let guide = candidate
+        .projection_for(&guide_owner)
+        .and_then(|projection| projection.approved())
+        .expect("the guide projection");
+    assert_eq!(home.1.len(), 1, "the home Page shows one graphic");
+    assert_eq!(guide.1.len(), 2, "the guide Page shows two");
+    assert!(!candidate.payload_store().grants_publication_authority());
+    assert_eq!(
+        candidate.shared_payload_count(),
+        3,
+        "three distinct payloads"
+    );
+}
+
+/// `r52_02` — the candidate-wide store counts distinct payloads and bytes, refuses the byte that would cross the
+/// bound, and retains nothing when it refuses.
+///
+/// Each scoped package holds exactly one payload, so both fit a bound of one payload's worth; the second distinct
+/// payload is what makes the *candidate* total cross. The exact boundary is approved, one byte below it is refused.
+#[test]
+fn r52_02_candidate_byte_budget_is_exact_and_owner_independent() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "home.png")])).replace(
+        "\"route\": { \"path\": \"/en-001/guide\" },",
+        &single_graphic_override("guide.png"),
+    );
+    let home = png_tagged("home");
+    let guide = png_tagged("guide");
+    let entity = Root::new("r52-budget", &[("home.png", &home), ("guide.png", &guide)]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("budget");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+    let exact = candidate.shared_payload_bytes();
+    assert_eq!(candidate.shared_payload_count(), 2);
+    assert_eq!(
+        exact,
+        u64::try_from(home.len() + guide.len()).expect("small fixture"),
+        "two distinct payloads, each counted once"
+    );
+
+    // The exact boundary is approved: the candidate total is the bound, and every scoped package is far inside it.
+    let at_bound = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::new(4, exact).expect("bounded limits"),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the exact bound must be approved: {refusal}"));
+    assert_eq!(at_bound.shared_payload_bytes(), exact);
+    assert_eq!(at_bound.shared_payload_count(), 2);
+
+    // One byte less refuses the whole candidate, even though each scoped package fits that bound on its own.
+    let over = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::new(4, exact - 1).expect("bounded limits"),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .expect_err("the candidate total must be bounded");
+    assert_eq!(over.kind(), "required-projection-refused", "{over}");
+    assert!(
+        over.detail().contains("payload-budget-exceeded"),
+        "the store refuses before retaining: {over}"
+    );
+    assert!(
+        u64::try_from(home.len()).expect("small fixture") < exact
+            && u64::try_from(guide.len()).expect("small fixture") < exact,
+        "each scoped package fits the refused bound on its own"
+    );
+}
+
+/// `r52_03` — the emitted media path is the exact Site-qualified path, derived once from the validated binding, and
+/// the renderer emits it verbatim.
+///
+/// The Site's canonical base is nonroot (`/docs`), so a suffix-only transport lookup or a root assumption would be
+/// wrong here. The index answers the exact path with the exact record — payload, digest, MIME, geometry — and the
+/// rendered document carries the favicon `href` and the logo `src` verbatim.
+#[test]
+fn r52_03_emitted_paths_are_site_qualified_and_resolve_exactly() {
+    let text = two_page_manifest(&properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("logo", "logo.png"),
+    ]))
+    .replace("https://example.org", "https://example.org/docs");
+    let favicon = png_tagged("favicon");
+    let logo = png_tagged("logo");
+    let entity = Root::new(
+        "r52-site",
+        &[("favicon.png", &favicon), ("logo.png", &logo)],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("site");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+    let (package, _, index) = candidate
+        .projection_for(&owner)
+        .and_then(|projection| projection.approved())
+        .expect("approved projection");
+
+    // The route is exactly the validated binding: canonical origin and nonroot base, and it grants no authority.
+    assert_eq!(index.route().origin(), "https://example.org");
+    assert_eq!(index.route().base(), "/docs");
+    assert!(!index.route().grants_serving_authority());
+    assert_eq!(index.records().len(), 2);
+
+    for record in index.records() {
+        let expected = format!("https://example.org/docs{}", record.suffix());
+        assert_eq!(
+            record.emitted_path(),
+            expected,
+            "the emitted path is origin + base + derived suffix"
+        );
+        let found = index
+            .lookup(record.emitted_path())
+            .expect("the exact path resolves");
+        assert_eq!(found.output_sha256(), record.output_sha256());
+        assert_eq!(found.mime(), record.mime());
+        assert_eq!(found.output_bytes(), record.output_bytes());
+        assert!(
+            record
+                .emitted_path()
+                .starts_with("https://example.org/docs/_solo/media/")
+        );
+        assert!(
+            !record.emitted_path().contains("favicon.png")
+                && !record.emitted_path().contains("logo.png"),
+            "no authored source path reaches a delivered path"
+        );
+        // The retained bytes are the store's exact bytes for that identity, not a re-read.
+        let retained = package
+            .delivery()
+            .retained_of(record.content_key())
+            .expect("the package retains the payload");
+        assert_eq!(
+            u64::try_from(retained.len()).expect("small fixture"),
+            record.output_bytes()
+        );
+    }
+
+    // The Page emits those exact paths, and its own delivery records agree with the index it rendered. The
+    // nonroot base may be spelled into the request path or supplied by the binding, so both accepted spellings are
+    // tried and the first the resolver answers is used; the emitted paths are the same either way.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let mut rendered = None;
+    for path in ["/docs/en-001/home", "/en-001/home"] {
+        let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, path));
+        if let Ok(page) = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
+        {
+            rendered = Some(page);
+            break;
+        }
+    }
+    let page = rendered.expect("the Site-qualified Page must render under its own binding");
+    assert_eq!(page.delivery_records().len(), 2);
+    for record in page.delivery_records() {
+        assert!(
+            page.html().contains(record.emitted_path()),
+            "the document carries {}",
+            record.emitted_path()
+        );
+    }
+    let favicon_path = page
+        .delivery_records()
+        .iter()
+        .find(|record| record.serves(PropertyKey::GraphicFavicon))
+        .map(|record| record.emitted_path().to_owned())
+        .expect("the favicon record");
+    assert!(
+        page.html().contains(&format!(
+            "<link rel=\"icon\" type=\"image/png\" href=\"{favicon_path}\">"
+        )),
+        "the favicon href is the exact emitted path: {}",
+        page.html()
+    );
+    for record in page.delivery_records() {
+        assert!(
+            !record.serves(PropertyKey::GraphicLogo)
+                || page
+                    .html()
+                    .contains(&format!("src=\"{}\"", record.emitted_path()))
+        );
+    }
+}
