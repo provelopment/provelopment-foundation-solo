@@ -291,12 +291,12 @@ fn target_of(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> QualifiedOwn
 ///
 /// Two valid encodings of the same pixels, which is exactly what a hidden-asset change is: different source bytes,
 /// identical decoded image.
-fn png_with_marker() -> Vec<u8> {
+fn png_tagged(tag: &str) -> Vec<u8> {
     const TRAILER: usize = 12;
     let base = png();
     assert!(base.len() > TRAILER, "a complete PNG fixture");
     let split = base.len() - TRAILER;
-    let data: Vec<u8> = b"Solo\x00r46".to_vec();
+    let data: Vec<u8> = format!("Solo\x00{tag}").into_bytes();
     let mut chunk: Vec<u8> = b"tEXt".to_vec();
     chunk.extend_from_slice(&data);
     let mut out: Vec<u8> = Vec::with_capacity(base.len() + chunk.len() + 8);
@@ -1239,7 +1239,7 @@ fn r46_02_hidden_asset_change_moves_the_candidate_identity() {
     };
 
     let (_first_root, first) = build("r46-hidden-a", png());
-    let (_second_root, second) = build("r46-hidden-b", png_with_marker());
+    let (_second_root, second) = build("r46-hidden-b", png_tagged("r46"));
 
     // Same manifest, same approved output, same everything a Page can see.
     assert_eq!(first.manifest_sha256(), second.manifest_sha256());
@@ -1475,5 +1475,202 @@ fn r47_02_each_representation_selects_its_own_scope() {
         candidate.projection_count(),
         home.2.records().len(),
         guide.2.records().len()
+    );
+}
+
+/// One candidate whose three representations select **different** graphics at three ownership levels: the entity,
+/// a Site, and a representation.
+const THREE_OWNER_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org", "landing": "home" },
+    { "facetId": "main", "siteId": "partner", "canonical": "https://partner.example.org", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme",
+    "properties": { "graphic.favicon": { "inheritance": "inherit", "currentContext": [
+      { "source": { "namespace": "entity", "reference": "favicon.png" }, "exposure": "public" } ] } },
+    "facets": [ { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/corporate-home.en-001.md" } } ] },
+          { "id": "guide", "label": "Guide", "entryPaths": ["/guide"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/guide" },
+              "sourceCandidates": { "markdown": "pages/corporate-guide.en-001.md" },
+              "properties": { "graphic.favicon": { "inheritance": "suppress", "currentContext": [
+                { "source": { "namespace": "entity", "reference": "guide.png" }, "exposure": "public" } ] } } } ] } ] },
+      { "id": "partner", "label": "Partner", "defaultLocale": "en-001",
+        "properties": { "graphic.favicon": { "inheritance": "suppress", "currentContext": [
+          { "source": { "namespace": "entity", "reference": "partner.png" }, "exposure": "public" } ] } },
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"],
+            "representations": [ { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "markdown": "pages/partner-home.en-001.md" } } ] } ] } ] } ] }
+}"#;
+/// The owner of one Page of one Site of the three-owner fixture.
+fn site_page_owner(
+    snapshot: &solo_adapters::IntegratedSiteSnapshotV1,
+    site_index: usize,
+    page_index: usize,
+) -> QualifiedOwnerV1 {
+    let entity = snapshot.candidate().entity();
+    let site = &entity.facets()[0].sites()[site_index];
+    QualifiedOwnerV1::representation(
+        entity.id().clone(),
+        entity.facets()[0].id().clone(),
+        site.id().clone(),
+        site.pages()[page_index].id().clone(),
+        LocaleKeyV1::from_already_canonical("en-001").expect("canonical locale"),
+    )
+}
+
+/// The one approved graphic reference of an owner's projection.
+fn selected_reference(
+    candidate: &solo_adapters::UnifiedCandidateV1,
+    owner: &QualifiedOwnerV1,
+) -> String {
+    let projection = candidate
+        .projection_for(owner)
+        .unwrap_or_else(|| panic!("the candidate must project {owner:?}"));
+    let (_, media, _) = projection
+        .approved()
+        .unwrap_or_else(|| panic!("{owner:?} must select a package"));
+    assert_eq!(media.len(), 1, "one eligible graphic for {owner:?}");
+    media[0].reference().to_owned()
+}
+
+/// `r48_01` — three representations select three **different** qualified graphics, from one acquisition.
+///
+/// The declarations sit at three ownership levels the accepted bridge already traverses: the entity declares the
+/// default, the `partner` Site suppresses it with its own source, and one representation suppresses the Site with a
+/// third. Each projection must select exactly its own level's graphic, and each Page must render it — from a
+/// candidate that acquired every body and every authored obligation once.
+#[test]
+fn r48_01_distinct_qualified_graphics_across_representations_and_sites() {
+    let entity = Root::new(
+        "r48-three",
+        &[
+            ("favicon.png", &png()),
+            ("guide.png", &png_tagged("guide")),
+            ("partner.png", &png_tagged("partner")),
+        ],
+    );
+    entity.write(
+        "pages/corporate-home.en-001.md",
+        b"# Corporate home\n\nThe corporate home body.\n",
+    );
+    entity.write(
+        "pages/corporate-guide.en-001.md",
+        b"# Corporate guide\n\nThe corporate guide body.\n",
+    );
+    entity.write(
+        "pages/partner-home.en-001.md",
+        b"# Partner home\n\nThe partner home body.\n",
+    );
+    let platform_root = PlatformRoot::new("three");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(THREE_OWNER_MANIFEST);
+    let target = site_page_owner(&snapshot, 0, 0);
+    let guide_owner = site_page_owner(&snapshot, 0, 1);
+    let partner_owner = site_page_owner(&snapshot, 1, 0);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    // One acquisition of the whole candidate: three bodies, three authored obligations.
+    assert_eq!(
+        candidate.acquisition().passes(),
+        solo_adapters::ENTITY_ACQUISITION_PASSES_V1
+    );
+    assert_eq!(candidate.acquisition().member_count(), 3);
+    assert_eq!(candidate.acquisition().asset_count(), 3);
+    assert_eq!(candidate.projection_count(), 3);
+    assert_eq!(candidate.approved_projection_count(), 3);
+
+    // Each representation selects the graphic authored at its own level.
+    assert_eq!(selected_reference(&candidate, &target), "favicon.png");
+    assert_eq!(selected_reference(&candidate, &guide_owner), "guide.png");
+    assert_eq!(
+        selected_reference(&candidate, &partner_owner),
+        "partner.png"
+    );
+
+    let digests: Vec<String> = [&target, &guide_owner, &partner_owner]
+        .iter()
+        .map(|owner| {
+            let (_, _, index) = candidate
+                .projection_for(owner)
+                .and_then(|projection| projection.approved())
+                .expect("approved projection");
+            assert_eq!(index.records().len(), 1);
+            index.records()[0].output_sha256().to_owned()
+        })
+        .collect();
+    assert_ne!(digests[0], digests[1]);
+    assert_ne!(digests[1], digests[2]);
+    assert_ne!(digests[0], digests[2]);
+    // Every Page renders its own selection, from the one candidate.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let corporate = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let guide = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/guide"));
+    let partner = resolved.resolve(&TrustedRequestV1::get(
+        "partner.example.org",
+        443,
+        "/en-001/home",
+    ));
+    let mut rendered: Vec<(String, String)> = Vec::new();
+    for resolution in [&corporate, &guide, &partner] {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        assert_eq!(page.delivery_records().len(), 1);
+        assert!(page.html().contains("/_solo/media/"));
+        rendered.push((
+            page.rendered_sha256().to_owned(),
+            page.body_sha256().to_owned(),
+        ));
+    }
+    assert_ne!(
+        rendered[0].0, rendered[1].0,
+        "each Page renders differently"
+    );
+    assert_ne!(rendered[1].0, rendered[2].0);
+    assert_ne!(rendered[0].1, rendered[2].1, "each Page has its own body");
+
+    // Nothing is on disk any more: every body and every authored asset is removed, and the one candidate still
+    // renders all three Pages to exactly the same bytes.
+    for relative in [
+        "pages/corporate-home.en-001.md",
+        "pages/corporate-guide.en-001.md",
+        "pages/partner-home.en-001.md",
+        "assets/favicon.png",
+        "assets/guide.png",
+        "assets/partner.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative))
+            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
+    }
+    for (position, resolution) in [&corporate, &guide, &partner].iter().enumerate() {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .expect("the Page must still render without its sources");
+        assert_eq!(page.rendered_sha256(), rendered[position].0);
+    }
+
+    println!(
+        "r48_01 members={} assets={} projections={} references=favicon/guide/partner",
+        candidate.acquisition().member_count(),
+        candidate.acquisition().asset_count(),
+        candidate.projection_count()
     );
 }

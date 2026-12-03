@@ -471,10 +471,9 @@ pub fn acquire_whole_entity_v1(
     for pass in 0..ENTITY_ACQUISITION_PASSES_V1 {
         let mut observed = Vec::with_capacity(declared.len());
         for (member, locator) in &declared {
-            let acquired = observe_member(port, *member, locator)?;
+            let (acquired, bytes) = observe_member(port, *member, locator)?;
             if pass + 1 == ENTITY_ACQUISITION_PASSES_V1
-                && acquired.present
-                && let Some(bytes) = read_bytes(port, *member, locator)?
+                && let Some(bytes) = bytes
             {
                 retained.insert(acquired.sha256.clone(), bytes);
             }
@@ -520,7 +519,7 @@ fn observe_member(
     port: &(impl SourceReadPort + ?Sized),
     member: SourceCandidateKind,
     locator: &SourceCandidatePathV1,
-) -> Result<AcquiredMemberV1, AcquisitionRefusalV1> {
+) -> Result<(AcquiredMemberV1, Option<Vec<u8>>), AcquisitionRefusalV1> {
     let (identity, byte_length, links, changed_nanos) = match port.probe_candidate(member, locator)
     {
         CandidateProbeV1::Located {
@@ -530,17 +529,20 @@ fn observe_member(
             changed_nanos,
         } => (identity, byte_length, links, changed_nanos),
         CandidateProbeV1::ConfirmedAbsent => {
-            return Ok(AcquiredMemberV1 {
-                kind: member,
-                path: locator.as_str().to_owned(),
-                present: false,
-                byte_length: 0,
-                sha256: String::new(),
-                links: 0,
-                changed_nanos: (0, 0),
-                fingerprint: 0,
-                identity: None,
-            });
+            return Ok((
+                AcquiredMemberV1 {
+                    kind: member,
+                    path: locator.as_str().to_owned(),
+                    present: false,
+                    byte_length: 0,
+                    sha256: String::new(),
+                    links: 0,
+                    changed_nanos: (0, 0),
+                    fingerprint: 0,
+                    identity: None,
+                },
+                None,
+            ));
         }
         CandidateProbeV1::Refused(refusal) => {
             return Err(AcquisitionRefusalV1::new("read-refused", refusal.code()));
@@ -560,36 +562,27 @@ fn observe_member(
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != byte_length {
                 return Err(AcquisitionRefusalV1::new("changed", locator.as_str()));
             }
-            Ok(AcquiredMemberV1 {
-                kind: member,
-                path: locator.as_str().to_owned(),
-                present: true,
-                byte_length,
-                sha256: sha256_media_worker_bytes_v1(&bytes).to_hex(),
-                links: read_links,
-                changed_nanos: read_changed,
-                fingerprint,
-                identity: Some(identity),
-            })
+            let sha256 = sha256_media_worker_bytes_v1(&bytes).to_hex();
+            Ok((
+                AcquiredMemberV1 {
+                    kind: member,
+                    path: locator.as_str().to_owned(),
+                    present: true,
+                    byte_length,
+                    sha256: sha256.clone(),
+                    links: read_links,
+                    changed_nanos: read_changed,
+                    fingerprint,
+                    identity: Some(identity),
+                },
+                // The exact bytes this observation already transferred, kept for retention so the
+                // candidate never reopens a source it just read.
+                Some(bytes),
+            ))
         }
         CandidateBodyV1::ConfirmedAbsent => {
             Err(AcquisitionRefusalV1::new("changed", "read-absent"))
         }
-        CandidateBodyV1::Refused(refusal) => {
-            Err(AcquisitionRefusalV1::new("read-refused", refusal.code()))
-        }
-    }
-}
-
-/// Reads one member's bytes for retention, after the evidence for it was already accepted.
-fn read_bytes(
-    port: &(impl SourceReadPort + ?Sized),
-    member: SourceCandidateKind,
-    locator: &SourceCandidatePathV1,
-) -> Result<Option<Vec<u8>>, AcquisitionRefusalV1> {
-    match port.read_candidate(member, locator) {
-        CandidateBodyV1::Present { bytes, .. } => Ok(Some(bytes)),
-        CandidateBodyV1::ConfirmedAbsent => Ok(None),
         CandidateBodyV1::Refused(refusal) => {
             Err(AcquisitionRefusalV1::new("read-refused", refusal.code()))
         }

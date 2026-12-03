@@ -814,6 +814,8 @@ where
         )));
     }
 
+    // The combined settle: the same sources are observed again after the whole plan was inspected.
+    settle_entity_assets_v1(&plan, &set, entity_root)?;
     let evidence = asset_evidence_v1(&set, &staged)?;
     // Every representation of this candidate, with the display intent its own ledger entry gives it. The
     // projections are then selected per owner from exactly these bytes.
@@ -927,6 +929,55 @@ where
             "approved-binding-refused".to_owned(),
         )),
     }
+}
+
+/// The largest single Entity asset the settle observation will transfer again.
+const SETTLE_ASSET_BOUND_V1: u64 = 64 * 1024 * 1024;
+
+/// Observes every Entity obligation a **second** time and refuses if any of them moved.
+///
+/// The whole plan was inspected once; this is the settle comparison the candidate needs, and it is deliberately a
+/// second filesystem observation rather than a second decoder run: the confined reader re-opens each source and
+/// the digest of what it transfers must still be the digest the inspection recorded. Nothing is inspected twice,
+/// no worker runs again, and a source that changed under the acquisition refuses instead of being reported as
+/// stable.
+///
+/// # Errors
+///
+/// `asset-changed` when a source is no longer the one that was inspected, and `asset-settle-refused` when it
+/// cannot be observed at all.
+fn settle_entity_assets_v1<E>(
+    plan: &solo_application::MixedGraphicPlanV1,
+    set: &solo_application::GraphicMixedInspectionSetV1,
+    entity_root: &E,
+) -> Result<(), GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+{
+    for (obligation, inspection) in plan.obligations().iter().zip(set.inspections()) {
+        if obligation.namespace() != solo_domain::AssetNamespace::Entity {
+            continue;
+        }
+        match entity_root.read_entity_asset(obligation.reference(), SETTLE_ASSET_BOUND_V1) {
+            solo_application::EntityAssetSourceV1::Present { bytes, length, .. } => {
+                let observed = solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex();
+                if observed != inspection.source_digest().to_hex()
+                    || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != length
+                {
+                    return Err(GovernedV2PackageRefusalV1::Package(format!(
+                        "asset-changed: {}",
+                        obligation.reference().reference()
+                    )));
+                }
+            }
+            solo_application::EntityAssetSourceV1::Refused(refusal) => {
+                return Err(GovernedV2PackageRefusalV1::Package(format!(
+                    "asset-settle-refused: {refusal:?}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
