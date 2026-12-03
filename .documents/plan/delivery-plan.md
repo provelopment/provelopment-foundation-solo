@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Execute native governed graphic package from accepted v2 cascade input and corrected private delivery record; support Entity-only/no-graphic candidates, bind approved media to candidate and rendering; complete typed location values, remaining source evidence, C1 and stored self-describing artifact. Preserve accepted v2 property and projection contracts.
+- Complete parity-mode governed graphic materialisation and verify native retained outputs; bind approved media to candidate and rendering; complete typed location values, remaining source evidence, C1 and stored self-describing artifact. Preserve accepted v2 property and projection contracts.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
