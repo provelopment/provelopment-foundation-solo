@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete parity-mode governed graphic materialisation and verify native retained outputs; bind approved media to candidate and rendering; complete typed location values, remaining source evidence, C1 and stored self-describing artifact. Preserve accepted v2 property and projection contracts.
+- Bind accepted native parity graphic materialisation to immutable candidate and rendering; close exact legacy provenance, scoped completeness, catalogue pin and count defects; complete typed location values, remaining source evidence, C1 and stored self-describing artifact. Preserve accepted v2 property and projection contracts.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
