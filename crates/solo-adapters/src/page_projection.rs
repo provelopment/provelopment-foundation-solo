@@ -806,11 +806,52 @@ pub struct DeliveryRecordV1 {
     output_bytes: u64,
     width: u32,
     height: u32,
-    roles: Vec<solo_domain::PropertyKey>,
+    sources: Vec<DeliverySourceV1>,
+}
+
+/// One authored source that maps onto a delivery record.
+///
+/// A record's payload can serve more than one authored source — two roles that resolve to the same asset are one
+/// delivery — so each source keeps its own role, slot identity, namespace, reference and origin index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliverySourceV1 {
+    role: solo_domain::PropertyKey,
     slot: Option<String>,
     namespace: solo_domain::AssetNamespace,
     reference: String,
     origin_local_index: Option<usize>,
+}
+
+impl DeliverySourceV1 {
+    /// The graphic role of this source.
+    #[must_use]
+    pub const fn role(&self) -> solo_domain::PropertyKey {
+        self.role
+    }
+
+    /// The explicit slot, absent for the legacy envelope.
+    #[must_use]
+    pub fn slot(&self) -> Option<&str> {
+        self.slot.as_deref()
+    }
+
+    /// The namespace this source lived in.
+    #[must_use]
+    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
+        self.namespace
+    }
+
+    /// The authored portable relative reference this source named (internal provenance).
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// This source's position among its declaring owner's authored values (internal provenance).
+    #[must_use]
+    pub const fn origin_local_index(&self) -> Option<usize> {
+        self.origin_local_index
+    }
 }
 
 impl DeliveryRecordV1 {
@@ -856,43 +897,25 @@ impl DeliveryRecordV1 {
         self.height
     }
 
-    /// Every graphic role this one payload serves, in entry order.
+    /// Every authored source this one payload serves, in entry order.
     ///
-    /// Identical bytes are one delivery, so more than one role can share a record: two roles that author the same
-    /// asset map to the same derived path and the same retained payload.
+    /// Identical bytes are one delivery, so more than one authored source can share a record: values that resolve
+    /// to the same asset map to the same derived path and the same retained payload.
     #[must_use]
-    pub fn roles(&self) -> &[solo_domain::PropertyKey] {
-        &self.roles
+    pub fn sources(&self) -> &[DeliverySourceV1] {
+        &self.sources
     }
 
     /// Whether this record serves the given role.
     #[must_use]
     pub fn serves(&self, role: solo_domain::PropertyKey) -> bool {
-        self.roles.contains(&role)
+        self.sources.iter().any(|source| source.role == role)
     }
 
-    /// The explicit slot, absent for the legacy envelope.
+    /// The source that named the given role.
     #[must_use]
-    pub fn slot(&self) -> Option<&str> {
-        self.slot.as_deref()
-    }
-
-    /// The namespace the winning value lived in.
-    #[must_use]
-    pub const fn namespace(&self) -> solo_domain::AssetNamespace {
-        self.namespace
-    }
-
-    /// The authored portable relative reference the winning value named (internal provenance).
-    #[must_use]
-    pub fn reference(&self) -> &str {
-        &self.reference
-    }
-
-    /// The winning value's position among its declaring owner's authored values (internal provenance).
-    #[must_use]
-    pub const fn origin_local_index(&self) -> Option<usize> {
-        self.origin_local_index
+    pub fn source_for(&self, role: solo_domain::PropertyKey) -> Option<&DeliverySourceV1> {
+        self.sources.iter().find(|source| source.role == role)
     }
 }
 
@@ -932,8 +955,14 @@ impl DeliveryIndexV1 {
                         "shared-key",
                     ));
                 }
-                if !existing.roles.contains(&item.role()) {
-                    existing.roles.push(item.role());
+                if !existing.serves(item.role()) {
+                    existing.sources.push(DeliverySourceV1 {
+                        role: item.role(),
+                        slot: item.slot().map(str::to_owned),
+                        namespace: item.namespace(),
+                        reference: item.reference().to_owned(),
+                        origin_local_index: item.origin_local_index(),
+                    });
                 }
                 continue;
             }
@@ -945,11 +974,13 @@ impl DeliveryIndexV1 {
                 output_bytes: item.output_bytes(),
                 width: item.width(),
                 height: item.height(),
-                roles: vec![item.role()],
-                slot: item.slot().map(str::to_owned),
-                namespace: item.namespace(),
-                reference: item.reference().to_owned(),
-                origin_local_index: item.origin_local_index(),
+                sources: vec![DeliverySourceV1 {
+                    role: item.role(),
+                    slot: item.slot().map(str::to_owned),
+                    namespace: item.namespace(),
+                    reference: item.reference().to_owned(),
+                    origin_local_index: item.origin_local_index(),
+                }],
             });
         }
         Ok(Self { records })

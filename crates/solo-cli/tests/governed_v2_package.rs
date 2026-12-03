@@ -652,10 +652,10 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     );
 
     // The delivered identity is content-addressed and folds into the rendered identity.
-    assert_eq!(page.delivered_assets().len(), page.media().len());
-    for (position, (key, digest)) in page.delivered_assets().iter().enumerate() {
-        assert_eq!(key, page.media()[position].content_key());
-        assert_eq!(digest, page.media()[position].output_sha256());
+    assert_eq!(page.delivered_assets().len(), page.delivery_records().len());
+    for (position, (path, digest)) in page.delivered_assets().iter().enumerate() {
+        assert_eq!(path, page.delivery_records()[position].suffix());
+        assert_eq!(digest, page.delivery_records()[position].output_sha256());
         assert_eq!(digest.len(), 64);
     }
     assert_eq!(page.rendered_sha256().len(), 64);
@@ -751,7 +751,10 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
             .expect("every entry has a delivery record");
         assert_eq!(record.content_key(), payload.content_key());
         assert_eq!(record.output_sha256(), payload.output_sha256());
-        assert_eq!(record.reference(), payload.reference());
+        let source = record
+            .source_for(payload.role())
+            .expect("the record names the source it came from");
+        assert_eq!(source.reference(), payload.reference());
     }
 
     let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
@@ -795,11 +798,18 @@ fn r44_01_delivery_index_maps_every_reference_to_its_retained_payload() {
         .iter()
         .find(|record| record.serves(PropertyKey::GraphicFavicon))
         .expect("the favicon record");
-    assert_eq!(favicon.reference(), "favicon.png");
-    assert_eq!(favicon.origin_local_index(), Some(0));
-    assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+    let favicon_source = favicon
+        .source_for(PropertyKey::GraphicFavicon)
+        .expect("the favicon source");
+    assert_eq!(favicon_source.reference(), "favicon.png");
+    assert_eq!(favicon_source.origin_local_index(), Some(0));
+    assert_eq!(favicon_source.namespace(), AssetNamespace::Entity);
     assert_eq!(favicon.mime(), "image/png");
-    assert_eq!(favicon.slot(), None, "a parity value has no slot identity");
+    assert_eq!(
+        favicon_source.slot(),
+        None,
+        "a parity value has no slot identity"
+    );
     assert!(
         page.html()
             .contains(&format!("href=\"{}\"", favicon.suffix())),
