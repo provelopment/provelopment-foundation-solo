@@ -380,34 +380,6 @@ fn approved(package: &GraphicDeliveryPackageV1) -> GovernedGraphicDeliveryV1 {
     }
 }
 
-/// What one native v2 package run produced: the exact candidate it ran over and its approved delivery.
-#[derive(Debug, Clone)]
-pub struct GovernedV2PackageV1 {
-    input: GraphicCascadeInputV1,
-    plan: MixedGraphicPlanV1,
-    delivery: GovernedGraphicDeliveryV1,
-}
-
-impl GovernedV2PackageV1 {
-    /// The accepted cascade input this run was built over.
-    #[must_use]
-    pub const fn input(&self) -> &GraphicCascadeInputV1 {
-        &self.input
-    }
-
-    /// The exact plan the accepted driver was given.
-    #[must_use]
-    pub const fn plan(&self) -> &MixedGraphicPlanV1 {
-        &self.plan
-    }
-
-    /// The approved delivery, or its typed refusal.
-    #[must_use]
-    pub const fn delivery(&self) -> &GovernedGraphicDeliveryV1 {
-        &self.delivery
-    }
-}
-
 /// Why one native v2 package run could not be assembled, before or inside the accepted driver.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GovernedV2PackageRefusalV1 {
@@ -416,9 +388,11 @@ pub enum GovernedV2PackageRefusalV1 {
     /// The obligation plan refused.
     Plan(MixedGraphicPlanRefusalV1),
     /// The approved library refused to hand over a declared identifier.
-    PlatformRead(&'static str),
+    PlatformRead(String),
+    /// The manifest visibility bridge refused, or does not govern this candidate and owner.
+    Visibility(String),
     /// The verified binding refused the acquired evidence.
-    Binding(&'static str),
+    Binding(String),
     /// The accepted package path refused; the code is the accepted one.
     Package(String),
 }
@@ -431,99 +405,192 @@ impl GovernedV2PackageRefusalV1 {
             Self::Candidate(refusal) => refusal.code(),
             Self::Plan(refusal) => refusal.detail(),
             Self::PlatformRead(detail) | Self::Binding(detail) => detail,
+            Self::Visibility(detail) => detail.as_str(),
             Self::Package(code) => code,
         }
     }
 }
 
+/// One **approved** native v2 package: the candidate it ran over, its visibility, and its retained output.
+///
+/// This type is the success boundary. A caller cannot hold it unless the accepted driver actually
+/// produced a package, so the presence of this value is the execution evidence itself: the exact
+/// manifest revision, the scoped owner, the ledger-derived visibility, every retained payload with its
+/// identity, and the exact Platform identifiers that were acquired.
+#[derive(Debug, Clone)]
+pub struct ApprovedV2PackageV1 {
+    manifest_sha256: String,
+    owner: QualifiedOwnerV1,
+    eligibility: &'static str,
+    visibility: &'static str,
+    platform_evidence: Vec<String>,
+    plan_roles: usize,
+    delivery: GovernedGraphicDeliveryV1,
+}
+
+impl ApprovedV2PackageV1 {
+    /// The exact SHA-256 of the manifest bytes this package was prepared from.
+    #[must_use]
+    pub fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
+    }
+
+    /// The scoped representation owner.
+    #[must_use]
+    pub const fn owner(&self) -> &QualifiedOwnerV1 {
+        &self.owner
+    }
+
+    /// The applied display intent, derived from the accepted visibility ledger.
+    #[must_use]
+    pub const fn eligibility(&self) -> &'static str {
+        self.eligibility
+    }
+
+    /// The ledger's effective visibility token for the scoped owner.
+    #[must_use]
+    pub const fn visibility(&self) -> &'static str {
+        self.visibility
+    }
+
+    /// The exact approved Platform identifiers that were acquired, in declaration order.
+    #[must_use]
+    pub fn platform_evidence(&self) -> &[String] {
+        &self.platform_evidence
+    }
+
+    /// How many retained payloads the package holds.
+    #[must_use]
+    pub fn payload_count(&self) -> usize {
+        self.plan_roles
+    }
+
+    /// The approved payloads and their retained bytes.
+    #[must_use]
+    pub const fn delivery(&self) -> &GovernedGraphicDeliveryV1 {
+        &self.delivery
+    }
+}
+
 /// Runs the accepted native package path over one v2 candidate and two real roots.
 ///
-/// This is the whole composition and it invents nothing: the Platform identifiers come from the declaration
-/// translation that validated the candidate, the binding comes from
-/// [`solo_application::approved_platform_graphic_binding_v1`] over the evidence the pinned reader actually transferred,
-/// the input and plan come from this module, and the package comes from the accepted driver with the confined worker
-/// executable the caller names.
+/// Everything here is accepted machinery, composed once:
 ///
-/// A candidate that declares no Platform graphic cannot use this entry point: an approved binding is evidence of a real
-/// library read, and inventing one to satisfy a type would be exactly the synthetic construction this path forbids. Such
-/// a candidate supplies its binding through [`v2_graphic_cascade_input_v1`] after the accepted baseline path.
+/// * the Platform identifiers come from the declaration translation that validated the candidate;
+/// * the approved binding is either the evidence of the read the pinned reader actually performed, or,
+///   for a candidate that declares no Platform graphic, a verified parity binding over this catalogue
+///   that resolves no asset at all;
+/// * the obligation plan is the accepted recomputation over that input;
+/// * the display intent is **derived** from the accepted visibility ledger of the same manifest bytes,
+///   and that ledger must govern the scoped owner;
+/// * the package is the accepted driver's, run exactly once over the confined worker.
 ///
 /// # Errors
 ///
-/// Returns a typed refusal when the candidate, the plan, the approved library, the binding or the package itself
-/// refuses. A partial package never exists: the accepted driver validates the entire candidate first.
+/// Returns a typed refusal when the candidate, the manifest visibility, the plan, the approved library,
+/// the binding or the package itself refuses. A refused package is an `Err`, never an `Ok` carrying a
+/// refused delivery: the success boundary is the approved package only.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_v2_graphic_package_from_roots_v1<E, P>(
     snapshot: &IntegratedSiteSnapshotV1,
     target: &QualifiedOwnerV1,
-    eligibility: PrepublicationDisplayEligibilityV1,
     limits: GraphicPackageLimitsV1,
     platform: PlatformSourceRequestV1<'_>,
     entity_root: &E,
     platform_root: &P,
     executable: &Path,
-) -> Result<GovernedV2PackageV1, GovernedV2PackageRefusalV1>
+) -> Result<ApprovedV2PackageV1, GovernedV2PackageRefusalV1>
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
-    // 1. The exact Platform identifiers this candidate declares, from the same translation that validated it.
+    // 1. The exact Platform identifiers this candidate declares, from the translation that validated it.
     let inventory = inventory_v1(snapshot).map_err(GovernedV2PackageRefusalV1::Candidate)?;
-    if inventory.platform_references().is_empty() {
-        return Err(GovernedV2PackageRefusalV1::Binding(
-            "candidate-declares-no-platform-source",
-        ));
-    }
 
-    // 2. The accepted pinned Platform acquisition over exactly those identifiers, once.
-    let mut requests: Vec<PlatformAssetRefV1> =
-        Vec::with_capacity(inventory.platform_references().len());
-    for id in inventory.platform_references() {
-        match PlatformAssetRefV1::from_identifier(id) {
-            Ok(reference) => requests.push(reference),
+    // 2. The accepted visibility ledger this very source integrated, and the intent it implies.
+    let Some(entry) = snapshot.ledger().for_owner(target) else {
+        return Err(GovernedV2PackageRefusalV1::Visibility(
+            "target-not-in-ledger".to_owned(),
+        ));
+    };
+    let (eligibility, visibility_token) = match entry.effective() {
+        solo_domain::RepresentationVisibilityV1::Public => {
+            (PrepublicationDisplayEligibilityV1::Public, "public")
+        }
+        solo_domain::RepresentationVisibilityV1::Unlisted => {
+            (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
+        }
+    };
+
+    // 3. The Platform acquisition: exactly the declared identifiers, or none at all.
+    let mut evidence: Vec<String> = Vec::new();
+    let binding = if inventory.platform_references().is_empty() {
+        // Parity: the catalogue is verified, nothing was read, and nothing is promoted.
+        let digest =
+            solo_application::sha256_media_worker_bytes_v1(platform.catalogue_bytes).to_hex();
+        match solo_domain::ApprovedPlatformGraphicBindingV1::verified_parity(
+            platform.selected_version,
+            &digest,
+        ) {
+            Ok(binding) => binding,
             Err(_refusal) => {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(
-                    "platform-reference-not-an-identifier",
+                return Err(GovernedV2PackageRefusalV1::Binding(
+                    "parity-binding-refused".to_owned(),
                 ));
             }
         }
-    }
-    let set = match read_pinned_platform_sources_v1(
-        platform.selection,
-        platform.selected_version,
-        platform.catalogue,
-        &requests,
-        platform_root,
-    ) {
-        PlatformLibraryReadOutcomeV1::Complete(set) => set,
-        PlatformLibraryReadOutcomeV1::Refused(_) => {
-            return Err(GovernedV2PackageRefusalV1::PlatformRead(
-                "platform-library-refused",
-            ));
+    } else {
+        let mut requests: Vec<PlatformAssetRefV1> =
+            Vec::with_capacity(inventory.platform_references().len());
+        for id in inventory.platform_references() {
+            match PlatformAssetRefV1::from_identifier(id) {
+                Ok(reference) => requests.push(reference),
+                Err(_refusal) => {
+                    return Err(GovernedV2PackageRefusalV1::PlatformRead(
+                        "platform-reference-not-an-identifier".to_owned(),
+                    ));
+                }
+            }
+        }
+        let set = match read_pinned_platform_sources_v1(
+            platform.selection,
+            platform.selected_version,
+            platform.catalogue,
+            &requests,
+            platform_root,
+        ) {
+            PlatformLibraryReadOutcomeV1::Complete(set) => set,
+            PlatformLibraryReadOutcomeV1::Refused(refusal) => {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                    "platform-library-refused: {refusal:?}"
+                )));
+            }
+        };
+        for item in set.evidence() {
+            evidence.push(item.asset_id().to_owned());
+        }
+        match solo_application::approved_platform_graphic_binding_v1(
+            platform.selected_version,
+            platform.catalogue_bytes,
+            platform.catalogue,
+            &set,
+        ) {
+            Ok(binding) => binding,
+            Err(_refusal) => {
+                return Err(GovernedV2PackageRefusalV1::Binding(
+                    "approved-binding-refused".to_owned(),
+                ));
+            }
         }
     };
 
-    // 3. The verified binding over the evidence that was actually acquired, never a synthetic table.
-    let binding = match solo_application::approved_platform_graphic_binding_v1(
-        platform.selected_version,
-        platform.catalogue_bytes,
-        platform.catalogue,
-        &set,
-    ) {
-        Ok(binding) => binding,
-        Err(_refusal) => {
-            return Err(GovernedV2PackageRefusalV1::Binding(
-                "approved-binding-refused",
-            ));
-        }
-    };
-
-    // 4. The R38 input and plan over exactly that candidate and that binding.
+    // 4. The input and plan over exactly that candidate and that binding.
     let input = v2_graphic_cascade_input_v1(snapshot, binding)
         .map_err(GovernedV2PackageRefusalV1::Candidate)?;
     let plan = graphic_obligation_plan_v1(&input).map_err(GovernedV2PackageRefusalV1::Plan)?;
+    let plan_roles = plan.len();
 
-    // 5. The accepted driver, over the confined worker the caller names.
+    // 5. The accepted driver, over the confined worker the caller names, exactly once.
     let request = GraphicPackageRequestV1 {
         input: &input,
         plan: &plan,
@@ -535,9 +602,16 @@ where
     let worker = ConfinedGraphicInspectAdapterV4::new(executable);
     let delivery =
         prepare_governed_graphic_package_v1(&request, entity_root, platform_root, &worker, &worker);
-    Ok(GovernedV2PackageV1 {
-        input,
-        plan,
+    if let Some(code) = delivery.refusal_code() {
+        return Err(GovernedV2PackageRefusalV1::Package(code.to_owned()));
+    }
+    Ok(ApprovedV2PackageV1 {
+        manifest_sha256: snapshot.source_digest(),
+        owner: target.clone(),
+        eligibility: eligibility.as_str(),
+        visibility: visibility_token,
+        platform_evidence: evidence,
+        plan_roles,
         delivery,
     })
 }

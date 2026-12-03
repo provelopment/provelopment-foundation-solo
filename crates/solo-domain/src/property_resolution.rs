@@ -1499,9 +1499,13 @@ impl ApprovedPlatformAssetV1 {
 /// The verified approved Platform catalogue a registration may bind to.
 ///
 /// This value is built only by an application boundary that independently verified the
-/// transferred catalogue bytes against the accepted pin and that observed at least one accepted
-/// confined source read. It is an inward-bound *fact set*, never a lookup registry: nothing here
-/// discovers files, consults a route or grants publication.
+/// transferred catalogue bytes against the accepted pin. It is an inward-bound *fact set*, never a
+/// lookup registry: nothing here discovers files, consults a route or grants publication.
+///
+/// A binding with no assets is the **parity** case: the catalogue was verified, but the candidate
+/// declares no Platform graphic, so no approved source was read. Such a binding authorises nothing —
+/// every [`Self::exact`] lookup misses, so any registration that names a Platform asset still
+/// refuses. It exists so a valid Entity-only candidate can resolve without a fabricated read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovedPlatformGraphicBindingV1 {
     library_version: String,
@@ -1558,6 +1562,39 @@ impl ApprovedPlatformGraphicBindingV1 {
             library_version: library_version.to_owned(),
             catalogue_sha256: catalogue_sha256.to_owned(),
             assets,
+        })
+    }
+
+    /// Binds one verified library version and catalogue digest that authorized **no** approved read.
+    ///
+    /// This is the parity case: the catalogue bytes were verified against the accepted pin, but the
+    /// candidate declares no Platform graphic, so nothing was read. The resulting binding resolves no
+    /// asset, so it cannot promote a Platform reference; it only lets a valid Entity-only candidate
+    /// resolve without inventing a read or an authored default.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphicCascadeRefusalKind::BaselineBindingMismatch`] for an empty or malformed
+    /// version or digest.
+    pub fn verified_parity(
+        library_version: &str,
+        catalogue_sha256: &str,
+    ) -> Result<Self, GraphicCascadeRefusalV1> {
+        if library_version.is_empty()
+            || library_version.len() > 16
+            || !library_version
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.')
+            || !is_lowercase_hex_digest(catalogue_sha256)
+        {
+            return Err(GraphicCascadeRefusalV1::of(
+                GraphicCascadeRefusalKind::BaselineBindingMismatch,
+            ));
+        }
+        Ok(Self {
+            library_version: library_version.to_owned(),
+            catalogue_sha256: catalogue_sha256.to_owned(),
+            assets: Vec::new(),
         })
     }
 

@@ -1,0 +1,501 @@
+//! `SOLO-WO-118 R40` — the native governed media package from a schema 2.0.0 candidate.
+//!
+//! This target exists so the one case that matters can run on its own: a real v2 manifest, a real
+//! Entity content root, the installed approved Platform library and the confined worker binary. It is
+//! deliberately a separate integration test rather than another case inside the 13,000-line smoke
+//! harness, so the fixture setup below is visible in one place and cannot disturb accepted cases.
+//!
+//! The setup here is test-only scaffolding, not a competing media reader: the bytes are read, parsed,
+//! inspected, staged and packaged exclusively by the accepted confined readers, workers and driver that
+//! [`solo_adapters::prepare_v2_graphic_package_from_roots_v1`] composes. Nothing in this file can
+//! create an inspection record, and no assertion below is satisfied by a fabricated trust value.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use solo_adapters::{
+    ContentRootCapability, PlatformRootCapabilityV1, RootProvenanceV1, SiteManifestSourceV2,
+    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
+};
+use solo_application::preflight_domain::{
+    AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
+};
+use solo_application::{
+    GraphicPackageLimitsV1, PlatformAssetCatalogueV1, PlatformRootProvenanceV1,
+    PlatformRootSelectionV1, PlatformSourceRequestV1, sha256_media_worker_bytes_v1,
+};
+
+/// The one worker binary every case starts.
+const BIN: &str = env!("CARGO_BIN_EXE_solo-cli");
+
+/// The accepted approved library version and the independent catalogue pin.
+const VERSION: &str = "1.0.0";
+const CATALOGUE_SHA256: &str = "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+
+/// One real approved Platform identifier: the pinned Foundation icon.
+const HOME_ID: &str = "icons/icon-home.svg";
+
+/// A small known-valid 2×2 RGBA PNG, held as bytes the confined inspector must accept on its own.
+const FIXTURE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4AWL6z8DwHwSZGEEkw38GAAAAAP//4+5legAAAAZJREFUAwBBDwb/5c5bAAAAAABJRU5ErkJggg==";
+
+/// The exact bytes of [`FIXTURE_PNG`].
+fn png() -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(FIXTURE_PNG.len() / 4 * 3);
+    let mut accumulator: u32 = 0;
+    let mut bits = 0u32;
+    for character in FIXTURE_PNG.chars() {
+        let value = match character {
+            'A'..='Z' => character as u32 - 'A' as u32,
+            'a'..='z' => character as u32 - 'a' as u32 + 26,
+            '0'..='9' => character as u32 - '0' as u32 + 52,
+            '+' => 62,
+            '/' => 63,
+            '=' => continue,
+            other => panic!("unexpected base64 character {other:?}"),
+        };
+        accumulator = (accumulator << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((accumulator >> bits) & 0xff).expect("one byte"));
+        }
+    }
+    out
+}
+
+/// The filesystem the scratch roots are created on.
+///
+/// On Linux the confined readers require the verified fixture filesystem, exactly as the accepted
+/// suites do: a missing value is a loud refusal, never a quiet run on an unverified filesystem.
+fn scratch_parent() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        match std::env::var_os("SOLO_TEST_SOURCE_FS_ROOT") {
+            Some(root) if !root.is_empty() => PathBuf::from(root),
+            _ => panic!(
+                "SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; \
+                 refusing to run the native v2 package gate on an unverified filesystem"
+            ),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::temp_dir()
+    }
+}
+
+/// A disposable confined Entity root holding exactly the files a case declares.
+struct Root {
+    dir: PathBuf,
+}
+
+impl Root {
+    fn new(tag: &str, assets: &[(&str, &[u8])]) -> Self {
+        let dir = scratch_parent().join(format!("solo-r40-entity-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("assets")).expect("scratch assets directory");
+        for (name, bytes) in assets {
+            fs::write(dir.join("assets").join(name), bytes).expect("fixture write");
+        }
+        Self { dir }
+    }
+
+    fn capability(&self) -> ContentRootCapability {
+        ContentRootCapability::adopt_bootstrap_path(
+            &self.dir,
+            RootProvenanceV1::OperatorDesignatedContentRoot,
+        )
+        .expect("the scratch Entity root is adoptable")
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A disposable Platform root holding one copy of the installed approved product library.
+struct PlatformRoot {
+    base: PathBuf,
+    platform: PathBuf,
+}
+
+impl PlatformRoot {
+    fn new(label: &str) -> Self {
+        let base =
+            scratch_parent().join(format!("solo-r40-platform-{}-{label}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let platform = base.join("platform");
+        copy_tree(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform"),
+            &platform,
+        );
+        Self { base, platform }
+    }
+
+    fn capability(&self) -> PlatformRootCapabilityV1 {
+        PlatformRootCapabilityV1::adopt_bootstrap_path(
+            &self.platform,
+            PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+        )
+        .expect("the scratch Platform root is adoptable")
+    }
+}
+
+impl Drop for PlatformRoot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+/// Copies one directory tree of regular files without dereferencing links.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create a scratch directory");
+    for entry in fs::read_dir(from).expect("read a product directory") {
+        let entry = entry.expect("a product directory entry");
+        let file_type = entry.file_type().expect("a product file type");
+        assert!(!file_type.is_symlink(), "the tracked product holds no link");
+        let target = to.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).expect("copy one product file");
+        }
+    }
+}
+
+/// The installed approved catalogue, parsed strictly, with the exact bytes it came from.
+struct Catalogue {
+    model: PlatformAssetCatalogueV1,
+    bytes: Vec<u8>,
+}
+
+impl Catalogue {
+    fn load() -> Self {
+        let bytes = fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../platform/assets/catalogue-1.0.0.json"),
+        )
+        .expect("the installed catalogue is present");
+        assert_eq!(
+            sha256_media_worker_bytes_v1(&bytes).to_hex(),
+            CATALOGUE_SHA256,
+            "the installed catalogue is the approved one"
+        );
+        let model = parse_platform_asset_catalogue_v1(&bytes, VERSION)
+            .expect("the strict parser accepts the installed catalogue");
+        Self { model, bytes }
+    }
+
+    fn request(&self) -> PlatformSourceRequestV1<'_> {
+        PlatformSourceRequestV1 {
+            selection: PlatformRootSelectionV1::adopt(
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            ),
+            selected_version: VERSION,
+            catalogue: &self.model,
+            catalogue_bytes: &self.bytes,
+        }
+    }
+}
+
+/// The minimal schema 2.0.0 candidate: one Entity, one Facet, one Site, one Page, one representation.
+///
+/// `graphics` is the exact property block text, so each case authors only what it is about. Entity
+/// locators are relative to the held Entity root; a Platform locator is an approved catalogue
+/// identifier, never a path in that root.
+fn manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{graphics}\n\
+    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
+      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+        \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+          \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+            \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}"
+    )
+}
+
+/// One public Entity graphic declaration.
+fn public_entity(role: &str, reference: &str) -> String {
+    format!(
+        "\n\"graphic.{role}\": {{ \"inheritance\": \"inherit\", \"currentContext\": [\n\
+        {{ \"source\": {{ \"namespace\": \"entity\", \"reference\": \"{reference}\" }}, \"exposure\": \"public\" }} ] }}"
+    )
+}
+
+/// One public Platform graphic declaration over an approved catalogue identifier.
+fn public_platform(role: &str, identifier: &str) -> String {
+    format!(
+        "\n\"graphic.{role}\": {{ \"inheritance\": \"inherit\", \"currentContext\": [\n\
+        {{ \"source\": {{ \"namespace\": \"platform\", \"reference\": \"{identifier}\" }}, \"exposure\": \"public\" }} ] }}"
+    )
+}
+
+/// The whole Entity property block, or nothing at all when no graphic is authored.
+fn properties(entries: &[String]) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut block = String::from("\n\"properties\": {");
+    for (position, entry) in entries.iter().enumerate() {
+        if position > 0 {
+            block.push(',');
+        }
+        block.push_str(entry);
+    }
+    block.push_str("\n},");
+    block
+}
+
+fn snapshot(text: &str) -> solo_adapters::IntegratedSiteSnapshotV1 {
+    SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the fixture must parse: {error}"))
+        .integrate()
+        .unwrap_or_else(|error| panic!("the fixture must integrate: {error}"))
+}
+
+/// The one localized representation owner this candidate has.
+fn target_of(snapshot: &solo_adapters::IntegratedSiteSnapshotV1) -> QualifiedOwnerV1 {
+    let entity = snapshot.candidate().entity();
+    let facet = entity.facets()[0].id().clone();
+    let site = entity.facets()[0].sites()[0].id().clone();
+    let page = entity.facets()[0].sites()[0].pages()[0].id().clone();
+    QualifiedOwnerV1::representation(
+        entity.id().clone(),
+        facet,
+        site,
+        page,
+        LocaleKeyV1::from_already_canonical("en-001").expect("canonical locale"),
+    )
+}
+
+/// One whole native run over the real roots.
+fn run(
+    text: &str,
+    entity: &Root,
+    platform_root: &PlatformRoot,
+    catalogue: &Catalogue,
+) -> Result<solo_adapters::ApprovedV2PackageV1, solo_adapters::GovernedV2PackageRefusalV1> {
+    let snapshot = snapshot(text);
+    let target = target_of(&snapshot);
+    prepare_v2_graphic_package_from_roots_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+}
+
+/// `r40_01` — the required case: mixed Entity and Platform declarations, a real package, real bytes.
+///
+/// Every assertion is independent of the value it checks: the manifest digest is recomputed here, each
+/// retained payload's digest is recomputed from the bytes the delivery hands back, and the geometry is
+/// compared against the accepted inspector's own output only through the payload it retained.
+#[test]
+fn r40_01_mixed_v2_candidate_retains_real_media() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("background", "assets/bg.png"),
+        public_entity("favicon", "assets/favicon.png"),
+    ]));
+    let entity = Root::new("r40-mixed", &[("bg.png", &png()), ("favicon.png", &png())]);
+    let platform_root = PlatformRoot::new("mixed");
+    let catalogue = Catalogue::load();
+
+    let approved = run(&text, &entity, &platform_root, &catalogue)
+        .unwrap_or_else(|refusal| panic!("the mixed candidate must package, refused: {refusal:?}"));
+
+    assert_eq!(
+        approved.manifest_sha256(),
+        sha256_media_worker_bytes_v1(text.as_bytes()).to_hex(),
+        "the package binds the exact manifest revision it ran over"
+    );
+    assert_eq!(approved.owner(), &target_of(&snapshot(&text)));
+    assert_eq!(approved.visibility(), "public");
+    assert_eq!(approved.eligibility(), "public");
+    assert_eq!(
+        approved.platform_evidence(),
+        [HOME_ID.to_owned()],
+        "exactly the declared approved identifier was acquired"
+    );
+    assert_eq!(approved.payload_count(), 3, "logo, background and favicon");
+
+    let delivery = approved.delivery();
+    assert!(delivery.is_approved());
+
+    // The Entity PNG favicon: real retained output, real digest, real geometry.
+    let favicon = delivery
+        .payload_of(PropertyKey::GraphicFavicon, "primary")
+        .expect("the favicon slot is retained");
+    assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+    assert_eq!(favicon.mime(), "image/png");
+    assert!(
+        favicon.width() == 2 && favicon.height() == 2,
+        "the 2x2 fixture keeps its geometry, got {}x{}",
+        favicon.width(),
+        favicon.height()
+    );
+    assert_eq!(
+        favicon.winning_owner(),
+        Some(&QualifiedOwnerV1::entity(
+            EntityIdV1::parse("acme").expect("canonical Entity id")
+        )),
+        "the Entity authored the winning value"
+    );
+    assert!(
+        !favicon.content_key().is_empty(),
+        "a derived content identity exists"
+    );
+    let retained = delivery
+        .retained_of(favicon.content_key())
+        .expect("the retained output is present");
+    assert_eq!(retained.len() as u64, favicon.output_bytes());
+    assert_eq!(
+        sha256_media_worker_bytes_v1(retained).to_hex(),
+        favicon.output_sha256(),
+        "the retained output digest is exactly the retained bytes"
+    );
+    assert_eq!(
+        sha256_media_worker_bytes_v1(&png()).to_hex(),
+        favicon.source_sha256(),
+        "the inspected source is exactly the authored bytes"
+    );
+
+    // The Platform vector: acquired from the approved library, retained as a real payload.
+    let logo = delivery
+        .payload_of(PropertyKey::GraphicLogo, "primary")
+        .expect("the Platform logo slot is retained");
+    assert_eq!(logo.namespace(), AssetNamespace::Platform);
+    assert_eq!(logo.mime(), "image/svg+xml");
+    let retained_vector = delivery
+        .retained_of(logo.content_key())
+        .expect("the retained vector is present");
+    assert_eq!(
+        sha256_media_worker_bytes_v1(retained_vector).to_hex(),
+        logo.output_sha256()
+    );
+    assert!(retained_vector.starts_with(b"<"), "a real SVG document");
+
+    let total: u64 = delivery
+        .payloads()
+        .iter()
+        .map(|entry| entry.output_bytes())
+        .sum();
+    assert_eq!(delivery.total_bytes(), total);
+    println!(
+        "r40_01 payloads={} total={} logo={}x{} favicon_ns=platform manifest={}",
+        delivery.payloads().len(),
+        delivery.total_bytes(),
+        logo.width(),
+        logo.height(),
+        &approved.manifest_sha256()[..12]
+    );
+}
+
+/// `r40_02` — a valid Entity-only candidate packages without any Platform read.
+///
+/// The binding is the verified parity case: this catalogue, no approved read, no promoted asset. The
+/// point is that no authored default, no forced Platform obligation and no fabricated read appear.
+#[test]
+fn r40_02_entity_only_candidate_packages_without_platform_reads() {
+    let text = manifest(&properties(&[
+        public_entity("background", "assets/bg.png"),
+        public_entity("favicon", "assets/favicon.png"),
+    ]));
+    let entity = Root::new(
+        "r40-entity-only",
+        &[("bg.png", &png()), ("favicon.png", &png())],
+    );
+    let platform_root = PlatformRoot::new("entity-only");
+    let catalogue = Catalogue::load();
+
+    let approved = run(&text, &entity, &platform_root, &catalogue)
+        .unwrap_or_else(|refusal| panic!("an Entity-only candidate must package: {refusal:?}"));
+    assert!(
+        approved.platform_evidence().is_empty(),
+        "no approved Platform source was read"
+    );
+    assert_eq!(approved.payload_count(), 2);
+    assert_eq!(approved.visibility(), "public");
+    assert_eq!(approved.eligibility(), "public");
+    assert_eq!(approved.delivery().payloads().len(), 2);
+    println!(
+        "r40_02 payloads={} platform_evidence={}",
+        approved.payload_count(),
+        approved.platform_evidence().len()
+    );
+}
+
+/// `r40_03` — a candidate that authors no graphic at all still resolves and packages.
+#[test]
+fn r40_03_candidate_without_graphics_packages_empty() {
+    let text = manifest("");
+    let entity = Root::new("r40-no-graphic", &[("bg.png", &png())]);
+    let platform_root = PlatformRoot::new("no-graphic");
+    let catalogue = Catalogue::load();
+
+    let approved = run(&text, &entity, &platform_root, &catalogue)
+        .unwrap_or_else(|refusal| panic!("a candidate without graphics must package: {refusal:?}"));
+    assert_eq!(approved.payload_count(), 0, "nothing was authored");
+    assert!(approved.delivery().payloads().is_empty());
+    assert_eq!(approved.delivery().total_bytes(), 0);
+    println!("r40_03 payloads=0");
+}
+
+/// `r40_04` — malformed bytes and a missing source refuse the whole package.
+#[test]
+fn r40_04_malformed_and_missing_sources_refuse_whole_package() {
+    let platform_root = PlatformRoot::new("refuse");
+    let catalogue = Catalogue::load();
+
+    // Present, but not a PNG at all: the confined inspector refuses it and no package exists.
+    let corrupt = manifest(&properties(&[public_entity(
+        "favicon",
+        "assets/favicon.png",
+    )]));
+    let entity = Root::new("r40-corrupt", &[("favicon.png", b"not a png")]);
+    let refused = run(&corrupt, &entity, &platform_root, &catalogue)
+        .expect_err("malformed bytes cannot package");
+    println!("r40_04 malformed -> {refused:?}");
+
+    // Absent: the confined reader refuses it, again with no partial package.
+    let missing = manifest(&properties(&[public_entity(
+        "favicon",
+        "assets/absent.png",
+    )]));
+    let entity = Root::new("r40-missing", &[("favicon.png", &png())]);
+    let refused = run(&missing, &entity, &platform_root, &catalogue)
+        .expect_err("a missing source cannot package");
+    println!("r40_04 missing -> {refused:?}");
+}
+
+/// `r40_05` — an invalid obligation hidden by an `internal` exposure still refuses the whole candidate.
+///
+/// The plan is over **authored** obligations, not over whatever a display intent happens to show, so a
+/// declaration an `internal` exposure suppresses can never be skipped on the way to a package.
+#[test]
+fn r40_05_internal_invalid_obligation_refuses_whole_candidate() {
+    let hidden = "\n\"graphic.socialPreview\": { \"inheritance\": \"inherit\", \"currentContext\": [\n\
+        { \"source\": { \"namespace\": \"entity\", \"reference\": \"assets/hidden.png\" }, \"exposure\": \"internal\" } ] }";
+    let text = manifest(&properties(&[
+        public_entity("favicon", "assets/favicon.png"),
+        hidden.to_owned(),
+    ]));
+    let entity = Root::new("r40-internal", &[("favicon.png", &png())]);
+    let platform_root = PlatformRoot::new("internal");
+    let catalogue = Catalogue::load();
+
+    let refused = run(&text, &entity, &platform_root, &catalogue)
+        .expect_err("an invalid internal obligation must refuse the whole candidate");
+    println!("r40_05 internal -> {refused:?}");
+}
