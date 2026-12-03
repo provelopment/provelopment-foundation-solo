@@ -443,18 +443,22 @@ fn approved(
             GovernedV2PackageRefusalV1::Package("governed-payload-missing".to_owned())
         })?);
     }
-    // Unique bytes, not bytes per entry: two entries holding one content identity contribute it once.
+    // Unique bytes, not bytes per entry: two entries holding one content identity contribute it once. The length
+    // is read at **this payload's own position** in the retained vector — indexing it by the number of distinct keys
+    // seen so far would silently report the first repeat's length instead of the payload that was skipped.
     let mut total_bytes: u64 = 0;
     let mut counted: Vec<&str> = Vec::new();
-    for payload in &payloads {
+    for (position, payload) in payloads.iter().enumerate() {
         if counted.contains(&payload.content_key()) {
             continue;
         }
         counted.push(payload.content_key());
         let length = retained
-            .get(counted.len() - 1)
+            .get(position)
             .map_or(0, |bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        total_bytes = total_bytes.saturating_add(length);
+        total_bytes = total_bytes.checked_add(length).ok_or_else(|| {
+            GovernedV2PackageRefusalV1::Package("package-bytes-overflow".to_owned())
+        })?;
     }
     Ok(GovernedGraphicDeliveryV1 {
         state: DeliveryStateV1::Approved {
@@ -743,6 +747,7 @@ pub struct CandidateAssetsV1 {
     platform_evidence: Vec<String>,
     evidence: Vec<crate::entity_acquisition::AcquiredAssetV1>,
     owners: Vec<ProjectableOwnerV1>,
+    window: AssetObservationWindowV1,
     store: SharedPayloadStoreV1,
 }
 
@@ -799,6 +804,18 @@ impl CandidateAssetsV1 {
     #[must_use]
     pub fn platform_pin(&self) -> &solo_application::CheckedPlatformPinV1 {
         self.checked.pin()
+    }
+
+    /// Every authored obligation of this candidate, in plan order.
+    #[must_use]
+    pub const fn plan(&self) -> &solo_application::MixedGraphicPlanV1 {
+        &self.plan
+    }
+
+    /// The open combined observation window over every authored asset of this candidate.
+    #[must_use]
+    pub const fn observation_window(&self) -> &AssetObservationWindowV1 {
+        &self.window
     }
 
     /// The candidate-wide immutable payload store every owner draws from.
@@ -1021,8 +1038,11 @@ where
             ));
         }
     };
-    // The combined settle: the same sources are observed again after the whole plan was inspected.
-    settle_entity_assets_v1(&plan, checked.inspections(), entity_root)?;
+    // The window is opened over every authored asset and settled here, immediately after inspection, with the
+    // complete physical evidence compared. The candidate keeps the window and settles it once more after the body
+    // acquisition, so both halves of the declared set are observed inside one window.
+    let window = open_asset_observation_v1(&plan, entity_root)?;
+    settle_asset_observation_v1(&window, &plan, checked.inspections(), entity_root)?;
     let evidence = asset_evidence_v1(checked.inspections(), checked.staged_bytes())?;
     // Every representation of this candidate, with the display intent its own ledger entry gives it. The
     // projections are then selected per owner from exactly these bytes.
@@ -1055,6 +1075,7 @@ where
         platform_evidence,
         evidence,
         owners,
+        window,
         store: SharedPayloadStoreV1::default(),
     })
 }
@@ -1141,19 +1162,69 @@ where
 /// The largest single Entity asset the settle observation will transfer again.
 const SETTLE_ASSET_BOUND_V1: u64 = 64 * 1024 * 1024;
 
-/// Observes every Entity obligation a **second** time and refuses if any of them moved.
+/// The open combined observation window of one candidate: every authored Entity asset, fully observed once.
 ///
-/// The whole plan was inspected once; this is the settle comparison the candidate needs, and it is deliberately a
-/// second filesystem observation rather than a second decoder run: the confined reader re-opens each source and
-/// the digest of what it transfers must still be the digest the inspection recorded. Nothing is inspected twice,
-/// no worker runs again, and a source that changed under the acquisition refuses instead of being reported as
-/// stable.
+/// The candidate opens this window first, acquires every declared body inside it, and settles it last, so every
+/// observation of the declared set — bodies and assets — lies between the two asset observations. Movement anywhere
+/// in that window is a refusal. The window is **not** an atomic filesystem snapshot: it is a bounded pair of
+/// observations over a source that must stay quiescent, and a movement that begins and ends between them is
+/// unobservable by construction.
+#[derive(Debug, Clone)]
+pub struct AssetObservationWindowV1 {
+    observations: Vec<ObservedAssetV1>,
+}
+
+impl AssetObservationWindowV1 {
+    /// How many authored assets the window observed.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.observations.len()
+    }
+
+    /// Whether the window observed nothing at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.observations.is_empty()
+    }
+
+    /// Every observation, in plan order.
+    #[must_use]
+    pub fn observations(&self) -> &[ObservedAssetV1] {
+        &self.observations
+    }
+
+    /// Whether this window is an atomic snapshot of the filesystem. Always `false`.
+    #[must_use]
+    pub const fn is_atomic_snapshot(&self) -> bool {
+        false
+    }
+}
+
+/// Observes every authored Entity asset obligation once, completely, before anything is inspected or selected.
 ///
 /// # Errors
 ///
-/// `asset-changed` when a source is no longer the one that was inspected, and `asset-settle-refused` when it
-/// cannot be observed at all.
-fn settle_entity_assets_v1<E>(
+/// `asset-settle-refused` when the confined reader refuses a source.
+pub fn open_asset_observation_v1<E>(
+    plan: &solo_application::MixedGraphicPlanV1,
+    entity_root: &E,
+) -> Result<AssetObservationWindowV1, GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+{
+    Ok(AssetObservationWindowV1 {
+        observations: observe_entity_assets_v1(plan, entity_root)?,
+    })
+}
+
+/// Settles the window: observes the same authored set again and requires **every** piece of evidence to be equal.
+///
+/// # Errors
+///
+/// `asset-changed` when any observation moved, and `asset-inspected-mismatch` when the settled evidence no longer
+/// agrees with the bytes that were actually inspected for that obligation.
+pub fn settle_asset_observation_v1<E>(
+    window: &AssetObservationWindowV1,
     plan: &solo_application::MixedGraphicPlanV1,
     set: &solo_application::GraphicMixedInspectionSetV1,
     entity_root: &E,
@@ -1161,22 +1232,62 @@ fn settle_entity_assets_v1<E>(
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
 {
-    for (obligation, inspection) in plan.obligations().iter().zip(set.inspections()) {
+    let again = observe_entity_assets_v1(plan, entity_root)?;
+    if again.len() != window.observations.len() {
+        return Err(GovernedV2PackageRefusalV1::Package(
+            "asset-changed: set".to_owned(),
+        ));
+    }
+    for (before, after) in window.observations.iter().zip(again.iter()) {
+        if before != after {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "asset-changed: {}",
+                before.reference
+            )));
+        }
+    }
+    for (observation, inspection) in again.iter().zip(set.inspections()) {
+        if observation.sha256 != inspection.source_digest().to_hex() {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "asset-inspected-mismatch: {}",
+                observation.reference
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Observes every Entity-namespace obligation of the plan, in plan order, with its complete physical evidence.
+fn observe_entity_assets_v1<E>(
+    plan: &solo_application::MixedGraphicPlanV1,
+    entity_root: &E,
+) -> Result<Vec<ObservedAssetV1>, GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+{
+    let mut observations: Vec<ObservedAssetV1> = Vec::new();
+    for obligation in plan.obligations() {
         if obligation.namespace() != solo_domain::AssetNamespace::Entity {
             continue;
         }
         match entity_root.read_entity_asset(obligation.reference(), SETTLE_ASSET_BOUND_V1) {
-            solo_application::EntityAssetSourceV1::Present { bytes, length, .. } => {
-                let observed = solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex();
-                if observed != inspection.source_digest().to_hex()
-                    || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != length
-                {
-                    return Err(GovernedV2PackageRefusalV1::Package(format!(
-                        "asset-changed: {}",
-                        obligation.reference().reference()
-                    )));
-                }
-            }
+            solo_application::EntityAssetSourceV1::Present {
+                bytes,
+                identity,
+                length,
+                links,
+                changed_nanos,
+                fingerprint,
+            } => observations.push(ObservedAssetV1 {
+                reference: obligation.reference().reference().to_owned(),
+                role: obligation.role().name(),
+                identity,
+                length,
+                links,
+                changed_nanos,
+                fingerprint,
+                sha256: solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex(),
+            }),
             solo_application::EntityAssetSourceV1::Refused(refusal) => {
                 return Err(GovernedV2PackageRefusalV1::Package(format!(
                     "asset-settle-refused: {refusal:?}"
@@ -1184,7 +1295,57 @@ where
             }
         }
     }
-    Ok(())
+    Ok(observations)
+}
+
+/// One complete physical observation of one authored Entity asset obligation.
+///
+/// It is the whole evidence, not a digest summary: the handle's identity, the byte length the handle and the
+/// transfer agreed on, the link count, both timestamps and the byte fingerprint, beside the digest of exactly the
+/// bytes that were transferred. Two observations are equal only when every one of those agrees, so a source
+/// rewritten to the same bytes under a new object is a movement, not a match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedAssetV1 {
+    reference: String,
+    role: &'static str,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    changed_nanos: (i64, i64),
+    fingerprint: u64,
+    sha256: String,
+}
+
+impl ObservedAssetV1 {
+    /// The authored reference this observation is of.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// The graphic role that declared it.
+    #[must_use]
+    pub const fn role(&self) -> &'static str {
+        self.role
+    }
+
+    /// The physical identity the handle reported.
+    #[must_use]
+    pub const fn identity(&self) -> solo_application::PhysicalIdentityV1 {
+        self.identity
+    }
+
+    /// The exact byte length.
+    #[must_use]
+    pub const fn length(&self) -> u64 {
+        self.length
+    }
+
+    /// The SHA-256 of exactly the transferred bytes.
+    #[must_use]
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
 }
 
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
@@ -1584,14 +1745,11 @@ pub fn unify_candidate_v1(
     platform_root: &crate::PlatformRootCapabilityV1,
     executable: &Path,
 ) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1> {
-    // One acquisition over the whole Entity, through the one capability the caller holds: every declared body
-    // member first, then every authored graphic obligation through the accepted staged inspection over the same
-    // capability and the same pinned Platform library. Both halves are one candidate, so neither is re-read
-    // later, and no source is ever reopened by path.
-    let mut acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
-        .map_err(|refusal| {
-            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
-        })?;
+    // One combined observation over the whole candidate through the one capability the caller holds. The authored
+    // assets are observed first and the window stays open: the declared bodies are then acquired inside it, and the
+    // window is settled last with complete evidence, so every observation of the declared set — bodies and assets —
+    // lies between two observations of the same assets. Movement anywhere in that window refuses; the window is a
+    // bounded pair of observations over a quiescent source, never an atomic filesystem snapshot.
     let assets = acquire_candidate_assets_v1(
         snapshot,
         target,
@@ -1601,7 +1759,22 @@ pub fn unify_candidate_v1(
         executable,
     )
     .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
+    let mut acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
+        })?;
     acquisition = acquisition.bind_assets(assets.evidence().to_vec());
+    // The closing settle of the same window, after the bodies: every authored asset is observed again and every
+    // field of its physical evidence must equal what the window recorded when it opened.
+    settle_asset_observation_v1(
+        assets.observation_window(),
+        assets.plan(),
+        assets.checked().inspections(),
+        entity,
+    )
+    .map_err(|refusal| {
+        UnifiedCandidateRefusalV1::new("asset-window-refused", format!("{refusal:?}"))
+    })?;
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
@@ -1609,6 +1782,10 @@ pub fn unify_candidate_v1(
     // second inspection, no second worker run, no source reopened by path. The projections are immutable, so
     // rendering a second representation re-selects nothing and re-acquires nothing.
     let root = solo_application::SourceReadPort::root_evidence(entity);
+    // The one route ledger this candidate's own source integrated, used to refuse a delivery path the owning Site
+    // already claims. It is a pure derivation from the snapshot: it reads nothing and grants nothing.
+    let resolver = crate::RequestResolverV1::new(snapshot)
+        .map_err(|refusal| UnifiedCandidateRefusalV1::new("ledger-refused", refusal.to_string()))?;
     let mut projections: Vec<OwnerProjectionV1> = Vec::with_capacity(assets.owners().len());
     // Every representation must say what it needs before any of them is projected, so a required projection that
     // cannot succeed refuses the whole candidate without leaving an approved subset behind.
@@ -1626,15 +1803,19 @@ pub fn unify_candidate_v1(
                 match package
                     .media_items(assets.payload_store())
                     .and_then(|media| {
-                        let index = crate::page_projection::DeliveryIndexV1::of(
-                            &media,
-                            route.as_ref().expect("the route was required above"),
-                        )
-                        .map_err(|refusal| {
-                            GovernedV2PackageRefusalV1::Package(format!(
-                                "index-inconsistent: {refusal:?}"
-                            ))
-                        })?;
+                        let route = route.as_ref().expect("the route was required above");
+                        let claimed = crate::page_projection::authorised_paths(
+                            resolver.ledger(),
+                            route.origin(),
+                            owner,
+                        );
+                        let index =
+                            crate::page_projection::DeliveryIndexV1::of(&media, route, &claimed)
+                                .map_err(|refusal| {
+                                    GovernedV2PackageRefusalV1::Package(format!(
+                                        "index-inconsistent: {refusal:?}"
+                                    ))
+                                })?;
                         Ok((media, index))
                     }) {
                     Ok((media, index)) => {
@@ -1774,10 +1955,15 @@ fn unified_candidate_digest_v1(
     assets: &CandidateAssetsV1,
     projections: &[OwnerProjectionV1],
 ) -> String {
+    // A stable, explicit framing: each section is named and counted, and every field is length-framed by
+    // `framed_digest_v1`, so no two different candidates can concatenate to the same input and a reader can
+    // reconstruct exactly which section and which entry every contribution belongs to.
     let mut fields: Vec<Vec<u8>> = vec![
-        b"solo.unified-candidate.v1".to_vec(),
+        b"solo.unified-candidate.v2".to_vec(),
         manifest_sha256.as_bytes().to_vec(),
     ];
+    fields.push(b"section:bodies".to_vec());
+    fields.push(acquisition.members().len().to_string().into_bytes());
     for member in acquisition.members() {
         fields.push(format!("{:?}", member.kind()).into_bytes());
         fields.push(member.path().as_bytes().to_vec());
@@ -1788,6 +1974,8 @@ fn unified_candidate_digest_v1(
         });
         fields.push(member.sha256().as_bytes().to_vec());
     }
+    fields.push(b"section:assets".to_vec());
+    fields.push(assets.evidence().len().to_string().into_bytes());
     for asset in assets.evidence() {
         fields.push(asset.namespace().as_bytes().to_vec());
         fields.push(asset.role().as_bytes().to_vec());
@@ -1796,12 +1984,18 @@ fn unified_candidate_digest_v1(
         fields.push(asset.reference().as_bytes().to_vec());
         fields.push(asset.sha256().as_bytes().to_vec());
     }
+    fields.push(b"section:pin".to_vec());
     fields.push(assets.platform_pin().library_version().as_bytes().to_vec());
     fields.push(assets.platform_pin().catalogue_sha256().as_bytes().to_vec());
+    fields.push(b"section:owners".to_vec());
+    fields.push(projections.len().to_string().into_bytes());
     for projection in projections {
+        fields.push(b"section:owner".to_vec());
         fields.push(projection.owner().describe().into_bytes());
         if let Some((package, media, index)) = projection.approved() {
             fields.push(b"approved".to_vec());
+            fields.push(b"section:payloads".to_vec());
+            fields.push(package.delivery().payloads().len().to_string().into_bytes());
             for payload in package.delivery().payloads() {
                 fields.push(payload.role().name().as_bytes().to_vec());
                 fields.push(payload.slot().unwrap_or("").as_bytes().to_vec());
@@ -1813,15 +2007,47 @@ fn unified_candidate_digest_v1(
                 fields.push(payload.source_sha256().as_bytes().to_vec());
                 fields.push(payload.output_sha256().as_bytes().to_vec());
             }
+            fields.push(b"section:media".to_vec());
+            fields.push(media.len().to_string().into_bytes());
             for item in media {
                 fields.push(item.reference().as_bytes().to_vec());
                 fields.push(item.content_key().as_bytes().to_vec());
                 fields.push(item.output_sha256().as_bytes().to_vec());
             }
+            fields.push(b"section:records".to_vec());
+            fields.push(index.records().len().to_string().into_bytes());
             for record in index.records() {
+                fields.push(record.emitted_path().as_bytes().to_vec());
                 fields.push(record.content_key().as_bytes().to_vec());
                 fields.push(record.output_sha256().as_bytes().to_vec());
+                fields.push(record.output_bytes().to_string().into_bytes());
+                fields.push(record.mime().as_bytes().to_vec());
             }
+            fields.push(b"section:associations".to_vec());
+            fields.push(index.association_count().to_string().into_bytes());
+            for association in index.associations() {
+                fields.push(association.entry_position().to_string().into_bytes());
+                fields.push(association.role().name().as_bytes().to_vec());
+                fields.push(association.namespace_token().as_bytes().to_vec());
+                fields.push(association.reference().as_bytes().to_vec());
+                fields.push(association.emitted_path().as_bytes().to_vec());
+                fields.push(association.output_sha256().as_bytes().to_vec());
+            }
+            fields.push(b"section:store".to_vec());
+            fields.push(
+                assets
+                    .payload_store()
+                    .unique_payload_count()
+                    .to_string()
+                    .into_bytes(),
+            );
+            fields.push(
+                assets
+                    .payload_store()
+                    .unique_payload_bytes()
+                    .to_string()
+                    .into_bytes(),
+            );
         } else {
             fields.push(b"refused".to_vec());
         }

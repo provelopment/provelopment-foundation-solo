@@ -1167,6 +1167,7 @@ impl DeliveryIndexV1 {
     pub(crate) fn of(
         media: &[ProjectedMediaV1],
         route: &SiteRouteV1,
+        claimed: &[String],
     ) -> Result<Self, PageProjectionRefusalV1> {
         let mut records: Vec<DeliveryRecordV1> = Vec::with_capacity(media.len());
         let mut associations: Vec<DeliveryAssociationV1> = Vec::with_capacity(media.len());
@@ -1178,6 +1179,18 @@ impl DeliveryIndexV1 {
                 )
             })?;
             let emitted_path = route.emitted(&suffix);
+            // The reserved namespace is checked here, where the path is derived, against the owning Site's own
+            // route and alias claims — not only when a Page happens to render. A path the Site already claims can
+            // never become a delivery, so no approved index can contain one.
+            if claimed
+                .iter()
+                .any(|path| path == &emitted_path || path == &suffix)
+            {
+                return Err(PageProjectionRefusalV1::new(
+                    PageProjectionRefusalKindV1::MediaPathCollision,
+                    "route",
+                ));
+            }
             let source = DeliverySourceV1 {
                 role: item.role(),
                 slot: item.slot().map(str::to_owned),
@@ -1485,7 +1498,7 @@ fn escape_html(value: &str) -> String {
 /// These are the internal targets a Markdown link may name. The filter is exact and owner-qualified: a claim of
 /// another Site on the same origin is not this Page's scope, so its path is never authorised here. Nothing derives a
 /// slug, and a link to a real route still has to be authored.
-fn authorised_paths(
+pub(crate) fn authorised_paths(
     ledger: &RouteClaimLedgerV1,
     origin: &str,
     owner: &QualifiedOwnerV1,

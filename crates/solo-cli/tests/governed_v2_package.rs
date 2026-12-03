@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use solo_adapters::{
     ContentRootCapability, PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1,
     RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
-    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
-    project_candidate_page_v1, unify_candidate_v1,
+    acquire_candidate_assets_v1, open_asset_observation_v1, parse_platform_asset_catalogue_v1,
+    prepare_v2_graphic_package_from_roots_v1, project_candidate_page_v1,
+    settle_asset_observation_v1, unify_candidate_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -2552,4 +2553,177 @@ fn r52_03_emitted_paths_are_site_qualified_and_resolve_exactly() {
                     .contains(&format!("src=\"{}\"", record.emitted_path()))
         );
     }
+}
+
+/// `r53_01` — the package byte total counts each distinct payload once, at its own entry, with unequal lengths.
+///
+/// The fixture holds three ordered entries over two content identities: one graphic declared twice under two paths
+/// with identical bytes, and a second graphic whose bytes are a different length. A total that read the length at the
+/// wrong position would report the first payload twice; the accepted total is the sum of the two distinct payloads.
+#[test]
+fn r53_01_package_bytes_count_each_distinct_payload_at_its_own_entry() {
+    let shared = png_tagged("s");
+    let other = png_tagged("a-much-longer-layer-label");
+    assert_ne!(
+        shared.len(),
+        other.len(),
+        "the two payloads must differ in length or the accounting is untested"
+    );
+    let references = ["shared.png", "other.png", "shared-copy.png"];
+    let sources: Vec<String> = references
+        .iter()
+        .map(|reference| {
+            format!(
+                "        {{ \"source\": {{ \"namespace\": \"entity\", \"reference\": \"{reference}\" }}, \
+                 \"exposure\": \"public\" }}"
+            )
+        })
+        .collect();
+    let block = format!(
+        "\n\"graphic.background\": {{ \"inheritance\": \"inherit\", \"currentContext\": [\n{}\n] }}",
+        sources.join(",\n")
+    );
+    let text = two_page_manifest(&properties(&[block]));
+    let entity = Root::new(
+        "r53-bytes",
+        &[
+            ("shared.png", &shared),
+            ("other.png", &other),
+            ("shared-copy.png", &shared),
+        ],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("bytes");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+    let (package, media, index) = candidate
+        .projection_for(&owner)
+        .and_then(|projection| projection.approved())
+        .expect("approved projection");
+
+    let expected = u64::try_from(shared.len() + other.len()).expect("small fixture");
+    assert_eq!(package.entry_count(), 3, "three ordered entries");
+    assert_eq!(index.unique_payload_count(), 2, "two distinct payloads");
+    assert_eq!(candidate.shared_payload_count(), 2);
+    assert_eq!(candidate.shared_payload_bytes(), expected);
+    assert_eq!(
+        package.total_bytes(),
+        expected,
+        "the package total is the distinct payloads, not the first payload twice"
+    );
+    // The two entries holding identical bytes share one allocation and one delivered path.
+    assert_eq!(media[0].content_key(), media[2].content_key());
+    assert!(media[0].shares_allocation_with(&media[2]));
+    assert_ne!(media[0].content_key(), media[1].content_key());
+    assert_eq!(index.associations().len(), 3);
+    assert_eq!(
+        index.associations()[0].suffix(),
+        index.associations()[2].suffix()
+    );
+
+    // The shared key carries one set of metadata wherever it is selected: MIME, geometry, digest and format are those
+    // of the retained payload, and the store answers the same allocation.
+    let shared_key = media[0].content_key().to_owned();
+    let allocation = candidate
+        .shared_allocation(&shared_key)
+        .expect("the shared allocation");
+    for item in media.iter().filter(|item| item.content_key() == shared_key) {
+        assert_eq!(item.mime(), "image/png");
+        assert_eq!((item.width(), item.height()), (2, 2));
+        assert_eq!(
+            item.output_bytes(),
+            u64::try_from(allocation.len()).expect("small fixture")
+        );
+        assert_eq!(
+            sha256_media_worker_bytes_v1(item.bytes()).to_hex(),
+            item.output_sha256()
+        );
+    }
+}
+
+/// `r53_02` — the observation window refuses deterministic movement, including a same-byte replacement.
+///
+/// The window is opened over every authored asset and settled after a change. Identical bytes written back to the same
+/// path are still a movement — the object, its link count or its stamps differ — and different bytes are caught by the
+/// digest as well. The window is explicitly not an atomic snapshot, so the limit it does have is stated rather than
+/// implied.
+#[test]
+fn r53_02_observation_window_refuses_deterministic_movement() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r53-window", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let platform_root = PlatformRoot::new("window");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let assets = acquire_candidate_assets_v1(
+        &snapshot,
+        &owner,
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the assets must be acquired: {refusal:?}"));
+
+    let window = open_asset_observation_v1(assets.plan(), &held)
+        .expect("the window opens over every authored asset");
+    assert_eq!(window.len(), 1);
+    assert!(!window.is_atomic_snapshot(), "never an atomic snapshot");
+    let observed = &window.observations()[0];
+    assert_eq!(observed.reference(), "favicon.png");
+    assert_eq!(
+        observed.length(),
+        u64::try_from(png().len()).expect("small fixture")
+    );
+    assert_eq!(
+        observed.sha256(),
+        sha256_media_worker_bytes_v1(&png()).to_hex()
+    );
+
+    // The same bytes written back to the same path: a new object, or at least new stamps.
+    entity.write("assets/favicon.png", &png());
+    let moved = settle_asset_observation_v1(
+        &window,
+        assets.plan(),
+        assets.checked().inspections(),
+        &held,
+    )
+    .expect_err("a same-byte replacement is still movement");
+    assert!(
+        format!("{moved:?}").contains("asset-changed"),
+        "the settle names the movement: {moved:?}"
+    );
+
+    // A second window over the moved source is consistent, and different bytes are refused by the digest too.
+    let reopened = open_asset_observation_v1(assets.plan(), &held).expect("the window reopens");
+    assert_ne!(
+        reopened.observations()[0].identity(),
+        observed.identity(),
+        "the replacement is a different object"
+    );
+    entity.write("assets/favicon.png", &png_tagged("different"));
+    let changed = settle_asset_observation_v1(
+        &reopened,
+        assets.plan(),
+        assets.checked().inspections(),
+        &held,
+    )
+    .expect_err("different bytes are refused");
+    assert!(format!("{changed:?}").contains("asset-changed"));
 }
