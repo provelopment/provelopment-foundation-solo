@@ -1,139 +1,125 @@
 # Execution report
 
-**Work item:** the real v2-to-governed-media integration — build the accepted cascade input from the validated v2
-candidate, take the accepted obligation plan from exactly that input, and route the package path through it.
+**Work item:** R39 — execute the real v2 governed graphic package natively.
 
 ```text
-status=PARTIAL_BOUNDED_WITH_REPORTED_GAP
-bounded_outcome=R38-V2-CASCADE-INPUT-AND-OBLIGATION-PLAN-V1
-supersedes=R37-PROJECTION-FACTS-AND-IN-PASS-MOVEMENT-V1
-reported_gap=governed-package-execution-not-yet-exercised
+status=PRIMARY_REQUIREMENT_NOT_MET
+bounded_outcome=R39-NONFORGEABLE-DELIVERY-AND-NATIVE-V2-COMPOSITION-V1
+native_package_execution_evidence=none
+supersedes=R38-V2-CASCADE-INPUT-AND-OBLIGATION-PLAN-V1
 ```
+
+**The primary acceptance unit did not land.** No v2 candidate produced retained media output on either host in this run.
+This report does not claim otherwise, and §4 records exactly why.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| `origin/main` at run start | `792699c45f3d9c6d493a303d0614702e7e9670db` |
-| Technical start (`solo-wo-118-avif-v4-r01`) | `aaa39154653f6d06a22e51b7d6455711c3b1d182` |
-| Documentation synchronized from `main` (retirements included) | `def3164` |
-| **Implementation and verified head** | **`f7ea13b`** |
+| `origin/main` at run start | `582992d` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `f7ea13b3c7060ca03d3095c47b31d658e702f061` |
+| Documentation synchronized from `main` (retirements included) | `c929b7f` |
+| **Implementation and verified head** | **`c4f53ef`** |
 | `main`: this report | the commit that carries it |
 
 The technical branch is **unmerged**; `main` carries documentation only.
 
-## 2. What was actually blocking the media path
+## 2. What did land
 
-The accepted graphic stack acquires, inspects, stages and packages, but its entry points speak over a
-`GraphicCascadeInputV1`. Nothing produced one from a v2 candidate, so no media work could run over authored v2
-declarations at all. That is the piece this run built — not a design, and not a second grammar.
+### 2.1 Delivery evidence is now nonforgeable
 
-`crates/solo-adapters/src/governed_graphic_delivery.rs`:
+`GovernedGraphicDeliveryV1` had public variant fields, so a caller could construct an "approved" payload, digest or
+content key by hand — exactly what R39 forbade. Its state is now a private enum:
 
-* `v2_graphic_cascade_input_v1(snapshot, binding)` — every inventoried owner is first resolved against the **complete**
-  membership-bound inventory this crate already validates, then that validated declaration set becomes
-  `ValidatedPropertyInputV1`, and the input is constructed as
-  `GraphicCascadeInputV1::new(validated, PlatformGraphicBaselineV1::empty(binding), Vec::new())`.
-* `graphic_obligation_plan_v1(input)` — the accepted `collect_mixed_graphic_obligations_v1` result, with the accepted
-  refusal type kept rather than re-labelled.
-* `prepare_governed_graphic_package_v1(...)` — delegates to the accepted `prepare_mixed_graphic_package_v1` and converts
-  its outcome into `GovernedGraphicDeliveryV1`, keeping each approved **retained output** with the content key, MIME,
-  geometry, output digest, namespace and winning owner it was approved under. An entry without its retained bytes is a
-  refusal, never a delivery with a hole in it.
+* only `prepare_governed_graphic_package_v1` can produce `Approved`, and only from a real
+  `GraphicDeliveryPackageV1`;
+* every accessor returns borrowed data (`owner`, `eligibility`, `payloads`, `retained`, `total_bytes`, `payload_of`,
+  `retained_of`);
+* each payload now carries the **inspected source digest** as well as the output digest, so full source and output
+  identity travel with the retained bytes;
+* an entry whose retained bytes are missing becomes a typed refusal, never a delivery with a hole in it.
 
-Parity mode is deliberate and load-bearing: an empty baseline with no `OwnerGraphicSelectionsV1` means no registered
-default, no invented slot, no new authoring grammar, and installing a Platform library still changes nothing on its own.
-The approved binding is the accepted type — never a fabricated table.
+Holding this type is now evidence that the accepted driver ran. It is no longer a claim.
 
 
-## 3. Evidence
+### 2.2 The native v2 composition exists
 
-`crates/solo-adapters/tests/governed_graphic_delivery.rs`, four cases, all exact rather than presence-based:
+`prepare_v2_graphic_package_from_roots_v1(snapshot, target, eligibility, limits, platform_request, entity_root,
+platform_root, executable)`:
 
-* `r38_01` — the input carries exactly the validated owners, in order, with no selection, no registered default, the
-  accepted one-asset approved binding, and `is_slot_aware() == false`.
-* `r38_02` — the plan is the exact authored obligation list **with** role, namespace, reference, declaring owner and
-  exposure: `graphic.logo` and both ordered background layers at the Entity, the **internal** favicon at the Site, the
-  **internal** banner at one Page and the **internal** social preview at the repeated Page id under the disjoint Facet.
-  Six Entity obligations, zero Platform. It equals the accepted recomputation of the same input, and differs for a
-  candidate whose logo reference changed.
-* `r38_03` — every ordered public graphic value the Page projection exposes is a plan obligation with the same identity;
-  the internal-only favicon projects no value yet stays an obligation, so parity holds with R37's effective values.
-* `r38_04` — an unsupported extension and a traversal reference, both on owners nothing selects, refuse the whole
-  candidate as `PROPERTY_DECLARATION_REFUSED` **before** any acquisition exists.
+1. takes the exact Platform identifiers from **the declaration translation that already validated the candidate** —
+   `translate_owner` now returns them alongside the validated declaration set, so there is one typed traversal and no
+   second grammar;
+2. acquires them through the accepted pinned reader `read_pinned_platform_sources_v1`;
+3. builds the binding through `approved_platform_graphic_binding_v1` over that evidence — **never a synthetic table**;
+4. builds the R38 input and plan;
+5. runs `prepare_mixed_graphic_package_v1` with `ConfinedGraphicInspectAdapterV4` over the executable the caller names.
 
-## 4. The gap, stated exactly
+A candidate that declares no Platform graphic **refuses** (`candidate-declares-no-platform-source`) rather than
+inventing a binding, because an approved binding is evidence of a real library read.
 
-`prepare_governed_graphic_package_v1` has **no execution evidence**: it is thin delegation with no rule of its own, it is
-in no production path, and nothing here claims an approved payload, content key or MIME type has been produced from a v2
-candidate. `project_sealed_page_v1` still reads assets through the raw port and still accepts any present byte sequence
-whose length agrees — the property that arbitrary image bytes cannot reach a rendered Page remains **unproven**, exactly
-as recorded in R37.
+### 2.3 The repeated whole-graph resolution is gone
 
-Why it did not land in this run, precisely:
+`v2_graphic_cascade_input_v1` no longer resolves the whole graph once per owner. One comparison of the validated owner
+sequence against the complete inventory proves membership for the whole graph, which is what the shared resolver already
+establishes.
 
-1. A fake `GraphicImageInspectPortV3` cannot produce `Inspected`, because `GraphicImageInspectionV1` has no constructor.
-   That is a deliberate security invariant, and any in-process fake proof would have been fabricated evidence.
-2. Real inspection needs the confined worker that only the `solo-cli` binary hosts, so the package proof belongs in
-   `crates/solo-cli/tests/media_worker_host_smoke.rs`, whose harness already builds `Root`, `PlatformRoot` and the
-   approved `Catalogue` from the installed product. That harness needs asset references that exist in the copied product
-   tree; this fixture authors its own references, so matching them is the remaining work.
-3. A `PlatformAssetCatalogueV1` cannot be empty (`EmptyCatalogue`) and its entries need declaration, licence and
-   provenance, so the refusal-only package case I attempted needs that same installed catalogue.
+## 3. Verification
 
-The next unit is therefore small and specific: point the v2 fixture's references at identifiers the installed product
-declares, then run the package path in the CLI harness on both hosts and assert the real content key, MIME, geometry,
-output digest, winning owner and public eligibility — plus malformed-bytes refusal and whole-candidate refusal for an
-invalid internal obligation.
-
-## 5. Two-host verification
-
-Technical run **`46896890139`** at `f7ea13b`, attempt 1 — **all three jobs success**:
+Technical run **`46903142846`** at `c4f53ef`, attempt 1 — all three jobs success:
 
 | Job | ID | Result |
 |---|---|---|
-| `verify (ubuntu-24.04)` | `143515606634` | success |
-| `verify (windows-2025)` | `143515607236` | success |
-| `avif-reference-oracle` | `143515607322` | success |
+| `verify (ubuntu-24.04)` | `143537946746` | success |
+| `verify (windows-2025)` | `143537947031` | success |
+| `avif-reference-oracle` | `143537946125` | success |
 
 Local gates (WSL Ubuntu 26.04): `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
 --all-features --locked -D warnings` **zero** findings; `check-architecture` **legal**
-`packages=4 targets=52 files=109 edges=222` — two new targets, two new files, **no new dependency and no new edge**.
+`packages=4 targets=52 files=109 edges=222` — no new dependency, no new edge.
 
 Suites: `governed_graphic_delivery` **4**, `property_bridge` **3**, `page_rendering` **5**, `publication_manifest`
-**29**, `candidate_seal` **8** (7 locally; `n147_05` needs `SOLO_TEST_SOURCE_FS_ROOT`, which CI provisions and where it
-passed).
+**29**. These are the R38 input/plan cases; **none of them executes the package path.**
 
-## 6. Residual scope
+## 4. Why the native case did not land
 
-1. Governed package execution with real media, as described in §4.
-2. Sealed render bound to approved delivery records instead of the raw asset port; direct Markdown images refused in the
-   governed path rather than accepted unchecked.
-3. Typed public location **values** (R37 projected identifier, kind and field order only).
-4. C1 pure-CommonMark and admitted-GFM oracles with per-fixture diagnosis (597 exact, 78 divergent unchanged).
-5. §6A.8 self-describing artefact envelope; application-output fixtures; cross-Page fragments; unlisted direct delivery;
-   JSON modules; HTTP transport.
+The fixture belongs inside `crates/solo-cli/tests/media_worker_host_smoke.rs`, whose `mod n131` already provides
+`PlatformRoot` (with `capability()`), `Catalogue` (with `request()`), the catalogue pin, `HOME_ID`, `BIN` and
+`n116::{Root, png}` — precisely what the run needs. I wrote it there: a minimal schema 2.0.0 candidate with a public PNG
+logo, a public PNG background and a public **Platform** favicon, plus malformed and missing-source refusals.
 
-## 7. Outcome facts
+Every attempt to splice that block into the 13 208-line file landed inside an existing function body, because line
+insertion into a file of that shape is not a safe edit, and the repeated repair attempts truncated two accepted tests.
+On the third recovery attempt I restored the file to `HEAD` and stopped, rather than push a corrupted shared harness:
+**a green tree with a reported gap is worth more than a red tree with a claim.**
+
+The block was correct in content and was lost only to placement. The fix is not more judgement, it is a different
+instrument: move the shared helpers (`Root`, `png`, `PlatformRoot`, `Catalogue`) into a small dedicated support module
+and write the R39 case as its own test file against it. That is the first task of the next run, and it needs no new
+evidence from the media stack.
+
+## 5. Residual scope
+
+1. **The R39 native case itself** — the only item that blocks this work order.
+2. Renderer integration: approved delivery bound into candidate-bound Page composition; no raw `GraphicAssetReadPort`;
+   direct Markdown images refused.
+3. Typed public location values; secondary source-read evidence; C1 separate oracles; self-describing artefact; unlisted
+   direct delivery; JSON modules; transport.
+
+## 6. Outcome facts
 
 ```text
 v2_cascade_input=built
-parity_mode=true
-invented_slots=0
-registered_defaults=0
-approved_binding=accepted_type
-obligation_plan=accepted_recomputation
-internal_obligations_in_plan=3
-public_values_missing_from_plan=0
-unselected_invalid_refusal=whole_candidate
-package_execution_evidence=none
+delivery_evidence=nonforgeable
+native_composition=exists
+native_package_execution_evidence=none
+retained_media_from_v2_candidate=unproven
 arbitrary_image_bytes_refused=unproven
 sealed_render_asset_port=raw
 new_dependency_roots=0
 architecture_edges=222
-governed_media_delivery=partial
-c1_pure_commonmark_oracle=not_run
-self_describing_artefact=not_completed
+governed_media_delivery=not_executed
+renderer_integration=not_started
 http_listener=false
 activation=false
 publication_authority=false
