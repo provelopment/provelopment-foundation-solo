@@ -2123,7 +2123,14 @@ const REPEATED_REFERENCE_MANIFEST: &str = r#"{
 fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() {
     let a = png_tagged("layer-a");
     let b = png_tagged("layer-b");
-    let entity = Root::new("r51-repeated", &[("layer-a.png", &a), ("layer-b.png", &b)]);
+    let entity = Root::new(
+        "r51-repeated",
+        &[
+            ("layer-a.png", &a),
+            ("layer-b.png", &b),
+            ("layer-a-copy.png", &a),
+        ],
+    );
     entity.write(
         "pages/home.en-001.md",
         b"# Repeated layers\n\nThe repeated-layer body.\n",
@@ -2150,20 +2157,8 @@ fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() 
     assert!(message.contains("DuplicateGraphicSource"), "{message}");
     assert!(message.contains("GraphicBackground"), "{message}");
 
-    // The reachable repeated-payload case: a second path holding identical bytes, in its own root.
-    let copied_root = Root::new(
-        "r51-copied",
-        &[
-            ("layer-a.png", &a),
-            ("layer-b.png", &b),
-            ("layer-a-copy.png", &a),
-        ],
-    );
-    copied_root.write(
-        "pages/home.en-001.md",
-        b"# Repeated layers\n\nThe repeated-layer body.\n",
-    );
-    let held = copied_root.capability();
+    // The reachable repeated-payload case: the same bytes under a second path, in the same root and one held
+    // capability, so the acquisition is still one acquisition.
     let copied = snapshot(COPIED_LAYERS_MANIFEST);
     let owner = site_page_owner(&copied, 0, 0);
     let candidate = unify_candidate_v1(
