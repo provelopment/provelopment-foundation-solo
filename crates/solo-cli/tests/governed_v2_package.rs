@@ -1401,11 +1401,21 @@ fn r47_01_one_candidate_renders_every_representation() {
     assert_ne!(home.body_sha256(), guide.body_sha256());
     assert!(home.html().contains("The home body."));
     assert!(guide.html().contains("The guide body."));
+    // Both representations inherit the same authored graphic: the delivered identity is identical even though each
+    // Page's own effective provenance differs, which is exactly what the records now distinguish.
     assert_eq!(
-        home.delivery_records(),
-        guide.delivery_records(),
-        "both inherit the same authored graphic"
+        home.delivery_records().len(),
+        guide.delivery_records().len(),
+        "both inherit one authored graphic"
     );
+    for (home_record, guide_record) in home.delivery_records().iter().zip(guide.delivery_records())
+    {
+        assert_eq!(home_record.emitted_path(), guide_record.emitted_path());
+        assert_eq!(home_record.content_key(), guide_record.content_key());
+        assert_eq!(home_record.output_sha256(), guide_record.output_sha256());
+        assert_eq!(home_record.output_bytes(), guide_record.output_bytes());
+        assert_eq!(home_record.mime(), guide_record.mime());
+    }
 
     // Nothing is on disk any more, and both representations still render.
     std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
