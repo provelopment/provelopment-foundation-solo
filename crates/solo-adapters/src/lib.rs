@@ -105,13 +105,19 @@ pub use entity_acquisition::{
     AcquiredMemberV1, AcquisitionRefusalV1, ENTITY_ACQUISITION_GRANTS_AUTHORITY_V1,
     ENTITY_ACQUISITION_IS_ATOMIC_SNAPSHOT_V1, ENTITY_ACQUISITION_PASSES_V1,
     ENTITY_ACQUISITION_RETAINS_CHECKED_BYTES_V1, EntityAcquisitionV1, acquire_whole_entity_v1,
+    observe_whole_entity_v1, settle_whole_entity_v1,
 };
+/// The declared source kinds and locators a held source port answers for, re-exported so a caller can
+/// implement the same port without another dependency edge.
+pub use solo_domain::{SourceCandidateKind, SourceCandidatePathV1};
+
 pub use governed_graphic_delivery::{
     ApprovedV2PackageV1, CandidateAssetsV1, GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1,
     GovernedV2PackageRefusalV1, UnifiedCandidateRefusalV1, UnifiedCandidateV1,
     acquire_candidate_assets_v1, graphic_obligation_plan_v1, open_asset_observation_v1,
-    prepare_governed_graphic_package_v1, prepare_v2_graphic_package_from_held_roots_v1,
-    prepare_v2_graphic_package_from_roots_v1, settle_asset_observation_v1, unify_candidate_v1,
+    open_candidate_graphics_v1, prepare_governed_graphic_package_v1,
+    prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
+    settle_asset_observation_v1, unify_candidate_over_ports_v1, unify_candidate_v1,
     v2_graphic_cascade_input_v1, verify_inspection_against_observation_v1,
 };
 pub use graphic_avif_inspection::{AVIF_WORKER_TOKEN_V1, ConfinedAvifInspectAdapterV1};

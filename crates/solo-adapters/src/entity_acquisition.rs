@@ -437,21 +437,49 @@ impl SourceReadPort for EntityAcquisitionV1 {
     }
 }
 
-/// Acquires **every declared source member** of one candidate through one held capability, twice.
+/// One complete observation of **every declared body member**, with the exact bytes it retained.
 ///
-/// The declared set is the manifest's own: each representation's declared JSON and Markdown candidates, whether or
-/// not that representation ends up choosing them. Both passes observe the whole set before anything is compared;
-/// the acquisition then refuses if any member's presence, identity, length or digest moved, so a candidate can
-/// never settle on a state no single observation saw.
+/// It is a single pass over the manifest's own declared set: nothing is compared, nothing is settled and no source is
+/// inspected. It exists so a caller can order the complete observation of every half before any half is observed a
+/// second time.
+#[derive(Debug)]
+pub struct WholeEntityObservationV1 {
+    manifest_sha256: String,
+    root: Option<PhysicalIdentityV1>,
+    members: Vec<AcquiredMemberV1>,
+    retained: BTreeMap<String, Vec<u8>>,
+}
+
+impl WholeEntityObservationV1 {
+    /// How many declared members this pass observed.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.members.len()
+    }
+
+    /// Whether the manifest declared no member at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    /// Every observation, in declared order.
+    #[must_use]
+    pub fn members(&self) -> &[AcquiredMemberV1] {
+        &self.members
+    }
+}
+
+/// Observes every declared source member of one candidate **once**, through one held capability.
 ///
 /// # Errors
 ///
-/// `read-refused` when the capability refuses a member, `changed` when the two passes disagree, or
+/// `read-refused` when the capability refuses a member, `empty-candidate` when nothing is declared, or
 /// `inconsistent-revision` when the snapshot contradicts its own manifest digest.
-pub fn acquire_whole_entity_v1(
+pub fn observe_whole_entity_v1(
     snapshot: &IntegratedSiteSnapshotV1,
     port: &(impl SourceReadPort + ?Sized),
-) -> Result<EntityAcquisitionV1, AcquisitionRefusalV1> {
+) -> Result<WholeEntityObservationV1, AcquisitionRefusalV1> {
     if snapshot.route_literals().manifest_sha256() != snapshot.source_digest() {
         return Err(AcquisitionRefusalV1::new(
             "inconsistent-revision",
@@ -465,53 +493,79 @@ pub fn acquire_whole_entity_v1(
     if declared.is_empty() {
         return Err(AcquisitionRefusalV1::new("empty-candidate", "members"));
     }
-
-    let mut first: Option<Vec<AcquiredMemberV1>> = None;
+    let mut members: Vec<AcquiredMemberV1> = Vec::with_capacity(declared.len());
     let mut retained: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for pass in 0..ENTITY_ACQUISITION_PASSES_V1 {
-        let mut observed = Vec::with_capacity(declared.len());
-        for (member, locator) in &declared {
-            let (acquired, bytes) = observe_member(port, *member, locator)?;
-            if pass + 1 == ENTITY_ACQUISITION_PASSES_V1
-                && let Some(bytes) = bytes
-            {
-                retained.insert(acquired.sha256.clone(), bytes);
-            }
-            observed.push(acquired);
+    for (member, locator) in &declared {
+        let (acquired, bytes) = observe_member(port, *member, locator)?;
+        if let Some(bytes) = bytes {
+            retained.insert(acquired.sha256.clone(), bytes);
         }
-        match &first {
-            None => first = Some(observed),
-            Some(earlier) => {
-                if earlier.len() != observed.len() {
-                    return Err(AcquisitionRefusalV1::new("changed", "member-set"));
-                }
-                for (before, after) in earlier.iter().zip(observed.iter()) {
-                    if before != after {
-                        return Err(AcquisitionRefusalV1::new("changed", after.path()));
-                    }
-                }
-            }
+        members.push(acquired);
+    }
+    Ok(WholeEntityObservationV1 {
+        manifest_sha256: snapshot.source_digest().to_owned(),
+        root: port.root_evidence(),
+        members,
+        retained,
+    })
+}
+
+/// Requires two complete observations of the same declared set to agree on **every** field, then settles them.
+///
+/// The bytes retained by the **first** pass are the bytes the candidate keeps: the second pass exists only to prove the
+/// source did not move, so nothing is transferred into retention twice.
+///
+/// # Errors
+///
+/// `changed` when the two passes disagree about the member set or about any member's presence, identity, length, link
+/// count, timestamps, fingerprint or digest.
+pub fn settle_whole_entity_v1(
+    first: WholeEntityObservationV1,
+    second: &WholeEntityObservationV1,
+) -> Result<EntityAcquisitionV1, AcquisitionRefusalV1> {
+    if first.members.len() != second.members.len() {
+        return Err(AcquisitionRefusalV1::new("changed", "member-set"));
+    }
+    for (before, after) in first.members.iter().zip(second.members.iter()) {
+        if before != after {
+            return Err(AcquisitionRefusalV1::new("changed", after.path()));
         }
     }
-
-    let members = first.unwrap_or_default();
     let mut canonical_prefix = String::from("solo.entity.source.v1\n");
-    canonical_prefix.push_str(&snapshot.source_digest());
+    canonical_prefix.push_str(&first.manifest_sha256);
     canonical_prefix.push('\n');
-    for member in &members {
+    for member in &first.members {
         canonical_prefix.push_str(&member.canonical_line());
     }
     let source_identity = sha256_media_worker_bytes_v1(canonical_prefix.as_bytes()).to_hex();
     Ok(EntityAcquisitionV1 {
-        manifest_sha256: snapshot.source_digest().to_owned(),
-        root: port.root_evidence(),
+        manifest_sha256: first.manifest_sha256,
+        root: first.root,
         passes: ENTITY_ACQUISITION_PASSES_V1,
-        members,
-        retained,
+        members: first.members,
+        retained: first.retained,
         canonical_prefix,
         assets: Vec::new(),
         source_identity,
     })
+}
+
+/// Acquires **every declared source member** of one candidate through one held capability, twice.
+///
+/// It is the settle of two complete observations of the declared set, and it is what every non-unified caller keeps
+/// using; the union coordinator calls the two stages directly so it can order both halves' first observations before
+/// either half's second.
+///
+/// # Errors
+///
+/// Every refusal the two stages can return, unchanged.
+pub fn acquire_whole_entity_v1(
+    snapshot: &IntegratedSiteSnapshotV1,
+    port: &(impl SourceReadPort + ?Sized),
+) -> Result<EntityAcquisitionV1, AcquisitionRefusalV1> {
+    let first = observe_whole_entity_v1(snapshot, port)?;
+    let second = observe_whole_entity_v1(snapshot, port)?;
+    settle_whole_entity_v1(first, &second)
 }
 
 /// Observes one member's own handle and, when it is present, the digest of the bytes behind it.

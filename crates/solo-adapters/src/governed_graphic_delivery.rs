@@ -951,14 +951,53 @@ impl CandidateAssetsV1 {
 /// binding, the obligation plan or any source refuses, and `source-evidence-mismatch` when a record does not
 /// describe exactly the bytes that were retained for it.
 #[allow(clippy::too_many_arguments)]
-pub fn acquire_candidate_assets_v1<E, P>(
+/// The complete first observation of one candidate's graphics, held open for the union's second pass.
+///
+/// It carries the one Platform pin, the plan over exactly that binding, and the complete first observation of every
+/// authored Entity asset with the exact bytes it retained. Nothing is inspected here and no source is read twice.
+#[derive(Debug)]
+pub struct OpenedCandidateGraphicsV1 {
+    manifest_sha256: String,
+    input: GraphicCascadeInputV1,
+    plan: solo_application::MixedGraphicPlanV1,
+    target: QualifiedOwnerV1,
+    eligibility: PrepublicationDisplayEligibilityV1,
+    platform_evidence: Vec<String>,
+    window: AssetObservationWindowV1,
+}
+
+impl OpenedCandidateGraphicsV1 {
+    /// Every authored obligation of this candidate, in plan order.
+    #[must_use]
+    pub const fn plan(&self) -> &solo_application::MixedGraphicPlanV1 {
+        &self.plan
+    }
+
+    /// The complete first observation of every authored Entity asset.
+    #[must_use]
+    pub const fn observation_window(&self) -> &AssetObservationWindowV1 {
+        &self.window
+    }
+
+    /// The exact bytes that first observation retained.
+    #[must_use]
+    pub const fn retained(&self) -> &RetainedEntityAssetsV1 {
+        self.window.retained()
+    }
+}
+
+/// Binds the one approved Platform catalogue, builds the plan, and completes the **first** observation.
+///
+/// # Errors
+///
+/// Every refusal the Platform pin, the inventory translation, the plan or the observation can return.
+pub fn open_candidate_graphics_v1<E, P>(
     snapshot: &IntegratedSiteSnapshotV1,
     target: &QualifiedOwnerV1,
     platform: PlatformSourceRequestV1<'_>,
     entity_root: &E,
     platform_root: &P,
-    executable: &Path,
-) -> Result<CandidateAssetsV1, GovernedV2PackageRefusalV1>
+) -> Result<OpenedCandidateGraphicsV1, GovernedV2PackageRefusalV1>
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
@@ -995,6 +1034,44 @@ where
     //    equal. Only then is the staged inspection run — over the retained bytes — and its result must agree with
     //    the observation it came from. Nothing reopens a source after the two observations.
     let window = open_asset_observation_v1(&plan, entity_root)?;
+    Ok(OpenedCandidateGraphicsV1 {
+        manifest_sha256: snapshot.source_digest().to_owned(),
+        input,
+        plan,
+        target: target.clone(),
+        eligibility,
+        platform_evidence,
+        window,
+    })
+}
+
+/// Completes the **second** observation of the same authored assets, compares it, and inspects the retained bytes.
+///
+/// # Errors
+///
+/// `asset-changed` when the second observation disagrees with the first, and every inspection refusal otherwise.
+#[allow(clippy::too_many_arguments)]
+pub fn close_candidate_graphics_v1<E, P>(
+    opened: OpenedCandidateGraphicsV1,
+    snapshot: &IntegratedSiteSnapshotV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity_root: &E,
+    platform_root: &P,
+    executable: &Path,
+) -> Result<CandidateAssetsV1, GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    let OpenedCandidateGraphicsV1 {
+        manifest_sha256,
+        input,
+        plan,
+        target,
+        eligibility,
+        platform_evidence,
+        window,
+    } = opened;
     settle_asset_observation_v1(&window, &plan, entity_root)?;
 
     // 6. The whole plan's sources, through the accepted staged inspection over the **retained** Entity bytes and
@@ -1004,7 +1081,7 @@ where
     let package_request = GraphicPackageRequestV1 {
         input: &input,
         plan: &plan,
-        target,
+        target: &target,
         eligibility,
         limits: GraphicPackageLimitsV1::hard(),
         platform,
@@ -1068,13 +1145,13 @@ where
         };
         owners.push((owner, display, token));
     }
-    if !owners.iter().any(|(owner, _, _)| owner == target) {
+    if !owners.iter().any(|(owner, _, _)| owner == &target) {
         return Err(GovernedV2PackageRefusalV1::Visibility(
             "target-not-in-ledger".to_owned(),
         ));
     }
     Ok(CandidateAssetsV1 {
-        manifest_sha256: snapshot.source_digest().to_owned(),
+        manifest_sha256,
         input,
         plan,
         checked,
@@ -1085,6 +1162,37 @@ where
         window,
         store: SharedPayloadStoreV1::default(),
     })
+}
+
+/// Acquires one candidate's graphics through two complete observations and one inspection of the retained bytes.
+///
+/// It is the open and close of one window, and it is what every caller that does not coordinate a union keeps using.
+///
+/// # Errors
+///
+/// Every refusal the two stages can return, unchanged.
+pub fn acquire_candidate_assets_v1<E, P>(
+    snapshot: &IntegratedSiteSnapshotV1,
+    target: &QualifiedOwnerV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity_root: &E,
+    platform_root: &P,
+    executable: &Path,
+) -> Result<CandidateAssetsV1, GovernedV2PackageRefusalV1>
+where
+    E: solo_application::GraphicAssetReadPort + ?Sized,
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    let opened =
+        open_candidate_graphics_v1(snapshot, target, platform, entity_root, platform_root)?;
+    close_candidate_graphics_v1(
+        opened,
+        snapshot,
+        platform,
+        entity_root,
+        platform_root,
+        executable,
+    )
 }
 
 /// The approved Platform binding and the exact identifiers that were acquired, or none at all.
@@ -1883,24 +1991,75 @@ pub fn unify_candidate_v1(
     platform_root: &crate::PlatformRootCapabilityV1,
     executable: &Path,
 ) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1> {
-    // One combined observation over the whole candidate through the one capability the caller holds. The authored
-    // assets are observed first and the window stays open: the declared bodies are then acquired inside it, and the
-    // window is settled last with complete evidence, so every observation of the declared set — bodies and assets —
-    // lies between two observations of the same assets. Movement anywhere in that window refuses; the window is a
-    // bounded pair of observations over a quiescent source, never an atomic filesystem snapshot.
-    let assets = acquire_candidate_assets_v1(
+    unify_candidate_over_ports_v1(
         snapshot,
         target,
+        limits,
+        platform,
+        entity,
+        platform_root,
+        executable,
+    )
+}
+
+/// The one combined acquisition transaction, over whatever held ports the caller owns.
+///
+/// The order is the whole point, and it is exact:
+///
+/// 1. the one Platform pin and the plan, then the **complete first observation** of every authored Entity asset,
+///    retaining the exact bytes and typed physical evidence;
+/// 2. the **complete first observation** of every declared body member;
+/// 3. the complete second observation of the same declared bodies, compared field by field;
+/// 4. the complete second observation of the same authored assets, compared field by field, and only then the staged
+///    inspection of the retained bytes.
+///
+/// Every first observation of every half therefore precedes any second observation of either half, so a source that
+/// moves during the other half is caught by the pass that closes this one. The observation is bounded and
+/// non-atomic over a source that must stay quiescent; it is not a claim of continuous stability.
+///
+/// # Errors
+///
+/// `assets-refused` when either asset stage refuses, and `acquisition-refused` when either body pass refuses or the
+/// two disagree.
+#[allow(clippy::too_many_arguments)]
+pub fn unify_candidate_over_ports_v1<E, P>(
+    snapshot: &IntegratedSiteSnapshotV1,
+    target: &QualifiedOwnerV1,
+    limits: GraphicPackageLimitsV1,
+    platform: PlatformSourceRequestV1<'_>,
+    entity: &E,
+    platform_root: &P,
+    executable: &Path,
+) -> Result<UnifiedCandidateV1, UnifiedCandidateRefusalV1>
+where
+    E: solo_application::SourceReadPort + solo_application::GraphicAssetReadPort + ?Sized,
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    let opened = open_candidate_graphics_v1(snapshot, target, platform, entity, platform_root)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}"))
+        })?;
+    let bodies_first = crate::entity_acquisition::observe_whole_entity_v1(snapshot, entity)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
+        })?;
+    let bodies_second = crate::entity_acquisition::observe_whole_entity_v1(snapshot, entity)
+        .map_err(|refusal| {
+            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
+        })?;
+    let mut acquisition =
+        crate::entity_acquisition::settle_whole_entity_v1(bodies_first, &bodies_second).map_err(
+            |refusal| UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string()),
+        )?;
+    let assets = close_candidate_graphics_v1(
+        opened,
+        snapshot,
         platform,
         entity,
         platform_root,
         executable,
     )
     .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
-    let mut acquisition = crate::entity_acquisition::acquire_whole_entity_v1(snapshot, entity)
-        .map_err(|refusal| {
-            UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
-        })?;
     acquisition = acquisition.bind_assets(assets.evidence().to_vec());
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)

@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use solo_adapters::{
     ContentRootCapability, PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1,
     RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
-    acquire_candidate_assets_v1, open_asset_observation_v1, parse_platform_asset_catalogue_v1,
-    prepare_v2_graphic_package_from_roots_v1, project_candidate_page_v1,
-    settle_asset_observation_v1, unify_candidate_v1, verify_inspection_against_observation_v1,
+    acquire_candidate_assets_v1, observe_whole_entity_v1, open_asset_observation_v1,
+    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
+    project_candidate_page_v1, settle_asset_observation_v1, unify_candidate_over_ports_v1,
+    unify_candidate_v1, verify_inspection_against_observation_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -2835,5 +2836,180 @@ fn r54_01_two_complete_observations_precede_inspection() {
         proxy.reads.borrow().len(),
         4,
         "both complete observations ran before the comparison"
+    );
+}
+
+/// `r55_01` — the union's actual order: both halves' first observations precede any second observation.
+///
+/// A port that implements both held capabilities records every transfer in order and rewrites an authored **asset**
+/// while the bodies are being observed. That refusal can only happen if the asset's second observation runs after the
+/// body half — so the refusal itself is the proof of the order, and the recorded sequence states it directly.
+#[test]
+fn r55_01_union_orders_both_first_observations_before_any_second() {
+    use std::cell::RefCell;
+
+    struct UnionPortV1<'a> {
+        inner: &'a ContentRootCapability,
+        events: RefCell<Vec<(&'static str, String)>>,
+        bodies_seen: RefCell<usize>,
+        mutate: Option<std::path::PathBuf>,
+    }
+
+    impl UnionPortV1<'_> {
+        fn record(&self, kind: &'static str, name: String) {
+            self.events.borrow_mut().push((kind, name));
+        }
+    }
+
+    impl solo_application::SourceReadPort for UnionPortV1<'_> {
+        fn probe_candidate(
+            &self,
+            member: solo_adapters::SourceCandidateKind,
+            locator: &solo_adapters::SourceCandidatePathV1,
+        ) -> solo_application::CandidateProbeV1 {
+            self.inner.probe_candidate(member, locator)
+        }
+
+        fn read_candidate(
+            &self,
+            member: solo_adapters::SourceCandidateKind,
+            locator: &solo_adapters::SourceCandidatePathV1,
+        ) -> solo_application::CandidateBodyV1 {
+            let answer = self.inner.read_candidate(member, locator);
+            self.record("body", locator.as_str().to_owned());
+            *self.bodies_seen.borrow_mut() += 1;
+            if *self.bodies_seen.borrow() == 1
+                && let Some(path) = self.mutate.as_ref()
+            {
+                std::fs::write(path, png_tagged("moved-mid-union")).expect("the fixture moves");
+            }
+            answer
+        }
+
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            self.inner.root_evidence()
+        }
+    }
+    impl solo_application::GraphicAssetReadPort for UnionPortV1<'_> {
+        fn read_entity_asset(
+            &self,
+            reference: &solo_application::preflight_domain::AssetReferenceV1,
+            max_bytes: u64,
+        ) -> solo_application::EntityAssetSourceV1 {
+            let answer = self.inner.read_entity_asset(reference, max_bytes);
+            self.record("asset", reference.reference().to_owned());
+            answer
+        }
+    }
+
+    let text = two_page_manifest(&properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("background", "layer.png"),
+    ]));
+    let platform_root = PlatformRoot::new("union");
+    let catalogue = Catalogue::load();
+    let entity = Root::new(
+        "r55-union",
+        &[("favicon.png", &png()), ("layer.png", &png_tagged("layer"))],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+
+    // The moving union: an asset rewritten while the bodies are being observed.
+    let port = UnionPortV1 {
+        inner: &held,
+        events: RefCell::new(Vec::new()),
+        bodies_seen: RefCell::new(0),
+        mutate: Some(entity.dir.join("assets/favicon.png")),
+    };
+    let refusal = unify_candidate_over_ports_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &port,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .expect_err("a source that moved during the other half is refused");
+    assert!(
+        format!("{refusal}").contains("asset-changed"),
+        "the union refuses at the asset settle, not the body one: {refusal}"
+    );
+    let events = port.events.borrow().clone();
+    let leading = events
+        .iter()
+        .take_while(|(kind, _)| *kind == "asset")
+        .count();
+    let trailing = events
+        .iter()
+        .rev()
+        .take_while(|(kind, _)| *kind == "asset")
+        .count();
+    assert_eq!(
+        leading, 2,
+        "both authored assets are observed first: {events:?}"
+    );
+    assert_eq!(
+        trailing, 2,
+        "both are observed again last, after the bodies: {events:?}"
+    );
+    let bodies = events.len() - leading - trailing;
+    assert!(bodies > 0 && bodies.is_multiple_of(2), "two complete body passes");
+    assert!(
+        events[leading..leading + bodies]
+            .iter()
+            .all(|(kind, _)| *kind == "body"),
+        "the two complete body passes lie between the asset passes: {events:?}"
+    );
+
+    // One single-pass body observation states the declared set, so the union's two passes can be counted.
+    let declared = observe_whole_entity_v1(&snapshot, &held)
+        .expect("one complete body observation")
+        .len();
+    assert!(declared > 0, "the manifest declares body members");
+
+    // The stable union: the same order, no refusal, and every transfer counted once per pass.
+    let stable = Root::new(
+        "r55-stable",
+        &[("favicon.png", &png()), ("layer.png", &png_tagged("layer"))],
+    );
+    stable.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    stable.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let held = stable.capability();
+    let port = UnionPortV1 {
+        inner: &held,
+        events: RefCell::new(Vec::new()),
+        bodies_seen: RefCell::new(0),
+        mutate: None,
+    };
+    let candidate = unify_candidate_over_ports_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &port,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the stable union must unify: {refusal}"));
+    let events = port.events.borrow().clone();
+    assert_eq!(
+        events.iter().filter(|(kind, _)| *kind == "asset").count(),
+        4,
+        "two assets, two complete observations each, and no transfer by the inspection"
+    );
+    assert_eq!(
+        events.iter().filter(|(kind, _)| *kind == "body").count(),
+        declared * 2,
+        "two complete passes over the declared body set"
+    );
+    assert_eq!(
+        candidate.physical_observations().len(),
+        2,
+        "the physical observations are retained beside the portable identity"
     );
 }
