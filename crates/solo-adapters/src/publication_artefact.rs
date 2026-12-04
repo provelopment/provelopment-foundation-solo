@@ -89,6 +89,12 @@ impl PublicationArtefactRefusalV1 {
     }
 }
 
+impl core::fmt::Display for PublicationArtefactRefusalV1 {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(formatter, "{}: {}", self.token(), self.detail)
+    }
+}
+
 /// The SHA-256 of a byte sequence, lower-case hexadecimal.
 ///
 /// The artefact verifies its stored bytes with the same digest the accepted pipeline reports, and the workspace has no
@@ -511,9 +517,23 @@ impl PublicationArtefactV1 {
         PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY
     }
 
+    /// The digest of the inventory body: the expectation a loader may hold independently of the store.
+    #[must_use]
+    pub fn inventory_sha256(&self) -> String {
+        publication_artefact_sha256_v1(self.inventory_body().as_bytes())
+    }
+
     /// The complete inventory text this artefact stores beside its bytes.
     #[must_use]
     pub fn inventory(&self) -> String {
+        let mut text = self.inventory_body();
+        let digest = publication_artefact_sha256_v1(text.as_bytes());
+        let _ = writeln!(text, "{INVENTORY_DIGEST_FIELD_V1}\t{digest}");
+        text
+    }
+
+    /// The inventory body, without its own digest trailer.
+    fn inventory_body(&self) -> String {
         let mut text = String::new();
         let _ = writeln!(text, "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}");
         let _ = writeln!(text, "candidate\t{}", self.candidate_digest);
@@ -554,9 +574,6 @@ impl PublicationArtefactV1 {
                 item.output_sha256()
             );
         }
-        // The inventory names its own bytes, so an edit that still parses is still detected.
-        let digest = publication_artefact_sha256_v1(text.as_bytes());
-        let _ = writeln!(text, "{INVENTORY_DIGEST_FIELD_V1}\t{digest}");
         text
     }
 
@@ -623,6 +640,25 @@ impl PublicationArtefactV1 {
     ///
     /// `UnsupportedProfile`, `MalformedInventory`, `MissingRecord`, `CorruptRecord` or `ForeignRecord`.
     pub fn load(root: &Path) -> Result<Self, PublicationArtefactRefusalV1> {
+        Self::load_expecting(root, None)
+    }
+
+    /// Reloads a stored artefact, requiring the inventory digest held outside the store to match.
+    ///
+    /// # Errors
+    ///
+    /// The refusals `load` makes, plus `CorruptRecord` when the stored inventory is not the expected one.
+    pub fn load_expected(
+        root: &Path,
+        expected: &str,
+    ) -> Result<Self, PublicationArtefactRefusalV1> {
+        Self::load_expecting(root, Some(expected))
+    }
+
+    fn load_expecting(
+        root: &Path,
+        expected_digest: Option<&str>,
+    ) -> Result<Self, PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
         let malformed = |detail: &str| {
             PublicationArtefactRefusalV1::of(Kind::MalformedInventory, detail.to_owned())
@@ -817,7 +853,7 @@ impl PublicationArtefactV1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::ForeignRecord, name));
             }
         }
-        Self::assemble(
+        let loaded = Self::assemble(
             candidate_digest,
             manifest,
             pin_library,
@@ -826,7 +862,16 @@ impl PublicationArtefactV1 {
             &required_owners,
             page_values,
             media_values,
-        )
+        )?;
+        if let Some(expected_digest) = expected_digest {
+            if loaded.inventory_sha256() != expected_digest {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    "expected-inventory-digest",
+                ));
+            }
+        }
+        Ok(loaded)
     }
 }
 
@@ -899,6 +944,7 @@ pub fn from_candidate(
     let mut pages: Vec<ArtefactPageV1> = Vec::new();
     let mut media: Vec<ArtefactMediaV1> = Vec::new();
     let mut required: Vec<String> = Vec::new();
+    let mut route_base: Option<String> = None;
     for representation in seal.representations() {
         let owner = representation.owner();
         let owner_text = owner.canonical_text();
@@ -909,11 +955,7 @@ pub fn from_candidate(
             ));
         }
         // The ledger's own claim for this owner is the only addressing this constructor trusts.
-        let Some(claim) = ledger
-            .claims()
-            .iter()
-            .find(|claim| claim.owner() == owner && claim.canonical_path().is_some())
-        else {
+        let Some(claim) = ledger.claims().iter().find(|claim| claim.owner() == owner) else {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
                 format!("no-claim:{owner_text}"),
@@ -930,6 +972,9 @@ pub fn from_candidate(
                 format!("origin:{origin}"),
             ));
         };
+        if route_base.is_none() {
+            route_base = Some(format!("https://{authority}"));
+        }
         let resolution = resolver.resolve(&crate::TrustedRequestV1::get(&authority, port, &path));
         if resolution.code() != 200 {
             return Err(PublicationArtefactRefusalV1::of(
@@ -981,16 +1026,14 @@ pub fn from_candidate(
         ));
         required.push(owner_text);
     }
-    let route_base = pages
-        .first()
-        .and_then(|page| split_origin_v1(page.canonical_url()).map(|(host, _)| host))
+    let route_base = route_base
         .ok_or_else(|| PublicationArtefactRefusalV1::of(Kind::Incomplete, "no-required"))?;
     PublicationArtefactV1::assemble(
-        seal.digest(),
+        candidate.candidate_digest(),
         seal.manifest_sha256(),
         pin_library,
         pin_catalogue,
-        format!("https://{route_base}"),
+        route_base,
         &required,
         pages,
         media,

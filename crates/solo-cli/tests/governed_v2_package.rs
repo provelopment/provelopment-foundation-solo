@@ -4174,3 +4174,122 @@ fn r66_02_logo_alternative_text_is_the_site_label() {
         );
     }
 }
+
+/// `r71_01` — the artefact is built from the candidate itself and survives losing every authored source.
+///
+/// Two disjoint Sites, the second under the non-root base `/s`: both required Pages render through the production
+/// renderer, the artefact carries the candidate's own identity, exactly one shared payload backs both Sites, and after
+/// the candidate is dropped and the authored body and graphics are deleted the stored artefact reloads byte for byte
+/// against an inventory digest held outside the store.
+#[test]
+fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r71-artefact", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r71-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the two-Site candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot, "1.0.0", "catalogue-fixture")
+        .unwrap_or_else(|refusal| panic!("the candidate must produce an artefact: {refusal}"));
+    println!(
+        "r71_01 pages={} payloads={} required={:?}",
+        artefact.pages().len(),
+        artefact.media().len(),
+        artefact.required_owners()
+    );
+
+    // The artefact carries the candidate's own identity and revision, and the approved Sites, not a count.
+    assert_eq!(artefact.candidate_digest(), candidate.candidate_digest());
+    assert_eq!(artefact.manifest_sha256(), snapshot.source_digest());
+    assert_eq!(artefact.pages().len(), 2, "both required Pages rendered");
+    assert_eq!(artefact.required_owners().len(), 2);
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert!(
+        urls.iter()
+            .any(|url| url == "https://example.org/en-001/home"),
+        "the root Site Page is required: {urls:?}"
+    );
+    assert!(
+        urls.iter()
+            .any(|url| url == "https://secondary.example.org/s/en-001/home-secondary"),
+        "the non-root Site Page keeps its own base: {urls:?}"
+    );
+    assert_eq!(
+        artefact.media().len(),
+        1,
+        "one authored favicon is one shared payload for both Sites"
+    );
+
+    // Everything a reload must reproduce is captured outside the store first.
+    let expected_inventory = artefact.inventory_sha256();
+    let expectations: Vec<(String, Vec<u8>)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.html().to_vec()))
+        .collect();
+    let payload_expectation: Vec<u8> = artefact.media()[0].bytes().to_vec();
+    let identity = candidate.candidate_digest().to_owned();
+
+    let store_root = std::env::temp_dir().join(format!("solo-r71-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+
+    // The authored sources are gone: no body, no Entity graphic, no Platform source.
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.candidate_digest(), identity);
+    assert_eq!(
+        reloaded.inventory_sha256(),
+        expected_inventory,
+        "the reloaded inventory is the expected one"
+    );
+    for (url, html) in &expectations {
+        let page = reloaded
+            .page(url)
+            .unwrap_or_else(|| panic!("the required Page {url} is in the artefact"));
+        assert_eq!(page.html(), html.as_slice(), "exact Page bytes for {url}");
+    }
+    let key = reloaded.media()[0].content_key().to_owned();
+    assert_eq!(
+        reloaded
+            .media_for(&key)
+            .expect("the shared payload reloads")
+            .bytes(),
+        payload_expectation.as_slice()
+    );
+    // A self-consistent edit is refused because the expectation is held outside the store.
+    let other = PublicationArtefactV1::load_expected(&store_root, "not-the-inventory-digest")
+        .expect_err("a foreign expectation is refused");
+    assert_eq!(other.detail(), "expected-inventory-digest");
+    let _ = std::fs::remove_dir_all(&store_root);
+}
