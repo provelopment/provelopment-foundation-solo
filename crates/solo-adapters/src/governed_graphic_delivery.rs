@@ -1525,6 +1525,14 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
                 solo_application::PlatformAssetReadRefusalKindV1::CatalogueOversize,
             );
         }
+        if self.catalogue_fingerprint != solo_application::fingerprint_of(&self.catalogue_bytes)
+            || self.catalogue_length
+                != u64::try_from(self.catalogue_bytes.len()).unwrap_or(u64::MAX)
+        {
+            return solo_application::PlatformCatalogueSourceV1::Refused(
+                solo_application::PlatformAssetReadRefusalKindV1::ChangedDuringRead,
+            );
+        }
         match self.catalogue_identity {
             Some(identity) => solo_application::PlatformCatalogueSourceV1::Present {
                 bytes: self.catalogue_bytes.clone(),
@@ -1545,11 +1553,19 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
         max_bytes: u64,
     ) -> solo_application::PlatformAssetSourceV1 {
         use solo_application::PlatformAssetReadRefusalKindV1 as Kind;
+        if PlatformAssetRefV1::from_identifier(asset_id).is_err() {
+            return solo_application::PlatformAssetSourceV1::Refused(Kind::UnsafeAssetIdentifier);
+        }
         let Some(entry) = self.sources.get(asset_id) else {
             return solo_application::PlatformAssetSourceV1::Refused(Kind::MissingSource);
         };
         if entry.length > max_bytes {
             return solo_application::PlatformAssetSourceV1::Refused(Kind::OversizeSource);
+        }
+        if entry.length != u64::try_from(entry.bytes.len()).unwrap_or(u64::MAX)
+            || entry.fingerprint != solo_application::fingerprint_of(&entry.bytes)
+        {
+            return solo_application::PlatformAssetSourceV1::Refused(Kind::ChangedDuringRead);
         }
         solo_application::PlatformAssetSourceV1::Present {
             bytes: entry.bytes.clone(),
@@ -1878,6 +1894,16 @@ impl solo_application::GraphicAssetReadPort for RetainedEntityAssetsV1 {
                 solo_application::EntityAssetSourceV1::Refused(
                     solo_application::GraphicAssetReadRefusalV1::of(
                         solo_application::GraphicAssetReadRefusalKind::OversizeSource,
+                    ),
+                )
+            }
+            Some(entry)
+                if entry.length != u64::try_from(entry.bytes.len()).unwrap_or(u64::MAX)
+                    || entry.fingerprint != solo_application::fingerprint_of(&entry.bytes) =>
+            {
+                solo_application::EntityAssetSourceV1::Refused(
+                    solo_application::GraphicAssetReadRefusalV1::of(
+                        solo_application::GraphicAssetReadRefusalKind::ChangedDuringRead,
                     ),
                 )
             }

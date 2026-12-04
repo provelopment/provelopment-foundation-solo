@@ -113,6 +113,11 @@ impl Root {
         fs::write(path, bytes).expect("fixture write");
     }
 
+    /// Deletes one member of the root, leaving its directory in place.
+    fn remove(&self, relative: &str) {
+        fs::remove_file(self.dir.join(relative)).expect("fixture remove");
+    }
+
     fn capability(&self) -> ContentRootCapability {
         ContentRootCapability::adopt_bootstrap_path(
             &self.dir,
@@ -153,6 +158,43 @@ impl PlatformRoot {
             PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
         )
         .expect("the scratch Platform root is adoptable")
+    }
+
+    /// The exact native location of one identified icon source inside this disposable root.
+    fn source_of(&self, asset_id: &str) -> PathBuf {
+        let leaf = asset_id
+            .strip_prefix("icons/")
+            .expect("the fixture identifiers are icon identifiers");
+        self.platform.join("assets").join("icons").join(leaf)
+    }
+
+    /// Deletes one icon source from the disposable root.
+    fn remove_source(&self, asset_id: &str) {
+        fs::remove_file(self.source_of(asset_id)).expect("fixture remove");
+    }
+
+    /// Replaces one icon source with **the same bytes as a distinct object**, keeping the old object alive.
+    ///
+    /// The old object is moved into the disposable base so the platform can never hand the new path the old identity,
+    /// then the identical bytes are written to a fresh object at the original location: same content, new identity.
+    fn replace_same_bytes(&self, asset_id: &str) {
+        let path = self.source_of(asset_id);
+        let bytes = fs::read(&path).expect("the fixture icon is present");
+        let keep = self.base.join("kept-object");
+        fs::create_dir_all(&keep).expect("kept directory");
+        let kept = keep.join("kept.svg");
+        fs::rename(&path, &kept).expect("the old object stays alive outside the root");
+        assert_eq!(
+            fs::read(&kept).expect("the kept object is readable"),
+            bytes,
+            "the kept object holds the original bytes"
+        );
+        fs::write(&path, &bytes).expect("the replaced object is written");
+        assert_eq!(
+            fs::read(&path).expect("the replacement is readable"),
+            bytes,
+            "the replacement holds identical bytes"
+        );
     }
 }
 
@@ -3236,5 +3278,258 @@ fn r57_02_body_settle_refuses_a_foreign_revision() {
     assert!(
         format!("{refusal}").contains("revision"),
         "the settle names the revision: {refusal}"
+    );
+}
+
+/// A body/asset counting Entity port, shared by the `r58` cases.
+struct CountingEntityPortV1<'a> {
+    inner: &'a ContentRootCapability,
+    bodies: std::cell::RefCell<usize>,
+    assets: std::cell::RefCell<usize>,
+}
+
+impl solo_application::SourceReadPort for CountingEntityPortV1<'_> {
+    fn probe_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateProbeV1 {
+        self.inner.probe_candidate(member, locator)
+    }
+
+    fn read_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateBodyV1 {
+        *self.bodies.borrow_mut() += 1;
+        self.inner.read_candidate(member, locator)
+    }
+
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.inner.root_evidence()
+    }
+}
+
+impl solo_application::GraphicAssetReadPort for CountingEntityPortV1<'_> {
+    fn read_entity_asset(
+        &self,
+        reference: &solo_application::preflight_domain::AssetReferenceV1,
+        max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        *self.assets.borrow_mut() += 1;
+        self.inner.read_entity_asset(reference, max_bytes)
+    }
+}
+
+/// What a `r58` probe does to the source it is about to answer from, at one exact call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProbeV1 {
+    /// Nothing: the stable control.
+    Nothing,
+    /// Replace the Platform icon with the same bytes as a distinct object.
+    ReplacePlatformSameBytes,
+    /// Delete the Platform icon between the passes.
+    RemovePlatformSource,
+    /// Mutate one page body while another source's stage is running.
+    MutateBodyDuringPlatformStage,
+}
+
+/// The Platform port plus one probe that moves a real source at the first live transfer of the union.
+struct ProbedPlatformPortV1<'a> {
+    inner: &'a PlatformRootCapabilityV1,
+    root: &'a PlatformRoot,
+    entity: &'a Root,
+    probe: ProbeV1,
+    fired: std::cell::Cell<bool>,
+}
+
+impl solo_application::PlatformAssetLibraryReadPortV1 for ProbedPlatformPortV1<'_> {
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        self.inner.read_catalogue(max_bytes)
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        // The probe acts after the first live transfer, so the object the first observation recorded is exactly the
+        // object that existed then; the second complete pass meets whatever the probe left behind.
+        let answer = self.inner.read_platform_source(asset_id, max_bytes);
+        let present = matches!(
+            answer,
+            solo_application::PlatformAssetSourceV1::Present { .. }
+        );
+        if present && !matches!(self.probe, ProbeV1::Nothing) && !self.fired.replace(true) {
+            match self.probe {
+                ProbeV1::ReplacePlatformSameBytes => self.root.replace_same_bytes(asset_id),
+                ProbeV1::RemovePlatformSource => self.root.remove_source(asset_id),
+                ProbeV1::MutateBodyDuringPlatformStage => self
+                    .entity
+                    .write("pages/home.en-001.md", b"# Home\n\nA mutated body.\n"),
+                ProbeV1::Nothing => {}
+            }
+        }
+        answer
+    }
+}
+
+/// `r58_01` — real source movement, disappearance and absence are refused at the stage that meets them.
+#[test]
+fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let entity = Root::new("r58-movement", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    let platform_root = PlatformRoot::new("movement");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+
+    let run = |probe: ProbeV1| {
+        unify_candidate_over_ports_v1(
+            &snapshot,
+            &owner,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &held,
+            &ProbedPlatformPortV1 {
+                inner: &platform_root.capability(),
+                root: &platform_root,
+                entity: &entity,
+                probe,
+                fired: std::cell::Cell::new(false),
+            },
+            Path::new(BIN),
+        )
+    };
+
+    // The control: the same fixture with no probe must unify.
+    let stable = run(ProbeV1::Nothing).expect("the undisturbed fixture must unify");
+    println!(
+        "r58_01 stable entries={} observations={}",
+        stable.package().entry_count(),
+        stable.physical_observations().len()
+    );
+
+    // A real same-byte replacement of the Platform object: every byte still matches, the object does not.
+    let refusal = run(ProbeV1::ReplacePlatformSameBytes)
+        .expect_err("a distinct object with identical bytes is refused");
+    println!("r58_01 replaced platform object -> {refusal}");
+
+    // A Platform source that disappears between the passes.
+    let refusal =
+        run(ProbeV1::RemovePlatformSource).expect_err("a vanished Platform source cannot unify");
+    println!("r58_01 removed platform source -> {refusal}");
+
+    // A body mutated while the Platform stage runs, caught by the second complete body pass.
+    let refusal = run(ProbeV1::MutateBodyDuringPlatformStage)
+        .expect_err("a body mutated after its first observation is refused");
+    println!("r58_01 body mutated during the platform stage -> {refusal}");
+
+    // An adopted root that is gone refuses the observation.
+    let absent_dir =
+        scratch_parent().join(format!("solo-r40-entity-{}-r58-absent", std::process::id()));
+    let absent = Root::new("absent", &[]);
+    let absent_capability = absent.capability();
+    fs::remove_dir_all(&absent_dir).expect("the adopted root is removed");
+    let refusal = observe_whole_entity_v1(&snapshot, &absent_capability)
+        .expect_err("an absent root cannot be observed");
+    println!("r58_01 absent root -> {refusal}");
+}
+
+/// `r58_02` — every source is deleted, and the candidate still renders and resolves exactly.
+#[test]
+fn r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("background", "bg.png"),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let entity = Root::new(
+        "r58-retained",
+        &[("bg.png", &png_tagged("bg")), ("favicon.png", &png())],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe retained body.\n");
+    let platform_root = PlatformRoot::new("retained");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let platform_port = ProbedPlatformPortV1 {
+        inner: &platform_root.capability(),
+        root: &platform_root,
+        entity: &entity,
+        probe: ProbeV1::Nothing,
+        fired: std::cell::Cell::new(false),
+    };
+    let counter = CountingEntityPortV1 {
+        inner: &held,
+        bodies: std::cell::RefCell::new(0),
+        assets: std::cell::RefCell::new(0),
+    };
+    let candidate = unify_candidate_over_ports_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &counter,
+        &platform_port,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the fixture must unify: {refusal}"));
+    let counts = (*counter.bodies.borrow(), *counter.assets.borrow());
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let resolution = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    assert_eq!(resolution.code(), 200);
+    let before = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect("the candidate renders before the sources are deleted");
+    let (_, _, index) = candidate
+        .projection_for(&owner)
+        .and_then(|projection| projection.approved())
+        .expect("approved projection");
+    let paths: Vec<String> = index
+        .records()
+        .iter()
+        .map(|record| record.emitted_path().to_owned())
+        .collect();
+    assert_eq!(paths.len(), 3, "one delivered path per retained entry");
+
+    // Every source the candidate was built from is deleted: both Entity graphics, the page body and the Platform icon.
+    entity.remove("assets/favicon.png");
+    entity.remove("assets/bg.png");
+    entity.remove("pages/home.en-001.md");
+    platform_root.remove_source(HOME_ID);
+
+    // The rendered document and every retained identity are unchanged, and nothing was re-read.
+    let after = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolution)
+        .expect("the retained candidate still renders");
+    assert_eq!(after.html(), before.html(), "identical rendered HTML");
+    for (item, first) in after.media().iter().zip(before.media()) {
+        assert_eq!(item.content_key(), first.content_key());
+        assert_eq!(item.output_sha256(), first.output_sha256());
+        assert_eq!(item.bytes(), first.bytes());
+        assert_eq!(item.mime(), first.mime());
+    }
+    for path in &paths {
+        let found = index
+            .lookup(path)
+            .unwrap_or_else(|| panic!("the exact path resolves after deletion: {path}"));
+        assert!(found.output_bytes() > 0);
+        assert!(path.starts_with("https://example.org/_solo/media/"));
+        assert!(!path.contains("favicon.png") && !path.contains("icon-home.svg"));
+    }
+    assert_eq!(
+        (*counter.bodies.borrow(), *counter.assets.borrow()),
+        counts,
+        "no live Entity transfer happened after the settle"
+    );
+    println!(
+        "r58_02 retained delivery paths={} identical_html=true transfers={counts:?}",
+        paths.len()
     );
 }
