@@ -18,7 +18,7 @@ use solo_adapters::{
     RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
     acquire_candidate_assets_v1, open_asset_observation_v1, parse_platform_asset_catalogue_v1,
     prepare_v2_graphic_package_from_roots_v1, project_candidate_page_v1,
-    settle_asset_observation_v1, unify_candidate_v1,
+    settle_asset_observation_v1, unify_candidate_v1, verify_inspection_against_observation_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -2698,13 +2698,8 @@ fn r53_02_observation_window_refuses_deterministic_movement() {
 
     // The same bytes written back to the same path: a replacement is a movement even when the bytes are equal.
     entity.write("assets/favicon.png", &png());
-    let moved = settle_asset_observation_v1(
-        &window,
-        assets.plan(),
-        assets.checked().inspections(),
-        &held,
-    )
-    .expect_err("a same-byte replacement is still movement");
+    let moved = settle_asset_observation_v1(&window, assets.plan(), &held)
+        .expect_err("a same-byte replacement is still movement");
     assert!(
         format!("{moved:?}").contains("asset-changed"),
         "the settle names the movement: {moved:?}"
@@ -2713,12 +2708,132 @@ fn r53_02_observation_window_refuses_deterministic_movement() {
     // A window opened after that state is internally consistent; different bytes then move it again.
     let reopened = open_asset_observation_v1(assets.plan(), &held).expect("the window reopens");
     entity.write("assets/favicon.png", &png_tagged("different"));
-    let changed = settle_asset_observation_v1(
-        &reopened,
+    let changed = settle_asset_observation_v1(&reopened, assets.plan(), &held)
+        .expect_err("different bytes are refused");
+    assert!(format!("{changed:?}").contains("asset-changed"));
+}
+
+/// `r54_01` — two complete observations precede inspection, and movement between them refuses through the production
+/// acquisition path.
+///
+/// A port that delegates to the real held capability records every transfer and rewrites one authored asset after the
+/// very first observation. The acquisition must refuse at the complete settle, having transferred each asset exactly
+/// twice; the stable twin must transfer each asset exactly twice as well — never a third time — because the staged
+/// inspection is served the bytes the observation retained.
+#[test]
+fn r54_01_two_complete_observations_precede_inspection() {
+    use std::cell::RefCell;
+
+    struct ProxiedV1<'a> {
+        inner: &'a ContentRootCapability,
+        reads: RefCell<Vec<String>>,
+        mutate_after: Option<usize>,
+        target: std::path::PathBuf,
+    }
+
+    impl solo_application::GraphicAssetReadPort for ProxiedV1<'_> {
+        fn read_entity_asset(
+            &self,
+            reference: &solo_application::preflight_domain::AssetReferenceV1,
+            max_bytes: u64,
+        ) -> solo_application::EntityAssetSourceV1 {
+            let answer = self.inner.read_entity_asset(reference, max_bytes);
+            self.reads
+                .borrow_mut()
+                .push(reference.reference().to_owned());
+            if self.mutate_after == Some(self.reads.borrow().len()) {
+                std::fs::write(&self.target, png_tagged("moved")).expect("the fixture moves");
+            }
+            answer
+        }
+    }
+
+    let text = two_page_manifest(&properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("background", "layer.png"),
+    ]));
+    let platform_root = PlatformRoot::new("observations");
+    let catalogue = Catalogue::load();
+
+    // The stable twin: every asset is transferred exactly twice, and the inspection adds no transfer at all.
+    let entity = Root::new(
+        "r54-stable",
+        &[("favicon.png", &png()), ("layer.png", &png_tagged("layer"))],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let proxy = ProxiedV1 {
+        inner: &held,
+        reads: RefCell::new(Vec::new()),
+        mutate_after: None,
+        target: entity.dir.join("assets/favicon.png"),
+    };
+    let assets = acquire_candidate_assets_v1(
+        &snapshot,
+        &owner,
+        catalogue.request(),
+        &proxy,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the assets must be acquired: {refusal:?}"));
+    let reads = proxy.reads.borrow().clone();
+    assert_eq!(
+        reads.len(),
+        4,
+        "two complete observations of two authored assets, and no read by the inspection: {reads:?}"
+    );
+    assert_eq!(
+        reads.iter().filter(|entry| *entry == "favicon.png").count(),
+        2
+    );
+    assert_eq!(
+        reads.iter().filter(|entry| *entry == "layer.png").count(),
+        2
+    );
+    // The inspection it produced is of exactly the retained bytes.
+    verify_inspection_against_observation_v1(
+        assets.observation_window(),
         assets.plan(),
         assets.checked().inspections(),
-        &held,
     )
-    .expect_err("different bytes are refused");
-    assert!(format!("{changed:?}").contains("asset-changed"));
+    .expect("the inspection is of the retained bytes");
+    assert_eq!(assets.observation_window().retained().len(), 2);
+
+    // The moving twin: one asset is rewritten after its first observation, so the second complete observation disagrees.
+    let moving = Root::new(
+        "r54-moving",
+        &[("favicon.png", &png()), ("layer.png", &png_tagged("layer"))],
+    );
+    moving.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    moving.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let held_moving = moving.capability();
+    let proxy = ProxiedV1 {
+        inner: &held_moving,
+        reads: RefCell::new(Vec::new()),
+        mutate_after: Some(1),
+        target: moving.dir.join("assets/favicon.png"),
+    };
+    let refusal = acquire_candidate_assets_v1(
+        &snapshot,
+        &owner,
+        catalogue.request(),
+        &proxy,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .err()
+    .expect("movement between the two observations is refused");
+    assert!(
+        format!("{refusal:?}").contains("asset-changed"),
+        "the settle names the movement: {refusal:?}"
+    );
+    assert_eq!(
+        proxy.reads.borrow().len(),
+        4,
+        "both complete observations ran before the comparison"
+    );
 }

@@ -990,8 +990,16 @@ where
         .map_err(GovernedV2PackageRefusalV1::Candidate)?;
     let plan = graphic_obligation_plan_v1(&input).map_err(GovernedV2PackageRefusalV1::Plan)?;
 
-    // 5. The whole plan's sources, once, through the accepted staged inspection and the confined worker,
-    //    coupled into the one privately constructed result the materialisation seam accepts.
+    // 5. Two complete observations of the authored Entity assets, before anything is inspected: the first
+    //    retains the exact bytes and evidence it saw, the second requires every field of every observation to be
+    //    equal. Only then is the staged inspection run — over the retained bytes — and its result must agree with
+    //    the observation it came from. Nothing reopens a source after the two observations.
+    let window = open_asset_observation_v1(&plan, entity_root)?;
+    settle_asset_observation_v1(&window, &plan, entity_root)?;
+
+    // 6. The whole plan's sources, through the accepted staged inspection over the **retained** Entity bytes and
+    //    the pinned Platform root, coupled into the one privately constructed result the materialisation seam
+    //    accepts.
     let worker = ConfinedGraphicInspectAdapterV4::new(executable);
     let package_request = GraphicPackageRequestV1 {
         input: &input,
@@ -1003,7 +1011,7 @@ where
     };
     let checked = match solo_application::inspect_checked_mixed_graphic_candidate_v1(
         &package_request,
-        entity_root,
+        window.retained(),
         platform_root,
         &worker,
         &worker,
@@ -1038,11 +1046,10 @@ where
             ));
         }
     };
-    // The window is opened over every authored asset and settled here, immediately after inspection, with the
-    // complete physical evidence compared. The candidate keeps the window and settles it once more after the body
-    // acquisition, so both halves of the declared set are observed inside one window.
-    let window = open_asset_observation_v1(&plan, entity_root)?;
-    settle_asset_observation_v1(&window, &plan, checked.inspections(), entity_root)?;
+    // The inspected bytes must be the observed bytes: every inspection is matched, by its authored reference, with
+    // the digest the observation retained. This is the only comparison that ties the retained bytes to what the
+    // confined worker actually measured.
+    verify_inspection_against_observation_v1(&window, &plan, checked.inspections())?;
     let evidence = asset_evidence_v1(checked.inspections(), checked.staged_bytes())?;
     // Every representation of this candidate, with the display intent its own ledger entry gives it. The
     // projections are then selected per owner from exactly these bytes.
@@ -1169,9 +1176,10 @@ const SETTLE_ASSET_BOUND_V1: u64 = 64 * 1024 * 1024;
 /// in that window is a refusal. The window is **not** an atomic filesystem snapshot: it is a bounded pair of
 /// observations over a source that must stay quiescent, and a movement that begins and ends between them is
 /// unobservable by construction.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AssetObservationWindowV1 {
     observations: Vec<ObservedAssetV1>,
+    retained: RetainedEntityAssetsV1,
 }
 
 impl AssetObservationWindowV1 {
@@ -1193,6 +1201,12 @@ impl AssetObservationWindowV1 {
         &self.observations
     }
 
+    /// The exact bytes this observation retained, as the read port the staged inspection consumes.
+    #[must_use]
+    pub const fn retained(&self) -> &RetainedEntityAssetsV1 {
+        &self.retained
+    }
+
     /// Whether this window is an atomic snapshot of the filesystem. Always `false`.
     #[must_use]
     pub const fn is_atomic_snapshot(&self) -> bool {
@@ -1212,8 +1226,10 @@ pub fn open_asset_observation_v1<E>(
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
 {
+    let (observations, retained) = observe_entity_assets_v1(plan, entity_root)?;
     Ok(AssetObservationWindowV1 {
-        observations: observe_entity_assets_v1(plan, entity_root)?,
+        observations,
+        retained,
     })
 }
 
@@ -1226,13 +1242,12 @@ where
 pub fn settle_asset_observation_v1<E>(
     window: &AssetObservationWindowV1,
     plan: &solo_application::MixedGraphicPlanV1,
-    set: &solo_application::GraphicMixedInspectionSetV1,
     entity_root: &E,
 ) -> Result<(), GovernedV2PackageRefusalV1>
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
 {
-    let again = observe_entity_assets_v1(plan, entity_root)?;
+    let (again, _) = observe_entity_assets_v1(plan, entity_root)?;
     if again.len() != window.observations.len() {
         return Err(GovernedV2PackageRefusalV1::Package(
             "asset-changed: set".to_owned(),
@@ -1249,34 +1264,86 @@ where
     // The settled evidence must be the evidence of the bytes that were actually inspected. The inspection set
     // covers every obligation, Platform ones included, so the comparison is by obligation reference rather than by
     // position: an Entity observation is matched with the inspection of the same authored reference.
-    for (obligation, inspection) in plan.obligations().iter().zip(set.inspections()) {
-        if obligation.namespace() != solo_domain::AssetNamespace::Entity {
-            continue;
-        }
-        let reference = obligation.reference().reference();
-        let Some(observation) = again.iter().find(|entry| entry.reference == reference) else {
-            return Err(GovernedV2PackageRefusalV1::Package(format!(
-                "asset-changed: {reference}"
-            )));
-        };
-        if observation.sha256 != inspection.source_digest().to_hex() {
-            return Err(GovernedV2PackageRefusalV1::Package(format!(
-                "asset-inspected-mismatch: {reference}"
-            )));
-        }
-    }
     Ok(())
 }
 
-/// Observes every Entity-namespace obligation of the plan, in plan order, with its complete physical evidence.
+/// The exact Entity bytes and evidence one complete observation retained, served back as a read port.
+///
+/// It answers **only** the references the observation retained: an unobserved reference is refused as a missing
+/// source, so the staged inspection can never reach a source the observation did not see. Serving inspection from
+/// this port is what makes the inspection read the retained checked bytes instead of reopening the filesystem, and
+/// it is why no source is read after the two complete observations.
+#[derive(Debug, Default)]
+pub struct RetainedEntityAssetsV1 {
+    retained: std::collections::BTreeMap<String, RetainedAssetBytesV1>,
+}
+
+#[derive(Debug)]
+struct RetainedAssetBytesV1 {
+    bytes: Vec<u8>,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    changed_nanos: (i64, i64),
+    fingerprint: u64,
+}
+
+impl RetainedEntityAssetsV1 {
+    /// How many distinct sources the observation retained.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.retained.len()
+    }
+
+    /// Whether the observation retained nothing at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.retained.is_empty()
+    }
+
+    /// The retained bytes of one reference, when the observation saw it.
+    #[must_use]
+    pub fn bytes(&self, reference: &str) -> Option<&[u8]> {
+        self.retained
+            .get(reference)
+            .map(|entry| entry.bytes.as_slice())
+    }
+}
+
+impl solo_application::GraphicAssetReadPort for RetainedEntityAssetsV1 {
+    fn read_entity_asset(
+        &self,
+        reference: &solo_domain::AssetReferenceV1,
+        _max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        match self.retained.get(reference.reference()) {
+            Some(entry) => solo_application::EntityAssetSourceV1::Present {
+                bytes: entry.bytes.clone(),
+                identity: entry.identity,
+                length: entry.length,
+                links: entry.links,
+                changed_nanos: entry.changed_nanos,
+                fingerprint: entry.fingerprint,
+            },
+            None => solo_application::EntityAssetSourceV1::Refused(
+                solo_application::GraphicAssetReadRefusalV1::of(
+                    solo_application::GraphicAssetReadRefusalKind::MissingSource,
+                ),
+            ),
+        }
+    }
+}
+
+/// One complete observation of the plan's authored Entity assets, with the exact bytes it retained.
 fn observe_entity_assets_v1<E>(
     plan: &solo_application::MixedGraphicPlanV1,
     entity_root: &E,
-) -> Result<Vec<ObservedAssetV1>, GovernedV2PackageRefusalV1>
+) -> Result<(Vec<ObservedAssetV1>, RetainedEntityAssetsV1), GovernedV2PackageRefusalV1>
 where
     E: solo_application::GraphicAssetReadPort + ?Sized,
 {
     let mut observations: Vec<ObservedAssetV1> = Vec::new();
+    let mut retained = RetainedEntityAssetsV1::default();
     for obligation in plan.obligations() {
         if obligation.namespace() != solo_domain::AssetNamespace::Entity {
             continue;
@@ -1289,16 +1356,30 @@ where
                 links,
                 changed_nanos,
                 fingerprint,
-            } => observations.push(ObservedAssetV1 {
-                reference: obligation.reference().reference().to_owned(),
-                role: obligation.role().name(),
-                identity,
-                length,
-                links,
-                changed_nanos,
-                fingerprint,
-                sha256: solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex(),
-            }),
+            } => {
+                let reference = obligation.reference().reference().to_owned();
+                observations.push(ObservedAssetV1 {
+                    reference: reference.clone(),
+                    role: obligation.role().name(),
+                    identity,
+                    length,
+                    links,
+                    changed_nanos,
+                    fingerprint,
+                    sha256: solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                });
+                retained.retained.insert(
+                    reference,
+                    RetainedAssetBytesV1 {
+                        bytes,
+                        identity,
+                        length,
+                        links,
+                        changed_nanos,
+                        fingerprint,
+                    },
+                );
+            }
             solo_application::EntityAssetSourceV1::Refused(refusal) => {
                 return Err(GovernedV2PackageRefusalV1::Package(format!(
                     "asset-settle-refused: {refusal:?}"
@@ -1306,7 +1387,7 @@ where
             }
         }
     }
-    Ok(observations)
+    Ok((observations, retained))
 }
 
 /// One complete physical observation of one authored Entity asset obligation.
@@ -1357,6 +1438,41 @@ impl ObservedAssetV1 {
     pub fn sha256(&self) -> &str {
         &self.sha256
     }
+}
+
+/// Requires every inspection to be of exactly the bytes the observation retained, matched by authored reference.
+///
+/// # Errors
+///
+/// `asset-inspected-mismatch` when an inspected Entity obligation's digest is not the digest the observation
+/// retained for that reference, and `asset-changed` when the plan holds an Entity obligation the observation never
+/// saw.
+pub fn verify_inspection_against_observation_v1(
+    window: &AssetObservationWindowV1,
+    plan: &solo_application::MixedGraphicPlanV1,
+    set: &solo_application::GraphicMixedInspectionSetV1,
+) -> Result<(), GovernedV2PackageRefusalV1> {
+    for (obligation, inspection) in plan.obligations().iter().zip(set.inspections()) {
+        if obligation.namespace() != solo_domain::AssetNamespace::Entity {
+            continue;
+        }
+        let reference = obligation.reference().reference();
+        let Some(observed) = window
+            .observations
+            .iter()
+            .find(|entry| entry.reference == reference)
+        else {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "asset-changed: {reference}"
+            )));
+        };
+        if observed.sha256 != inspection.source_digest().to_hex() {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "asset-inspected-mismatch: {reference}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
@@ -1543,10 +1659,21 @@ pub struct UnifiedCandidateV1 {
     projections: Vec<OwnerProjectionV1>,
     default_owner: QualifiedOwnerV1,
     candidate_digest: String,
+    physical: Vec<crate::governed_graphic_delivery::ObservedAssetV1>,
     payload_store: SharedPayloadStoreV1,
 }
 
 impl UnifiedCandidateV1 {
+    /// The complete physical observations this candidate retained, kept **separately** from its portable identity.
+    ///
+    /// These are host facts — handle identity, link count, timestamps, the fingerprint of the transferred bytes — and
+    /// they are deliberately not an input to the candidate digest, so two hosts recording the same authored content
+    /// hold different physical observations and one identical identity.
+    #[must_use]
+    pub fn physical_observations(&self) -> &[ObservedAssetV1] {
+        &self.physical
+    }
+
     /// Every owner projection this candidate holds, in declaration order.
     #[must_use]
     pub fn projections(&self) -> &[OwnerProjectionV1] {
@@ -1775,17 +1902,6 @@ pub fn unify_candidate_v1(
             UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
         })?;
     acquisition = acquisition.bind_assets(assets.evidence().to_vec());
-    // The closing settle of the same window, after the bodies: every authored asset is observed again and every
-    // field of its physical evidence must equal what the window recorded when it opened.
-    settle_asset_observation_v1(
-        assets.observation_window(),
-        assets.plan(),
-        assets.checked().inspections(),
-        entity,
-    )
-    .map_err(|refusal| {
-        UnifiedCandidateRefusalV1::new("asset-window-refused", format!("{refusal:?}"))
-    })?;
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
@@ -1943,6 +2059,7 @@ pub fn unify_candidate_v1(
         projections,
         default_owner: target.clone(),
         candidate_digest,
+        physical: assets.observation_window().observations().to_vec(),
         payload_store: assets.payload_store().clone(),
     })
 }
