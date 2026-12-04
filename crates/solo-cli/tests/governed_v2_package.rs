@@ -3544,14 +3544,19 @@ fn r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes() {
     );
 }
 
-/// `r60_01` — two qualified owners declaring one identical source are two obligations, not a duplicate.
+/// `r60_01` — two typed obligations naming one identical source are two coordinates, not a duplicate.
+///
+/// Both are authored at their own list's first position and name the same bytes: exactly the case R59's incomplete
+/// `(namespace, reference, local index)` key refused. The role identity distinguishes them, and one payload backs both.
 #[test]
-fn r60_01_two_owners_one_source_is_not_a_duplicate_coordinate() {
-    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
-    let entity = Root::new("r60-owners", &[("favicon.png", &png())]);
+fn r60_01_two_obligations_over_one_source_are_not_a_duplicate_coordinate() {
+    let text = manifest(&properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("logo", "favicon.png"),
+    ]));
+    let entity = Root::new("r60-roles", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
-    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
-    let platform_root = PlatformRoot::new("owners");
+    let platform_root = PlatformRoot::new("roles");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
@@ -3565,7 +3570,7 @@ fn r60_01_two_owners_one_source_is_not_a_duplicate_coordinate() {
         Path::new(BIN),
     )
     .unwrap_or_else(|refusal| {
-        panic!("two owners over one identical source must not be a duplicate: {refusal}")
+        panic!("two typed obligations over one identical source must not be a duplicate: {refusal}")
     });
     let assets = candidate.acquisition().assets();
     println!(
@@ -3574,10 +3579,10 @@ fn r60_01_two_owners_one_source_is_not_a_duplicate_coordinate() {
         candidate.package().entry_count(),
         candidate.package().payload_count()
     );
-    assert_eq!(assets.len(), 2, "one obligation per declaring owner");
+    assert_eq!(assets.len(), 2, "one obligation per authored role");
     assert!(
         assets.iter().all(|asset| asset.local_index() == Some(0)),
-        "each owner declares its first position"
+        "each role declares its first position"
     );
     assert!(
         assets
@@ -3590,10 +3595,15 @@ fn r60_01_two_owners_one_source_is_not_a_duplicate_coordinate() {
         assets[1].sha256(),
         "the same bytes back both declarations"
     );
-    let first_owner = assets[0].declaring_owner().map(str::to_owned);
-    let second_owner = assets[1].declaring_owner().map(str::to_owned);
-    assert!(first_owner.is_some(), "the declaring owner is recorded");
-    assert_ne!(first_owner, second_owner, "the owners are distinct");
+    assert_ne!(
+        assets[0].role(),
+        assets[1].role(),
+        "the role identity distinguishes the two positions"
+    );
+    assert!(
+        assets[0].declaring_owner().is_some(),
+        "the declaring owner is recorded"
+    );
     assert_eq!(
         candidate.package().payload_count(),
         1,
