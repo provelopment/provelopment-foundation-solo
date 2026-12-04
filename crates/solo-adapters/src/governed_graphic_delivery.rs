@@ -1028,10 +1028,19 @@ where
             (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
         }
     };
-    let pinned = pinned_platform_binding_v1(&inventory, platform, platform_root)?;
+    let catalogue = transfer_catalogue_once_v1(platform_root)?;
+    let one_catalogue = OneCataloguePortV1 {
+        bytes: catalogue.bytes.clone(),
+        identity: catalogue.identity,
+        length: catalogue.length,
+        links: catalogue.links,
+        fingerprint: catalogue.fingerprint,
+        inner: platform_root,
+    };
+    let pinned = pinned_platform_binding_v1(&inventory, platform, &one_catalogue)?;
     let binding = pinned.binding().clone();
     let platform_evidence = pinned.evidence().to_vec();
-    let platform_observation = observe_platform_sources_v1(platform, &pinned, platform_root)?;
+    let platform_observation = observe_platform_sources_v1(platform, &pinned, catalogue)?;
 
     // 4. The input and plan over exactly that candidate and that binding.
     let input = v2_graphic_cascade_input_v1(snapshot, binding)
@@ -1422,6 +1431,7 @@ pub struct ObservedPlatformSourcesV1 {
     catalogue_length: u64,
     catalogue_fingerprint: u64,
     sources: Vec<ObservedPlatformSourceV1>,
+    catalogue_links: u64,
 }
 
 /// One pinned Platform source's exact bytes and complete physical evidence.
@@ -1493,6 +1503,7 @@ pub struct RetainedPlatformAssetsV1 {
     catalogue_identity: Option<solo_application::PhysicalIdentityV1>,
     catalogue_length: u64,
     catalogue_fingerprint: u64,
+    catalogue_links: u64,
     sources: std::collections::BTreeMap<String, RetainedPlatformSourceV1>,
 }
 
@@ -1517,7 +1528,7 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
                 bytes: self.catalogue_bytes.clone(),
                 identity,
                 length: self.catalogue_length,
-                links: 1,
+                links: self.catalogue_links,
                 fingerprint: self.catalogue_fingerprint,
             },
             None => solo_application::PlatformCatalogueSourceV1::Refused(
@@ -1548,6 +1559,84 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
     }
 }
 
+/// A Platform port that serves **one already-transferred** catalogue and delegates every source read.
+///
+/// It exists so a single live catalogue transfer is shared by the pin and the observation of the same pass: the
+/// pin's own reader answers from the catalogue this wrapper holds instead of transferring it again, and the source
+/// reads it performs stay live on the held root.
+struct OneCataloguePortV1<'a, P: ?Sized> {
+    bytes: Vec<u8>,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    fingerprint: u64,
+    inner: &'a P,
+}
+
+impl<P> solo_application::PlatformAssetLibraryReadPortV1 for OneCataloguePortV1<'_, P>
+where
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        if self.length > max_bytes {
+            return solo_application::PlatformCatalogueSourceV1::Refused(
+                solo_application::PlatformAssetReadRefusalKindV1::CatalogueOversize,
+            );
+        }
+        solo_application::PlatformCatalogueSourceV1::Present {
+            bytes: self.bytes.clone(),
+            identity: self.identity,
+            length: self.length,
+            links: self.links,
+            fingerprint: self.fingerprint,
+        }
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        self.inner.read_platform_source(asset_id, max_bytes)
+    }
+}
+
+/// One live catalogue transfer, with its complete physical evidence.
+#[derive(Debug)]
+pub struct TransferredCatalogueV1 {
+    bytes: Vec<u8>,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    fingerprint: u64,
+}
+
+/// One live catalogue transfer, with its complete physical evidence.
+fn transfer_catalogue_once_v1<P>(
+    platform_root: &P,
+) -> Result<TransferredCatalogueV1, GovernedV2PackageRefusalV1>
+where
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    match platform_root.read_catalogue(solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1) {
+        solo_application::PlatformCatalogueSourceV1::Present {
+            bytes,
+            identity,
+            length,
+            links,
+            fingerprint,
+        } => Ok(TransferredCatalogueV1 {
+            bytes,
+            identity,
+            length,
+            links,
+            fingerprint,
+        }),
+        solo_application::PlatformCatalogueSourceV1::Refused(refusal) => Err(
+            GovernedV2PackageRefusalV1::PlatformRead(format!("catalogue-unavailable: {refusal:?}")),
+        ),
+    }
+}
 /// The result of the one Platform pin: the approved binding, the identifiers acquired, and the source set.
 pub struct PinnedPlatformBindingV1 {
     binding: solo_domain::ApprovedPlatformGraphicBindingV1,
@@ -1579,31 +1668,20 @@ impl PinnedPlatformBindingV1 {
 ///
 /// # Errors
 ///
-/// `catalogue-unavailable` when the catalogue cannot be transferred, and `catalogue-not-the-approved-bytes` when the
-/// bytes the port returned are not the approved catalogue bytes the pin was given.
-fn observe_platform_sources_v1<P>(
+/// `catalogue-not-the-approved-bytes` when the bytes the port returned are not the approved catalogue bytes the pin
+/// was given.
+fn observe_platform_sources_v1(
     platform: PlatformSourceRequestV1<'_>,
     pinned: &PinnedPlatformBindingV1,
-    platform_root: &P,
-) -> Result<ObservedPlatformSourcesV1, GovernedV2PackageRefusalV1>
-where
-    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
-{
-    let (catalogue_bytes, catalogue_identity, catalogue_length, catalogue_fingerprint) =
-        match platform_root.read_catalogue(solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1) {
-            solo_application::PlatformCatalogueSourceV1::Present {
-                bytes,
-                identity,
-                length,
-                fingerprint,
-                ..
-            } => (bytes, Some(identity), length, fingerprint),
-            solo_application::PlatformCatalogueSourceV1::Refused(refusal) => {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-                    "catalogue-unavailable: {refusal:?}"
-                )));
-            }
-        };
+    catalogue: TransferredCatalogueV1,
+) -> Result<ObservedPlatformSourcesV1, GovernedV2PackageRefusalV1> {
+    let TransferredCatalogueV1 {
+        bytes: catalogue_bytes,
+        identity: catalogue_identity,
+        length: catalogue_length,
+        fingerprint: catalogue_fingerprint,
+        links: catalogue_links,
+    } = catalogue;
     if catalogue_bytes != platform.catalogue_bytes {
         return Err(GovernedV2PackageRefusalV1::PlatformRead(
             "catalogue-not-the-approved-bytes".to_owned(),
@@ -1625,9 +1703,10 @@ where
     }
     Ok(ObservedPlatformSourcesV1 {
         catalogue_bytes,
-        catalogue_identity,
+        catalogue_identity: Some(catalogue_identity),
         catalogue_length,
         catalogue_fingerprint,
+        catalogue_links,
         sources,
     })
 }
@@ -1747,6 +1826,7 @@ fn retain_platform_observation_v1(
         catalogue_identity: observed.catalogue_identity,
         catalogue_length: observed.catalogue_length,
         catalogue_fingerprint: observed.catalogue_fingerprint,
+        catalogue_links: observed.catalogue_links,
         sources,
     }
 }

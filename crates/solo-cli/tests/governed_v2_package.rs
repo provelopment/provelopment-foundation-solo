@@ -18,8 +18,8 @@ use solo_adapters::{
     RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
     acquire_candidate_assets_v1, observe_whole_entity_v1, open_asset_observation_v1,
     parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
-    project_candidate_page_v1, settle_asset_observation_v1, unify_candidate_over_ports_v1,
-    unify_candidate_v1, verify_inspection_against_observation_v1,
+    project_candidate_page_v1, settle_asset_observation_v1, settle_whole_entity_v1,
+    unify_candidate_over_ports_v1, unify_candidate_v1, verify_inspection_against_observation_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -2570,7 +2570,7 @@ fn r53_01_package_bytes_count_each_distinct_payload_at_its_own_entry() {
         other.len(),
         "the two payloads must differ in length or the accounting is untested"
     );
-    let references = ["shared.png", "other.png", "shared-copy.png"];
+    let references = ["shared.png", "shared-copy.png", "other.png"];
     let sources: Vec<String> = references
         .iter()
         .map(|reference| {
@@ -2615,6 +2615,8 @@ fn r53_01_package_bytes_count_each_distinct_payload_at_its_own_entry() {
         .and_then(|projection| projection.approved())
         .expect("approved projection");
 
+    // The fixture is the A,A,B adjacency the accounting must survive: the adjacent repeat is the shared payload and
+    // the last entry is the one with a different length.
     let expected = u64::try_from(shared.len() + other.len()).expect("small fixture");
     assert_eq!(package.entry_count(), 3, "three ordered entries");
     assert_eq!(index.unique_payload_count(), 2, "two distinct payloads");
@@ -2625,13 +2627,17 @@ fn r53_01_package_bytes_count_each_distinct_payload_at_its_own_entry() {
         expected,
         "the package total is the distinct payloads, not the first payload twice"
     );
-    // The two entries holding identical bytes share one allocation and one delivered path.
-    assert_eq!(media[0].content_key(), media[2].content_key());
-    assert!(media[0].shares_allocation_with(&media[2]));
-    assert_ne!(media[0].content_key(), media[1].content_key());
+    // The two adjacent entries hold identical bytes and share one allocation and one delivered path; the third does not.
+    assert_eq!(media[0].content_key(), media[1].content_key());
+    assert!(media[0].shares_allocation_with(&media[1]));
+    assert_ne!(media[1].content_key(), media[2].content_key());
     assert_eq!(index.associations().len(), 3);
     assert_eq!(
         index.associations()[0].suffix(),
+        index.associations()[1].suffix()
+    );
+    assert_ne!(
+        index.associations()[1].suffix(),
         index.associations()[2].suffix()
     );
 
@@ -3014,5 +3020,221 @@ fn r55_01_union_orders_both_first_observations_before_any_second() {
         candidate.physical_observations().len(),
         2,
         "the physical observations are retained beside the portable identity"
+    );
+}
+
+/// `r57_01` — the mixed candidate's actual transfers, counted through the production coordinator.
+///
+/// One Platform logo, two Entity graphics and the declared page bodies are observed twice each: exactly one live
+/// catalogue transfer per pass, one source transfer per pass, and two per authored Entity asset. A second run returns a
+/// replaced Platform object for the same approved identifier on the second pass, and the coordinator refuses before any
+/// inspection.
+#[test]
+fn r57_01_mixed_sources_transfer_once_per_pass_and_refuse_a_replaced_platform_source() {
+    use std::cell::RefCell;
+
+    struct EntityPortV1<'a> {
+        inner: &'a ContentRootCapability,
+        probes: RefCell<usize>,
+        bodies: RefCell<usize>,
+        assets: RefCell<usize>,
+    }
+
+    impl solo_application::SourceReadPort for EntityPortV1<'_> {
+        fn probe_candidate(
+            &self,
+            member: solo_adapters::SourceCandidateKind,
+            locator: &solo_adapters::SourceCandidatePathV1,
+        ) -> solo_application::CandidateProbeV1 {
+            *self.probes.borrow_mut() += 1;
+            self.inner.probe_candidate(member, locator)
+        }
+
+        fn read_candidate(
+            &self,
+            member: solo_adapters::SourceCandidateKind,
+            locator: &solo_adapters::SourceCandidatePathV1,
+        ) -> solo_application::CandidateBodyV1 {
+            *self.bodies.borrow_mut() += 1;
+            self.inner.read_candidate(member, locator)
+        }
+
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            self.inner.root_evidence()
+        }
+    }
+
+    impl solo_application::GraphicAssetReadPort for EntityPortV1<'_> {
+        fn read_entity_asset(
+            &self,
+            reference: &solo_application::preflight_domain::AssetReferenceV1,
+            max_bytes: u64,
+        ) -> solo_application::EntityAssetSourceV1 {
+            *self.assets.borrow_mut() += 1;
+            self.inner.read_entity_asset(reference, max_bytes)
+        }
+    }
+
+    struct PlatformPortV1<'a> {
+        inner: &'a PlatformRootCapabilityV1,
+        catalogues: RefCell<usize>,
+        sources: RefCell<usize>,
+        replace_on_second: bool,
+    }
+
+    impl solo_application::PlatformAssetLibraryReadPortV1 for PlatformPortV1<'_> {
+        fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+            *self.catalogues.borrow_mut() += 1;
+            self.inner.read_catalogue(max_bytes)
+        }
+
+        fn read_platform_source(
+            &self,
+            asset_id: &str,
+            max_bytes: u64,
+        ) -> solo_application::PlatformAssetSourceV1 {
+            *self.sources.borrow_mut() += 1;
+            let answer = self.inner.read_platform_source(asset_id, max_bytes);
+            if self.replace_on_second
+                && *self.sources.borrow() == 2
+                && let solo_application::PlatformAssetSourceV1::Present {
+                    identity, links, ..
+                } = answer
+            {
+                // The same identifier and object identity, different bytes: a replaced source.
+                let moved = png_tagged("replaced-platform");
+                let length = u64::try_from(moved.len()).unwrap_or(0);
+                return solo_application::PlatformAssetSourceV1::Present {
+                    bytes: moved,
+                    identity,
+                    length,
+                    links,
+                    fingerprint: 0,
+                };
+            }
+            answer
+        }
+    }
+
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("favicon", "favicon.png"),
+        public_entity("background", "bg.png"),
+    ]));
+    let platform_root = PlatformRoot::new("counts");
+    let catalogue = Catalogue::load();
+    let entity = Root::new(
+        "r57-counts",
+        &[("favicon.png", &png()), ("bg.png", &png_tagged("bg"))],
+    );
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let declared = observe_whole_entity_v1(&snapshot, &held)
+        .expect("one declared-set observation")
+        .len();
+    assert!(declared > 0);
+
+    let platform_port = PlatformPortV1 {
+        inner: &platform_root.capability(),
+        catalogues: RefCell::new(0),
+        sources: RefCell::new(0),
+        replace_on_second: false,
+    };
+    let entity_port = EntityPortV1 {
+        inner: &held,
+        probes: RefCell::new(0),
+        bodies: RefCell::new(0),
+        assets: RefCell::new(0),
+    };
+    let candidate = unify_candidate_over_ports_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity_port,
+        &platform_port,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must unify: {refusal}"));
+    let counts = (
+        *platform_port.catalogues.borrow(),
+        *platform_port.sources.borrow(),
+        *entity_port.assets.borrow(),
+        *entity_port.bodies.borrow(),
+        *entity_port.probes.borrow(),
+    );
+    println!("r57_01 stable counts (catalogue, source, asset, body, probe) = {counts:?}");
+    assert_eq!(counts.0, 2, "exactly one live catalogue transfer per pass");
+    assert_eq!(counts.1, 2, "one Platform source transfer per pass");
+    assert_eq!(counts.2, 4, "two authored Entity assets, twice each");
+    assert_eq!(counts.3, declared * 2, "two complete body passes");
+    assert_eq!(counts.4, declared * 2, "one probe per body per pass");
+    assert_eq!(
+        candidate.physical_observations().len(),
+        2,
+        "the Entity physical observations are retained beside the identity"
+    );
+
+    // The same candidate with a replaced Platform source on the second pass refuses before any inspection.
+    let platform_port = PlatformPortV1 {
+        inner: &platform_root.capability(),
+        catalogues: RefCell::new(0),
+        sources: RefCell::new(0),
+        replace_on_second: true,
+    };
+    let entity_port = EntityPortV1 {
+        inner: &held,
+        probes: RefCell::new(0),
+        bodies: RefCell::new(0),
+        assets: RefCell::new(0),
+    };
+    let refusal = unify_candidate_over_ports_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity_port,
+        &platform_port,
+        Path::new(BIN),
+    )
+    .expect_err("a replaced Platform source is refused");
+    println!("r57_01 replaced platform -> {refusal}");
+    assert!(
+        format!("{refusal}").contains("platform"),
+        "the refusal names the Platform observation: {refusal}"
+    );
+    assert_eq!(
+        *platform_port.catalogues.borrow(),
+        2,
+        "both Platform observations ran before the refusal"
+    );
+    assert_eq!(
+        *platform_port.sources.borrow(),
+        2,
+        "the second Platform pass transferred the source that moved"
+    );
+}
+
+/// `r57_02` — a body settle between two different revisions is refused, not silently accepted.
+#[test]
+fn r57_02_body_settle_refuses_a_foreign_revision() {
+    let first = manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let second = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r57-revision", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    let held = entity.capability();
+    let snapshot_a = snapshot(&first);
+    let snapshot_b = snapshot(&second);
+    let observed_a = observe_whole_entity_v1(&snapshot_a, &held).expect("the first revision");
+    let observed_b = observe_whole_entity_v1(&snapshot_b, &held).expect("the second revision");
+    let refusal = settle_whole_entity_v1(observed_a, &observed_b)
+        .expect_err("two revisions cannot settle into one acquisition");
+    println!("r57_02 foreign revision -> {refusal}");
+    assert!(
+        format!("{refusal}").contains("revision"),
+        "the settle names the revision: {refusal}"
     );
 }
