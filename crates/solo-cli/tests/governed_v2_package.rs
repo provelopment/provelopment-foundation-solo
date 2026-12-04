@@ -3681,8 +3681,8 @@ fn two_facet_manifest(graphics: &str) -> String {
             \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
               \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
       {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
-        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
-          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home\", \"entryPaths\": [\"/secondary/home\"],\n\
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/secondary/home\"],\n\
             \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
               \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
     )
@@ -3950,7 +3950,13 @@ fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
         "/en-001/home-secondary",
     ));
     let mut rendered: Vec<String> = Vec::new();
-    for resolution in [&primary, &secondary] {
+    let expected_labels = [
+        ("Corporate", "Home"),
+        ("Corporate Secondary", "Home Secondary"),
+    ];
+    for (resolution, (expected_site, expected_page)) in
+        [&primary, &secondary].into_iter().zip(expected_labels)
+    {
         let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
             .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
         println!(
@@ -3961,6 +3967,14 @@ fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
         );
         assert_eq!(page.delivery_records().len(), 1, "one retained record");
         assert!(page.html().contains("/_solo/media/sha256/"));
+        assert_eq!(
+            page.candidate_digest(),
+            Some(candidate.candidate_digest()),
+            "the rendered identity is bound to this exact candidate"
+        );
+        // The qualified label lookup is Facet-qualified, so each Page reads its own Facet's labels.
+        assert_eq!(page.facts().site_label(), expected_site);
+        assert_eq!(page.facts().page_label(), expected_page);
         let rendered_declaring = page.media()[0]
             .declaring_owner()
             .expect("the rendered Page keeps the declaring provenance");

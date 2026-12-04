@@ -609,6 +609,12 @@ pub fn project_candidate_page_v1(
 
     // The rendered identity: revision, the owner-independent candidate digest, owner, locator, member, language, title,
     // delivered assets and the exact HTML. Nothing about this Page can be re-attributed without changing it.
+    //
+    // The ordered association provenance is bound **transitively**: the candidate digest framed at v5 already
+    // carries every payload's declaring owner, authored position and reference and every association's declaring and
+    // effective owner, so folding it here binds that provenance into this identity without restating it in a second
+    // format. A change to any owner, position or association therefore moves the candidate digest and, through it,
+    // every rendered identity that depends on this candidate.
     let mut identity: Vec<Vec<u8>> = vec![
         PAGE_PROJECTION_PROFILE_V1.as_bytes().to_vec(),
         seal.manifest_sha256().as_bytes().to_vec(),
@@ -836,18 +842,23 @@ fn verify_ordered_provenance_v1(
             solo_domain::AssetNamespace::Entity => "entity",
             solo_domain::AssetNamespace::Platform => "platform",
         };
+        // Each record is checked against the **independently resolved** authored declaration: role, namespace,
+        // reference, declaring owner and authored position. Media and association are each compared to that expected
+        // value, so two records that agree with each other on the same wrong owner or position are still refused.
+        let expected_declaring = Some(graphic.declaring_owner.as_str());
         let exact = item.role() == graphic.role()
             && item.namespace() == graphic.namespace()
             && item.reference() == graphic.reference()
             && item.effective_owner() == effective_owner
-            && item.declaring_owner().is_some()
+            && item.declaring_owner() == expected_declaring
+            && item.origin_local_index() == Some(graphic.origin_local_index)
             && association.entry_position() == position
             && association.role() == graphic.role()
             && association.namespace_token() == namespace_token
             && association.reference() == graphic.reference()
             && association.effective_owner() == effective_owner
-            && association.declaring_owner() == item.declaring_owner()
-            && association.origin_local_index() == item.origin_local_index();
+            && association.declaring_owner() == expected_declaring
+            && association.origin_local_index() == Some(graphic.origin_local_index);
         if !exact {
             return Err(PageProjectionRefusalV1::new(
                 PageProjectionRefusalKindV1::MediaSourceMismatch,
@@ -1455,6 +1466,14 @@ pub struct ProjectedGraphicV1 {
     role: solo_domain::PropertyKey,
     namespace: solo_domain::AssetNamespace,
     reference: String,
+    /// The declaring owner resolved for this value, as its complete canonical text.
+    ///
+    /// It is taken from the author's own resolved declaration record, never from the delivery it is compared
+    /// against, so a media item and an association that agree on the *same* wrong owner are still refused. It stays
+    /// internal: no accessor exposes an authored declaration through the public Page facts.
+    declaring_owner: String,
+    /// The authored local position of this value inside that owner's declaration.
+    origin_local_index: usize,
 }
 
 impl ProjectedGraphicV1 {
@@ -1526,6 +1545,7 @@ fn effective_property_facts(
                 refusal.code(),
             )
         })?;
+    let resolved = candidate.resolved();
     let public = candidate.public();
     let text_of = |key: PropertyKey| -> Option<String> {
         public.property(key).and_then(|record| {
@@ -1551,18 +1571,26 @@ fn effective_property_facts(
         PropertyKey::GraphicBackground,
         PropertyKey::GraphicSocialPreview,
     ] {
-        let Some(record) = public.property(key) else {
+        // A role with no public record has no expected public graphic, whatever its internal values are.
+        if public.property(key).is_none() {
             continue;
-        };
+        }
         // Every ordered effective public value is kept. Taking only the first would silently drop the second to
         // fourth accepted background layers, and dropping the namespace would make an Entity reference and a
         // Platform reference indistinguishable.
-        for value in record.values() {
-            if let solo_domain::PropertyValueV1::Graphic(reference) = value {
+        // The declaring owner and authored position come from the resolved provenance record itself, so they are
+        // the author's own values and not the delivery's claim about them.
+        for value in resolved.values_of(key) {
+            if !value.exposure().is_public() {
+                continue;
+            }
+            if let solo_domain::PropertyValueV1::Graphic(reference) = value.data() {
                 graphics.push(ProjectedGraphicV1 {
                     role: key,
                     namespace: reference.namespace(),
                     reference: reference.reference().to_owned(),
+                    declaring_owner: value.origin_owner().canonical_text(),
+                    origin_local_index: value.origin_local_index(),
                 });
             }
         }
@@ -1643,6 +1671,11 @@ fn declared_labels(
     let mut site_label = String::new();
     let mut page_label = String::new();
     for facet in entity.facets() {
+        // A Site identifier is only unique inside its own Facet, so the owner's Facet must match this Facet before any
+        // Site is considered. Without it, two disjoint Facets that reuse `corporate` would read each other's label.
+        if owner.facet_id() != Some(facet.id()) {
+            continue;
+        }
         for site in facet.sites() {
             if owner.site_id() != Some(site.id()) {
                 continue;
@@ -1887,11 +1920,13 @@ mod ordered_provenance_tests {
     const AUTHOR_B: &str =
         "level=4;entity=acme;facet=secondary;site=corporate;page=home;locale=en-001";
 
-    fn graphic(role: PropertyKey) -> ProjectedGraphicV1 {
+    fn graphic(role: PropertyKey, declaring: &str, position: usize) -> ProjectedGraphicV1 {
         ProjectedGraphicV1 {
             role,
             namespace: AssetNamespace::Entity,
             reference: SOURCE.to_owned(),
+            declaring_owner: declaring.to_owned(),
+            origin_local_index: position,
         }
     }
 
@@ -1949,13 +1984,16 @@ mod ordered_provenance_tests {
         verify_ordered_provenance_v1(graphics, media, associations, PAGE)
     }
 
-    /// The accepted case: one source, two ordered layers, exact provenance throughout.
+    fn two_layers() -> [ProjectedGraphicV1; 2] {
+        [
+            graphic(PropertyKey::GraphicFavicon, AUTHOR_A, 0),
+            graphic(PropertyKey::GraphicBackground, AUTHOR_A, 1),
+        ]
+    }
+
     #[test]
     fn identical_provenance_is_accepted() {
-        let graphics = [
-            graphic(PropertyKey::GraphicFavicon),
-            graphic(PropertyKey::GraphicBackground),
-        ];
+        let graphics = two_layers();
         let items = [
             media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
             media(
@@ -1984,13 +2022,10 @@ mod ordered_provenance_tests {
         assert_eq!(check(&graphics, &items, &associations), Ok(()));
     }
 
-    /// Same bytes, same path, same reference — only the declaring owner of the second layer differs.
+    /// The defect this round closes: media **and** association agree on the same wrong declaring owner.
     #[test]
-    fn substituted_declaring_owner_is_refused() {
-        let graphics = [
-            graphic(PropertyKey::GraphicFavicon),
-            graphic(PropertyKey::GraphicBackground),
-        ];
+    fn mutually_consistent_wrong_declaring_owner_is_refused() {
+        let graphics = two_layers();
         let items = [
             media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
             media(
@@ -2011,20 +2046,53 @@ mod ordered_provenance_tests {
             association(
                 1,
                 PropertyKey::GraphicBackground,
-                Some(AUTHOR_A),
+                Some(AUTHOR_B),
                 PAGE,
                 Some(1),
             ),
         ];
         let refusal =
-            check(&graphics, &items, &associations).expect_err("provenance must be refused");
+            check(&graphics, &items, &associations).expect_err("agreement is not evidence");
         assert_eq!(refusal.detail(), "ordered-provenance");
     }
 
-    /// A delivery planned for another Page is refused even though its bytes are identical.
+    /// The same defect for the authored position: both records agree on the wrong index.
+    #[test]
+    fn mutually_consistent_wrong_origin_index_is_refused() {
+        let graphics = two_layers();
+        let items = [
+            media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
+            media(
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+        ];
+        let associations = [
+            association(
+                0,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+            association(
+                1,
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+        ];
+        let refusal = check(&graphics, &items, &associations)
+            .expect_err("a repeated wrong position is still wrong");
+        assert_eq!(refusal.detail(), "ordered-provenance");
+    }
+
     #[test]
     fn foreign_effective_owner_is_refused() {
-        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let graphics = [graphic(PropertyKey::GraphicFavicon, AUTHOR_A, 0)];
         let items = [media(
             PropertyKey::GraphicFavicon,
             Some(AUTHOR_A),
@@ -2038,18 +2106,17 @@ mod ordered_provenance_tests {
             PAGE,
             Some(0),
         )];
-        let refusal =
-            check(&graphics, &items, &associations).expect_err("a foreign owner must be refused");
-        assert_eq!(refusal.detail(), "ordered-provenance");
+        assert_eq!(
+            check(&graphics, &items, &associations)
+                .expect_err("foreign owner")
+                .detail(),
+            "ordered-provenance"
+        );
     }
 
-    /// Two distinct layers over one source, delivered in the wrong order.
     #[test]
     fn reordered_layers_are_refused() {
-        let graphics = [
-            graphic(PropertyKey::GraphicFavicon),
-            graphic(PropertyKey::GraphicBackground),
-        ];
+        let graphics = two_layers();
         let items = [
             media(
                 PropertyKey::GraphicBackground,
@@ -2075,15 +2142,17 @@ mod ordered_provenance_tests {
                 Some(0),
             ),
         ];
-        let refusal =
-            check(&graphics, &items, &associations).expect_err("a reorder must be refused");
-        assert_eq!(refusal.detail(), "ordered-provenance");
+        assert_eq!(
+            check(&graphics, &items, &associations)
+                .expect_err("reorder")
+                .detail(),
+            "ordered-provenance"
+        );
     }
 
-    /// An association that names a different ordered position than its media is refused.
     #[test]
     fn mismatched_ordered_position_is_refused() {
-        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let graphics = [graphic(PropertyKey::GraphicFavicon, AUTHOR_A, 0)];
         let items = [media(
             PropertyKey::GraphicFavicon,
             Some(AUTHOR_A),
@@ -2097,15 +2166,17 @@ mod ordered_provenance_tests {
             PAGE,
             Some(0),
         )];
-        let refusal =
-            check(&graphics, &items, &associations).expect_err("a wrong position must be refused");
-        assert_eq!(refusal.detail(), "ordered-provenance");
+        assert_eq!(
+            check(&graphics, &items, &associations)
+                .expect_err("wrong position")
+                .detail(),
+            "ordered-provenance"
+        );
     }
 
-    /// An extra ordered association over the same bytes is refused.
     #[test]
     fn extra_association_is_refused() {
-        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let graphics = [graphic(PropertyKey::GraphicFavicon, AUTHOR_A, 0)];
         let items = [media(
             PropertyKey::GraphicFavicon,
             Some(AUTHOR_A),
@@ -2128,9 +2199,6 @@ mod ordered_provenance_tests {
                 Some(1),
             ),
         ];
-        assert!(
-            check(&graphics, &items, &associations).is_err(),
-            "an extra entry must be refused"
-        );
+        assert!(check(&graphics, &items, &associations).is_err());
     }
 }
