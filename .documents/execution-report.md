@@ -1,86 +1,93 @@
 # Execution report
 
-**Work item:** R63 — end-to-end delivery provenance and exact renderer matching.
+**Work item:** R64 — exact ordered provenance validation with discriminating negatives.
 
 ```text
 status=PRIMARY_LANDED_AND_VERIFIED_WITH_NAMED_SHORTFALL
-start_revision=dbc1df9
-verified_head=6b50dde
-verified_run=47306965722
-provenance_carried=payload→media→source→association→renderer
-declaring_owner=payload_winning_owner_canonical_text
-effective_owner=approved_package_owner_canonical_text
-renderer_match=effective_owner+emitted_path+role
-renderer_refusal=MediaSourceMismatch:provenance
-candidate_digest=solo.unified-candidate.v5
-pages_rendered_both=executed
+start_revision=6b50dde
+verified_head=7b06c12
+verified_run=47319427216
+ordered_check=count+position+role+namespace+reference+declaring+effective+index
+refusal=MediaSourceMismatch:ordered-provenance
+unit_cases=6_same_source_same_bytes
+local_unit_result=6_passed
+all_roles_compared=true
+existential_lookup_replaced=true
+digest_changed=false
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47306965722`** at `6b50dde`, all three jobs success.
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47319427216`** at `7b06c12`, all three jobs success.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `dbc1df9` |
-| Documentation synchronized from `main` | `d9065d4` |
-| Provenance through media/source/association + renderer + v5 + `r63_01` | `1e9e9b4` — CI failed (`r47_01`) |
-| `r47_01` compares the shared delivered identity, **verified head** | **`6b50dde`** |
-| `main` before this report | `c194cce` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `6b50dde` |
+| Documentation synchronized from `main` | `1762622` |
+| Ordered provenance check + six negative unit cases, **verified head** | **`7b06c12`** |
+| `main` before this report | `671902b` |
 
-Branch stays unmerged; `main` carries documentation only.
+Branch stays unmerged; `main` carries documentation only. **No digest format change was made this round.**
 
-## 2. Provenance now runs the whole way
+## 2. The ordered comparison is exact and complete, not existential
 
-The checked delivery carries both halves of its provenance as complete canonical owner text —
-`declaring_owner` from the payload's own winning owner, `effective_owner` from the approved package — and that
-provenance is present on **`ProjectedMediaV1`**, on every ordered **`DeliverySourceV1`** that joins a shared record, and
-on every **`DeliveryAssociationV1`**, each with accessors. The distinction the plan demanded is explicit and preserved:
-`entry_position` is the delivered order, `origin_local_index` is the authored position inside the declaring owner.
+`project_candidate_page_v1` no longer zips role, namespace and reference alone. A single private check,
+`verify_ordered_provenance_v1`, requires one equal count across effective graphics, approved media and ordered
+associations, and then, **position by position**:
 
-**The renderer no longer matches on role and reference alone.** `RenderedGraphicMediaV1::derive` now requires the exact
-ordered association whose **effective provenance is this Page's own owner** and whose emitted path and role match the
-record; a record without that association is refused as `MediaSourceMismatch: provenance` — even when the bytes are
-identical. That refusal is a real code path, not a comment.
+- the same role, typed namespace and authored reference;
+- the Page's own **effective** owner on both the media and the association;
+- a **present declaring owner** on the media, and that same declaring owner on the association;
+- the **identical authored local position** (`origin_local_index`), distinct from `entry_position`;
+- `association.entry_position() == position`, so the ordered sequence cannot be permuted.
 
-The authoritative identity is bumped to `solo.unified-candidate.v5`: each payload frames its **authored reference**
-beside owner, position and length, and each association frames its **declaring and effective owner** beside position,
-role, namespace, reference, path and digest.
+It refuses as `MediaSourceMismatch` with detail `ordered-provenance`. Every role is compared, not only the rendered
+favicon and logo; the existential effective-owner/path/role lookup that the MCA identified remains only as the
+favicon/logo *rendering* selection, and it is now downstream of this complete check rather than a substitute for it.
 
-## 3. Both disjoint Pages actually render (`r63_01`)
+## 3. Discriminating negatives, executed at the private seam
 
-The R61/R62 disjoint-Facet fixture, now carried through `project_candidate_page_v1`: two qualified Pages render from
-one candidate, each with exactly one retained record, each HTML carrying its reserved `/_solo/media/sha256/` path, and
-each governed media item asserting the **exact** provenance — `effective_owner()` equal to its own projection owner,
-`declaring_owner()` equal to the association's, both in complete canonical form (`level=…;locale=…`),
-`origin_local_index() == Some(0)`, one shared output identity across both Pages and two distinct bodies.
-**Passed on both hosts.**
+Six unit cases in `ordered_provenance_tests` all use **one identical source** — the same reference, the same content
+key and the same retained bytes — so each outcome is caused by provenance alone:
 
-One accepted assertion was corrected, not weakened: `r47_01` asserted that two representations held byte-identical
-delivery records, which was true only while records carried no owner provenance. Each Page now records its own
-effective owner, so identical delivery identity is asserted field by field (path, content key, output digest, byte
-length, MIME) instead of by whole-struct equality.
+| Case | Result |
+|---|---|
+| identical provenance across two ordered layers | accepted |
+| substituted declaring owner on the second layer | `ordered-provenance` |
+| foreign effective owner (another Page) | `ordered-provenance` |
+| two layers over one source, delivered reordered | `ordered-provenance` |
+| association naming a different ordered position | `ordered-provenance` |
+| an extra association over the same bytes | refused |
+
+`cargo test -p solo-adapters --lib ordered_provenance` on the workstation: **6 passed, 0 failed**, and the full suite
+is green on both CI hosts. `r63_01` additionally asserts both owners' canonical texts against **hand-written expected
+strings** (level and full locale included), so the serialization is checked independently of the production helper.
 
 ## 4. Unmet acceptance criteria — named, not claimed
 
-1. **No executed negative for forged/foreign provenance.** The `provenance` refusal exists and is reachable, but no test
-   yet constructs a record whose association names another owner; structural impossibility is not yet demonstrated at a
-   private seam either.
-2. **No independent expected-framing fixture for v5.** Preferred-owner independence, the valid R46 hidden-only change,
-   a nondefault output change and native twin-root equality with distinct physical evidence remain unproven, and no test
-   reconstructs the framing independently of the production helper.
-3. **`locate_legacy_inspection` still does not explicitly distinguish `LegacyEnvelopeValue` from `LegacyAdd`**; the
-   slot-aware path is unchanged from R62.
-4. **Repeated Site/Page identifiers across disjoint Facets with distinct origins/base locators** (the N135 fixture) and
-   locale-differing representation declarations were not attempted; the accepted fixture keeps distinct identifiers.
-5. **Retained physical evidence still incomplete**: body mutation after the first transfer, presence change, catalogue
-   same-byte replacement, foreign/absent root; `r58_01` still lacks exact causes and `r58_02` Platform counters and
+1. **The rendered Page identity does not yet frame the association provenance.** `rendered_sha256` still folds
+   entry position, role, namespace, reference, origin index, suffix and output digest; declaring and effective owner
+   reach it only through the candidate digest. Either a rendered-identity extension or an explicit documented binding
+   remains to be chosen by the MCA.
+2. **`locate_legacy_inspection` still distinguishes `LegacyEnvelopeValue` from `LegacyAdd` only by requiring an absent
+   slot**; it does not compare an authored origin or operation token, which the plan asks for.
+3. **Namespace, label and stored-artefact requirements were not advanced this round**: `declared_labels` Facet
+   matching, Site label and decorative logo alt, the canonical origin with a full base-prefixed namespace coordinate
+   verified against the route/alias ledger, alias versus public/unlisted separation, and the self-describing stored
+   artefact all remain open. The plan's ordering was explicit: provenance first, and these were not reached within this
+   round's budget.
+4. **No independent digest-framing fixture**: preferred-owner independence, the R46 hidden-only change, a nondefault
+   output change and native twin-root equality with distinct physical evidence are still unproven, and the v5 framing
+   is still only exercised through production code.
+5. **Repeated Site/Page identifiers across disjoint Facets with distinct origins and locale-differing representation
+   declarations** (the N135 fixture) remain unattempted.
+6. **Retained physical evidence still incomplete**: body mutation after the first transfer, presence change, catalogue
+   same-byte replacement, foreign/absent root; `r58_01` exact causes and `r58_02` Platform counters with
    record-to-shared-byte digest/MIME agreement. Platform catalogue/source and held root are not retained on the final
    candidate, and the close is not bound to the exact opened revision/root/pin.
-6. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, alias versus public/unlisted
-   separation, qualified labels and Site-label/decorative logo alt, self-describing stored artefact, complete required
-   Page render validation, typed public locations, separate pure CommonMark and admitted-GFM oracles with actual output,
-   direct Markdown media, unlisted direct delivery, JSON modules, background presentation, transport. Observation stays
-   bounded and non-atomic over a quiescent source; no listener, activation, publication, deployment or merge exists.
+7. **Unchanged residuals**: complete required Page render validation, typed public locations, separate pure CommonMark
+   and admitted-GFM oracles with actual output, direct Markdown media, unlisted direct delivery, JSON modules,
+   background presentation, transport. Observation stays bounded and non-atomic over a quiescent source; no listener,
+   activation, publication, deployment or merge exists.
