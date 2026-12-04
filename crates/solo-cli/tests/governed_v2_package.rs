@@ -3661,8 +3661,8 @@ fn two_facet_manifest(graphics: &str) -> String {
   \"platformAssetLibraryVersion\": \"1.0.0\",\n\
   \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
     \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
-    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate\",\n\
-    \"canonical\": \"https://secondary.example.org\", \"landing\": \"home\" }} ],\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
+    \"canonical\": \"https://secondary.example.org\", \"landing\": \"home-secondary\" }} ],\n\
   \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
     \"facets\": [\n\
       {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
@@ -3671,10 +3671,10 @@ fn two_facet_manifest(graphics: &str) -> String {
             \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
               \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
       {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
-        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
-          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
-            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
-              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home\", \"entryPaths\": [\"/secondary/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
     )
 }
 
@@ -3685,6 +3685,10 @@ fn r61_01_disjoint_qualified_owners_share_one_source() {
     let text = two_facet_manifest(&graphics);
     let entity = Root::new("r61-disjoint", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
     let platform_root = PlatformRoot::new("disjoint");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
