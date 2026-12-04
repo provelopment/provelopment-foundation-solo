@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete combined physical observation and full qualified provenance/digest framing; correct package accounting and verify candidate-wide Site namespace safety. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted required graphic-projection approval, shared bounded payload storage, Site-qualified lookup and ordered associations.
+- Complete two-pass combined physical observation with retained source evidence, full qualified provenance and candidate-wide Site namespace verification. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted package accounting, named/count-framed identity, Entity asset movement checks, bounded shared payloads and Site-qualified delivery.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
