@@ -3759,13 +3759,13 @@ fn r61_01_disjoint_qualified_owners_share_one_source() {
 fn r62_01_both_disjoint_projections_share_one_allocation() {
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
     let text = two_facet_manifest(&graphics);
-    let entity = Root::new("r62-disjoint", &[("favicon.png", &png())]);
+    let entity = Root::new("r62-facets", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
     entity.write(
         "pages/home-secondary.en-001.md",
         b"# Home secondary\n\nThe second body.\n",
     );
-    let platform_root = PlatformRoot::new("disjoint");
+    let platform_root = PlatformRoot::new("disjoint-r62");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
