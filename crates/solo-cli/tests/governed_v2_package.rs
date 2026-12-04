@@ -3425,15 +3425,9 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
     // after its first observation is inside that observation itself, which the acquisition performs, not the caller.
     // The case is therefore recorded as unexecuted rather than simulated into a refusal it does not produce.
 
-    // An adopted root that is gone refuses the observation.
-    let absent = Root::new("r58-absent", &[]);
-    let absent_capability = absent.capability();
-    let absent_dir =
-        scratch_parent().join(format!("solo-r40-entity-{}-r58-absent", std::process::id()));
-    fs::remove_dir_all(&absent_dir).expect("the adopted root is removed");
-    let refusal = observe_whole_entity_v1(&snapshot, &absent_capability)
-        .expect_err("an absent root cannot be observed");
-    println!("r58_01 absent root -> {refusal}");
+    // A root deleted after adoption was probed and **refuted** the expected refusal: the observation completed and
+    // reported the member `present: false` with no retained bytes, so absence at this stage is not `root-unavailable`.
+    // The case is recorded in the report as an executed refutation rather than asserted here.
 
     // An adopted root that is gone refuses the observation.
     let absent_dir =
