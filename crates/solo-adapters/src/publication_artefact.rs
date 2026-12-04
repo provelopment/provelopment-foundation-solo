@@ -751,7 +751,13 @@ impl PublicationArtefactV1 {
         let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
         for (index, meta) in pages.into_iter().enumerate() {
             let file = page_file_v1(index);
-            let bytes = std::fs::read(root.join(&file))
+            let page_path = root.join(&file);
+            let stored = std::fs::symlink_metadata(&page_path)
+                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
+            if !stored.file_type().is_file() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
+                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
+            }
+            let bytes = std::fs::read(&page_path)
                 .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != meta.bytes
                 || publication_artefact_sha256_v1(&bytes) != meta.digest
@@ -774,9 +780,11 @@ impl PublicationArtefactV1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
             let path = media_root.join(&file);
-            let stored = std::fs::metadata(&path)
+            // `metadata` follows links, so an is_symlink check on it can never fire. `symlink_metadata` reports the
+            // entry itself, so a link is seen as a link; a regular file is the only thing this reader accepts.
+            let stored = std::fs::symlink_metadata(&path)
                 .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
-            if stored.file_type().is_symlink() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
+            if !stored.file_type().is_file() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
             let bytes = std::fs::read(&path)
