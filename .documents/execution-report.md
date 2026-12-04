@@ -1,148 +1,144 @@
 # Execution report
 
-**Work item:** R54 — two actual complete-set observations, inspection of the retained checked bytes, and deterministic
-movement refusal through the production acquisition path.
+**Work item:** R55 — one combined acquisition transaction: both halves' first observations before any second
+observation, then comparison, then inspection of the retained bytes.
 
 ```text
 status=PRIMARY_REQUIREMENT_MET_WITH_NAMED_SHORTFALL
-inspection_before_observation=R53_defect_confirmed_and_corrected
-actual_source_order=pin_plan_observe_observe_inspect_retained_verify
-authored_asset_observations=2
-body_observations=2
+actual_transaction_order=assets_pass1_bodies_pass1_bodies_pass2_assets_pass2_inspect
+first_observations_before_any_second=true
+single_pass_stages=observe_whole_entity_v1,open_candidate_graphics_v1
+two_pass_helpers_inside_union=0
+retained_bytes_from=pass1
+reads_after_comparison=0
 inspection_source=retained_checked_bytes
-source_reads_after_observation=0
-settle_evidence_fields=7
-movement_refusal_token=asset-changed
-movement_case=production_acquisition_via_proxied_port
-transfers_per_asset=2
-inspection_transfers=0
-physical_observations_retained_on_candidate=true
-physical_evidence_in_portable_identity=false
-combined_union_window=not_interleaved
-platform_source_movement=not_executed
-new_observation_wrapper=0
+cross_half_movement=asset_moved_during_body_half_refused
+cross_half_refusal_token=asset-changed
+cross_half_path=unify_candidate_over_ports_v1
+transfers_leading_assets=2
+transfers_trailing_assets=2
+body_transfers=declared_x2
+platform_union_pass=false
+body_mutation_during_asset_half=false
+new_wrapper=0
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu and Windows: run **`47248004513`** at `26726a8`, attempt 1, all three jobs success.
+Verified on Ubuntu and Windows: run **`47253970419`** at `6ef04de`, attempt 1, all three jobs success.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `f2d70b2` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `26726a8` |
 | Documentation synchronized from `main` | `1cf5349` |
-| Two complete observations before inspection; retained-bytes inspection; physical observations on the candidate | **`26726a8`** |
-| **Verified head** | **`26726a8`** |
-| `main` before this report | `777fe76` |
+| Union coordinator, single-pass stages, cross-half case | `d31e02c` |
+| Formatter output applied to the union case | **`6ef04de`** |
+| **Verified head** | **`6ef04de`** |
+| `main` before this report | `6328f7f` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. The ordering defect the MCA identified was real, and is corrected at the source
+## 2. The actual transaction, and why it is now one coordinator
 
-Inspection **did** precede the observation window. The verified R53 code ran
-`inspect_checked_mixed_graphic_candidate_v1` first — the port read and the confined worker inspected the filesystem — and
-only afterwards opened an observation and settled it immediately, so the "before inspection" claim in the R53 report was
-false, and the real sequence was inspection followed by three asset observations, never two complete passes.
+The R54 order was assets (both passes **and** inspection) then bodies, so neither half's first observation preceded the
+other's second, and the inspection of the assets happened before the bodies were observed at all. Both halves are now
+split into single-pass stages over the existing confined readers — no new reader, no new decoder:
 
-The actual sequence now, in `acquire_candidate_assets_v1`, is exactly:
-
-1. the one Platform pin and the plan (no source read, no second binding acquisition);
-2. **observation 1** over every authored Entity asset obligation, in plan order, retaining the exact bytes and the typed
-   physical evidence — handle identity, length, links, both timestamps, fingerprint, digest, presence;
-3. **observation 2** over the same set, requiring every field of every observation to be equal, else `asset-changed`;
-4. the staged inspection, served by `RetainedEntityAssetsV1` — a read port that answers **only** the references the
-   observation retained and refuses anything else as a missing source, so the inspection consumes the retained bytes and
-   reopens nothing;
-5. `verify_inspection_against_observation_v1`: each inspection must carry the digest the observation retained for that
-   authored reference.
-
-Bodies keep their own two complete passes (`acquire_whole_entity_v1`), unchanged. No source is read after step 3: there
-is no late read between observation and inspection, and none after inspection.
-
-## 3. Deterministic movement refusal through the production path
-
-`r54_01` drives the real acquisition over a port that delegates to the held capability, records every transfer and
-rewrites one authored asset after the very first observation.
-
-| Case | Executed evidence |
+| Stage | What it is |
 |---|---|
-| Stable twin, two authored assets | exactly **4** transfers — two complete observations of two assets — and **no** fifth; the inspection is served from the retained bytes and `verify_inspection_against_observation_v1` accepts; the window retains 2 sources |
-| Moving twin, one asset rewritten after its first observation | the second complete observation disagrees and the acquisition is refused with **`asset-changed`**, with both passes having run (4 transfers) before the comparison |
+| `observe_whole_entity_v1(snapshot, port)` | **one** complete pass over every declared body member, retaining the exact bytes and the full typed evidence (presence, identity, length, links, timestamps, fingerprint, digest) |
+| `settle_whole_entity_v1(first, second)` | requires the two passes to agree field by field, then builds the acquisition from the **first** pass's retained bytes |
+| `open_candidate_graphics_v1(...)` | the one Platform pin, the plan, then **one** complete pass over every authored Entity asset, retaining bytes and evidence |
+| `close_candidate_graphics_v1(opened, ...)` | the second asset pass, compared, then the staged inspection of the retained bytes and its verification |
 
-This is the production acquisition, not a helper-only path, and it is the movement set the plan asks for at the asset
+`unify_candidate_over_ports_v1` — the body `unify_candidate_v1` now delegates to — runs exactly:
 
-## 5. Executed evidence
+1. `open_candidate_graphics_v1` — complete first observation of **every authored Entity asset**;
+2. `observe_whole_entity_v1` — complete first observation of **every declared body member**;
+3. `observe_whole_entity_v1` again, then `settle_whole_entity_v1` — complete second body observation, compared;
+4. `close_candidate_graphics_v1` — complete second asset observation, compared, then the retained-byte inspection.
 
-Run **`47248004513`** at `26726a8`, attempt 1 — `verify (ubuntu-24.04)`, `verify (windows-2025)` and
-`avif-reference-oracle` all success.
+Neither two-pass convenience helper (`acquire_whole_entity_v1`, `acquire_candidate_assets_v1`) is called inside the
+coordinator; both are kept for callers that do not coordinate a union. Retained bytes come from the first pass, so
+nothing is transferred into retention twice, and no source is read after the comparison.
+
+## 3. Cross-half movement refusal, through the real construction path
+
+`r55_01` drives `unify_candidate_over_ports_v1` through **one** instrumented port that implements both held
+capabilities, records every transfer in order, and rewrites an authored **asset** at the moment of the first body read —
+that is, while the bodies are being observed.
+
+## 4. Executed evidence
+
+Run **`47253970419`** at `6ef04de`, attempt 1 — `verify (ubuntu-24.04)`, `verify (windows-2025)` and
+`avif-reference-oracle` all success. The earlier attempt `47253198397` failed the format check only; `6ef04de` applies
+the formatter output and is the verified head.
 
 | Case | What it executes | Ubuntu | Windows |
 |---|---|---|---|
-| `r54_01_two_complete_observations_precede_inspection` | The production acquisition over a proxied port: two complete observations of two authored assets (4 transfers, no fifth), retained-bytes inspection verified against the observation, and a movement between the observations refused `asset-changed` | ok | ok |
-| `r53_01`, `r53_02` | The distinct-payload byte total with A,A,B entries of unequal length; a same-byte replacement refused as movement | ok | ok |
-| `r52_01…03`, `r51_01`, `r50_01…02`, `r49_01`, `r48_01`, `r47_01…02`, `r46_01…02`, `r45_01…02`, `r44_01…02`, `r42_01…02`, `r40_01…05`, `n130_04`, `n147_06`, conformance, oracle | Required-projection refusal and exact budget edge, Site-qualified paths and nonroot base, ordered associations and duplicate-source refusal, shared allocation across owners, governed media rendering, every package refusal, retained parity binding, three representations across two Sites, C1 fixtures | ok | ok |
+| `r55_01_union_orders_both_first_observations_before_any_second` | The coordinator's real order and counts through one instrumented port over both capabilities, a cross-half asset movement refused `asset-changed`, and the stable twin | ok | ok |
+| `r54_01`, `r53_01`, `r53_02` | Two observations before retained-byte inspection with production transfer counts; distinct-payload byte total with A,A,B unequal lengths; same-byte replacement refused | ok | ok |
+| `r52_01…03`, `r51_01`, `r50_01…02`, `r49_01`, `r48_01`, `r47_01…02`, `r46_01…02`, `r45_01…02`, `r44_01…02`, `r42_01…02`, `r40_01…05`, `n130_04`, `n147_06`, conformance, oracle | Required-projection refusal and budget edge, Site-qualified paths, ordered associations, shared allocation, governed rendering, every package refusal, parity binding, three representations over two Sites, C1 fixtures | ok | ok |
 
 Local gates at the verified head: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets
---all-features --locked -- -D warnings` **zero**. The native package suites are gated on this workstation
-(`SOLO_TEST_SOURCE_FS_ROOT` must name the R03 fixture filesystem), so the two-host run is their execution evidence.
+--all-features --locked -- -D warnings` **zero**. The native package suites stay gated on this workstation
+(`SOLO_TEST_SOURCE_FS_ROOT`), so the two-host run is their execution evidence.
 
-## 6. Unmet acceptance criteria — named, not claimed
+## 5. Unmet acceptance criteria — named, not claimed
 
-1. **The union set is not observed inside one interleaved window.** The authored assets get two complete passes and the
-   declared bodies get two complete passes, but the halves run in sequence (bodies, then assets). A body that moves
-   during the asset half, or an asset that moves during the body half, is outside the other half's comparison window and
-   is not refused by it. Only a movement that survives into the second observation of its own half is caught.
-2. **No body mutation is instrumented through the production path.** `r54_01` moves an authored asset; a body rewritten
-   between its two passes is refused by the existing acquisition comparison, but no instrumented case proves it, and no
-   case mutates a body during the graphic half.
-3. **Platform source movement is still not executed.** The approved Platform library is bound through the pinned
-   catalogue and the parity digest, and Platform reads stay on the pinned root, but no case moves a Platform source or
-   catalogued artwork inside either observation.
-4. **The native positive twin-root and "no reads after candidate construction" proofs are not re-executed** in this
-   round: the retained-bytes port is proven to add no transfer by `r54_01`, but no new case asserts a zero read count
-   across a whole `unify_candidate_v1` on two distinct roots.
-5. **Qualified provenance is still incomplete**: associations and the framed identity carry role, slot, namespace,
-   typed reference, local index, suffix, emitted path, digest and MIME, but not the declaring versus effective owner,
-   the exposure at declaration, or the origin/operation (`LegacyEnvelopeValue`/`LegacyAdd`) that produced the value.
-6. **Namespace comparison remains mixed.** The construction-time check compares an emitted path and a suffix against the
-   owning Site's claims rather than one origin-and-base-prefixed coordinate across the complete route and alias ledger;
-   no cross-Site alias or public/unlisted collision fixture is executed, and no post-deletion exact-path lookup is
-   proven.
-7. **Qualified labels are still wrong.** `declared_labels` ignores `facet_id`, and the logo's alt text does not yet use
-   the Site label or the decorative case.
-8. **Unchanged residuals:** the self-describing stored artefact, complete required Page render validation, typed public
+1. **Platform is not yet a real part of the union.** The pin is bound once and the plan is built once, but no complete
+   pass observes the approved Platform **sources** on their held root; Platform artwork is read only by the staged
+   inspection, after both halves have settled. There is therefore no Platform drift case, no retained Platform port, and
+   no Platform transfer counts, and the plan's "approved Platform source evidence in both passes" is unbuilt.
+2. **No body mutation is instrumented.** The coordinator's body halves are proven by counts and order, not by mutating a
+   body: no case rewrites a body during the asset half, and no case changes a body's presence between the passes.
+3. **`r53_01` is still A,B,A.** The distinct-payload accounting regression uses `shared, other, shared-copy`, not the
+   requested `A,A,B` adjacency, and no case asserts the exact ordered sum in the adjacent form.
+4. **The retained ports do not enforce their bounds.** `RetainedEntityAssetsV1` ignores `max_bytes` and does not
+   re-check reference namespace or length/digest consistency on each read; the same port for Platform does not exist.
+5. **Comparison is by reference for assets, by full member equality for bodies.** Duplicate qualified obligations that
+   resolve to one physical object are neither mapped to one checked evidence nor refused as inconsistent duplicates.
+6. **Qualified provenance remains incomplete**: associations and the framed identity still lack the declaring versus
+   effective owner, the local index, the exposure at declaration and the origin/operation that produced the value, and no
+   ordered renderer matching is executed against them.
+7. **Namespace comparison remains mixed** (emitted path plus suffix against the owning Site's claims), with no cross-Site
+   alias or public/unlisted collision fixture and no post-deletion exact-path lookup; `declared_labels` still ignores
+   `facet_id`, and the logo alt text still lacks the Site label and decorative case.
+8. **Unchanged residuals:** self-describing stored artefact, complete required Page render validation, typed public
    location values, separate pure-CommonMark and admitted-GFM oracles with actual output, direct Markdown media, unlisted
-   direct delivery, JSON modules, background presentation and transport. The store and the observation are
-   candidate-scoped in memory, forgery tests remain structural, and no listener, activation, publication or merge
-   exists.
+   direct delivery, JSON modules, background presentation and transport. Observation is bounded and non-atomic over a
+   quiescent source, the store and window are candidate-scoped in memory, forgery tests remain structural, and no
+   listener, activation, publication or merge exists.
 
-## 7. Outcome facts
+## 6. Outcome facts
 
 ```text
-observation_passes_assets=2
-observation_passes_bodies=2
-inspection_reads_retained_bytes=true
-retained_port_refuses_unobserved=true
-inspection_verified_against_observation=true
-transfers_stable_twin=4
-transfers_moving_twin=4
-transfers_during_inspection=0
-movement_refusal=asset-changed
-movement_refusal_path=acquire_candidate_assets_v1
-settle_compared_fields=identity_length_links_stamps_fingerprint_digest_presence
-window_atomic_snapshot=false
-physical_observations_accessor=present
-physical_evidence_in_identity=false
-union_window_interleaved=false
+union_coordinator=unify_candidate_over_ports_v1
+delegating_entry=unify_candidate_v1
+order=assets1_bodies1_bodies2_assets2_inspect
+single_pass_body_stage=observe_whole_entity_v1
+body_settle_stage=settle_whole_entity_v1
+asset_open_stage=open_candidate_graphics_v1
+asset_close_stage=close_candidate_graphics_v1
+two_pass_helpers_in_union=0
+retained_bytes=first_pass
+asset_transfers=2_per_source
+body_transfers=declared_x2
+inspection_transfers=0
+reads_after_comparison=0
+cross_half_movement=refused
+cross_half_refusal=asset-changed
+platform_pass1_observed=false
+platform_retained_port=false
+platform_drift_case=false
 body_mutation_instrumented=false
-platform_movement_case=false
-twin_root_positive_this_round=false
+r53_01_form=A_B_A
+retained_port_bound_enforced=false
+duplicate_obligation_mapping=false
 qualified_provenance_complete=false
 namespace_coordinate_mixed=true
-cross_site_alias_fixture=false
-post_deletion_lookup_proof=false
 qualified_label_lookup=false
 artifact=false
 page_render_validation=false
@@ -159,13 +155,11 @@ activation=false
 merge=false
 ```
 
-half: a same-byte object replacement in R53 and a changed authored asset here. The refusal is typed, named by reference,
-and produced before any inspection or worker run for the moving candidate.
 
-## 4. Physical evidence is retained separately from the portable identity
-
-`UnifiedCandidateV1::physical_observations()` returns the complete observations the two passes recorded — identity,
-links, timestamps, fingerprint, length, digest — as host facts held beside the candidate. They are **not** an input to
-`unified_candidate_digest_v1`, which continues to frame only portable content, so two hosts recording identical authored
-content produce one identical identity and two different physical records. No extra verifier, wrapper or dependency root
-was introduced.
+| Assertion | Executed evidence |
+|---|---|
+| Order | the first **2** transfers are assets, the next `declared × 2` are bodies, the last **2** are assets; the recorded sequence states the transaction directly |
+| Counts | `declared` from one single-pass observation; every asset transferred exactly twice; **zero** transfers by the inspection |
+| Cross-half refusal | the union refuses **`asset-changed`** — a refusal that is only reachable because the asset's second observation runs *after* the body half |
+| Retained physical evidence | `physical_observations()` holds the two authored assets beside, never inside, the portable identity |
+| Stable twin | the same coordinator over an untouched source unifies, with the same order and the same counts |
