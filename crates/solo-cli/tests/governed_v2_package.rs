@@ -3382,15 +3382,16 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
         public_platform("logo", HOME_ID),
         public_entity("favicon", "favicon.png"),
     ]));
-    let entity = Root::new("r58-movement", &[("favicon.png", &png())]);
-    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
-    let platform_root = PlatformRoot::new("movement");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
-    let held = entity.capability();
 
-    let run = |probe: ProbeV1| {
+    // Each probed run gets its own disposable roots, so no case can leave state for the next.
+    let run = |tag: &str, probe: ProbeV1| {
+        let entity = Root::new(tag, &[("favicon.png", &png())]);
+        entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+        let platform_root = PlatformRoot::new(tag);
+        let held = entity.capability();
         unify_candidate_over_ports_v1(
             &snapshot,
             &owner,
@@ -3409,7 +3410,7 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
     };
 
     // The control: the same fixture with no probe must unify.
-    let stable = run(ProbeV1::Nothing).expect("the undisturbed fixture must unify");
+    let stable = run("r58-control", ProbeV1::Nothing).expect("the undisturbed fixture must unify");
     println!(
         "r58_01 stable entries={} observations={}",
         stable.package().entry_count(),
@@ -3417,19 +3418,29 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
     );
 
     // A real same-byte replacement of the Platform object: every byte still matches, the object does not.
-    let refusal = run(ProbeV1::ReplacePlatformSameBytes)
+    let refusal = run("r58-replaced", ProbeV1::ReplacePlatformSameBytes)
         .expect_err("a distinct object with identical bytes is refused");
     println!("r58_01 replaced platform object -> {refusal}");
 
     // A Platform source that disappears between the passes.
-    let refusal =
-        run(ProbeV1::RemovePlatformSource).expect_err("a vanished Platform source cannot unify");
+    let refusal = run("r58-removed", ProbeV1::RemovePlatformSource)
+        .expect_err("a vanished Platform source cannot unify");
     println!("r58_01 removed platform source -> {refusal}");
 
     // A body mutated while the Platform stage runs, caught by the second complete body pass.
-    let refusal = run(ProbeV1::MutateBodyDuringPlatformStage)
+    let refusal = run("r58-mutated", ProbeV1::MutateBodyDuringPlatformStage)
         .expect_err("a body mutated after its first observation is refused");
     println!("r58_01 body mutated during the platform stage -> {refusal}");
+
+    // An adopted root that is gone refuses the observation.
+    let absent = Root::new("r58-absent", &[]);
+    let absent_capability = absent.capability();
+    let absent_dir =
+        scratch_parent().join(format!("solo-r40-entity-{}-r58-absent", std::process::id()));
+    fs::remove_dir_all(&absent_dir).expect("the adopted root is removed");
+    let refusal = observe_whole_entity_v1(&snapshot, &absent_capability)
+        .expect_err("an absent root cannot be observed");
+    println!("r58_01 absent root -> {refusal}");
 
     // An adopted root that is gone refuses the observation.
     let absent_dir =
