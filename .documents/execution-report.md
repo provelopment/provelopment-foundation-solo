@@ -1,90 +1,93 @@
 # Execution report
 
-**Work item:** R58 — complete physical evidence, native movement and absence refusal, retained delivery after deletion.
+**Work item:** R59 — Platform physical evidence correction, authored-position binding, exact duplicate refusal.
 
 ```text
-status=PRIMARY_LANDED_WITH_NAMED_SHORTFALL
-start_revision=0f26e56
-verified_head=ef08601
-verified_run=47270475875
-same_byte_platform_replacement=refused_platform-changed
-platform_source_disappearance=refused_MissingSource
-deleted_root_expectation=REFUTED_BY_EXECUTION
-retained_delivery_after_deletion=verified_both_hosts
-body_mutation_case=withdrawn_not_executed
-twin_roots_case=not_executed
-qualified_source_binding=not_implemented
-platform_change_stamps=still_absent_from_confined_port
+status=PARTIAL_LANDED_AND_VERIFIED_WITH_NAMED_SHORTFALL
+start_revision=ef08601
+verified_head=a014201
+verified_run=47275953271
+platform_change_stamps=carried_through_port_evidence_observation_retained_and_comparison
+platform_links=actual_not_asserted
+authored_local_index=bound_into_evidence_and_identity
+duplicate_qualified_obligation=refused
+body_mutation_case=appended_then_withdrawn_unexecuted
+two_position_fixture=unexecuted
+declaring_owner_coordinate=not_recorded
+twin_roots=not_executed
+catalogue_same_byte_case=not_executed
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 and Windows 2025: run **`47270475875`** at `ef08601`, all three jobs success
-(`fmt`, clippy `-D warnings`, oracle).
+Verified on Ubuntu 24.04 and Windows 2025: run **`47275953271`** at `a014201`, all three jobs success
+(`fmt`, clippy `-D warnings`, oracle, every accepted suite).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `0f26e56` |
-| Documentation synchronized from `main` | `1bb377d` |
-| Retained-port consistency + probed refusal fixture | `21cf4ad` — CI failed |
-| Per-case disposable roots | `773be8b` — CI failed |
-| Body-mutation case withdrawn | `c323192` — CI failed (clippy) |
-| Probe field removed | `f0b028f` — CI failed |
-| Deleted-root probe recorded as refutation | `a431d0b` — CI failed |
-| Stale duplicate block removed, **verified head** | **`ef08601`** |
-| `main` before this report | `c96f71c` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `ef08601` |
+| Documentation synchronized from `main` | `0b38ace` |
+| Platform stamps + authored-position binding, **verified head** | **`a014201`** |
+| `main` before this report | `ab2aeae` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. Executed physical evidence
+## 2. The authorized narrow correction, landed
 
-**Retained ports now re-check themselves.** Every read from `RetainedEntityAssetsV1` requires the recorded length,
-the owned bytes and the recorded fingerprint to agree, and refuses `ChangedDuringRead` otherwise. The retained
-Platform catalogue is served only while its bytes, length and fingerprint still match its recorded evidence; a
-retained Platform source is served only for a well-formed identifier under its bound with a self-consistent record.
-A corrupt retained record can therefore never pose as the approved object.
+The confined Platform port result now carries the `changed_nanos` the native handle actually reported, exactly as
+the Entity half already did, and it is threaded without inventing anything new:
 
-**Real Platform movement is refused by the typed cause.** `r58_01` takes the installed home icon in a disposable
-Platform root, renames the live object into a kept directory so the platform cannot reuse its identity, writes the
-**identical bytes** to a fresh object at the original path, and the union refuses with exactly
-`platform-changed: icons/icon-home.svg`. R57's byte-injection case is superseded: identity alone now refuses.
+- `PlatformCatalogueSourceV1::Present` and `PlatformAssetSourceV1::Present` carry `changed_nanos`, filled by the
+  adapter from the same confined document it already reads.
+- `PlatformAssetSourceEvidenceV1` keeps the stamps and the **actual** link count — the observation no longer asserts
+  `links: 1` — and answers both.
+- `ObservedPlatformSourceV1`, `ObservedPlatformSourcesV1`, `TransferredCatalogueV1`, the single-transfer wrapper,
+  `RetainedPlatformAssetsV1` and `RetainedPlatformSourceV1` all carry and serve the stamps, so the retained port hands
+  the inspection the same evidence the observation recorded.
+- The second complete Platform pass now compares stamps as well as bytes, identity, length, links, fingerprint and
+  digest, and the catalogue comparison covers its stamps too.
 
-**Disappearance is refused.** Deleting the same source between the two complete passes refuses with
-`platform-live-read-refused: PlatformAssetReadRefusalV1 { kind: MissingSource, position: Some(0) }`.
+The pin's approved checks, the two live catalogue transfers, the single-transfer sharing and every accepted refusal are
+unchanged: the whole workspace builds with `-D warnings` and every accepted suite passes on both hosts.
 
-**Retained delivery after deletion is verified on both hosts** (`r58_02`): a candidate is built from one Platform logo,
-two Entity graphics and one page body; then both Entity graphics, the page body and the Platform icon are deleted. The
-page still renders **byte-identical HTML**, every retained identity, digest, bytes and MIME are unchanged, each exact
-`https://example.org/_solo/media/…` emitted path still resolves, no authored name reaches a delivered path, and the
-Entity transfer counters are unchanged — proving no live read after the settle.
+## 3. Authored-position binding and duplicate refusal
 
-## 3. An expectation refuted by execution
+`AcquiredAssetV1` now records the obligation's authored `local_index` beside namespace, reference, role, slot,
+exposure, logical path, length and digest, and folds it into the canonical identity line with the same
+named-and-counted framing as the rest. Evidence construction refuses `duplicate-qualified-obligation: <reference>`
+when two inspections claim the same exact `(namespace, reference, local position)` coordinate, so one obligation's
+record can never silently stand in for another's; distinct obligations over one shared source remain distinct records
+with one retained payload.
 
-I expected an adopted root deleted behind the capability to refuse the observation as `root-unavailable`. It does not:
-the observation **completes**, reporting the member as absent with nothing retained. Absence surfaces later, not at the
-observation stage. The false assertion is removed and the finding recorded; the claim is not carried.
+## 4. What was appended and then withdrawn
 
-The body-mutation case was also withdrawn: the accepted order is assets-1, bodies-1, bodies-2, assets-2, so **no other
-source's stage falls between the two complete body passes**, and a body cannot be moved after its first observation by
-any caller. Asserting a refusal there would have manufactured one.
+I wrote the two cases this round most needed — a body mutated by the Entity proxy **after** its first transfer was
+answered, and one file authored under two obligations — and could not make that fixture compile inside the run: the
+second snapshot shadowed the `snapshot` helper and the candidate exposes no acquisition accessor to read the recorded
+positions from a test. Rather than weaken the assertions or ship an unbuildable test, both were removed before the
+verified commit. They are therefore **unexecuted**, and nothing in this report claims them.
 
-## 4. Unmet acceptance criteria — named, not claimed
+## 5. Unmet acceptance criteria — named, not claimed
 
-1. **No twin-root case**: stable twins with equal portable candidate identity and distinct physical evidence are
-   unexecuted.
-2. **No body presence-change case**, and no catalogue-movement case.
-3. **Platform change stamps still absent**: `PhysicalIdentityV1` carries container/object components only and the
-   confined Platform port exposes no `changed_nanos`, so Platform evidence cannot meet the Entity field set without
-   changing an accepted interface — deferred, not silently claimed.
-4. **Exact qualified source binding not implemented**: a fully qualified obligation identity is still not matched to
-   its exact checked physical source, and duplicate valid uses across owners are not yet proven to preserve one
-   evidence.
-5. **No zero-platform-transfer-after-settle assertion** (the counters prove the Entity half only).
-6. **Unchanged residuals**: qualified provenance, canonical origin and base-prefixed namespace coordinate, disjoint
-   Facets and repeated Site/Page identifiers, validated Site label or decorative logo alt, self-describing stored
-   artefact, complete required Page render validation, typed public locations, C1 pure-CommonMark and admitted-GFM
-   oracles with application output, direct Markdown media, unlisted direct delivery, JSON modules, background
-   presentation and transport. Observation remains bounded and non-atomic over a quiescent source; forgery tests
-   remain structural; no listener, activation, publication, deployment or merge exists.
+1. **No executed case for the new stamps**: the Platform `changed_nanos` path compiles and every accepted suite
+   passes, but no test yet asserts that a stamp-only change is refused, or that the retained Platform port serves the
+   same stamps it observed.
+2. **Declaring-owner coordinate not recorded**: evidence carries the authored local position, not the declaring
+   owner's identity, so the full qualified coordinate (declaring versus effective owner) is still absent from the
+   package, media and ordered associations.
+3. **Duplicate refusal has no executed fixture**: the refusal is implemented and exercised only by compilation and
+   the accepted suites.
+4. **Unexecuted**: body mutation between the passes, two obligations over one shared source, twin roots with equal
+   portable digest and different physical evidence, catalogue same-byte replacement, body presence change.
+5. **`r58_01` still asserts presence, not the precise string**: the exact `platform-changed` and `MissingSource`
+   causes were printed in the logs but the test asserts `expect_err` only; the plan's request for exact underlying
+   assertions remains open.
+6. **`r58_02` still lacks Platform counters** and record-to-bytes agreement for the Platform half.
+7. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, disjoint Facets and repeated
+   Site/Page identifiers, validated Site label and decorative logo alt, self-describing stored artefact, complete
+   required Page render validation, typed public locations, C1 pure-CommonMark and admitted-GFM oracles with
+   application output, direct Markdown media, unlisted direct delivery, JSON modules, background presentation and
+   transport. Observation remains bounded and non-atomic over a quiescent source; no listener, activation,
+   publication, deployment or merge exists.
