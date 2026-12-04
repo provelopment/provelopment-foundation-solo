@@ -3337,7 +3337,6 @@ enum ProbeV1 {
 struct ProbedPlatformPortV1<'a> {
     inner: &'a PlatformRootCapabilityV1,
     root: &'a PlatformRoot,
-    entity: &'a Root,
     probe: ProbeV1,
     fired: std::cell::Cell<bool>,
 }
@@ -3396,7 +3395,6 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
             &ProbedPlatformPortV1 {
                 inner: &platform_root.capability(),
                 root: &platform_root,
-                entity: &entity,
                 probe,
                 fired: std::cell::Cell::new(false),
             },
@@ -3469,7 +3467,6 @@ fn r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes() {
     let platform_port = ProbedPlatformPortV1 {
         inner: &platform_root.capability(),
         root: &platform_root,
-        entity: &entity,
         probe: ProbeV1::Nothing,
         fired: std::cell::Cell::new(false),
     };
