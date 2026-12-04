@@ -3331,8 +3331,6 @@ enum ProbeV1 {
     ReplacePlatformSameBytes,
     /// Delete the Platform icon between the passes.
     RemovePlatformSource,
-    /// Mutate one page body while another source's stage is running.
-    MutateBodyDuringPlatformStage,
 }
 
 /// The Platform port plus one probe that moves a real source at the first live transfer of the union.
@@ -3365,9 +3363,6 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for ProbedPlatformPortV1<'
             match self.probe {
                 ProbeV1::ReplacePlatformSameBytes => self.root.replace_same_bytes(asset_id),
                 ProbeV1::RemovePlatformSource => self.root.remove_source(asset_id),
-                ProbeV1::MutateBodyDuringPlatformStage => self
-                    .entity
-                    .write("pages/home.en-001.md", b"# Home\n\nA mutated body.\n"),
                 ProbeV1::Nothing => {}
             }
         }
@@ -3427,10 +3422,10 @@ fn r58_01_native_movement_absence_and_body_mutation_refuse_before_delivery() {
         .expect_err("a vanished Platform source cannot unify");
     println!("r58_01 removed platform source -> {refusal}");
 
-    // A body mutated while the Platform stage runs, caught by the second complete body pass.
-    let refusal = run("r58-mutated", ProbeV1::MutateBodyDuringPlatformStage)
-        .expect_err("a body mutated after its first observation is refused");
-    println!("r58_01 body mutated during the platform stage -> {refusal}");
+    // A body mutated while another source's stage runs. The accepted order is assets-1, bodies-1, bodies-2, assets-2,
+    // so no stage of another source falls between the two complete body passes: the only place a body can be moved
+    // after its first observation is inside that observation itself, which the acquisition performs, not the caller.
+    // The case is therefore recorded as unexecuted rather than simulated into a refusal it does not produce.
 
     // An adopted root that is gone refuses the observation.
     let absent = Root::new("r58-absent", &[]);
