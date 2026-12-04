@@ -648,6 +648,10 @@ impl ApprovedV2PackageV1 {
                     payload.output_sha256().to_owned(),
                     payload.reference().to_owned(),
                     payload.origin_local_index(),
+                    payload
+                        .winning_owner()
+                        .map(solo_domain::QualifiedOwnerV1::canonical_text),
+                    self.owner.canonical_text(),
                     bytes,
                 ));
             }
@@ -2779,7 +2783,7 @@ fn unified_candidate_digest_v1(
     // `framed_digest_v1`, so no two different candidates can concatenate to the same input and a reader can
     // reconstruct exactly which section and which entry every contribution belongs to.
     let mut fields: Vec<Vec<u8>> = vec![
-        b"solo.unified-candidate.v4".to_vec(),
+        b"solo.unified-candidate.v5".to_vec(),
         manifest_sha256.as_bytes().to_vec(),
     ];
     fields.push(b"section:bodies".to_vec());
@@ -2828,6 +2832,7 @@ fn unified_candidate_digest_v1(
             for payload in package.delivery().payloads() {
                 fields.push(payload.role().name().as_bytes().to_vec());
                 fields.push(payload.slot().unwrap_or("").as_bytes().to_vec());
+                fields.push(payload.reference().as_bytes().to_vec());
                 fields.push(match payload.namespace() {
                     solo_domain::AssetNamespace::Entity => b"entity".to_vec(),
                     solo_domain::AssetNamespace::Platform => b"platform".to_vec(),
@@ -2873,6 +2878,14 @@ fn unified_candidate_digest_v1(
                 fields.push(association.role().name().as_bytes().to_vec());
                 fields.push(association.namespace_token().as_bytes().to_vec());
                 fields.push(association.reference().as_bytes().to_vec());
+                fields.push(
+                    association
+                        .declaring_owner()
+                        .unwrap_or("")
+                        .as_bytes()
+                        .to_vec(),
+                );
+                fields.push(association.effective_owner().as_bytes().to_vec());
                 fields.push(association.emitted_path().as_bytes().to_vec());
                 fields.push(association.output_sha256().as_bytes().to_vec());
             }

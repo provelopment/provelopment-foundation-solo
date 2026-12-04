@@ -3825,3 +3825,129 @@ fn r62_01_both_disjoint_projections_share_one_allocation() {
         "both Pages hold one retained allocation, not two equal copies"
     );
 }
+
+/// `r63_01` — the disjoint-owner fixture carried through **actual Page rendering**.
+///
+/// Extends `r61_01`/`r62_01`: the same two disjoint Facets, now rendered as two real Pages. Each Page's governed media
+/// must carry its own exact qualified provenance — the declaring owner that authored the source and the effective
+/// owner the delivery was planned for — and the renderer must accept each Page through that provenance while the two
+/// Pages keep sharing one retained allocation.
+#[test]
+fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r63-facets", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("disjoint-r63");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both disjoint Pages must unify: {refusal}"));
+
+    // Each approved projection carries its own qualified provenance on the media itself.
+    let mut provenance: Vec<(String, String, String)> = Vec::new();
+    for projection in candidate.projections() {
+        let effective = projection.owner().canonical_text();
+        let (_, media, index) = projection
+            .approved()
+            .unwrap_or_else(|| panic!("{effective} must be approved"));
+        let association = &index.associations()[0];
+        println!(
+            "r63_01 effective={effective} declaring={:?} association_effective={} association_declaring={:?}",
+            media[0].declaring_owner(),
+            association.effective_owner(),
+            association.declaring_owner()
+        );
+        assert_eq!(
+            media[0].effective_owner(),
+            effective,
+            "the media names the owner the delivery was planned for"
+        );
+        assert_eq!(
+            association.effective_owner(),
+            effective,
+            "the ordered association names the same effective owner"
+        );
+        let declaring = media[0]
+            .declaring_owner()
+            .expect("each facet declares its own source")
+            .to_owned();
+        assert_eq!(
+            Some(declaring.as_str()),
+            association.declaring_owner(),
+            "the association repeats the media's declaring owner"
+        );
+        assert!(
+            declaring.starts_with("level=") && declaring.contains(";locale="),
+            "the declaring owner is the complete canonical text: {declaring}"
+        );
+        assert_eq!(
+            media[0].origin_local_index(),
+            Some(0),
+            "the authored position is the declaring facet's first"
+        );
+        provenance.push((
+            effective,
+            declaring,
+            index.records()[0].output_sha256().to_owned(),
+        ));
+    }
+    assert_eq!(provenance.len(), 2, "one qualified Page per facet");
+    assert_ne!(
+        provenance[0].0, provenance[1].0,
+        "the two Pages are distinct effective owners"
+    );
+    assert_eq!(
+        provenance[0].2, provenance[1].2,
+        "both Pages render one retained output identity"
+    );
+
+    // Both Pages actually render, each emitting the reserved media path derived from that one output identity.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/en-001/home-secondary",
+    ));
+    let mut rendered: Vec<String> = Vec::new();
+    for resolution in [&primary, &secondary] {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        println!(
+            "r63_01 rendered={} records={} media={}",
+            page.facts().owner().canonical_text(),
+            page.delivery_records().len(),
+            page.media().len()
+        );
+        assert_eq!(page.delivery_records().len(), 1, "one retained record");
+        assert!(page.html().contains("/_solo/media/sha256/"));
+        let rendered_declaring = page.media()[0]
+            .declaring_owner()
+            .expect("the rendered Page keeps the declaring provenance");
+        assert!(
+            rendered_declaring.starts_with("level=") && rendered_declaring.contains(";locale="),
+            "the rendered media names the complete declaring owner: {rendered_declaring}"
+        );
+        assert!(
+            page.media()[0].effective_owner().starts_with("level="),
+            "the rendered media names the complete effective owner"
+        );
+        rendered.push(page.html().to_owned());
+    }
+    assert_eq!(rendered.len(), 2, "two rendered Pages");
+    assert_ne!(rendered[0], rendered[1], "each Page renders its own body");
+}

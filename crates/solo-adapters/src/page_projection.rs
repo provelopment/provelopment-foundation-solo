@@ -584,7 +584,7 @@ pub fn project_candidate_page_v1(
             ));
         }
     }
-    let graphics = RenderedGraphicMediaV1::derive(index)?;
+    let graphics = RenderedGraphicMediaV1::derive(index, &owner)?;
     let facts = QualifiedPageFactsV1 {
         owner: owner.clone(),
         site_label,
@@ -672,11 +672,27 @@ pub struct ProjectedMediaV1 {
     output_sha256: String,
     reference: String,
     origin_local_index: Option<usize>,
+    /// The qualified owner that authored this source, as its complete canonical text.
+    declaring_owner: Option<String>,
+    /// The qualified owner this delivery was selected for, as its complete canonical text.
+    effective_owner: String,
     /// The retained payload, held as one shared immutable allocation per distinct content identity.
     bytes: std::sync::Arc<[u8]>,
 }
 
 impl ProjectedMediaV1 {
+    /// The qualified owner that authored this source, as its complete canonical text.
+    #[must_use]
+    pub fn declaring_owner(&self) -> Option<&str> {
+        self.declaring_owner.as_deref()
+    }
+
+    /// The qualified owner this delivery was selected for, as its complete canonical text.
+    #[must_use]
+    pub fn effective_owner(&self) -> &str {
+        &self.effective_owner
+    }
+
     /// The graphic role this media satisfies.
     #[must_use]
     pub const fn role(&self) -> solo_domain::PropertyKey {
@@ -765,6 +781,8 @@ impl ProjectedMediaV1 {
         output_sha256: String,
         reference: String,
         origin_local_index: Option<usize>,
+        declaring_owner: Option<String>,
+        effective_owner: String,
         bytes: std::sync::Arc<[u8]>,
     ) -> Self {
         Self {
@@ -778,6 +796,8 @@ impl ProjectedMediaV1 {
             output_sha256,
             reference,
             origin_local_index,
+            declaring_owner,
+            effective_owner,
             bytes,
         }
     }
@@ -815,20 +835,45 @@ impl RenderedGraphicMediaV1 {
     /// Only roles whose governed presentation exists are rendered: the favicon and the logo. Every other role
     /// stays a typed ordered record on the Page, so nothing is invented for it. Each emitted path is the exact
     /// record's suffix under this Site's base, so the HTML and the index cannot disagree.
-    fn derive(index: &DeliveryIndexV1) -> Result<Self, PageProjectionRefusalV1> {
+    fn derive(
+        index: &DeliveryIndexV1,
+        owner: &solo_domain::QualifiedOwnerV1,
+    ) -> Result<Self, PageProjectionRefusalV1> {
+        let effective = owner.canonical_text();
         let mut favicon = None;
         let mut logo = None;
         for record in index.records() {
-            if record.serves(solo_domain::PropertyKey::GraphicFavicon) {
-                favicon = Some((record.emitted_path().to_owned(), record.mime()));
-            }
-            if record.serves(solo_domain::PropertyKey::GraphicLogo) {
-                logo = Some((
-                    record.emitted_path().to_owned(),
-                    record.mime(),
-                    record.width(),
-                    record.height(),
-                ));
+            for role in [
+                solo_domain::PropertyKey::GraphicFavicon,
+                solo_domain::PropertyKey::GraphicLogo,
+            ] {
+                if !record.serves(role) {
+                    continue;
+                }
+                // The exact ordered association that produced this record for **this** owner: the effective
+                // provenance must be this Page's own owner, and the association must name the same emitted path and
+                // role. A record whose provenance belongs to another owner is refused even when its bytes are equal.
+                let matched = index.associations().iter().find(|association| {
+                    association.effective_owner() == effective
+                        && association.emitted_path() == record.emitted_path()
+                        && association.role() == role
+                });
+                if matched.is_none() {
+                    return Err(PageProjectionRefusalV1::new(
+                        PageProjectionRefusalKindV1::MediaSourceMismatch,
+                        "provenance",
+                    ));
+                }
+                if role == solo_domain::PropertyKey::GraphicFavicon {
+                    favicon = Some((record.emitted_path().to_owned(), record.mime()));
+                } else {
+                    logo = Some((
+                        record.emitted_path().to_owned(),
+                        record.mime(),
+                        record.width(),
+                        record.height(),
+                    ));
+                }
             }
         }
         Ok(Self { favicon, logo })
@@ -948,6 +993,8 @@ pub struct DeliverySourceV1 {
     namespace: solo_domain::AssetNamespace,
     reference: String,
     origin_local_index: Option<usize>,
+    declaring_owner: Option<String>,
+    effective_owner: String,
 }
 
 impl DeliverySourceV1 {
@@ -1073,6 +1120,8 @@ pub struct DeliveryAssociationV1 {
     namespace: solo_domain::AssetNamespace,
     reference: String,
     origin_local_index: Option<usize>,
+    declaring_owner: Option<String>,
+    effective_owner: String,
     output_sha256: String,
 }
 
@@ -1137,6 +1186,18 @@ impl DeliveryAssociationV1 {
         &self.output_sha256
     }
 
+    /// The qualified owner that authored this source, as its complete canonical text.
+    #[must_use]
+    pub fn declaring_owner(&self) -> Option<&str> {
+        self.declaring_owner.as_deref()
+    }
+
+    /// The qualified owner this entry was selected for, as its complete canonical text.
+    #[must_use]
+    pub fn effective_owner(&self) -> &str {
+        &self.effective_owner
+    }
+
     /// The stable namespace token this entry was read from.
     #[must_use]
     pub const fn namespace_token(&self) -> &'static str {
@@ -1197,6 +1258,8 @@ impl DeliveryIndexV1 {
                 namespace: item.namespace(),
                 reference: item.reference().to_owned(),
                 origin_local_index: item.origin_local_index(),
+                declaring_owner: item.declaring_owner().map(str::to_owned),
+                effective_owner: item.effective_owner().to_owned(),
             };
             // Every ordered entry is recorded as its own association, whether or not an earlier entry already holds
             // the same bytes: dropping a same-role entry would lose the provenance of an ordered layer while adding
@@ -1211,6 +1274,8 @@ impl DeliveryIndexV1 {
                 namespace: item.namespace(),
                 reference: item.reference().to_owned(),
                 origin_local_index: item.origin_local_index(),
+                declaring_owner: item.declaring_owner().map(str::to_owned),
+                effective_owner: item.effective_owner().to_owned(),
                 output_sha256: item.output_sha256().to_owned(),
             });
             if let Some(existing) = records.iter_mut().find(|record| record.suffix == suffix) {
