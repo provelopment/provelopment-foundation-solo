@@ -372,6 +372,14 @@ impl PublicationArtefactV1 {
             }
         }
         for page in &pages {
+            // Each record must live under its own Page’s origin, not one artefact-wide base: one entity may
+            // publish several Sites under different origins, and a record that drifted to another origin is refused.
+            let page_origin = page
+                .canonical_url()
+                .split_once("//")
+                .and_then(|(_, rest)| rest.split('/').next())
+                .map(|authority| format!("https://{authority}"))
+                .unwrap_or_else(|| route_base.clone());
             for record in page.records() {
                 let Some(item) = media
                     .iter()
@@ -382,7 +390,7 @@ impl PublicationArtefactV1 {
                         record.content_key(),
                     ));
                 };
-                let exact_path = record.emitted_path().starts_with(route_base.as_str())
+                let exact_path = record.emitted_path().starts_with(page_origin.as_str())
                     && record.emitted_path().ends_with(record.content_key());
                 if !exact_path {
                     return Err(PublicationArtefactRefusalV1::of(
@@ -864,6 +872,146 @@ pub const MAX_ARTEFACT_BYTES_V1: u64 = 512 << 20;
 
 /// The inventory field that names the digest of the inventory's own bytes.
 pub const INVENTORY_DIGEST_FIELD_V1: &str = "inventory-sha256";
+
+/// The artefact built directly from the accepted candidate, its checked snapshot and that snapshot's own ledger.
+///
+/// Every required representation the seal names is addressed through the ledger claim that owns it, resolved by the
+/// production resolver, and rendered by the production renderer. A representation that finds no claim, does not resolve
+/// with `200`, or does not render refuses the **whole** artefact: no unsupported required output is silently omitted.
+/// The required inventory is the sealed representation owners themselves, so a caller cannot substitute a count, an
+/// arbitrary string or pre-made HTML for approval.
+///
+/// # Errors
+///
+/// `Incomplete` naming the offending owner, address or the renderer's own detail, `DuplicateRecord` for two
+/// representations of one owner, or the first refusal the assembly itself makes.
+pub fn from_candidate(
+    candidate: &crate::UnifiedCandidateV1,
+    snapshot: &crate::IntegratedSiteSnapshotV1,
+    pin_library: &str,
+    pin_catalogue: &str,
+) -> Result<PublicationArtefactV1, PublicationArtefactRefusalV1> {
+    use PublicationArtefactRefusalKindV1 as Kind;
+    let resolver = crate::RequestResolverV1::new(snapshot)
+        .map_err(|_| PublicationArtefactRefusalV1::of(Kind::Incomplete, "no-ledger"))?;
+    let ledger = resolver.ledger();
+    let seal = candidate.seal();
+    let mut pages: Vec<ArtefactPageV1> = Vec::new();
+    let mut media: Vec<ArtefactMediaV1> = Vec::new();
+    let mut required: Vec<String> = Vec::new();
+    for representation in seal.representations() {
+        let owner = representation.owner();
+        let owner_text = owner.canonical_text();
+        if required.iter().any(|earlier| earlier == &owner_text) {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                owner_text,
+            ));
+        }
+        // The ledger's own claim for this owner is the only addressing this constructor trusts.
+        let Some(claim) = ledger
+            .claims()
+            .iter()
+            .find(|claim| claim.owner() == owner && claim.canonical_path().is_some())
+        else {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                format!("no-claim:{owner_text}"),
+            ));
+        };
+        let origin = claim.origin().to_owned();
+        let path = claim
+            .canonical_path()
+            .unwrap_or_else(|| claim.exact_path())
+            .to_owned();
+        let Some((authority, port)) = split_origin_v1(&origin) else {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                format!("origin:{origin}"),
+            ));
+        };
+        let resolution = resolver.resolve(&crate::TrustedRequestV1::get(&authority, port, &path));
+        if resolution.code() != 200 {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                format!("status:{}:{origin}{path}", resolution.code()),
+            ));
+        }
+        let page = crate::project_candidate_page_v1(candidate, snapshot, ledger, &resolution)
+            .map_err(|refusal| {
+                PublicationArtefactRefusalV1::of(
+                    Kind::Incomplete,
+                    format!("render:{owner_text}:{}", refusal.detail()),
+                )
+            })?;
+        let canonical_url = page.facts().canonical_url().to_owned();
+        let mut records: Vec<ArtefactRecordV1> = Vec::new();
+        for record in page.delivery_records() {
+            records.push(ArtefactRecordV1::new(
+                record.content_key(),
+                record.emitted_path(),
+                record.mime(),
+                record.output_bytes(),
+                record.output_sha256(),
+            ));
+        }
+        for item in page.media() {
+            let key = item.content_key().to_owned();
+            match media.iter().find(|existing| existing.content_key() == key) {
+                // One shared payload per content identity, however many Pages reference it.
+                Some(existing) => {
+                    if existing.output_sha256() != item.output_sha256()
+                        || existing.output_bytes() != item.output_bytes()
+                    {
+                        return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, key));
+                    }
+                }
+                None => media.push(ArtefactMediaV1::new(
+                    key,
+                    item.mime(),
+                    std::sync::Arc::<[u8]>::from(item.bytes().to_vec()),
+                )),
+            }
+        }
+        pages.push(ArtefactPageV1::new(
+            owner_text.clone(),
+            canonical_url,
+            std::sync::Arc::<[u8]>::from(page.html().as_bytes().to_vec()),
+            records,
+        ));
+        required.push(owner_text);
+    }
+    let route_base = pages
+        .first()
+        .and_then(|page| split_origin_v1(page.canonical_url()).map(|(host, _)| host))
+        .ok_or_else(|| PublicationArtefactRefusalV1::of(Kind::Incomplete, "no-required"))?;
+    PublicationArtefactV1::assemble(
+        seal.digest(),
+        seal.manifest_sha256(),
+        pin_library,
+        pin_catalogue,
+        format!("https://{route_base}"),
+        &required,
+        pages,
+        media,
+    )
+}
+
+/// Splits `authority[:port]` into a request authority and port, refusing anything else.
+fn split_origin_v1(origin: &str) -> Option<(String, u16)> {
+    let rest = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+        .unwrap_or(origin);
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() || rest.contains('/') {
+        return None;
+    }
+    match rest.split_once(':') {
+        Some((host, port)) => Some((host.to_owned(), port.parse::<u16>().ok()?)),
+        None => Some((rest.to_owned(), 443)),
+    }
+}
 
 #[cfg(test)]
 mod artefact_tests {
