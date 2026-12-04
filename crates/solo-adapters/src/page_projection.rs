@@ -547,17 +547,12 @@ pub fn project_candidate_page_v1(
             "cardinality",
         ));
     }
-    for (graphic, item) in facts_of.graphics.iter().zip(media.iter()) {
-        if item.role() != graphic.role()
-            || item.namespace() != graphic.namespace()
-            || item.reference() != graphic.reference()
-        {
-            return Err(PageProjectionRefusalV1::new(
-                Kind::MediaSourceMismatch,
-                "sequence",
-            ));
-        }
-    }
+    verify_ordered_provenance_v1(
+        &facts_of.graphics,
+        media,
+        index.associations(),
+        &owner.canonical_text(),
+    )?;
     // The index must have been derived under this Page's own Site binding, and no emitted media path may collide
     // with a route or alias this Site's ledger already claims. Both checks are exact string comparisons over the
     // stored paths, so a foreign Site's index and a reserved-namespace collision are refused rather than rendered.
@@ -810,6 +805,57 @@ impl ProjectedMediaV1 {
     pub fn shares_allocation_with(&self, other: &Self) -> bool {
         std::sync::Arc::ptr_eq(&self.bytes, &other.bytes)
     }
+}
+
+/// Whether one Page's effective graphics, approved media and ordered associations agree **exactly**, entry by entry.
+///
+/// The comparison is positional and complete: the same count, the same role, namespace and authored reference, the
+/// same declaring owner, the same authored local position and the Page's own effective owner, at the same position in
+/// all three sequences. A reordered layer, a substituted source, a foreign or missing owner and an extra or absent
+/// entry are all refused — even when the retained bytes, digest and emitted path are identical — because the refusal
+/// is about *which* authored obligation produced this entry, not merely which bytes it produced.
+fn verify_ordered_provenance_v1(
+    graphics: &[ProjectedGraphicV1],
+    media: &[ProjectedMediaV1],
+    associations: &[DeliveryAssociationV1],
+    effective_owner: &str,
+) -> Result<(), PageProjectionRefusalV1> {
+    if graphics.len() != media.len() || media.len() != associations.len() {
+        return Err(PageProjectionRefusalV1::new(
+            PageProjectionRefusalKindV1::MediaIncomplete,
+            "ordered-provenance",
+        ));
+    }
+    for (position, ((graphic, item), association)) in graphics
+        .iter()
+        .zip(media.iter())
+        .zip(associations.iter())
+        .enumerate()
+    {
+        let namespace_token = match item.namespace() {
+            solo_domain::AssetNamespace::Entity => "entity",
+            solo_domain::AssetNamespace::Platform => "platform",
+        };
+        let exact = item.role() == graphic.role()
+            && item.namespace() == graphic.namespace()
+            && item.reference() == graphic.reference()
+            && item.effective_owner() == effective_owner
+            && item.declaring_owner().is_some()
+            && association.entry_position() == position
+            && association.role() == graphic.role()
+            && association.namespace_token() == namespace_token
+            && association.reference() == graphic.reference()
+            && association.effective_owner() == effective_owner
+            && association.declaring_owner() == item.declaring_owner()
+            && association.origin_local_index() == item.origin_local_index();
+        if !exact {
+            return Err(PageProjectionRefusalV1::new(
+                PageProjectionRefusalKindV1::MediaSourceMismatch,
+                "ordered-provenance",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The reserved public path prefix a governed media reference is derived under.
@@ -1820,4 +1866,271 @@ fn rendered_digest(
         framing.extend_from_slice(field.as_bytes());
     }
     sha256_media_worker_bytes_v1(&framing).to_hex()
+}
+
+/// The exact ordered provenance comparison, exercised at its own private seam.
+///
+/// Every case uses **one identical source**: the same reference, the same content key and the same retained bytes. The
+/// only differences are the qualified owners and the positions, so each refusal below is caused by provenance alone,
+/// never by two different assets.
+#[cfg(test)]
+mod ordered_provenance_tests {
+    use super::*;
+    use solo_domain::{AssetNamespace, PropertyKey};
+    use std::sync::Arc;
+
+    const SOURCE: &str = "favicon.png";
+    const KEY: &str = "sha256/0000000000000000000000000000000000000000000000000000000000000000.png";
+    const DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+    const PAGE: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+    const AUTHOR_A: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+    const AUTHOR_B: &str =
+        "level=4;entity=acme;facet=secondary;site=corporate;page=home;locale=en-001";
+
+    fn graphic(role: PropertyKey) -> ProjectedGraphicV1 {
+        ProjectedGraphicV1 {
+            role,
+            namespace: AssetNamespace::Entity,
+            reference: SOURCE.to_owned(),
+        }
+    }
+
+    fn media(
+        role: PropertyKey,
+        declaring: Option<&str>,
+        effective: &str,
+        position: Option<usize>,
+    ) -> ProjectedMediaV1 {
+        ProjectedMediaV1::item(
+            role,
+            None,
+            AssetNamespace::Entity,
+            "image/png",
+            1,
+            1,
+            KEY.to_owned(),
+            DIGEST.to_owned(),
+            SOURCE.to_owned(),
+            position,
+            declaring.map(str::to_owned),
+            effective.to_owned(),
+            Arc::from(vec![1u8, 2, 3]),
+        )
+    }
+
+    fn association(
+        entry_position: usize,
+        role: PropertyKey,
+        declaring: Option<&str>,
+        effective: &str,
+        position: Option<usize>,
+    ) -> DeliveryAssociationV1 {
+        DeliveryAssociationV1 {
+            entry_position,
+            content_key: KEY.to_owned(),
+            suffix: KEY.to_owned(),
+            emitted_path: format!("/_solo/media/{KEY}"),
+            role,
+            slot: None,
+            namespace: AssetNamespace::Entity,
+            reference: SOURCE.to_owned(),
+            origin_local_index: position,
+            declaring_owner: declaring.map(str::to_owned),
+            effective_owner: effective.to_owned(),
+            output_sha256: DIGEST.to_owned(),
+        }
+    }
+
+    fn check(
+        graphics: &[ProjectedGraphicV1],
+        media: &[ProjectedMediaV1],
+        associations: &[DeliveryAssociationV1],
+    ) -> Result<(), PageProjectionRefusalV1> {
+        verify_ordered_provenance_v1(graphics, media, associations, PAGE)
+    }
+
+    /// The accepted case: one source, two ordered layers, exact provenance throughout.
+    #[test]
+    fn identical_provenance_is_accepted() {
+        let graphics = [
+            graphic(PropertyKey::GraphicFavicon),
+            graphic(PropertyKey::GraphicBackground),
+        ];
+        let items = [
+            media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
+            media(
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+        ];
+        let associations = [
+            association(
+                0,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+            association(
+                1,
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+        ];
+        assert_eq!(check(&graphics, &items, &associations), Ok(()));
+    }
+
+    /// Same bytes, same path, same reference — only the declaring owner of the second layer differs.
+    #[test]
+    fn substituted_declaring_owner_is_refused() {
+        let graphics = [
+            graphic(PropertyKey::GraphicFavicon),
+            graphic(PropertyKey::GraphicBackground),
+        ];
+        let items = [
+            media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
+            media(
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_B),
+                PAGE,
+                Some(1),
+            ),
+        ];
+        let associations = [
+            association(
+                0,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+            association(
+                1,
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+        ];
+        let refusal =
+            check(&graphics, &items, &associations).expect_err("provenance must be refused");
+        assert_eq!(refusal.detail(), "ordered-provenance");
+    }
+
+    /// A delivery planned for another Page is refused even though its bytes are identical.
+    #[test]
+    fn foreign_effective_owner_is_refused() {
+        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let items = [media(
+            PropertyKey::GraphicFavicon,
+            Some(AUTHOR_A),
+            AUTHOR_B,
+            Some(0),
+        )];
+        let associations = [association(
+            0,
+            PropertyKey::GraphicFavicon,
+            Some(AUTHOR_A),
+            PAGE,
+            Some(0),
+        )];
+        let refusal =
+            check(&graphics, &items, &associations).expect_err("a foreign owner must be refused");
+        assert_eq!(refusal.detail(), "ordered-provenance");
+    }
+
+    /// Two distinct layers over one source, delivered in the wrong order.
+    #[test]
+    fn reordered_layers_are_refused() {
+        let graphics = [
+            graphic(PropertyKey::GraphicFavicon),
+            graphic(PropertyKey::GraphicBackground),
+        ];
+        let items = [
+            media(
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+            media(PropertyKey::GraphicFavicon, Some(AUTHOR_A), PAGE, Some(0)),
+        ];
+        let associations = [
+            association(
+                0,
+                PropertyKey::GraphicBackground,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+            association(
+                1,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+        ];
+        let refusal =
+            check(&graphics, &items, &associations).expect_err("a reorder must be refused");
+        assert_eq!(refusal.detail(), "ordered-provenance");
+    }
+
+    /// An association that names a different ordered position than its media is refused.
+    #[test]
+    fn mismatched_ordered_position_is_refused() {
+        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let items = [media(
+            PropertyKey::GraphicFavicon,
+            Some(AUTHOR_A),
+            PAGE,
+            Some(0),
+        )];
+        let associations = [association(
+            1,
+            PropertyKey::GraphicFavicon,
+            Some(AUTHOR_A),
+            PAGE,
+            Some(0),
+        )];
+        let refusal =
+            check(&graphics, &items, &associations).expect_err("a wrong position must be refused");
+        assert_eq!(refusal.detail(), "ordered-provenance");
+    }
+
+    /// An extra ordered association over the same bytes is refused.
+    #[test]
+    fn extra_association_is_refused() {
+        let graphics = [graphic(PropertyKey::GraphicFavicon)];
+        let items = [media(
+            PropertyKey::GraphicFavicon,
+            Some(AUTHOR_A),
+            PAGE,
+            Some(0),
+        )];
+        let associations = [
+            association(
+                0,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(0),
+            ),
+            association(
+                1,
+                PropertyKey::GraphicFavicon,
+                Some(AUTHOR_A),
+                PAGE,
+                Some(1),
+            ),
+        ];
+        assert!(
+            check(&graphics, &items, &associations).is_err(),
+            "an extra entry must be refused"
+        );
+    }
 }

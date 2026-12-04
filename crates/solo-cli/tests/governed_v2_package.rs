@@ -3916,6 +3916,22 @@ fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
         ));
     }
     assert_eq!(provenance.len(), 2, "one qualified Page per facet");
+    // The expected owner texts are written out here, independently of the serializer: every declared field of both
+    // owners must survive exactly, including the level and the full locale.
+    let mut expected: Vec<&str> = vec![
+        "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001",
+        "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001",
+    ];
+    let mut observed: Vec<&str> = provenance
+        .iter()
+        .map(|(effective, _, _)| effective.as_str())
+        .collect();
+    expected.sort_unstable();
+    observed.sort_unstable();
+    assert_eq!(
+        observed, expected,
+        "each owner's canonical text is exactly the hand-written expectation"
+    );
     assert_ne!(
         provenance[0].0, provenance[1].0,
         "the two Pages are distinct effective owners"
