@@ -1,93 +1,91 @@
 # Execution report
 
-**Work item:** R59 — Platform physical evidence correction, authored-position binding, exact duplicate refusal.
+**Work item:** R60 — correct the qualified obligation coordinate, compare artwork stamps, executed acceptance.
 
 ```text
-status=PARTIAL_LANDED_AND_VERIFIED_WITH_NAMED_SHORTFALL
-start_revision=ef08601
-verified_head=a014201
-verified_run=47275953271
-platform_change_stamps=carried_through_port_evidence_observation_retained_and_comparison
-platform_links=actual_not_asserted
-authored_local_index=bound_into_evidence_and_identity
-duplicate_qualified_obligation=refused
-body_mutation_case=appended_then_withdrawn_unexecuted
-two_position_fixture=unexecuted
-declaring_owner_coordinate=not_recorded
-twin_roots=not_executed
-catalogue_same_byte_case=not_executed
+status=PRIMARY_DEFECTS_CORRECTED_AND_EXECUTED
+start_revision=a014201
+verified_head=7c6db23
+verified_run=47282713633_attempt2
+duplicate_key=owner+namespace+reference+role+slot+exposure+local_position
+declaring_owner_recorded=true
+canonical_identity_fields=9
+artwork_loop_compares=identity+length+links+stamps+fingerprint+digest
+stamp_only_change=refused_platform-changed
+false_duplicate_case=executed_two_roles_one_source
+first_attempt_fixture_obligation_count=1
+disjoint_owner_case=not_executed
+duplicate_negative_case=not_executed
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 and Windows 2025: run **`47275953271`** at `a014201`, all three jobs success
-(`fmt`, clippy `-D warnings`, oracle, every accepted suite).
+Verified on Ubuntu 24.04 and Windows 2025: run **`47282713633`** at `7c6db23`, attempt 2, all three jobs success.
+Attempt 1 was green on Ubuntu and failed on Windows **only** in `n102::n102_04` (media-worker fault-injection smoke,
+unrelated to this change); the failed job was re-run and passed.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `ef08601` |
-| Documentation synchronized from `main` | `0b38ace` |
-| Platform stamps + authored-position binding, **verified head** | **`a014201`** |
-| `main` before this report | `ab2aeae` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `a014201` |
+| Documentation synchronized from `main` | `ccf8479` |
+| Complete coordinate + artwork stamps + `r60_01`/`r60_02` | `3c9d74f` — CI failed (`r60_01` fixture) |
+| Fixture corrected, `r60_02` restored, **verified head** | **`7c6db23`** |
+| `main` before this report | `ddbabcb` |
 
 Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
 
-## 2. The authorized narrow correction, landed
+## 2. The false duplicate is corrected
 
-The confined Platform port result now carries the `changed_nanos` the native handle actually reported, exactly as
-the Entity half already did, and it is threaded without inventing anything new:
+R59's key was `(namespace, reference, local_index)`, which refused legitimate distinct obligations. The coordinate is
+now the **whole typed obligation**: declaring owner, namespace, exact reference, role identity, authored slot, exposure
+and the obligation's own local position — `QualifiedCoordinateV1`. Only an exact repeat of every component is refused
+as `duplicate-qualified-obligation`. `AcquiredAssetV1` records the declaring owner beside the position and answers it
+through `declaring_owner()`, and the portable canonical identity line carries both, so the recorded evidence names the
+declaration that produced it rather than a position alone.
 
-- `PlatformCatalogueSourceV1::Present` and `PlatformAssetSourceV1::Present` carry `changed_nanos`, filled by the
-  adapter from the same confined document it already reads.
-- `PlatformAssetSourceEvidenceV1` keeps the stamps and the **actual** link count — the observation no longer asserts
-  `links: 1` — and answers both.
-- `ObservedPlatformSourceV1`, `ObservedPlatformSourcesV1`, `TransferredCatalogueV1`, the single-transfer wrapper,
-  `RetainedPlatformAssetsV1` and `RetainedPlatformSourceV1` all carry and serve the stamps, so the retained port hands
-  the inspection the same evidence the observation recorded.
-- The second complete Platform pass now compares stamps as well as bytes, identity, length, links, fingerprint and
-  digest, and the catalogue comparison covers its stamps too.
+## 3. The artwork comparison now compares stamps
 
-The pin's approved checks, the two live catalogue transfers, the single-transfer sharing and every accepted refusal are
-unchanged: the whole workspace builds with `-D warnings` and every accepted suite passes on both hosts.
+`verify_platform_observation_v1`'s per-artwork loop compared identity, length, fingerprint and SHA-256 only. It now
+compares **links and `changed_nanos`** as well, so a Platform artwork that moves without changing a byte is refused.
+That is the one mutation no byte comparison can see, and it is executed: `r60_02` rewrites the installed home icon
+**in place** with its own identical bytes — same identity, bytes, length, fingerprint and digest, only the stamps move —
+and asserts the exact refusal `assets-refused: PlatformRead("platform-changed: icons/icon-home.svg")`, after a stable
+control run in the same test that unifies. **Passed on Ubuntu and Windows.**
 
-## 3. Authored-position binding and duplicate refusal
+## 4. The false-duplicate regression is executed
 
-`AcquiredAssetV1` now records the obligation's authored `local_index` beside namespace, reference, role, slot,
-exposure, logical path, length and digest, and folds it into the canonical identity line with the same
-named-and-counted framing as the rest. Evidence construction refuses `duplicate-qualified-obligation: <reference>`
-when two inspections claim the same exact `(namespace, reference, local position)` coordinate, so one obligation's
-record can never silently stand in for another's; distinct obligations over one shared source remain distinct records
-with one retained payload.
-
-## 4. What was appended and then withdrawn
-
-I wrote the two cases this round most needed — a body mutated by the Entity proxy **after** its first transfer was
-answered, and one file authored under two obligations — and could not make that fixture compile inside the run: the
-second snapshot shadowed the `snapshot` helper and the candidate exposes no acquisition accessor to read the recorded
-positions from a test. Rather than weaken the assertions or ship an unbuildable test, both were removed before the
-verified commit. They are therefore **unexecuted**, and nothing in this report claims them.
+`r60_01` authors two typed obligations — `favicon` and `logo` — over the **one identical** `favicon.png`, each at its
+own list's first position, reads them through `candidate.acquisition().assets()`, and asserts two obligations, both
+`local_index() == Some(0)`, both naming `favicon.png`, one SHA-256, **distinct roles**, a recorded declaring owner and
 
 ## 5. Unmet acceptance criteria — named, not claimed
 
-1. **No executed case for the new stamps**: the Platform `changed_nanos` path compiles and every accepted suite
-   passes, but no test yet asserts that a stamp-only change is refused, or that the retained Platform port serves the
-   same stamps it observed.
-2. **Declaring-owner coordinate not recorded**: evidence carries the authored local position, not the declaring
-   owner's identity, so the full qualified coordinate (declaring versus effective owner) is still absent from the
-   package, media and ordered associations.
-3. **Duplicate refusal has no executed fixture**: the refusal is implemented and exercised only by compilation and
-   the accepted suites.
-4. **Unexecuted**: body mutation between the passes, two obligations over one shared source, twin roots with equal
-   portable digest and different physical evidence, catalogue same-byte replacement, body presence change.
-5. **`r58_01` still asserts presence, not the precise string**: the exact `platform-changed` and `MissingSource`
-   causes were printed in the logs but the test asserts `expect_err` only; the plan's request for exact underlying
-   assertions remains open.
-6. **`r58_02` still lacks Platform counters** and record-to-bytes agreement for the Platform half.
-7. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, disjoint Facets and repeated
-   Site/Page identifiers, validated Site label and decorative logo alt, self-describing stored artefact, complete
-   required Page render validation, typed public locations, C1 pure-CommonMark and admitted-GFM oracles with
-   application output, direct Markdown media, unlisted direct delivery, JSON modules, background presentation and
-   transport. Observation remains bounded and non-atomic over a quiescent source; no listener, activation,
-   publication, deployment or merge exists.
+1. **No disjoint-owner case**: two Facets or Sites with repeated local IDs each declaring one source is unexecuted; the
+   executed case varies role identity within one owner.
+2. **No negative duplicate case**: an exact repeat of the full coordinate is refused in code but not exercised by a
+   fixture.
+3. **The owner coordinate is diagnostic, not yet canonical across the pipeline**: the declaring owner is recorded in
+   evidence and folded into `source_identity`, but effective and declaring owner are not carried into package media,
+   ordered delivery associations, or the renderer's exact ordered comparison (`LegacyEnvelopeValue` / `LegacyAdd`
+   matching is still unimplemented).
+4. **`unified_candidate_digest_v1` still omits `local_index` and the owner**, so a hidden-only provenance change stays
+   invisible in the candidate identity; only `source_identity` distinguishes it.
+5. **Unexecuted physical proof**: body mutation after the first body read, body presence change, catalogue same-byte
+   replacement, foreign root and absent root, and twin roots with equal portable digest and different physical
+   evidence.
+6. **`r58_01` still asserts presence rather than the exact underlying cause string**; `r58_02` still lacks Platform
+   counters and record-to-shared-byte digest/MIME agreement.
+7. **Retained Entity namespace refusal and exact revision/root/pin binding on the callable close** remain open, as does
+   verifying the parsed catalogue model against the approved bytes in the no-reference case.
+8. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, disjoint Facets and repeated
+   Site/Page identifiers, alias versus public/unlisted separation, validated Site label and decorative logo alt,
+   self-describing stored artefact, complete required Page render validation, typed public locations, separate pure
+   CommonMark and admitted-GFM oracles with actual output, direct Markdown media, unlisted direct delivery, JSON
+   modules, background presentation and transport. Observation remains bounded and non-atomic over a quiescent source;
+   no listener, activation, publication, deployment or merge exists.
+
+exactly **one** retained payload. That is the shape R59 refused. **Passed on both hosts.** The first attempt failed
+honestly: `two_page_manifest` declares the graphic once and the second page inherits it, so the executed count was **1**
+(`assertion left == right failed: one obligation per declaring owner`); the fixture was corrected, not the assertion.

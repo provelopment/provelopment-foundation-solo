@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Correct R59 false duplicate refusal and complete exact qualified obligation binding/provenance; finish Platform artwork stamp comparison and retained physical evidence, remaining acquisition negatives, complete portable identity and Site namespace safety. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted Platform metadata propagation, native replacement/disappearance refusal, mixed-source counts and retained delivery.
+- Complete typed qualified obligation-to-source binding and delivery provenance, authoritative portable identity, retained Platform physical evidence and remaining acquisition negatives; verify Site namespace safety. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted role-aware duplicate correction, artwork stamp/link comparison, mixed-source counts and retained delivery.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
