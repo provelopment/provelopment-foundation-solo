@@ -3651,3 +3651,94 @@ fn r60_02_platform_stamp_only_change_is_refused() {
         "the refusal is the exact artwork comparison cause"
     );
 }
+
+/// The same candidate with **two disjoint Facets**, each declaring its own copy of the same graphic.
+fn two_facet_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://secondary.example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// `r61_01` — two disjoint qualified owners declaring one source are two typed obligations, one payload.
+#[test]
+fn r61_01_disjoint_qualified_owners_share_one_source() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r61-disjoint", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    let platform_root = PlatformRoot::new("disjoint");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| {
+        panic!("two disjoint owners over one source must not be a duplicate: {refusal}")
+    });
+    let assets = candidate.acquisition().assets();
+    let owners: Vec<&str> = assets
+        .iter()
+        .map(|asset| asset.declaring_owner().unwrap_or("<unrecorded>"))
+        .collect();
+    println!(
+        "r61_01 obligations={} owners={owners:?} indices={:?} entries={} payloads={}",
+        assets.len(),
+        assets
+            .iter()
+            .map(|asset| asset.local_index())
+            .collect::<Vec<_>>(),
+        candidate.package().entry_count(),
+        candidate.package().payload_count()
+    );
+    assert_eq!(assets.len(), 2, "one obligation per declaring facet");
+    assert_ne!(owners[0], owners[1], "the two owners are disjoint");
+    assert!(
+        owners.iter().all(|owner| owner.starts_with("entity:")),
+        "the owner is a structured coordinate, not a debug rendering: {owners:?}"
+    );
+    assert!(
+        assets.iter().all(|asset| asset.local_index() == Some(0)),
+        "each facet declares its first position"
+    );
+    assert_eq!(
+        assets[0].sha256(),
+        assets[1].sha256(),
+        "one checked source backs both declarations"
+    );
+    assert_eq!(
+        candidate.package().payload_count(),
+        1,
+        "one source, one shared payload"
+    );
+    assert_eq!(
+        candidate.package().entry_count(),
+        2,
+        "both ordered declarations are delivered"
+    );
+}

@@ -207,10 +207,10 @@ impl AcquiredAssetV1 {
         self.slot.as_deref()
     }
 
-    /// The qualified owner that declared this obligation.
+    /// The qualified owner that declared this obligation, as a structured coordinate.
     ///
-    /// Two owners can declare one identical source at the same local position; their coordinates differ here, so
-    /// neither declaration can be mistaken for a duplicate of the other.
+    /// It is built from the owner's own typed identifiers (`entity`, `facet`, `site`, `page`), never from a debug
+    /// rendering, so two owners that declare one identical source at the same local position stay distinct here.
     #[must_use]
     pub fn declaring_owner(&self) -> Option<&str> {
         self.declaring_owner.as_deref()

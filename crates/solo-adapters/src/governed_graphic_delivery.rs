@@ -2090,15 +2090,19 @@ pub fn verify_inspection_against_observation_v1(
 ///
 /// Declaring owner, namespace, exact reference, role, authored slot, exposure and the obligation's own local
 /// position together name one declaration. Two declarations are the same one only when every component agrees.
-type QualifiedCoordinateV1 = (
-    String,
-    &'static str,
-    String,
-    &'static str,
-    Option<String>,
-    &'static str,
-    Option<usize>,
-);
+/// The structured coordinate of one qualified owner, built from its own typed identifiers.
+///
+/// It is a stable, portable rendering of the declared owner: `entity`, `facet`, `site` and `page` identifiers as
+/// authored, with `-` for an absent level. It is never a debug rendering of a host value.
+fn qualified_owner_token_v1(owner: &solo_domain::QualifiedOwnerV1) -> String {
+    format!(
+        "entity:{};facet:{};site:{};page:{}",
+        owner.entity_id().as_str(),
+        owner.facet_id().map_or("-", solo_domain::FacetIdV1::as_str),
+        owner.site_id().map_or("-", solo_domain::SiteIdV1::as_str),
+        owner.page_id().map_or("-", solo_domain::PageIdV1::as_str),
+    )
+}
 
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
 fn asset_evidence_v1(
@@ -2108,8 +2112,8 @@ fn asset_evidence_v1(
     let mut evidence = Vec::with_capacity(set.len());
     // One authored obligation has one coordinate. Two inspections claiming the same exact position of the same
     // source would mean one obligation's evidence silently stood in for another's, so it is refused instead.
-    let mut coordinates: std::collections::BTreeSet<QualifiedCoordinateV1> =
-        std::collections::BTreeSet::new();
+    let mut coordinates: Vec<&solo_application::MixedGraphicObligationV1> =
+        Vec::with_capacity(set.len());
     for (inspection, bytes) in set.inspections().iter().zip(staged.iter()) {
         let digest = inspection.source_digest().to_hex();
         if solo_application::sha256_media_worker_bytes_v1(bytes).to_hex() != digest {
@@ -2122,29 +2126,17 @@ fn asset_evidence_v1(
             solo_domain::AssetNamespace::Entity => "entity",
             solo_domain::AssetNamespace::Platform => "platform",
         };
-        let declaring_owner = obligation
-            .declaring_owner()
-            .map(|owner| format!("{owner:?}"));
-        // The coordinate is the whole typed obligation: two owners, or two roles, or two positions, are distinct
-        // even when they name one identical source. Only an exact repeat of all of them is a duplicate.
-        if !coordinates.insert((
-            declaring_owner.clone().unwrap_or_default(),
-            namespace,
-            obligation.reference().reference().to_owned(),
-            obligation.role().name(),
-            obligation.slot().map(str::to_owned),
-            if obligation.is_internal() {
-                "internal"
-            } else {
-                "public"
-            },
-            Some(obligation.local_index()),
-        )) {
+        let declaring_owner = obligation.declaring_owner().map(qualified_owner_token_v1);
+        // One authored obligation has one identity. The test is the typed obligation itself — declaring owner,
+        // role, authored position, exposure and typed reference — so distinct owners that declare one identical
+        // source at the same position are never mistaken for one another, and an exact repeat is refused.
+        if coordinates.contains(&obligation) {
             return Err(GovernedV2PackageRefusalV1::Package(format!(
                 "duplicate-qualified-obligation: {}",
                 obligation.reference().reference()
             )));
         }
+        coordinates.push(obligation);
         evidence.push(crate::entity_acquisition::AcquiredAssetV1::new(
             namespace,
             obligation.reference().reference(),
@@ -2792,7 +2784,7 @@ fn unified_candidate_digest_v1(
     // `framed_digest_v1`, so no two different candidates can concatenate to the same input and a reader can
     // reconstruct exactly which section and which entry every contribution belongs to.
     let mut fields: Vec<Vec<u8>> = vec![
-        b"solo.unified-candidate.v2".to_vec(),
+        b"solo.unified-candidate.v3".to_vec(),
         manifest_sha256.as_bytes().to_vec(),
     ];
     fields.push(b"section:bodies".to_vec());
@@ -2806,16 +2798,25 @@ fn unified_candidate_digest_v1(
             b"absent".to_vec()
         });
         fields.push(member.sha256().as_bytes().to_vec());
+        fields.push(member.byte_length().to_string().into_bytes());
     }
     fields.push(b"section:assets".to_vec());
     fields.push(assets.evidence().len().to_string().into_bytes());
     for asset in assets.evidence() {
+        fields.push(asset.declaring_owner().unwrap_or("").as_bytes().to_vec());
+        fields.push(
+            asset
+                .local_index()
+                .map_or_else(String::new, |index| index.to_string())
+                .into_bytes(),
+        );
         fields.push(asset.namespace().as_bytes().to_vec());
         fields.push(asset.role().as_bytes().to_vec());
         fields.push(asset.slot().unwrap_or("").as_bytes().to_vec());
         fields.push(asset.exposure().as_bytes().to_vec());
         fields.push(asset.reference().as_bytes().to_vec());
         fields.push(asset.sha256().as_bytes().to_vec());
+        fields.push(asset.byte_length().to_string().into_bytes());
     }
     fields.push(b"section:pin".to_vec());
     fields.push(assets.platform_pin().library_version().as_bytes().to_vec());
