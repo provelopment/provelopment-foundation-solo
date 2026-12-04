@@ -1,83 +1,90 @@
 # Execution report
 
-**Work item:** R70 — candidate-derived artefact construction, using the authorized internal interfaces.
+**Work item:** R71 — execute the candidate-derived artefact vertical slice.
 
 ```text
-status=CONSTRUCTOR_IMPLEMENTED_CI_VERIFIED_NO_END_TO_END_RELOAD_TEST
-start_revision=4e7821b
-verified_head=cefb1f3
-verified_run=47345860892
-candidate_derived_constructor=implemented
-required_inventory=sealed_owner_set
-addressing=ledger_claim_origin_and_canonical_path
-renderer=production_project_candidate_page_v1
-multi_site_record_binding=per_page_origin
-end_to_end_reload_test=not_executed
-artefact_unit_cases=7_passed
+status=CANDIDATE_SLICE_EXECUTED_ON_BOTH_HOSTS_PARTIAL
+start_revision=cefb1f3
+verified_head=851e9ba
+verified_run=47352213902
+case_executed=r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted
+case_result=ok_on_ubuntu_24_04_and_windows_2025
+constructor_origin_defect=fixed_from_owning_claim_origin
+identity=candidate.candidate_digest
+load_expectation=external_inventory_digest_enforced
+nonpreferred_refusal_case=not_written
+pin=candidate_unreached_still_caller_supplied
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47345860892`** at `cefb1f3`, all three jobs success.
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47352213902`** at `851e9ba`, all three jobs success. The log shows
+`test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok` **twice**, once per host.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `4e7821b` |
-| Documentation synchronized from `main` (R69 report) | `e14026e` |
-| Candidate-derived constructor, **verified head** | **`cefb1f3`** |
-| `main` before this report | `96a1c28` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `cefb1f3` |
+| Documentation synchronized from `main` | R70 report `d1e5d03` |
+| Vertical slice, **verified head** | **`851e9ba`** |
+| `main` before this report | `d420b50` |
 
-## 2. The constructor now exists and is derived from the accepted candidate
+## 2. The executed case, and what it actually proves
 
-R69 withdrew this because I could not see the accessors. They exist, and the construction is now implemented in
-`crates/solo-adapters/src/publication_artefact.rs`:
+`r71_01` runs the two-Site non-root fixture (`two_facet_base_manifest`: `https://example.org` and
+`https://secondary.example.org/s`) through the real pipeline and the real constructor:
 
-1. `candidate.seal().representations()` enumerates the required outputs, and **`RepresentationSealV1::owner()`** gives
-   each one's qualified owner; `QualifiedOwnerV1::canonical_text()` is the authoritative identity recorded.
-2. The **route ledger's own claim** for that owner supplies the addressing: `claim.origin()` and
-   `claim.canonical_path()`, so a caller supplies no host, path, count or HTML.
-3. The claim's address is resolved by the production `RequestResolverV1`; a non-`200` answer refuses the whole artefact.
-4. The Page is rendered by the production `project_candidate_page_v1`; a render refusal refuses the **whole** artefact
-   and names the owner and the renderer's own detail, so an unsupported required output can never be silently omitted.
-5. Records come from `page.delivery_records()`, payloads from `page.media()` with **one shared payload per content
-   identity** (a second Page reusing a key must agree exactly on digest and length or the artefact is refused), and the
-   Page document is the exact rendered HTML.
-6. Candidate identity is `seal.digest()`, the revision is `seal.manifest_sha256()`, and the required inventory is the
-   sealed owner set — the `assemble` checks that made a caller count or caller strings impossible are unchanged.
+- `unify_candidate_v1` produces the candidate from an actual `Root` with two authored bodies and one authored PNG.
+- `from_candidate(&candidate, &snapshot, …)` renders **both required Pages through the production renderer**.
+- Asserted: artefact identity equals `candidate.candidate_digest()`; revision equals `snapshot.source_digest()`; two
+  Pages and two required owners; the exact canonical URLs `https://example.org/en-001/home` **and**
+  `https://secondary.example.org/s/en-001/home-secondary` (the non-root base survives); **one shared payload** for the
+  single authored PNG across both Sites.
+- The artefact is stored into a fresh disposable root, the expected **inventory digest is captured outside the store**,
+  then the candidate, the snapshot and the artefact are dropped and **both authored bodies and the authored graphic are
+  deleted from the Entity root**.
+- `load_expected(root, expected)` reloads and reproduces the inventory digest, the candidate identity, each required
+  Page's **exact bytes** and the shared payload's **exact bytes**.
+- A foreign expectation is refused with the exact detail `expected-inventory-digest`.
 
-**Multi-Site addressing is per Page, not per artefact.** Each record must now sit under **its own Page's origin** rather
-than one artefact-wide base, so an entity publishing several Sites under different origins is validated per Site.
+Before it passed, the case failed twice — which is the evidence that it really executes: first the clippy gate, then
+`Root::remove` deleting the graphic at the wrong path (`assets/favicon.png`). Both were fixed, not worked around.
 
-Executed evidence: the workspace builds, `cargo clippy --workspace --all-targets --all-features -- -D warnings` is
-clean, and **7 artefact unit cases pass** in both CI jobs.
+## 3. Defects corrected
 
-## 3. Unmet acceptance criteria
+1. **The deterministic constructor defect is fixed.** `split_origin_v1` was being handed the localized canonical Page URL
+   and returned `None` for every ordinary `/en-001/...` path, so final assembly failed with `no-required`. The artefact's
+   recorded base now comes from the **ledger claim that owns each representation** (`claim.origin()`), and each record is
+   still bound to **its own Page's origin**, so two Sites validate independently.
+2. **Identity is the authoritative candidate digest.** `candidate.candidate_digest()` replaces the body-seal digest.
+3. **The expectation is external.** `inventory_sha256()` exposes the inventory digest and `load_expected` refuses a store
+   whose inventory is not the one held outside it, covering the self-consistent-tamper case.
+4. Claim selection no longer requires a canonical path: a canonical claim is preferred and any claim owning the
+   representation is accepted, so an unlisted or sensitive exact claim addresses a required Page instead of vanishing.
 
-1. **No end-to-end reload test was executed.** The native integration test the plan asks for — real mixed multi-Page
-   candidate, `from_candidate`, store, drop the candidate, delete the disposable authored body/Entity/Platform sources,
-   reload through the confined reader and compare exact Page and media bytes, digests, MIME, lengths and qualified
-   paths — **was not written**. The constructor is therefore implemented and compiled, and its inputs are checked, but
-   **no test has yet run it against a real candidate**. That is the honest state: construction code exists, executed
-   acceptance evidence does not. I ran out of budget before the fixture work; I did not claim the test.
-2. **Nonpreferred-required-Page-invalid-body refusal is untested** for the same reason, though the code path exists
-   (any render refusal refuses the whole artefact).
-3. **No trusted expected inventory digest** held outside the store is compared on load; integrity is checked but not
-   established against an independent expectation.
-4. **Payload reads remain direct `std::fs` with a `symlink_metadata` regular-file and size guard**, not the workspace's
-   held-root confined primitives with bounded transfer; the plan's confinement requirement is still open, and a
-   pre-check is not confinement.
-5. **Namespace work outstanding**: no private non-root collision test at the construction boundary, no reserved-grammar
-   impossibility proof, no alias versus public/unlisted separation, and the N135-derived repeated Site/Page identifier
-   fixture with distinct locators was not attempted.
+## 4. Unmet acceptance criteria
 
-## 4. Residuals (unchanged, preserved)
+1. **The Platform pin is still supplied by the caller.** `UnifiedCandidateV1` carries `acquisition`, `seal`,
+   `projections`, `default_owner`, `candidate_digest`, `physical` and `payload_store` — **no pin** — and
+   `CheckedPlatformPinV1` (`library_version`, `catalogue_sha256`) is reached from another type. Deriving it from
+   retention evidence needs one narrow accessor; the value is a parameter today and is **not** claimed as
+   candidate-derived.
+2. **The nonpreferred required invalid-body refusal case was not written**, so "any unsupported required output refuses
+   the whole artefact" is implemented but unexecuted.
+3. **Record URL checking is origin-prefix plus key-suffix**, not exact equality against the validated base and reserved
+   suffix; a lookalike base under the same origin would not be caught yet.
+4. **Confinement is not done**: payload and Page reads are guarded direct `std::fs` reads with `symlink_metadata`
+   regular-file and size checks, not the workspace's held-root, no-follow, bounded-transfer primitives, and limits are
+   compared after metadata rather than before allocation. The reload proof is scoped to a **trusted disposable root**.
+5. **Per-Site visibility is not persisted**: the required inventory is the sealed owner set plus canonical URLs; ordered
+   association metadata beyond delivery records is not yet carried.
+6. **Namespace proofs outstanding**: private non-root full-coordinate collision, reserved-grammar exclusion,
+   alias/public-unlisted separation, and the N135_11-derived repeated Site/Page identifier fixture.
+7. **Residuals unchanged**: `LegacyEnvelopeValue`/`LegacyAdd`, slot/exposure/origin/operation/source-output provenance,
+   exact physical mapping, independent candidate digest framing (preferred owner, R46 hidden, nondefault output, twin
+   roots), retained Platform catalogue/source/root, opened-to-close revision/root/pin, Entity namespace, body mutation,
+   catalogue replacement, foreign/absent root, `r58` causes/counters/lookup; typed locations, pure CommonMark and
+   admitted-GFM C1 oracles with actual output, direct Markdown media, unlisted direct delivery, JSON modules, background
+   presentation, transport. No listener, activation, publication, deployment or merge exists.
 
-`LegacyEnvelopeValue`/`LegacyAdd` separation, complete output provenance, independent candidate digest proof (preferred
-owner, R46 hidden-only change, nondefault output, twin roots), retained Platform catalogue/source/root and
-opened-to-close revision/root/pin binding, Entity namespace, body mutation and presence, catalogue same-byte
-replacement, foreign/absent root, `r58_01`/`r58_02` strengthening; typed public locations, separate pure CommonMark and
-admitted-GFM C1 oracles with actual output, direct Markdown media, unlisted direct delivery, JSON modules, background
-presentation, transport. Observation stays bounded and non-atomic over a quiescent source. No listener, activation,
-publication, deployment or merge exists.
