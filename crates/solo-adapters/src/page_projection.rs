@@ -1318,7 +1318,7 @@ impl DeliveryIndexV1 {
             // never become a delivery, so no approved index can contain one.
             if claimed
                 .iter()
-                .any(|path| path == &emitted_path || path == &suffix)
+                .any(|path| path == &route.path_coordinate(&suffix))
             {
                 return Err(PageProjectionRefusalV1::new(
                     PageProjectionRefusalKindV1::MediaPathCollision,

@@ -95,165 +95,7 @@ impl PublicationArtefactRefusalV1 {
 /// external hashing dependency, so the digest is computed here over exactly these bytes.
 #[must_use]
 pub fn publication_artefact_sha256_v1(bytes: &[u8]) -> String {
-    let digest = sha256_bytes_v1(bytes);
-    let mut text = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
-}
-
-/// SHA-256 (FIPS 180-4) over one byte sequence.
-fn sha256_bytes_v1(bytes: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a_2f98,
-        0x7137_4491,
-        0xb5c0_fbcf,
-        0xe9b5_dba5,
-        0x3956_c25b,
-        0x59f1_11f1,
-        0x923f_82a4,
-        0xab1c_5ed5,
-        0xd807_aa98,
-        0x1283_5b01,
-        0x2431_85be,
-        0x550c_7dc3,
-        0x72be_5d74,
-        0x80de_b1fe,
-        0x9bdc_06a7,
-        0xc19b_f174,
-        0xe49b_69c1,
-        0xefbe_4786,
-        0x0fc1_9dc6,
-        0x240c_a1cc,
-        0x2de9_2c6f,
-        0x4a74_84aa,
-        0x5cb0_a9dc,
-        0x76f9_88da,
-        0x983e_5152,
-        0xa831_c66d,
-        0xb003_27c8,
-        0xbf59_7fc7,
-        0xc6e0_0bf3,
-        0xd5a7_9147,
-        0x06ca_6351,
-        0x1429_2967,
-        0x27b7_0a85,
-        0x2e1b_2138,
-        0x4d2c_6dfc,
-        0x5338_0d13,
-        0x650a_7354,
-        0x766a_0abb,
-        0x81c2_c92e,
-        0x9272_2c85,
-        0xa2bf_e8a1,
-        0xa81a_664b,
-        0xc24b_8b70,
-        0xc76c_51a3,
-        0xd192_e819,
-        0xd699_0624,
-        0xf40e_3585,
-        0x106a_a070,
-        0x19a4_c116,
-        0x1e37_6c08,
-        0x2748_774c,
-        0x34b0_bcb5,
-        0x391c_0cb3,
-        0x4ed8_aa4a,
-        0x5b9c_ca4f,
-        0x682e_6ff3,
-        0x748f_82ee,
-        0x78a5_636f,
-        0x84c8_7814,
-        0x8cc7_0208,
-        0x90be_fffa,
-        0xa450_6ceb,
-        0xbef9_a3f7,
-        0xc671_78f2,
-    ];
-    let mut state: [u32; 8] = [
-        0x6a09_e667,
-        0xbb67_ae85,
-        0x3c6e_f372,
-        0xa54f_f53a,
-        0x510e_527f,
-        0x9b05_688c,
-        0x1f83_d9ab,
-        0x5be0_cd19,
-    ];
-    let bit_length = u64::try_from(bytes.len())
-        .unwrap_or(u64::MAX)
-        .wrapping_mul(8);
-    let mut message = bytes.to_vec();
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&bit_length.to_be_bytes());
-    let mut schedule = [0u32; 64];
-    for chunk in message.as_chunks::<64>().0 {
-        for (index, word) in schedule.iter_mut().take(16).enumerate() {
-            *word = u32::from_be_bytes([
-                chunk[index * 4],
-                chunk[index * 4 + 1],
-                chunk[index * 4 + 2],
-                chunk[index * 4 + 3],
-            ]);
-        }
-        for index in 16..64 {
-            let s0 = schedule[index - 15].rotate_right(7)
-                ^ schedule[index - 15].rotate_right(18)
-                ^ (schedule[index - 15] >> 3);
-            let s1 = schedule[index - 2].rotate_right(17)
-                ^ schedule[index - 2].rotate_right(19)
-                ^ (schedule[index - 2] >> 10);
-            schedule[index] = schedule[index - 16]
-                .wrapping_add(s0)
-                .wrapping_add(schedule[index - 7])
-                .wrapping_add(s1);
-        }
-        let mut a = state[0];
-        let mut b = state[1];
-        let mut c = state[2];
-        let mut d = state[3];
-        let mut e = state[4];
-        let mut f = state[5];
-        let mut g = state[6];
-        let mut h = state[7];
-        for index in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let choose = (e & f) ^ ((!e) & g);
-            let temp1 = h
-                .wrapping_add(s1)
-                .wrapping_add(choose)
-                .wrapping_add(K[index])
-                .wrapping_add(schedule[index]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(majority);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-        state[4] = state[4].wrapping_add(e);
-        state[5] = state[5].wrapping_add(f);
-        state[6] = state[6].wrapping_add(g);
-        state[7] = state[7].wrapping_add(h);
-    }
-    let mut digest = [0u8; 32];
-    for (index, word) in state.iter().enumerate() {
-        digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    digest
+    solo_application::sha256_media_worker_bytes_v1(bytes).to_hex()
 }
 
 /// One ordered delivered record as the artefact stores it.
@@ -434,6 +276,8 @@ pub struct PublicationArtefactV1 {
     manifest_sha256: String,
     pin_library: String,
     pin_catalogue: String,
+    route_base: String,
+    required_owners: Vec<String>,
     pages: Vec<ArtefactPageV1>,
     media: Vec<ArtefactMediaV1>,
 }
@@ -449,20 +293,60 @@ impl PublicationArtefactV1 {
     ///
     /// Returns the first refusal: a missing required Page, a duplicate identity, a record naming no stored payload, or
     /// a payload whose digest and length disagree with its own bytes.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each identity part is named explicitly at the checked construction boundary"
+    )]
     pub fn assemble(
         candidate_digest: impl Into<String>,
         manifest_sha256: impl Into<String>,
         pin_library: impl Into<String>,
         pin_catalogue: impl Into<String>,
-        required_pages: usize,
+        route_base: impl Into<String>,
+        required_owners: &[String],
         pages: Vec<ArtefactPageV1>,
         media: Vec<ArtefactMediaV1>,
     ) -> Result<Self, PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
-        if pages.len() != required_pages {
+        let route_base = route_base.into();
+        if !route_base.starts_with("https://") || route_base.ends_with('/') {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::MalformedInventory,
+                "route-base",
+            ));
+        }
+        if required_owners.len() > MAX_PAGES_V1 || pages.len() > MAX_PAGES_V1 {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
-                format!("required-pages:{required_pages},rendered:{}", pages.len()),
+                "too-many-pages",
+            ));
+        }
+        // The required inventory is compared as an exact set of qualified owners, never as a count: a required
+        // representation that did not render and a rendered representation nobody required are both refusals.
+        for (position, owner) in required_owners.iter().enumerate() {
+            if required_owners[..position]
+                .iter()
+                .any(|earlier| earlier == owner)
+            {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::DuplicateRecord,
+                    owner.clone(),
+                ));
+            }
+            if !pages.iter().any(|page| page.owner() == owner) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::Incomplete,
+                    owner.clone(),
+                ));
+            }
+        }
+        if let Some(unrequired) = pages
+            .iter()
+            .find(|page| !required_owners.iter().any(|owner| owner == page.owner()))
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::ForeignRecord,
+                unrequired.owner().to_owned(),
             ));
         }
         for (position, page) in pages.iter().enumerate() {
@@ -498,8 +382,17 @@ impl PublicationArtefactV1 {
                         record.content_key(),
                     ));
                 };
+                let exact_path = record.emitted_path().starts_with(route_base.as_str())
+                    && record.emitted_path().ends_with(record.content_key());
+                if !exact_path {
+                    return Err(PublicationArtefactRefusalV1::of(
+                        Kind::CorruptRecord,
+                        record.emitted_path().to_owned(),
+                    ));
+                }
                 if item.output_sha256() != record.output_sha256()
                     || item.output_bytes() != record.output_bytes()
+                    || item.mime() != record.mime()
                 {
                     return Err(PublicationArtefactRefusalV1::of(
                         Kind::CorruptRecord,
@@ -508,11 +401,33 @@ impl PublicationArtefactV1 {
                 }
             }
         }
+        // A payload nobody delivers is not part of this publication.
+        for item in &media {
+            let referenced = pages.iter().any(|page| {
+                page.records()
+                    .iter()
+                    .any(|record| record.content_key() == item.content_key())
+            });
+            if !referenced {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::Incomplete,
+                    format!("orphan:{}", item.content_key()),
+                ));
+            }
+        }
+        if media.len() > MAX_MEDIA_V1 {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                "too-many-payloads",
+            ));
+        }
         Ok(Self {
             candidate_digest: candidate_digest.into(),
             manifest_sha256: manifest_sha256.into(),
             pin_library: pin_library.into(),
             pin_catalogue: pin_catalogue.into(),
+            route_base,
+            required_owners: required_owners.to_vec(),
             pages,
             media,
         })
@@ -540,6 +455,18 @@ impl PublicationArtefactV1 {
     #[must_use]
     pub fn pin_catalogue(&self) -> &str {
         &self.pin_catalogue
+    }
+
+    /// The route base every stored Page and payload was emitted under.
+    #[must_use]
+    pub fn route_base(&self) -> &str {
+        &self.route_base
+    }
+
+    /// The exact required qualified owner inventory, independent of the rendered outputs.
+    #[must_use]
+    pub fn required_owners(&self) -> &[String] {
+        &self.required_owners
     }
 
     /// The required Page outputs, in the order they were assembled.
@@ -584,6 +511,10 @@ impl PublicationArtefactV1 {
         let _ = writeln!(text, "candidate\t{}", self.candidate_digest);
         let _ = writeln!(text, "manifest\t{}", self.manifest_sha256);
         let _ = writeln!(text, "pin\t{}\t{}", self.pin_library, self.pin_catalogue);
+        let _ = writeln!(text, "route\t{}", self.route_base);
+        for owner in &self.required_owners {
+            let _ = writeln!(text, "required\t{owner}");
+        }
         for (index, page) in self.pages.iter().enumerate() {
             let _ = writeln!(
                 text,
@@ -615,6 +546,9 @@ impl PublicationArtefactV1 {
                 item.output_sha256()
             );
         }
+        // The inventory names its own bytes, so an edit that still parses is still detected.
+        let digest = publication_artefact_sha256_v1(text.as_bytes());
+        let _ = writeln!(text, "{INVENTORY_DIGEST_FIELD_V1}\t{digest}");
         text
     }
 
@@ -625,6 +559,30 @@ impl PublicationArtefactV1 {
     /// Returns an `Io` refusal naming the failing operation.
     pub fn store(&self, root: &Path) -> Result<(), PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
+        // Exclusive staging: an existing, non-empty root may hold unrelated files and is never written into.
+        if root.exists() {
+            let mut entries = std::fs::read_dir(root).map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("root:{:?}", error.kind()))
+            })?;
+            if entries.next().is_some() {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::ForeignRecord,
+                    "root-not-empty",
+                ));
+            }
+        }
+        let page_bytes: u64 = self
+            .pages()
+            .iter()
+            .map(|page| page.html().len() as u64)
+            .sum();
+        let media_bytes: u64 = self.media().iter().map(ArtefactMediaV1::output_bytes).sum();
+        if page_bytes.saturating_add(media_bytes) > MAX_ARTEFACT_BYTES_V1 {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                "artefact-too-large",
+            ));
+        }
         let media_root = root.join(MEDIA_DIRECTORY_V1);
         std::fs::create_dir_all(&media_root).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("create:{:?}", error.kind()))
@@ -634,9 +592,9 @@ impl PublicationArtefactV1 {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{:?}", error.kind()))
             })?;
         }
-        for item in &self.media {
+        for (index, item) in self.media.iter().enumerate() {
             std::fs::write(
-                media_root.join(media_file_v1(item.content_key())),
+                media_root.join(media_file_v1(index, item.content_key())),
                 item.bytes(),
             )
             .map_err(|error| {
@@ -661,9 +619,29 @@ impl PublicationArtefactV1 {
         let malformed = |detail: &str| {
             PublicationArtefactRefusalV1::of(Kind::MalformedInventory, detail.to_owned())
         };
-        let text = std::fs::read_to_string(root.join(INVENTORY_FILE_V1)).map_err(|_| {
+        let inventory_path = root.join(INVENTORY_FILE_V1);
+        let inventory_bytes = std::fs::metadata(&inventory_path)
+            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, INVENTORY_FILE_V1))?
+            .len();
+        if inventory_bytes > MAX_INVENTORY_BYTES_V1 {
+            return Err(malformed("oversize-inventory"));
+        }
+        let text = std::fs::read_to_string(&inventory_path).map_err(|_| {
             PublicationArtefactRefusalV1::of(Kind::MissingRecord, INVENTORY_FILE_V1)
         })?;
+        // The inventory names the digest of its own bytes, so a well-formed edit is still refused.
+        let Some((body, named_digest)) = text
+            .rsplit_once("inventory-sha256\t")
+            .map(|(body, named)| (body.to_owned(), named.trim_end().to_owned()))
+        else {
+            return Err(malformed("inventory-digest"));
+        };
+        if publication_artefact_sha256_v1(body.as_bytes()) != named_digest {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::CorruptRecord,
+                INVENTORY_DIGEST_FIELD_V1,
+            ));
+        }
         struct PageMeta {
             owner: String,
             url: String,
@@ -675,10 +653,12 @@ impl PublicationArtefactV1 {
         let mut manifest = None;
         let mut pin_library = None;
         let mut pin_catalogue = None;
+        let mut route_base = None;
+        let mut required_owners: Vec<String> = Vec::new();
         let mut pages: Vec<PageMeta> = Vec::new();
         let mut media_meta: Vec<(String, String, u64, String)> = Vec::new();
         let mut saw_profile = false;
-        for line in text.lines() {
+        for line in body.lines() {
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.first().copied() {
                 Some("profile") if fields.len() == 2 => {
@@ -691,14 +671,29 @@ impl PublicationArtefactV1 {
                     saw_profile = true;
                 }
                 Some("candidate") if fields.len() == 2 => {
-                    candidate_digest = Some(fields[1].to_owned());
+                    if candidate_digest.replace(fields[1].to_owned()).is_some() {
+                        return Err(malformed("duplicate-candidate"));
+                    }
                 }
                 Some("manifest") if fields.len() == 2 => {
-                    manifest = Some(fields[1].to_owned());
+                    if manifest.replace(fields[1].to_owned()).is_some() {
+                        return Err(malformed("duplicate-manifest"));
+                    }
+                }
+                Some("route") if fields.len() == 2 => {
+                    if route_base.replace(fields[1].to_owned()).is_some() {
+                        return Err(malformed("duplicate-route"));
+                    }
+                }
+                Some("required") if fields.len() == 2 => {
+                    required_owners.push(fields[1].to_owned());
                 }
                 Some("pin") if fields.len() == 3 => {
-                    pin_library = Some(fields[1].to_owned());
-                    pin_catalogue = Some(fields[2].to_owned());
+                    if pin_library.replace(fields[1].to_owned()).is_some()
+                        || pin_catalogue.replace(fields[2].to_owned()).is_some()
+                    {
+                        return Err(malformed("duplicate-pin"));
+                    }
                 }
                 Some("page") if fields.len() == 6 => {
                     if fields[1].parse::<usize>().ok() != Some(pages.len()) {
@@ -737,8 +732,19 @@ impl PublicationArtefactV1 {
         if !saw_profile {
             return Err(malformed("profile"));
         }
-        let (Some(candidate_digest), Some(manifest), Some(pin_library), Some(pin_catalogue)) =
-            (candidate_digest, manifest, pin_library, pin_catalogue)
+        let (
+            Some(candidate_digest),
+            Some(manifest),
+            Some(pin_library),
+            Some(pin_catalogue),
+            Some(route_base),
+        ) = (
+            candidate_digest,
+            manifest,
+            pin_library,
+            pin_catalogue,
+            route_base,
+        )
         else {
             return Err(malformed("identity"));
         };
@@ -762,9 +768,18 @@ impl PublicationArtefactV1 {
         let media_root = root.join(MEDIA_DIRECTORY_V1);
         let mut media_values: Vec<ArtefactMediaV1> = Vec::with_capacity(media_meta.len());
         let mut expected: Vec<String> = Vec::with_capacity(media_meta.len());
-        for (key, mime, bytes_len, digest) in media_meta {
-            let file = media_file_v1(&key);
-            let bytes = std::fs::read(media_root.join(&file))
+        for (index, (key, mime, bytes_len, digest)) in media_meta.into_iter().enumerate() {
+            let file = media_file_v1(index, &key);
+            if bytes_len > MAX_PAYLOAD_BYTES_V1 {
+                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
+            }
+            let path = media_root.join(&file);
+            let stored = std::fs::metadata(&path)
+                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
+            if stored.file_type().is_symlink() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
+                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
+            }
+            let bytes = std::fs::read(&path)
                 .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != bytes_len
                 || publication_artefact_sha256_v1(&bytes) != digest
@@ -791,7 +806,8 @@ impl PublicationArtefactV1 {
             manifest,
             pin_library,
             pin_catalogue,
-            page_values.len(),
+            route_base,
+            &required_owners,
             page_values,
             media_values,
         )
@@ -810,26 +826,42 @@ pub fn page_file_v1(index: usize) -> String {
     format!("page-{index}.html")
 }
 
-/// The file name one payload is stored under: its content identity, made path-safe.
+/// The file name one payload is stored under.
+///
+/// The name is injective: the payload's own position plus the digest of its content identity, so two different keys can
+/// never collapse to one file and every byte of the name is `[a-z0-9.-]`.
 #[must_use]
-pub fn media_file_v1(content_key: &str) -> String {
-    let mut name: String = content_key
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || character == '-' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
+pub fn media_file_v1(index: usize, content_key: &str) -> String {
+    let digest = publication_artefact_sha256_v1(content_key.as_bytes());
+    let mut name = format!("media-{index}-");
+    name.push_str(&digest[..16]);
     name.push_str(".bin");
     name
 }
 
+/// The largest inventory the reader will consider.
+pub const MAX_INVENTORY_BYTES_V1: u64 = 1 << 20;
+
+/// The largest number of required Pages one artefact may carry.
+pub const MAX_PAGES_V1: usize = 1024;
+
+/// The largest number of stored payloads one artefact may carry.
+pub const MAX_MEDIA_V1: usize = 4096;
+
+/// The largest single stored payload.
+pub const MAX_PAYLOAD_BYTES_V1: u64 = 64 << 20;
+
+/// The largest aggregate artefact.
+pub const MAX_ARTEFACT_BYTES_V1: u64 = 512 << 20;
+
+/// The inventory field that names the digest of the inventory's own bytes.
+pub const INVENTORY_DIGEST_FIELD_V1: &str = "inventory-sha256";
+
 #[cfg(test)]
 mod artefact_tests {
     use super::*;
+
+    const OWNER: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
 
     fn artefact() -> PublicationArtefactV1 {
         let media = vec![ArtefactMediaV1::new(
@@ -854,7 +886,8 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            pages.len(),
+            "https://example.org",
+            &[String::from(OWNER)],
             pages,
             media,
         )
@@ -906,13 +939,55 @@ mod artefact_tests {
     }
 
     #[test]
+    fn a_duplicate_header_or_a_stale_digest_is_refused() {
+        let artefact = artefact();
+        let root = store_root("headers");
+        artefact.store(&root).expect("store");
+        let inventory = std::fs::read_to_string(root.join(INVENTORY_FILE_V1)).expect("inventory");
+        let doubled = inventory.replace(
+            "candidate\tcandidate-digest\n",
+            "candidate\tcandidate-digest\ncandidate\tcandidate-digest\n",
+        );
+        std::fs::write(root.join(INVENTORY_FILE_V1), &doubled).expect("rewrite");
+        let refusal =
+            PublicationArtefactV1::load(&root).expect_err("an edited inventory is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(refusal.detail(), INVENTORY_DIGEST_FIELD_V1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_occupied_root_is_never_written_into() {
+        let artefact = artefact();
+        let root = store_root("occupied");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("unrelated.txt"), b"owner work").expect("unrelated");
+        let refusal = artefact
+            .store(&root)
+            .expect_err("a non-empty root is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        assert_eq!(refusal.detail(), "root-not-empty");
+        assert_eq!(
+            std::fs::read(root.join("unrelated.txt")).expect("unrelated survives"),
+            b"owner work"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_corrupt_payload_is_refused() {
         let artefact = artefact();
         let root = store_root("corrupt");
         artefact.store(&root).expect("store");
         let file = root
             .join(MEDIA_DIRECTORY_V1)
-            .join(media_file_v1("sha256/aaa.png"));
+            .join(media_file_v1(0, "sha256/aaa.png"));
         std::fs::write(&file, b"tampered").expect("tamper");
         let refusal = PublicationArtefactV1::load(&root).expect_err("corruption is refused");
         assert_eq!(
@@ -929,7 +1004,7 @@ mod artefact_tests {
         artefact.store(&root).expect("store");
         let file = root
             .join(MEDIA_DIRECTORY_V1)
-            .join(media_file_v1("sha256/aaa.png"));
+            .join(media_file_v1(0, "sha256/aaa.png"));
         std::fs::remove_file(&file).expect("remove");
         let refusal = PublicationArtefactV1::load(&root).expect_err("a missing payload is refused");
         assert_eq!(
@@ -955,11 +1030,20 @@ mod artefact_tests {
         let root = store_root("profile");
         artefact.store(&root).expect("store");
         let inventory = std::fs::read_to_string(root.join(INVENTORY_FILE_V1)).expect("inventory");
-        let tampered = inventory.replace(
+        let body = inventory
+            .rsplit_once("inventory-sha256\t")
+            .map(|(body, _)| body.to_owned())
+            .expect("digest field");
+        let tampered = body.replace(
             PUBLICATION_ARTEFACT_PROFILE_V1,
             "solo.publication-artefact.v0",
         );
-        std::fs::write(root.join(INVENTORY_FILE_V1), tampered).expect("tamper");
+        // A correctly re-signed inventory still refuses a profile this build does not read.
+        let resigned = format!(
+            "{tampered}inventory-sha256\t{}\n",
+            publication_artefact_sha256_v1(tampered.as_bytes())
+        );
+        std::fs::write(root.join(INVENTORY_FILE_V1), resigned).expect("tamper");
         let refusal =
             PublicationArtefactV1::load(&root).expect_err("an unknown profile is refused");
         assert_eq!(
@@ -974,11 +1058,56 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            2,
+            "https://example.org",
+            &[
+                String::from(OWNER),
+                String::from(
+                    "level=4;entity=acme;facet=main;site=corporate;page=about;locale=en-001",
+                ),
+            ],
             artefact.pages().to_vec(),
             artefact.media().to_vec(),
         )
-        .expect_err("a missing required Page is refused");
+        .expect_err("a missing required identity is refused");
         assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Incomplete);
+
+        // The inventory is an exact set, not a count: a rendered Page nobody required is refused too.
+        let extra = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            "https://example.org",
+            &[],
+            artefact.pages().to_vec(),
+            artefact.media().to_vec(),
+        )
+        .expect_err("an unrequired rendered Page is refused");
+        assert_eq!(
+            extra.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord,
+            "expected {extra:?}"
+        );
+        assert_eq!(extra.detail(), OWNER);
+
+        // A payload nobody delivers is not part of the publication.
+        let orphan = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            "https://example.org",
+            &[String::from(OWNER)],
+            artefact.pages().to_vec(),
+            vec![ArtefactMediaV1::new(
+                "sha256/bbb.png",
+                "image/png",
+                std::sync::Arc::<[u8]>::from(vec![9u8]),
+            )],
+        )
+        .expect_err("an orphan payload is refused");
+        assert_eq!(orphan.kind(), PublicationArtefactRefusalKindV1::Incomplete);
+        // The Page still names its own payload, so the missing payload is the first refusal named.
+        assert_eq!(orphan.detail(), "sha256/aaa.png");
     }
 }
