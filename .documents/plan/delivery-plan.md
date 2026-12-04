@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete pinned Platform participation in the accepted combined body/Entity observation coordinator, retained-port bounds and exact revision/root/obligation binding. Finish qualified provenance, physical evidence and Site namespace verification. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted cross-half asset movement refusal, retained Entity inspection, package accounting and bounded Site-qualified delivery.
+- Finish combined acquisition verification, eliminate redundant Platform catalogue transfers, retain complete physical evidence and bind exact revision/root/obligation identities. Finish qualified provenance and Site namespace verification. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted union coordination, retained Entity/Platform inspection, body revision/root comparison and bounded Site-qualified delivery.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
