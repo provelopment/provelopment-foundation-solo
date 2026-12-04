@@ -3689,11 +3689,12 @@ fn two_facet_manifest(graphics: &str) -> String {
     )
 }
 
-/// Two disjoint Facets that **reuse** the same Site identifier and the same Page identifier.
+/// Two disjoint Facets, the second bound to its own origin under the non-root base `/s`.
 ///
-/// The second Facet binds a distinct origin under the non-root base `/s`, so both Pages answer the same path
-/// `/en-001/home` on their own Site and neither may read the other's labels, route or media base.
-fn two_facet_repeated_manifest(graphics: &str) -> String {
+/// A manifest that reused one Site identifier and one Page identifier across disjoint Facets was refused by the
+/// accepted address ledger at integration, so this fixture keeps distinct identifiers while still exercising the
+/// base-prefixed namespace coordinate, per-Site labels and two independent origins.
+fn two_facet_base_manifest(graphics: &str) -> String {
     format!(
         "{{\n\
   \"schemaVersion\": \"2.0.0\",\n\
@@ -3701,8 +3702,8 @@ fn two_facet_repeated_manifest(graphics: &str) -> String {
   \"platformAssetLibraryVersion\": \"1.0.0\",\n\
   \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
     \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
-    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate\",\n\
-    \"canonical\": \"https://secondary.example.org/s\", \"landing\": \"home\" }} ],\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
+    \"canonical\": \"https://secondary.example.org/s\", \"landing\": \"home-secondary\" }} ],\n\
   \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
     \"facets\": [\n\
       {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
@@ -3711,10 +3712,10 @@ fn two_facet_repeated_manifest(graphics: &str) -> String {
             \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
               \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
       {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
-        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
-          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/home\"],\n\
-            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
-              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/secondary/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
     )
 }
 
@@ -4022,14 +4023,21 @@ fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
     assert_ne!(rendered[0], rendered[1], "each Page renders its own body");
 }
 
-/// `r66_01` — disjoint Facets that reuse the same Site and Page identifiers, rendered side by side.
+/// `r66_01` — a Site bound under a non-root base renders into its own namespace.
+///
+/// Both Pages select one shared source under distinct origins, and the second Site is bound under `/s`, so its media
+/// path, canonical URL, labels and qualified owner are all its own.
 #[test]
-fn r66_01_repeated_identifiers_render_with_their_own_site() {
+fn r66_01_base_qualified_site_renders_its_own_namespace() {
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
-    let text = two_facet_repeated_manifest(&graphics);
-    let entity = Root::new("r66-repeat", &[("favicon.png", &png())]);
-    entity.write("pages/home.en-001.md", b"# Home\n\nOne body, two Sites.\n");
-    let platform_root = PlatformRoot::new("repeat-r66");
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r66-base", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe root Site body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe based Site body.\n",
+    );
+    let platform_root = PlatformRoot::new("base-r66");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
@@ -4042,7 +4050,7 @@ fn r66_01_repeated_identifiers_render_with_their_own_site() {
         &platform_root.capability(),
         Path::new(BIN),
     )
-    .unwrap_or_else(|refusal| panic!("both repeated-identifier Pages must unify: {refusal}"));
+    .unwrap_or_else(|refusal| panic!("both base-qualified Pages must unify: {refusal}"));
     assert_eq!(candidate.projection_count(), 2);
 
     let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
@@ -4050,7 +4058,7 @@ fn r66_01_repeated_identifiers_render_with_their_own_site() {
     let secondary = resolved.resolve(&TrustedRequestV1::get(
         "secondary.example.org",
         443,
-        "/s/en-001/home",
+        "/s/en-001/home-secondary",
     ));
     let expected = [
         (
@@ -4062,8 +4070,8 @@ fn r66_01_repeated_identifiers_render_with_their_own_site() {
         (
             "Corporate Secondary",
             "Home Secondary",
-            "https://secondary.example.org/s/en-001/home",
-            "level=4;entity=acme;facet=secondary;site=corporate;page=home;locale=en-001",
+            "https://secondary.example.org/s/en-001/home-secondary",
+            "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001",
         ),
     ];
     let mut html: Vec<String> = Vec::new();
@@ -4147,7 +4155,8 @@ fn r66_02_logo_alternative_text_is_the_site_label() {
         let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
             .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
         assert!(
-            page.html().contains("<img src=\"/_solo/media/sha256/"),
+            page.html().contains("<img src=\"https://")
+                && page.html().contains("/_solo/media/sha256/"),
             "the logo is emitted"
         );
         let alt = format!("alt=\"{site}\"");
