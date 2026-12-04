@@ -2958,7 +2958,10 @@ fn r55_01_union_orders_both_first_observations_before_any_second() {
         "both are observed again last, after the bodies: {events:?}"
     );
     let bodies = events.len() - leading - trailing;
-    assert!(bodies > 0 && bodies.is_multiple_of(2), "two complete body passes");
+    assert!(
+        bodies > 0 && bodies.is_multiple_of(2),
+        "two complete body passes"
+    );
     assert!(
         events[leading..leading + bodies]
             .iter()
