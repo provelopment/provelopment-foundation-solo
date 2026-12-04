@@ -3740,9 +3740,10 @@ fn r61_01_disjoint_qualified_owners_share_one_source() {
         1,
         "one source, one shared payload"
     );
+    // Delivery is planned for the targeted owner, which selects one of the two declarations over the shared source.
     assert_eq!(
         candidate.package().entry_count(),
-        2,
-        "both ordered declarations are delivered"
+        1,
+        "the targeted owner selects one declaration over the shared source"
     );
 }
