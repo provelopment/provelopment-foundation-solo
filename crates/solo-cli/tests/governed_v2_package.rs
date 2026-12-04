@@ -3747,3 +3747,79 @@ fn r61_01_disjoint_qualified_owners_share_one_source() {
         "the targeted owner selects one declaration over the shared source"
     );
 }
+
+/// `r62_01` — the same disjoint-owner fixture, read through both Page projections and their allocations.
+///
+/// This extends `r61_01`: that case proves the acquisition holds two typed obligations over one checked source, and
+/// this one proves both qualified Pages are separately approved, each association is the one ordered obligation for its
+/// own owner, and both Pages hold **the same retained allocation** rather than two equal copies.
+#[test]
+fn r62_01_both_disjoint_projections_share_one_allocation() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r62-disjoint", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("disjoint");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both disjoint Pages must be approved: {refusal}"));
+    let projections = candidate.projections();
+    assert_eq!(projections.len(), 2, "one projection per qualified Page");
+    let mut owners: Vec<String> = Vec::new();
+    let mut approved_media: Vec<&solo_adapters::ProjectedMediaV1> = Vec::new();
+    for projection in projections {
+        owners.push(projection.owner().canonical_text());
+        let (package, media, index) = projection
+            .approved()
+            .unwrap_or_else(|| panic!("{} must be approved", projection.owner().canonical_text()));
+        println!(
+            "r62_01 {} payloads={} media={} associations={} reference={}",
+            projection.owner().canonical_text(),
+            package.delivery().payloads().len(),
+            media.len(),
+            index.associations().len(),
+            index.associations()[0].reference()
+        );
+        assert_eq!(
+            package.delivery().payloads().len(),
+            1,
+            "each Page selects one declaration over the shared source"
+        );
+        assert_eq!(index.associations().len(), 1, "one ordered association");
+        assert_eq!(
+            index.associations()[0].entry_position(),
+            0,
+            "the authored position is preserved in the ordered association"
+        );
+        assert!(
+            index.associations()[0].reference().ends_with("favicon.png"),
+            "the ordered association names the checked source"
+        );
+        approved_media.push(&media[0]);
+    }
+    assert_ne!(owners[0], owners[1], "the two Pages are disjoint owners");
+    assert!(
+        owners
+            .iter()
+            .all(|owner| owner.starts_with("level=") && owner.contains(";locale=")),
+        "the canonical text carries the level and the full locale: {owners:?}"
+    );
+    assert!(
+        approved_media[0].shares_allocation_with(approved_media[1]),
+        "both Pages hold one retained allocation, not two equal copies"
+    );
+}

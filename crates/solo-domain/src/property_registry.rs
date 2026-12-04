@@ -1642,6 +1642,24 @@ impl QualifiedOwnerV1 {
         }
         text
     }
+
+    /// The complete canonical text of this owner.
+    ///
+    /// Every qualified identifier and the owner's own level are written explicitly, with `-` standing for an
+    /// absent level, so two different owners can never share one text and the text is stable across hosts. This
+    /// is the canonical identity form; [`QualifiedOwnerV1::describe`] is a diagnostic rendering and is not.
+    #[must_use]
+    pub fn canonical_text(&self) -> String {
+        format!(
+            "level={};entity={};facet={};site={};page={};locale={}",
+            self.level_index(),
+            self.entity.as_str(),
+            self.facet.as_ref().map_or("-", |id| id.as_str()),
+            self.site.as_ref().map_or("-", |id| id.as_str()),
+            self.page.as_ref().map_or("-", |id| id.as_str()),
+            self.locale.as_ref().map_or("-", |id| id.as_str()),
+        )
+    }
 }
 
 /// The validated property declarations of one qualified EFS owner.

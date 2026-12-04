@@ -618,7 +618,7 @@ pub fn project_candidate_page_v1(
         PAGE_PROJECTION_PROFILE_V1.as_bytes().to_vec(),
         seal.manifest_sha256().as_bytes().to_vec(),
         candidate.candidate_digest().as_bytes().to_vec(),
-        owner.describe().into_bytes(),
+        owner.canonical_text().into_bytes(),
         sealed.locator().as_bytes().to_vec(),
         sealed.member().member().as_bytes().to_vec(),
         canonical_url.as_bytes().to_vec(),

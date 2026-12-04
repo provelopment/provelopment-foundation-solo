@@ -2095,13 +2095,8 @@ pub fn verify_inspection_against_observation_v1(
 /// It is a stable, portable rendering of the declared owner: `entity`, `facet`, `site` and `page` identifiers as
 /// authored, with `-` for an absent level. It is never a debug rendering of a host value.
 fn qualified_owner_token_v1(owner: &solo_domain::QualifiedOwnerV1) -> String {
-    format!(
-        "entity:{};facet:{};site:{};page:{}",
-        owner.entity_id().as_str(),
-        owner.facet_id().map_or("-", solo_domain::FacetIdV1::as_str),
-        owner.site_id().map_or("-", solo_domain::SiteIdV1::as_str),
-        owner.page_id().map_or("-", solo_domain::PageIdV1::as_str),
-    )
+    // One authoritative serialization: the owner's own complete canonical text, level and full locale included.
+    owner.canonical_text()
 }
 
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
@@ -2784,7 +2779,7 @@ fn unified_candidate_digest_v1(
     // `framed_digest_v1`, so no two different candidates can concatenate to the same input and a reader can
     // reconstruct exactly which section and which entry every contribution belongs to.
     let mut fields: Vec<Vec<u8>> = vec![
-        b"solo.unified-candidate.v3".to_vec(),
+        b"solo.unified-candidate.v4".to_vec(),
         manifest_sha256.as_bytes().to_vec(),
     ];
     fields.push(b"section:bodies".to_vec());
@@ -2825,7 +2820,7 @@ fn unified_candidate_digest_v1(
     fields.push(projections.len().to_string().into_bytes());
     for projection in projections {
         fields.push(b"section:owner".to_vec());
-        fields.push(projection.owner().describe().into_bytes());
+        fields.push(projection.owner().canonical_text().into_bytes());
         if let Some((package, media, index)) = projection.approved() {
             fields.push(b"approved".to_vec());
             fields.push(b"section:payloads".to_vec());
@@ -2840,6 +2835,20 @@ fn unified_candidate_digest_v1(
                 fields.push(payload.content_key().as_bytes().to_vec());
                 fields.push(payload.source_sha256().as_bytes().to_vec());
                 fields.push(payload.output_sha256().as_bytes().to_vec());
+                fields.push(
+                    payload
+                        .winning_owner()
+                        .map(solo_domain::QualifiedOwnerV1::canonical_text)
+                        .unwrap_or_default()
+                        .into_bytes(),
+                );
+                fields.push(
+                    payload
+                        .origin_local_index()
+                        .map_or_else(String::new, |index| index.to_string())
+                        .into_bytes(),
+                );
+                fields.push(payload.output_bytes().to_string().into_bytes());
             }
             fields.push(b"section:media".to_vec());
             fields.push(media.len().to_string().into_bytes());
