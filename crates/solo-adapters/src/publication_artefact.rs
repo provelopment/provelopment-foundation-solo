@@ -863,13 +863,11 @@ impl PublicationArtefactV1 {
             page_values,
             media_values,
         )?;
-        if let Some(expected_digest) = expected_digest {
-            if loaded.inventory_sha256() != expected_digest {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::CorruptRecord,
-                    "expected-inventory-digest",
-                ));
-            }
+        if expected_digest.is_some_and(|digest| loaded.inventory_sha256() != digest) {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::CorruptRecord,
+                "expected-inventory-digest",
+            ));
         }
         Ok(loaded)
     }
