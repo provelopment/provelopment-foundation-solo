@@ -963,6 +963,7 @@ pub struct OpenedCandidateGraphicsV1 {
     target: QualifiedOwnerV1,
     eligibility: PrepublicationDisplayEligibilityV1,
     platform_evidence: Vec<String>,
+    platform: ObservedPlatformSourcesV1,
     window: AssetObservationWindowV1,
 }
 
@@ -983,6 +984,12 @@ impl OpenedCandidateGraphicsV1 {
     #[must_use]
     pub const fn retained(&self) -> &RetainedEntityAssetsV1 {
         self.window.retained()
+    }
+
+    /// The complete first observation of the pinned Platform library.
+    #[must_use]
+    pub const fn platform(&self) -> &ObservedPlatformSourcesV1 {
+        &self.platform
     }
 }
 
@@ -1021,8 +1028,10 @@ where
             (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
         }
     };
-    let (binding, platform_evidence) =
-        pinned_platform_binding_v1(&inventory, platform, platform_root)?;
+    let pinned = pinned_platform_binding_v1(&inventory, platform, platform_root)?;
+    let binding = pinned.binding().clone();
+    let platform_evidence = pinned.evidence().to_vec();
+    let platform_observation = observe_platform_sources_v1(platform, &pinned, platform_root)?;
 
     // 4. The input and plan over exactly that candidate and that binding.
     let input = v2_graphic_cascade_input_v1(snapshot, binding)
@@ -1041,6 +1050,7 @@ where
         target: target.clone(),
         eligibility,
         platform_evidence,
+        platform: platform_observation,
         window,
     })
 }
@@ -1070,13 +1080,25 @@ where
         target,
         eligibility,
         platform_evidence,
+        platform: platform_sources,
         window,
     } = opened;
     settle_asset_observation_v1(&window, &plan, entity_root)?;
 
-    // 6. The whole plan's sources, through the accepted staged inspection over the **retained** Entity bytes and
-    //    the pinned Platform root, coupled into the one privately constructed result the materialisation seam
-    //    accepts.
+    // 6. The second complete observation of the pinned Platform library, compared with the first field by field:
+    //    the catalogue as transferred, and every requested source's identity, length, fingerprint and digest. A
+    //    same-byte replacement, a changed source or a changed catalogue refuses here, before anything is inspected.
+    verify_platform_observation_v1(
+        &platform_sources,
+        &platform_evidence,
+        platform,
+        platform_root,
+    )?;
+    let retained_platform = retain_platform_observation_v1(&platform_sources);
+
+    // 7. The whole plan's sources, through the accepted staged inspection over the **retained** Entity bytes and
+    //    the **retained** Platform bytes, coupled into the one privately constructed result the materialisation
+    //    seam accepts. No live port of either namespace is handed to it.
     let worker = ConfinedGraphicInspectAdapterV4::new(executable);
     let package_request = GraphicPackageRequestV1 {
         input: &input,
@@ -1089,7 +1111,7 @@ where
     let checked = match solo_application::inspect_checked_mixed_graphic_candidate_v1(
         &package_request,
         window.retained(),
-        platform_root,
+        &retained_platform,
         &worker,
         &worker,
     ) {
@@ -1195,7 +1217,10 @@ where
     )
 }
 
-/// The approved Platform binding and the exact identifiers that were acquired, or none at all.
+/// The approved Platform binding, the exact identifiers that were acquired, and the acquired source set itself.
+///
+/// Keeping the set is what lets the union observe the pinned sources it already paid for instead of reading the
+/// library twice before the first pass begins.
 ///
 /// A candidate that declares no Platform graphic resolves nothing and promotes nothing: its binding is the
 /// verified parity binding of the **accepted** catalogue pin, never whatever a caller presents.
@@ -1203,7 +1228,7 @@ fn pinned_platform_binding_v1<P>(
     inventory: &crate::manifest_property_bridge::V2PropertyInventoryV1,
     platform: PlatformSourceRequestV1<'_>,
     platform_root: &P,
-) -> Result<(solo_domain::ApprovedPlatformGraphicBindingV1, Vec<String>), GovernedV2PackageRefusalV1>
+) -> Result<PinnedPlatformBindingV1, GovernedV2PackageRefusalV1>
 where
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
@@ -1230,7 +1255,11 @@ where
                 ));
             }
         };
-        return Ok((binding, evidence));
+        return Ok(PinnedPlatformBindingV1 {
+            binding,
+            evidence,
+            sources: None,
+        });
     }
     let mut requests: Vec<PlatformAssetRefV1> =
         Vec::with_capacity(inventory.platform_references().len());
@@ -1267,7 +1296,11 @@ where
         platform.catalogue,
         &set,
     ) {
-        Ok(binding) => Ok((binding, evidence)),
+        Ok(binding) => Ok(PinnedPlatformBindingV1 {
+            binding,
+            evidence,
+            sources: Some(set),
+        }),
         Err(_refusal) => Err(GovernedV2PackageRefusalV1::Binding(
             "approved-binding-refused".to_owned(),
         )),
@@ -1375,6 +1408,348 @@ where
     Ok(())
 }
 
+/// One complete observation of the pinned Platform library: the catalogue as transferred, and every requested
+/// source's exact bytes beside its complete physical evidence.
+///
+/// The catalogue is observed **through the port**, not assumed from the caller's argument: its bytes must equal the
+/// approved immutable catalogue bytes the pin was given, so a parsed catalogue that does not derive from those bytes
+/// is refused rather than trusted. When the candidate references no Platform asset the observation holds the
+/// catalogue alone and no sources, which is the verified parity binding of the no-reference case.
+#[derive(Debug, Default)]
+pub struct ObservedPlatformSourcesV1 {
+    catalogue_bytes: Vec<u8>,
+    catalogue_identity: Option<solo_application::PhysicalIdentityV1>,
+    catalogue_length: u64,
+    catalogue_fingerprint: u64,
+    sources: Vec<ObservedPlatformSourceV1>,
+}
+
+/// One pinned Platform source's exact bytes and complete physical evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedPlatformSourceV1 {
+    asset_id: String,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    fingerprint: u64,
+    sha256: String,
+    bytes: Vec<u8>,
+}
+
+impl ObservedPlatformSourceV1 {
+    /// The approved catalogue identifier this observation is of.
+    #[must_use]
+    pub fn asset_id(&self) -> &str {
+        &self.asset_id
+    }
+
+    /// The exact byte length the handle and the transfer agreed on.
+    #[must_use]
+    pub const fn length(&self) -> u64 {
+        self.length
+    }
+
+    /// The SHA-256 of exactly the transferred bytes.
+    #[must_use]
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    /// The physical identity the handle reported.
+    #[must_use]
+    pub const fn identity(&self) -> solo_application::PhysicalIdentityV1 {
+        self.identity
+    }
+}
+
+impl ObservedPlatformSourcesV1 {
+    /// How many pinned sources this observation transferred.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.sources.len()
+    }
+
+    /// Whether the candidate references no Platform asset at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty()
+    }
+
+    /// Every source observation, in request order.
+    #[must_use]
+    pub fn sources(&self) -> &[ObservedPlatformSourceV1] {
+        &self.sources
+    }
+}
+
+/// The exact retained Platform bytes and evidence, served back as the read port the staged inspection consumes.
+///
+/// It answers only what the observation retained, under the same transfer bounds and typed identifiers, and it can
+/// never reach a live Platform filesystem: the catalogue answer is the retained catalogue read, and an unknown or
+/// oversized request is a typed refusal.
+#[derive(Debug, Default)]
+pub struct RetainedPlatformAssetsV1 {
+    catalogue_bytes: Vec<u8>,
+    catalogue_identity: Option<solo_application::PhysicalIdentityV1>,
+    catalogue_length: u64,
+    catalogue_fingerprint: u64,
+    sources: std::collections::BTreeMap<String, RetainedPlatformSourceV1>,
+}
+
+#[derive(Debug)]
+struct RetainedPlatformSourceV1 {
+    bytes: Vec<u8>,
+    identity: solo_application::PhysicalIdentityV1,
+    length: u64,
+    links: u64,
+    fingerprint: u64,
+}
+
+impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssetsV1 {
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        if self.catalogue_length > max_bytes {
+            return solo_application::PlatformCatalogueSourceV1::Refused(
+                solo_application::PlatformAssetReadRefusalKindV1::CatalogueOversize,
+            );
+        }
+        match self.catalogue_identity {
+            Some(identity) => solo_application::PlatformCatalogueSourceV1::Present {
+                bytes: self.catalogue_bytes.clone(),
+                identity,
+                length: self.catalogue_length,
+                links: 1,
+                fingerprint: self.catalogue_fingerprint,
+            },
+            None => solo_application::PlatformCatalogueSourceV1::Refused(
+                solo_application::PlatformAssetReadRefusalKindV1::CatalogueUnavailable,
+            ),
+        }
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        use solo_application::PlatformAssetReadRefusalKindV1 as Kind;
+        let Some(entry) = self.sources.get(asset_id) else {
+            return solo_application::PlatformAssetSourceV1::Refused(Kind::MissingSource);
+        };
+        if entry.length > max_bytes {
+            return solo_application::PlatformAssetSourceV1::Refused(Kind::OversizeSource);
+        }
+        solo_application::PlatformAssetSourceV1::Present {
+            bytes: entry.bytes.clone(),
+            identity: entry.identity,
+            length: entry.length,
+            links: entry.links,
+            fingerprint: entry.fingerprint,
+        }
+    }
+}
+
+/// The result of the one Platform pin: the approved binding, the identifiers acquired, and the source set.
+pub struct PinnedPlatformBindingV1 {
+    binding: solo_domain::ApprovedPlatformGraphicBindingV1,
+    evidence: Vec<String>,
+    sources: Option<solo_application::PlatformAssetSourceSetV1>,
+}
+
+impl PinnedPlatformBindingV1 {
+    /// The verified parity binding of the approved catalogue pin.
+    #[must_use]
+    pub const fn binding(&self) -> &solo_domain::ApprovedPlatformGraphicBindingV1 {
+        &self.binding
+    }
+
+    /// The exact identifiers that were acquired, in request order.
+    #[must_use]
+    pub fn evidence(&self) -> &[String] {
+        &self.evidence
+    }
+
+    /// The acquired source set, when the candidate references any Platform asset at all.
+    #[must_use]
+    pub const fn sources(&self) -> Option<&solo_application::PlatformAssetSourceSetV1> {
+        self.sources.as_ref()
+    }
+}
+
+/// One complete observation of the pinned Platform library, from the set the pin already acquired.
+///
+/// # Errors
+///
+/// `catalogue-unavailable` when the catalogue cannot be transferred, and `catalogue-not-the-approved-bytes` when the
+/// bytes the port returned are not the approved catalogue bytes the pin was given.
+fn observe_platform_sources_v1<P>(
+    platform: PlatformSourceRequestV1<'_>,
+    pinned: &PinnedPlatformBindingV1,
+    platform_root: &P,
+) -> Result<ObservedPlatformSourcesV1, GovernedV2PackageRefusalV1>
+where
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    let (catalogue_bytes, catalogue_identity, catalogue_length, catalogue_fingerprint) =
+        match platform_root.read_catalogue(solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1) {
+            solo_application::PlatformCatalogueSourceV1::Present {
+                bytes,
+                identity,
+                length,
+                fingerprint,
+                ..
+            } => (bytes, Some(identity), length, fingerprint),
+            solo_application::PlatformCatalogueSourceV1::Refused(refusal) => {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                    "catalogue-unavailable: {refusal:?}"
+                )));
+            }
+        };
+    if catalogue_bytes != platform.catalogue_bytes {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(
+            "catalogue-not-the-approved-bytes".to_owned(),
+        ));
+    }
+    let mut sources: Vec<ObservedPlatformSourceV1> = Vec::new();
+    if let Some(set) = pinned.sources() {
+        for item in set.evidence() {
+            sources.push(ObservedPlatformSourceV1 {
+                asset_id: item.asset_id().to_owned(),
+                identity: item.identity(),
+                length: item.length(),
+                links: 1,
+                fingerprint: item.fingerprint(),
+                sha256: item.source_sha256(),
+                bytes: item.bytes().to_vec(),
+            });
+        }
+    }
+    Ok(ObservedPlatformSourcesV1 {
+        catalogue_bytes,
+        catalogue_identity,
+        catalogue_length,
+        catalogue_fingerprint,
+        sources,
+    })
+}
+
+/// Requires the second complete observation of the pinned Platform library to equal the first, field by field.
+///
+/// # Errors
+///
+/// `platform-changed` when the catalogue or any requested source moved, `platform-live-read-refused` when the library
+/// refuses the second observation, and `catalogue-not-the-approved-bytes` when the catalogue no longer matches the
+/// approved immutable bytes the pin was given.
+fn verify_platform_observation_v1<P>(
+    first: &ObservedPlatformSourcesV1,
+    identifiers: &[String],
+    platform: PlatformSourceRequestV1<'_>,
+    platform_root: &P,
+) -> Result<(), GovernedV2PackageRefusalV1>
+where
+    P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
+{
+    match platform_root.read_catalogue(solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1) {
+        solo_application::PlatformCatalogueSourceV1::Present {
+            bytes,
+            identity,
+            length,
+            fingerprint,
+            ..
+        } => {
+            if bytes != first.catalogue_bytes || bytes != platform.catalogue_bytes {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(
+                    "platform-changed: catalogue".to_owned(),
+                ));
+            }
+            if Some(identity) != first.catalogue_identity
+                || length != first.catalogue_length
+                || fingerprint != first.catalogue_fingerprint
+            {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(
+                    "platform-changed: catalogue".to_owned(),
+                ));
+            }
+        }
+        solo_application::PlatformCatalogueSourceV1::Refused(refusal) => {
+            return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                "platform-live-read-refused: {refusal:?}"
+            )));
+        }
+    }
+    if first.is_empty() {
+        return Ok(());
+    }
+    let mut requests: Vec<PlatformAssetRefV1> = Vec::with_capacity(identifiers.len());
+    for identifier in identifiers {
+        match PlatformAssetRefV1::from_identifier(identifier) {
+            Ok(reference) => requests.push(reference),
+            Err(_refusal) => {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(
+                    "platform-reference-not-an-identifier".to_owned(),
+                ));
+            }
+        }
+    }
+    let set = match solo_application::read_pinned_platform_sources_v1(
+        platform.selection,
+        platform.selected_version,
+        platform.catalogue,
+        &requests,
+        platform_root,
+    ) {
+        solo_application::PlatformLibraryReadOutcomeV1::Complete(set) => set,
+        solo_application::PlatformLibraryReadOutcomeV1::Refused(refusal) => {
+            return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                "platform-live-read-refused: {refusal:?}"
+            )));
+        }
+    };
+    let again = set.evidence();
+    if again.len() != first.sources.len() {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(
+            "platform-changed: set".to_owned(),
+        ));
+    }
+    for (before, after) in first.sources.iter().zip(again.iter()) {
+        if before.asset_id != after.asset_id()
+            || before.identity != after.identity()
+            || before.length != after.length()
+            || before.fingerprint != after.fingerprint()
+            || before.sha256 != after.source_sha256()
+        {
+            return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                "platform-changed: {}",
+                before.asset_id
+            )));
+        }
+    }
+    Ok(())
+}
+/// The retained Platform port over exactly the bytes the first observation transferred.
+fn retain_platform_observation_v1(
+    observed: &ObservedPlatformSourcesV1,
+) -> RetainedPlatformAssetsV1 {
+    let mut sources = std::collections::BTreeMap::new();
+    for item in &observed.sources {
+        sources.insert(
+            item.asset_id.clone(),
+            RetainedPlatformSourceV1 {
+                bytes: item.bytes.clone(),
+                identity: item.identity,
+                length: item.length,
+                links: item.links,
+                fingerprint: item.fingerprint,
+            },
+        );
+    }
+    RetainedPlatformAssetsV1 {
+        catalogue_bytes: observed.catalogue_bytes.clone(),
+        catalogue_identity: observed.catalogue_identity,
+        catalogue_length: observed.catalogue_length,
+        catalogue_fingerprint: observed.catalogue_fingerprint,
+        sources,
+    }
+}
 /// The exact Entity bytes and evidence one complete observation retained, served back as a read port.
 ///
 /// It answers **only** the references the observation retained: an unobserved reference is refused as a missing
@@ -1422,9 +1797,16 @@ impl solo_application::GraphicAssetReadPort for RetainedEntityAssetsV1 {
     fn read_entity_asset(
         &self,
         reference: &solo_domain::AssetReferenceV1,
-        _max_bytes: u64,
+        max_bytes: u64,
     ) -> solo_application::EntityAssetSourceV1 {
         match self.retained.get(reference.reference()) {
+            Some(entry) if entry.length > max_bytes => {
+                solo_application::EntityAssetSourceV1::Refused(
+                    solo_application::GraphicAssetReadRefusalV1::of(
+                        solo_application::GraphicAssetReadRefusalKind::OversizeSource,
+                    ),
+                )
+            }
             Some(entry) => solo_application::EntityAssetSourceV1::Present {
                 bytes: entry.bytes.clone(),
                 identity: entry.identity,

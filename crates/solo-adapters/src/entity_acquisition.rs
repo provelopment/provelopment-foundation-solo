@@ -523,6 +523,17 @@ pub fn settle_whole_entity_v1(
     first: WholeEntityObservationV1,
     second: &WholeEntityObservationV1,
 ) -> Result<EntityAcquisitionV1, AcquisitionRefusalV1> {
+    // The two passes must agree about the revision they observed and the root they came through, not only about the
+    // members: a substitute observation of another revision or another root is a different candidate.
+    if first.manifest_sha256 != second.manifest_sha256 {
+        return Err(AcquisitionRefusalV1::new("changed", "revision"));
+    }
+    if first.root != second.root {
+        return Err(AcquisitionRefusalV1::new("changed", "root"));
+    }
+    if first.root.is_none() {
+        return Err(AcquisitionRefusalV1::new("root-unavailable", "root"));
+    }
     if first.members.len() != second.members.len() {
         return Err(AcquisitionRefusalV1::new("changed", "member-set"));
     }
