@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Deliver self-describing stored publication artifact with all required Page render validation; close construction namespace coordinate and repeated-qualified-ID render verification. Finish exact source binding and remaining provenance, independent canonical digest proof, retained Platform physical evidence/acquisition negatives, typed locations and C1. Preserve accepted base-qualified rendering, Site-label logo alt, independent provenance comparison, shared allocation and retained delivery.
+- Integrate the stored artifact foundation with actual sealed candidate outputs and exact required-owner validation; close artifact integrity, confinement and bounded IO, construction namespace coordinate and repeated-qualified-ID rendering. Finish remaining provenance/source binding, independent canonical digest proof, retained Platform evidence/acquisition negatives, typed locations and C1. Preserve accepted prototype round-trip/refusals, base-qualified rendering, Site-label logo alt, shared allocation and retained delivery.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
