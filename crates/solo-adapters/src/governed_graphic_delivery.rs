@@ -1097,10 +1097,12 @@ where
     // 6. The second complete observation of the pinned Platform library, compared with the first field by field:
     //    the catalogue as transferred, and every requested source's identity, length, fingerprint and digest. A
     //    same-byte replacement, a changed source or a changed catalogue refuses here, before anything is inspected.
+    let catalogue = transfer_catalogue_once_v1(platform_root)?;
     verify_platform_observation_v1(
         &platform_sources,
         &platform_evidence,
         platform,
+        catalogue,
         platform_root,
     )?;
     let retained_platform = retain_platform_observation_v1(&platform_sources);
@@ -1722,38 +1724,22 @@ fn verify_platform_observation_v1<P>(
     first: &ObservedPlatformSourcesV1,
     identifiers: &[String],
     platform: PlatformSourceRequestV1<'_>,
+    catalogue: TransferredCatalogueV1,
     platform_root: &P,
 ) -> Result<(), GovernedV2PackageRefusalV1>
 where
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
-    match platform_root.read_catalogue(solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1) {
-        solo_application::PlatformCatalogueSourceV1::Present {
-            bytes,
-            identity,
-            length,
-            fingerprint,
-            ..
-        } => {
-            if bytes != first.catalogue_bytes || bytes != platform.catalogue_bytes {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(
-                    "platform-changed: catalogue".to_owned(),
-                ));
-            }
-            if Some(identity) != first.catalogue_identity
-                || length != first.catalogue_length
-                || fingerprint != first.catalogue_fingerprint
-            {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(
-                    "platform-changed: catalogue".to_owned(),
-                ));
-            }
-        }
-        solo_application::PlatformCatalogueSourceV1::Refused(refusal) => {
-            return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-                "platform-live-read-refused: {refusal:?}"
-            )));
-        }
+    if catalogue.bytes != first.catalogue_bytes
+        || Some(catalogue.identity) != first.catalogue_identity
+        || catalogue.length != first.catalogue_length
+        || catalogue.links != first.catalogue_links
+        || catalogue.fingerprint != first.catalogue_fingerprint
+        || catalogue.bytes != platform.catalogue_bytes
+    {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(
+            "platform-changed: catalogue".to_owned(),
+        ));
     }
     if first.is_empty() {
         return Ok(());
@@ -1769,12 +1755,20 @@ where
             }
         }
     }
+    let catalogue_port = OneCataloguePortV1 {
+        bytes: catalogue.bytes,
+        identity: catalogue.identity,
+        length: catalogue.length,
+        links: catalogue.links,
+        fingerprint: catalogue.fingerprint,
+        inner: platform_root,
+    };
     let set = match solo_application::read_pinned_platform_sources_v1(
         platform.selection,
         platform.selected_version,
         platform.catalogue,
         &requests,
-        platform_root,
+        &catalogue_port,
     ) {
         solo_application::PlatformLibraryReadOutcomeV1::Complete(set) => set,
         solo_application::PlatformLibraryReadOutcomeV1::Refused(refusal) => {
