@@ -1,91 +1,90 @@
 # Execution report
 
-**Work item:** R61 — typed qualified identity end to end, disjoint-owner acceptance, authoritative digest.
+**Work item:** R62 — ordered delivery provenance, complete owner serialization, candidate identity v4.
 
 ```text
 status=PRIMARY_LANDED_AND_VERIFIED_WITH_NAMED_SHORTFALL
-start_revision=7c6db23
-verified_head=5899ed9
-verified_run=47291188604
-duplicate_test=typed_MixedGraphicObligationV1_equality
-reconstructed_tuple=false
-debug_owner_string=false
-owner_coordinate=entity/facet/site/page_typed_tokens
-candidate_digest=solo.unified-candidate.v3
-digest_added=declaring_owner+local_position+source_length+body_length
-disjoint_owner_case=executed
-first_fixture_integration=refused_repeated_site_page_route
-second_fixture_assertion=corrected_from_2_to_1_entries
+start_revision=5899ed9
+verified_head=dbc1df9
+verified_run=47300764989
+owner_serialization=level+entity+facet+site+page+full_locale
+describe_as_identity=false
+candidate_digest=solo.unified-candidate.v4
+digest_added=owner_canonical_text+payload_declaring_owner+position+output_length
+both_projection_case=executed
+shared_allocation_asserted=Arc::ptr_eq
+windows_failure_cause=shared_platform_temp_tree
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 and Windows 2025: run **`47291188604`** at `5899ed9`, all three jobs success
-(`fmt`, clippy `-D warnings`, oracle, every accepted suite).
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47300764989`** at `dbc1df9`, all three jobs success.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `7c6db23` |
-| Documentation synchronized from `main` | `69706fe` |
-| Typed identity + digest v3 + `r61_01` | `5222191` — CI failed (fixture) |
-| Second facet given its own Site/Page/route | `d53641d` — CI failed (assertion) |
-| Delivery assertion corrected, **verified head** | **`5899ed9`** |
-| `main` before this report | `8fd0a14` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `5899ed9` |
+| Documentation synchronized from `main` | `01ebcb3` |
+| Canonical owner text + digest v4 + `r62_01` | `3745604` — CI failed (`r61_01` assertion) |
+| `r61_01` reads the new coordinate | `73da49a` — Ubuntu green, Windows failed |
+| Separate Platform roots per case, **verified head** | **`dbc1df9`** |
+| `main` before this report | `aa2dedc` |
 
-Branch `solo-wo-118-avif-v4-r01` stays unmerged; `main` carries documentation only.
+Branch stays unmerged; `main` carries documentation only.
 
-## 2. The duplicate test is the typed obligation, not a tuple
+## 2. One complete owner serialization
 
-`QualifiedCoordinateV1` and the debug-formatted owner string are gone. The duplicate test is now
-`solo_application::MixedGraphicObligationV1` compared by equality — declaring owner, registered role, authored local
-position, exposure and typed reference, all as authored. The recorded owner coordinate is built from the owner's own
-typed identifiers (`entity:…;facet:…;site:…;page:…`, `-` for an absent level) by `qualified_owner_token_v1`, so it is
-structured and portable rather than a rendering of host state.
+`QualifiedOwnerV1::canonical_text()` is the canonical form:
+`level=<0..4>;entity=…;facet=…;site=…;page=…;locale=<full tag>`, `-` for an absent level. It carries the owner's own
+**level** and the **full representation locale** — the exact defect R61 named, where the adapter rebuilt a partial
+coordinate and dropped the locale. The adapter token now delegates to it, so there is one authoritative
+representation, no parallel tuple and no debug text. `describe()` remains a diagnostic rendering and is no longer used
+for identity: the candidate digest's owner section and the rendered Page identity both use `canonical_text()`.
 
-## 3. The authoritative identity now frames the declaration
+## 3. Delivery provenance is framed in the authoritative identity (v4)
 
-`unified_candidate_digest_v1` is bumped to `solo.unified-candidate.v3`. Its assets section frames, per obligation, the
-**declaring owner**, the **authored local position**, the namespace, role, slot, exposure, reference, digest and the
-**exact source length**; its bodies section frames each member's exact length beside kind, path, presence and digest.
-`source_identity` remains a separate diagnostic value and `portable_identity` remains the alias.
+`solo.unified-candidate.v4`. Each payload section now frames the payload's own **declaring owner**
+(`winning_owner` → canonical text), its authored **local position**, its exact **output length**, plus namespace, role,
+slot, reference, content key and both digests; the owner section uses the canonical text. Ordered associations,
+records, media, bodies (with exact lengths), Site paths and the catalogue pin were already framed.
 
-## 4. Disjoint qualified owners, executed
+## 4. Both disjoint Page projections, executed (`r62_01`)
 
-`r61_01` builds a manifest with **two disjoint Facets** — `main` and `secondary`, each with its own Site, Page, route and
-body — each declaring `favicon.png` at its own position 0, and reads the result through
-`candidate.acquisition().assets()`. It asserts: two obligations; **distinct** structured owners; both owners starting
-`entity:` (not a debug rendering); both at `local_index() == Some(0)`; one identical SHA-256; and exactly **one**
-retained payload backing both declarations. **Passed on both hosts.**
+Extends R61's two-disjoint-Facet fixture (`main` / `secondary`, each with its own Site, Page, route and body, each
+declaring `favicon.png` at position 0) through the **projections**: two qualified projections with distinct canonical
+owner texts (`level=`, `;locale=` asserted); each separately approved with exactly **one** payload, **one** ordered
+association at `entry_position() == 0` naming the checked source; and both Pages holding **the same retained
+allocation** via `shares_allocation_with` (`Arc::ptr_eq`), not two equal copies. **Passed on both hosts.**
 
-Two failures were executed and corrected on the record, not papered over:
-1. `5222191` failed at fixture integration — my first two-facet manifest repeated the Site and Page identifiers and the
-   `/home` route, which the accepted ledger refuses, so the snapshot helper panicked before any assertion ran.
-2. `d53641d` failed at the last assertion: the acquisition holds two obligations, but delivery is planned for the
-   **targeted** owner, which selects one declaration over the shared source, so the delivered entry count is 1, not 2.
-   The assertion now states that observed fact.
+Two failures are on the record rather than hidden:
+1. `3745604` failed `r61_01`, which asserted the recorded owner began `entity:`. That was the shape of the partial
+   coordinate this round replaced; the assertion now states the canonical shape it observed.
+2. `73da49a` passed Ubuntu but failed Windows on both disjoint-Facet cases. Both ran `PlatformRoot::new("disjoint")`,
+   so two concurrently running tests could create and inspect **one** temporary tree; each case now owns its own
+   Platform and Entity root. No assertion was weakened.
 
 ## 5. Unmet acceptance criteria — named, not claimed
 
-1. **Provenance is not yet carried into package media, ordered delivery associations or the renderer's exact ordered
-   matching.** `AcquiredAssetV1` and the candidate digest hold the declaration; `DeliveryAssociationV1`, the media
-   records and `locate_legacy_inspection` still carry role/slot only, and `LegacyEnvelopeValue` / `LegacyAdd` matching
-   remains unimplemented.
-2. **No digest-sensitivity fixture**: no test yet shows the authoritative digest changing for a provenance-only
-   change, nor an independent expected-digest reconstruction of the v3 framing.
-3. **No duplicate-negative fixture**: an exact repeat of the typed obligation is refused in code but not exercised;
-   structural impossibility is not yet demonstrated either.
-4. **No foreign-evidence case** at a remaining callable seam.
-5. **Retained physical evidence still incomplete**: body mutation after the first body read, body presence change,
-   catalogue same-byte replacement, foreign/absent root, twin roots with equal portable digest and different physical
-   evidence; `r58_01` still asserts presence rather than the exact cause, and `r58_02` still lacks Platform counters and
-   record-to-shared-byte digest/MIME agreement.
-6. **Platform physical evidence and held root identity are not yet retained on the final candidate** beside the Entity
-   evidence, and the callable close is not bound to the exact opened revision/root/pin.
-7. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, alias versus public/unlisted
+1. **Provenance is not yet carried into `DeliveryAssociationV1`, `DeliverySourceV1` or `ProjectedMediaV1` as owner
+   text.** They still carry role, slot, namespace, reference and the origin local index. `ProjectedMediaV1::item`'s
+   eleven-argument seam would need the declaring owner (payload) and effective owner (projection) threaded through;
+   not done, so the association-level owner and the renderer's exact ordered effective-provenance comparison remain
+   open (`LegacyEnvelopeValue` / `LegacyAdd` matching still unimplemented).
+2. **No independent expected-framing fixture.** The digest sensitivity, preferred-owner independence, R46 hidden-only
+   change, nondefault-output change and twin-root equal-digest/different-physical-evidence cases are unproven, and no
+   test reconstructs the v4 framing independently of the production helper.
+3. **No duplicate-negative and no foreign-evidence case** at the remaining callable seam.
+4. **Repeated Site/Page identifiers across disjoint Facets with distinct origins/base locators** (the plan's
+   N135-style fixture) were not attempted; the accepted fixture keeps distinct identifiers because the ledger refused
+   the earlier repeated-route manifest. Locale-differing representation declarations also remain unproven.
+5. **Retained physical evidence still incomplete**: body mutation after the first transfer, presence change, catalogue
+   same-byte replacement, foreign/absent root; `r58_01` still lacks its exact cause assertion and `r58_02` its
+   Platform counters and record-to-shared-byte digest/MIME agreement. Platform catalogue/source and held root are not
+   yet retained on the final candidate, and the callable close is not bound to the exact opened revision/root/pin.
+6. **Unchanged residuals**: canonical origin and base-prefixed namespace coordinate, alias versus public/unlisted
    separation, qualified labels and Site-label/decorative logo alt, self-describing stored artefact, complete required
    Page render validation, typed public locations, separate pure CommonMark and admitted-GFM oracles with actual
-   output, direct Markdown media, unlisted direct delivery, JSON modules, background presentation and transport.
+   output, direct Markdown media, unlisted direct delivery, JSON modules, background presentation, transport.
    Observation remains bounded and non-atomic over a quiescent source; no listener, activation, publication,
    deployment or merge exists.
