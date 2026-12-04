@@ -3723,7 +3723,9 @@ fn r61_01_disjoint_qualified_owners_share_one_source() {
     assert_eq!(assets.len(), 2, "one obligation per declaring facet");
     assert_ne!(owners[0], owners[1], "the two owners are disjoint");
     assert!(
-        owners.iter().all(|owner| owner.starts_with("entity:")),
+        owners
+            .iter()
+            .all(|owner| owner.starts_with("level=") && owner.contains(";locale=")),
         "the owner is a structured coordinate, not a debug rendering: {owners:?}"
     );
     assert!(
