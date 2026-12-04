@@ -1821,6 +1821,8 @@ where
             || before.identity != after.identity()
             || before.length != after.length()
             || before.fingerprint != after.fingerprint()
+            || before.links != after.links()
+            || before.changed_nanos != after.changed_nanos()
             || before.sha256 != after.source_sha256()
         {
             return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
@@ -2084,6 +2086,20 @@ pub fn verify_inspection_against_observation_v1(
     Ok(())
 }
 
+/// The complete typed coordinate of one authored obligation, as its evidence records it.
+///
+/// Declaring owner, namespace, exact reference, role, authored slot, exposure and the obligation's own local
+/// position together name one declaration. Two declarations are the same one only when every component agrees.
+type QualifiedCoordinateV1 = (
+    String,
+    &'static str,
+    String,
+    &'static str,
+    Option<String>,
+    &'static str,
+    Option<usize>,
+);
+
 /// One evidence record per inspected obligation, each checked against the bytes retained for it.
 fn asset_evidence_v1(
     set: &solo_application::GraphicMixedInspectionSetV1,
@@ -2092,7 +2108,7 @@ fn asset_evidence_v1(
     let mut evidence = Vec::with_capacity(set.len());
     // One authored obligation has one coordinate. Two inspections claiming the same exact position of the same
     // source would mean one obligation's evidence silently stood in for another's, so it is refused instead.
-    let mut coordinates: std::collections::BTreeSet<(String, String, Option<usize>)> =
+    let mut coordinates: std::collections::BTreeSet<QualifiedCoordinateV1> =
         std::collections::BTreeSet::new();
     for (inspection, bytes) in set.inspections().iter().zip(staged.iter()) {
         let digest = inspection.source_digest().to_hex();
@@ -2106,9 +2122,22 @@ fn asset_evidence_v1(
             solo_domain::AssetNamespace::Entity => "entity",
             solo_domain::AssetNamespace::Platform => "platform",
         };
+        let declaring_owner = obligation
+            .declaring_owner()
+            .map(|owner| format!("{owner:?}"));
+        // The coordinate is the whole typed obligation: two owners, or two roles, or two positions, are distinct
+        // even when they name one identical source. Only an exact repeat of all of them is a duplicate.
         if !coordinates.insert((
-            namespace.to_owned(),
+            declaring_owner.clone().unwrap_or_default(),
+            namespace,
             obligation.reference().reference().to_owned(),
+            obligation.role().name(),
+            obligation.slot().map(str::to_owned),
+            if obligation.is_internal() {
+                "internal"
+            } else {
+                "public"
+            },
             Some(obligation.local_index()),
         )) {
             return Err(GovernedV2PackageRefusalV1::Package(format!(
@@ -2121,6 +2150,7 @@ fn asset_evidence_v1(
             obligation.reference().reference(),
             obligation.role().name(),
             obligation.slot().map(str::to_owned),
+            declaring_owner,
             Some(obligation.local_index()),
             if obligation.is_internal() {
                 "internal"

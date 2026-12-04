@@ -145,6 +145,7 @@ pub struct AcquiredAssetV1 {
     reference: String,
     role: &'static str,
     slot: Option<String>,
+    declaring_owner: Option<String>,
     local_index: Option<usize>,
     exposure: &'static str,
     logical_path: String,
@@ -161,6 +162,7 @@ impl AcquiredAssetV1 {
         reference: &str,
         role: &'static str,
         slot: Option<String>,
+        declaring_owner: Option<String>,
         local_index: Option<usize>,
         exposure: &'static str,
         logical_path: &str,
@@ -172,6 +174,7 @@ impl AcquiredAssetV1 {
             reference: reference.to_owned(),
             role,
             slot,
+            declaring_owner,
             local_index,
             exposure,
             logical_path: logical_path.to_owned(),
@@ -202,6 +205,15 @@ impl AcquiredAssetV1 {
     #[must_use]
     pub fn slot(&self) -> Option<&str> {
         self.slot.as_deref()
+    }
+
+    /// The qualified owner that declared this obligation.
+    ///
+    /// Two owners can declare one identical source at the same local position; their coordinates differ here, so
+    /// neither declaration can be mistaken for a duplicate of the other.
+    #[must_use]
+    pub fn declaring_owner(&self) -> Option<&str> {
+        self.declaring_owner.as_deref()
     }
 
     /// The authored position of this obligation inside its declaring owner's own list.
@@ -240,8 +252,9 @@ impl AcquiredAssetV1 {
     /// The portable canonical line this obligation contributes to the source identity.
     fn canonical_line(&self) -> String {
         format!(
-            "asset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}
+            "asset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}
 ",
+            self.declaring_owner.as_deref().unwrap_or("-"),
             self.namespace,
             self.reference,
             self.role,

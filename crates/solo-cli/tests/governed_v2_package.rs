@@ -168,6 +168,21 @@ impl PlatformRoot {
         self.platform.join("assets").join("icons").join(leaf)
     }
 
+    /// Rewrites one icon source **in place** with its own identical bytes.
+    ///
+    /// The object keeps its identity and its content — same bytes, same length, same fingerprint, same digest — and
+    /// only the handle's change stamps move. It is the one mutation that only a stamp comparison can see.
+    fn touch_source(&self, asset_id: &str) {
+        let path = self.source_of(asset_id);
+        let bytes = fs::read(&path).expect("the fixture icon is present");
+        fs::write(&path, &bytes).expect("the source is rewritten in place");
+        assert_eq!(
+            fs::read(&path).expect("the rewritten source is readable"),
+            bytes,
+            "the rewritten source holds identical bytes"
+        );
+    }
+
     /// Deletes one icon source from the disposable root.
     fn remove_source(&self, asset_id: &str) {
         fs::remove_file(self.source_of(asset_id)).expect("fixture remove");
@@ -3332,6 +3347,8 @@ enum ProbeV1 {
     ReplacePlatformSameBytes,
     /// Delete the Platform icon between the passes.
     RemovePlatformSource,
+    /// Rewrite the Platform icon in place with its own identical bytes: only the stamps move.
+    TouchPlatformSource,
 }
 
 /// The Platform port plus one probe that moves a real source at the first live transfer of the union.
@@ -3363,6 +3380,7 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for ProbedPlatformPortV1<'
             match self.probe {
                 ProbeV1::ReplacePlatformSameBytes => self.root.replace_same_bytes(asset_id),
                 ProbeV1::RemovePlatformSource => self.root.remove_source(asset_id),
+                ProbeV1::TouchPlatformSource => self.root.touch_source(asset_id),
                 ProbeV1::Nothing => {}
             }
         }
@@ -3523,5 +3541,103 @@ fn r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes() {
     println!(
         "r58_02 retained delivery paths={} identical_html=true transfers={counts:?}",
         paths.len()
+    );
+}
+
+/// `r60_01` — two qualified owners declaring one identical source are two obligations, not a duplicate.
+#[test]
+fn r60_01_two_owners_one_source_is_not_a_duplicate_coordinate() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r60-owners", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("owners");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| {
+        panic!("two owners over one identical source must not be a duplicate: {refusal}")
+    });
+    let assets = candidate.acquisition().assets();
+    println!(
+        "r60_01 obligations={} entries={} payloads={}",
+        assets.len(),
+        candidate.package().entry_count(),
+        candidate.package().payload_count()
+    );
+    assert_eq!(assets.len(), 2, "one obligation per declaring owner");
+    assert!(
+        assets.iter().all(|asset| asset.local_index() == Some(0)),
+        "each owner declares its first position"
+    );
+    assert!(
+        assets
+            .iter()
+            .all(|asset| asset.reference() == "favicon.png"),
+        "both name the one identical source"
+    );
+    assert_eq!(
+        assets[0].sha256(),
+        assets[1].sha256(),
+        "the same bytes back both declarations"
+    );
+    let first_owner = assets[0].declaring_owner().map(str::to_owned);
+    let second_owner = assets[1].declaring_owner().map(str::to_owned);
+    assert!(first_owner.is_some(), "the declaring owner is recorded");
+    assert_ne!(first_owner, second_owner, "the owners are distinct");
+    assert_eq!(
+        candidate.package().payload_count(),
+        1,
+        "one source, one retained payload"
+    );
+}
+
+/// `r60_02` — a Platform artwork whose stamps alone move is refused by the comparison.
+#[test]
+fn r60_02_platform_stamp_only_change_is_refused() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let run = |tag: &str, probe: ProbeV1| {
+        let entity = Root::new(tag, &[("favicon.png", &png())]);
+        entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+        let platform_root = PlatformRoot::new(tag);
+        let held = entity.capability();
+        unify_candidate_over_ports_v1(
+            &snapshot,
+            &owner,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &held,
+            &ProbedPlatformPortV1 {
+                inner: &platform_root.capability(),
+                root: &platform_root,
+                probe,
+                fired: std::cell::Cell::new(false),
+            },
+            Path::new(BIN),
+        )
+    };
+    run("r60-stable", ProbeV1::Nothing).expect("the undisturbed fixture must unify");
+    let refusal = run("r60-touch", ProbeV1::TouchPlatformSource)
+        .expect_err("a Platform artwork whose stamps alone moved is refused");
+    println!("r60_02 stamp-only change -> {refusal}");
+    assert_eq!(
+        format!("{refusal}"),
+        format!("assets-refused: PlatformRead(\"platform-changed: {HOME_ID}\")"),
+        "the refusal is the exact artwork comparison cause"
     );
 }
