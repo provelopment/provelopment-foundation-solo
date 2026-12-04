@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Bind ordered renderer provenance to independently resolved authored declarations and exact checked source evidence; verify Site namespace safety and qualified labels. Independently verify canonical digest, retain Platform physical evidence and close remaining acquisition negatives. Complete typed location values, C1 and stored self-describing artifact with all required Page outputs validated. Preserve accepted ordered consistency checks, owner propagation, dual-Page rendering, shared allocation, mixed-source counts and retained delivery.
+- Complete canonical Site namespace safety and repeated-qualified-ID render verification, then stored self-describing artifact and all required Page render validation. Finish exact source binding and remaining slot/exposure/origin/operation provenance, independent canonical digest proof, retained Platform physical evidence and acquisition negatives, typed location values and C1. Preserve accepted independent declaring-owner/index comparison, Facet-qualified labels, transitive rendered identity, shared allocation and retained delivery.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
