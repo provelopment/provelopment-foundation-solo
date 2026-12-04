@@ -564,15 +564,20 @@ pub fn project_candidate_page_v1(
         ));
     }
     let claimed = authorised_paths(ledger, &origin, &owner);
-    let prefix = route.origin_and_base();
     for record in index.records() {
-        let relative = record
-            .emitted_path()
-            .strip_prefix(&prefix)
-            .ok_or_else(|| PageProjectionRefusalV1::new(Kind::MediaSiteMismatch, "prefix"))?;
-        if claimed.iter().any(|path| path == relative)
-            || claimed.iter().any(|path| path == record.emitted_path())
-        {
+        // The record's own path must be exactly the coordinate this Site's route derives for its suffix. A record
+        // carrying another origin's or another base's path is refused before any collision question is asked.
+        if route.emitted(record.suffix()) != record.emitted_path() {
+            return Err(PageProjectionRefusalV1::new(
+                Kind::MediaSiteMismatch,
+                "coordinate",
+            ));
+        }
+        // One coordinate is compared with the ledger: the base-prefixed path this Site would answer. The ledger's
+        // claims are origin-scoped paths, so a base-less suffix or an absolute URL would be a different coordinate
+        // and could miss a claimed path under a non-root base.
+        let coordinate = route.path_coordinate(record.suffix());
+        if claimed.iter().any(|path| path == &coordinate) {
             return Err(PageProjectionRefusalV1::new(
                 Kind::MediaPathCollision,
                 "route",
@@ -603,6 +608,7 @@ pub fn project_candidate_page_v1(
         &title,
         facts.seo_description(),
         &canonical_url,
+        facts.site_label(),
         rendered.html(),
         &graphics,
     );
@@ -988,6 +994,16 @@ impl SiteRouteV1 {
             origin: origin.into(),
             base: base.into().trim_end_matches('/').to_owned(),
         }
+    }
+
+    /// The complete site-relative path coordinate of one suffix: the Site's own base followed by the suffix.
+    ///
+    /// This is the only form a ledger path claim is compared with: the claim is origin-scoped and expressed as a
+    /// path, so the comparison must be path against path. Comparing a base-less suffix, or an absolute URL, with a
+    /// claimed path is a different coordinate and can silently miss a collision under a non-root base.
+    #[must_use]
+    pub fn path_coordinate(&self, suffix: &str) -> String {
+        format!("{}{suffix}", self.base)
     }
 
     /// The canonical origin, e.g. `https://example.org`.
@@ -1800,6 +1816,7 @@ pub fn project_provisional_page_v1(
         &title,
         facts.seo_description(),
         &canonical_url,
+        facts.site_label(),
         rendered.html(),
         &RenderedGraphicMediaV1 {
             favicon: None,
@@ -1841,6 +1858,7 @@ fn document_shell(
     title: &str,
     description: Option<&str>,
     canonical_url: &str,
+    logo_alt: &str,
     content: &str,
     graphics: &RenderedGraphicMediaV1,
 ) -> String {
@@ -1861,7 +1879,8 @@ fn document_shell(
             format!(
                 "<header>\n<img src=\"{}\" alt=\"{}\" width=\"{}\" height=\"{}\">\n</header>\n",
                 escape_html(path),
-                escape_html(title),
+                // The alternative text describes the Site the logo identifies, never the Page or SEO title.
+                escape_html(logo_alt),
                 width,
                 height
             )

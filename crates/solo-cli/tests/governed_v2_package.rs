@@ -769,15 +769,16 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
     assert_eq!(logo.namespace(), AssetNamespace::Platform);
     assert_eq!(logo.mime(), "image/svg+xml");
     assert!(logo.bytes().starts_with(b"<"), "a real SVG document");
-    // The logo is referenced as a real image element with the document's own visible title as its alt text, under
-    // the same Site-qualified derivation.
+    // The logo is referenced as a real image element whose alternative text is the **validated Site label**, never the
+    // document's own visible title, under the same Site-qualified derivation.
     let logo_path = format!(
         "https://example.org{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{}",
         logo.content_key()
     );
+    let site_label = page.facts().site_label().to_owned();
     assert!(
         page.html()
-            .contains(&format!("<img src=\"{logo_path}\" alt=\"Home\"")),
+            .contains(&format!("<img src=\"{logo_path}\" alt=\"{site_label}\"")),
         "the logo is referenced by its derived content path: {logo_path}"
     );
     assert!(
@@ -3688,6 +3689,35 @@ fn two_facet_manifest(graphics: &str) -> String {
     )
 }
 
+/// Two disjoint Facets that **reuse** the same Site identifier and the same Page identifier.
+///
+/// The second Facet binds a distinct origin under the non-root base `/s`, so both Pages answer the same path
+/// `/en-001/home` on their own Site and neither may read the other's labels, route or media base.
+fn two_facet_repeated_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://secondary.example.org/s\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
 /// `r61_01` — two disjoint qualified owners declaring one source are two typed obligations, one payload.
 #[test]
 fn r61_01_disjoint_qualified_owners_share_one_source() {
@@ -3990,4 +4020,148 @@ fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
     }
     assert_eq!(rendered.len(), 2, "two rendered Pages");
     assert_ne!(rendered[0], rendered[1], "each Page renders its own body");
+}
+
+/// `r66_01` — disjoint Facets that reuse the same Site and Page identifiers, rendered side by side.
+#[test]
+fn r66_01_repeated_identifiers_render_with_their_own_site() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_repeated_manifest(&graphics);
+    let entity = Root::new("r66-repeat", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nOne body, two Sites.\n");
+    let platform_root = PlatformRoot::new("repeat-r66");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both repeated-identifier Pages must unify: {refusal}"));
+    assert_eq!(candidate.projection_count(), 2);
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/s/en-001/home",
+    ));
+    let expected = [
+        (
+            "Corporate",
+            "Home",
+            "https://example.org/en-001/home",
+            "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001",
+        ),
+        (
+            "Corporate Secondary",
+            "Home Secondary",
+            "https://secondary.example.org/s/en-001/home",
+            "level=4;entity=acme;facet=secondary;site=corporate;page=home;locale=en-001",
+        ),
+    ];
+    let mut html: Vec<String> = Vec::new();
+    for (resolution, (site, page_label, canonical, expected_owner)) in
+        [&primary, &secondary].into_iter().zip(expected)
+    {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("{canonical} must render: {refusal:?}"));
+        println!(
+            "r66_01 url={} site={} page={} owner={}",
+            page.facts().canonical_url(),
+            page.facts().site_label(),
+            page.facts().page_label(),
+            page.facts().owner().canonical_text()
+        );
+        assert_eq!(page.facts().site_label(), site);
+        assert_eq!(page.facts().page_label(), page_label);
+        assert_eq!(page.facts().canonical_url(), canonical);
+        assert_eq!(page.facts().owner().canonical_text(), expected_owner);
+        assert_eq!(page.delivery_records().len(), 1);
+        assert_eq!(
+            page.delivery_records()[0].content_key(),
+            page.media()[0].content_key(),
+            "the retained record agrees with the shared payload"
+        );
+        assert_eq!(
+            page.delivery_records()[0].output_bytes(),
+            u64::try_from(page.media()[0].bytes().len()).expect("a byte length")
+        );
+        html.push(page.html().to_owned());
+    }
+    assert!(
+        html[0].contains("/_solo/media/sha256/") && !html[0].contains("/s/_solo/media"),
+        "the root Site emits its own base"
+    );
+    assert!(
+        html[1].contains("/s/_solo/media/sha256/"),
+        "the non-root Site emits its base-prefixed media path"
+    );
+}
+
+/// `r66_02` — the logo's alternative text is the validated Site label, not the Page or SEO title.
+#[test]
+fn r66_02_logo_alternative_text_is_the_site_label() {
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("logo", "logo.png"),
+    ]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r66-logo", &[("favicon.png", &png()), ("logo.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("logo-r66");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the logo fixture must unify: {refusal}"));
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/en-001/home-secondary",
+    ));
+    for (resolution, site) in [&primary, &secondary]
+        .into_iter()
+        .zip(["Corporate", "Corporate Secondary"])
+    {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        assert!(
+            page.html().contains("<img src=\"/_solo/media/sha256/"),
+            "the logo is emitted"
+        );
+        let alt = format!("alt=\"{site}\"");
+        println!(
+            "r66_02 site={site} alt_present={}",
+            page.html().contains(&alt)
+        );
+        assert!(
+            page.html().contains(&alt),
+            "the logo alternative text is the validated Site label: {site}"
+        );
+        assert!(
+            !page.html().contains("alt=\"Home\""),
+            "the alternative text is not the Page title"
+        );
+    }
 }
