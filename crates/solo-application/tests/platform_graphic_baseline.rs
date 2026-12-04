@@ -157,6 +157,7 @@ impl PlatformAssetLibraryReadPortV1 for FakePort {
                     length: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
                     links: 1,
                     fingerprint: 0,
+                    changed_nanos: (0, 0),
                 }
             }
         }
@@ -178,6 +179,7 @@ impl PlatformAssetLibraryReadPortV1 for FakePort {
                     length: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
                     links: 1,
                     fingerprint: 0,
+                    changed_nanos: (0, 0),
                 }
             }
         }

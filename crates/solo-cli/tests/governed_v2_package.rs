@@ -3152,6 +3152,7 @@ fn r57_01_mixed_sources_transfer_once_per_pass_and_refuse_a_replaced_platform_so
                     length,
                     links,
                     fingerprint: 0,
+                    changed_nanos: (0, 0),
                 };
             }
             answer

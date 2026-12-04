@@ -432,6 +432,8 @@ pub enum PlatformCatalogueSourceV1 {
         links: u64,
         /// Non-cryptographic fingerprint of exactly these bytes.
         fingerprint: u64,
+        /// The handle's own change stamps, as observed for these bytes.
+        changed_nanos: (i64, i64),
     },
     /// The catalogue was not produced, for the stated reason.
     Refused(PlatformAssetReadRefusalKindV1),
@@ -452,6 +454,8 @@ pub enum PlatformAssetSourceV1 {
         links: u64,
         /// Non-cryptographic fingerprint of exactly these bytes.
         fingerprint: u64,
+        /// The handle's own change stamps, as observed for these bytes.
+        changed_nanos: (i64, i64),
     },
     /// The source was not produced, for the stated reason.
     Refused(PlatformAssetReadRefusalKindV1),
@@ -482,7 +486,9 @@ pub struct PlatformAssetSourceEvidenceV1 {
     bytes: Vec<u8>,
     identity: PhysicalIdentityV1,
     length: u64,
+    links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
 }
 
 impl PlatformAssetSourceEvidenceV1 {
@@ -523,6 +529,18 @@ impl PlatformAssetSourceEvidenceV1 {
     }
 
     /// Non-cryptographic fingerprint of exactly these bytes.
+    #[must_use]
+    pub const fn changed_nanos(&self) -> (i64, i64) {
+        self.changed_nanos
+    }
+
+    /// How many directory entries referenced the object when it was read.
+    #[must_use]
+    pub const fn links(&self) -> u64 {
+        self.links
+    }
+
+    /// The non-cryptographic fingerprint of exactly these bytes.
     #[must_use]
     pub const fn fingerprint(&self) -> u64 {
         self.fingerprint
@@ -673,7 +691,7 @@ pub fn read_pinned_platform_sources_v1<P: PlatformAssetLibraryReadPortV1 + ?Size
                 identity,
                 length,
                 links,
-                fingerprint: _,
+                ..
             } => {
                 let transferred = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 if transferred != length {
@@ -730,7 +748,7 @@ fn read_requested_sources<P: PlatformAssetLibraryReadPortV1 + ?Sized>(
             return refused_at(Kind::CatalogueModelMismatch, position);
         }
 
-        let (bytes, identity, length, links, fingerprint) =
+        let (bytes, identity, length, links, fingerprint, changed_nanos) =
             match port.read_platform_source(request.as_str(), MAX_PLATFORM_SOURCE_BYTES_V1) {
                 PlatformAssetSourceV1::Present {
                     bytes,
@@ -738,7 +756,8 @@ fn read_requested_sources<P: PlatformAssetLibraryReadPortV1 + ?Sized>(
                     length,
                     links,
                     fingerprint,
-                } => (bytes, identity, length, links, fingerprint),
+                    changed_nanos,
+                } => (bytes, identity, length, links, fingerprint, changed_nanos),
                 PlatformAssetSourceV1::Refused(kind) => return refused_at(kind, position),
             };
 
@@ -776,7 +795,9 @@ fn read_requested_sources<P: PlatformAssetLibraryReadPortV1 + ?Sized>(
             bytes,
             identity,
             length,
+            links,
             fingerprint,
+            changed_nanos,
         });
     }
 

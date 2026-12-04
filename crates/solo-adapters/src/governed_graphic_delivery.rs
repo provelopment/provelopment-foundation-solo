@@ -1035,6 +1035,7 @@ where
         length: catalogue.length,
         links: catalogue.links,
         fingerprint: catalogue.fingerprint,
+        changed_nanos: catalogue.changed_nanos,
         inner: platform_root,
     };
     let pinned = pinned_platform_binding_v1(&inventory, platform, &one_catalogue)?;
@@ -1434,6 +1435,7 @@ pub struct ObservedPlatformSourcesV1 {
     catalogue_fingerprint: u64,
     sources: Vec<ObservedPlatformSourceV1>,
     catalogue_links: u64,
+    catalogue_changed_nanos: (i64, i64),
 }
 
 /// One pinned Platform source's exact bytes and complete physical evidence.
@@ -1444,6 +1446,7 @@ pub struct ObservedPlatformSourceV1 {
     length: u64,
     links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
     sha256: String,
     bytes: Vec<u8>,
 }
@@ -1506,6 +1509,7 @@ pub struct RetainedPlatformAssetsV1 {
     catalogue_length: u64,
     catalogue_fingerprint: u64,
     catalogue_links: u64,
+    catalogue_changed_nanos: (i64, i64),
     sources: std::collections::BTreeMap<String, RetainedPlatformSourceV1>,
 }
 
@@ -1516,6 +1520,7 @@ struct RetainedPlatformSourceV1 {
     length: u64,
     links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
 }
 
 impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssetsV1 {
@@ -1540,6 +1545,7 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
                 length: self.catalogue_length,
                 links: self.catalogue_links,
                 fingerprint: self.catalogue_fingerprint,
+                changed_nanos: self.catalogue_changed_nanos,
             },
             None => solo_application::PlatformCatalogueSourceV1::Refused(
                 solo_application::PlatformAssetReadRefusalKindV1::CatalogueUnavailable,
@@ -1573,6 +1579,7 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for RetainedPlatformAssets
             length: entry.length,
             links: entry.links,
             fingerprint: entry.fingerprint,
+            changed_nanos: entry.changed_nanos,
         }
     }
 }
@@ -1588,6 +1595,7 @@ struct OneCataloguePortV1<'a, P: ?Sized> {
     length: u64,
     links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
     inner: &'a P,
 }
 
@@ -1607,6 +1615,7 @@ where
             length: self.length,
             links: self.links,
             fingerprint: self.fingerprint,
+            changed_nanos: self.changed_nanos,
         }
     }
 
@@ -1627,6 +1636,7 @@ pub struct TransferredCatalogueV1 {
     length: u64,
     links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
 }
 
 /// One live catalogue transfer, with its complete physical evidence.
@@ -1643,12 +1653,14 @@ where
             length,
             links,
             fingerprint,
+            changed_nanos,
         } => Ok(TransferredCatalogueV1 {
             bytes,
             identity,
             length,
             links,
             fingerprint,
+            changed_nanos,
         }),
         solo_application::PlatformCatalogueSourceV1::Refused(refusal) => Err(
             GovernedV2PackageRefusalV1::PlatformRead(format!("catalogue-unavailable: {refusal:?}")),
@@ -1699,6 +1711,7 @@ fn observe_platform_sources_v1(
         length: catalogue_length,
         fingerprint: catalogue_fingerprint,
         links: catalogue_links,
+        changed_nanos: catalogue_changed_nanos,
     } = catalogue;
     if catalogue_bytes != platform.catalogue_bytes {
         return Err(GovernedV2PackageRefusalV1::PlatformRead(
@@ -1712,8 +1725,9 @@ fn observe_platform_sources_v1(
                 asset_id: item.asset_id().to_owned(),
                 identity: item.identity(),
                 length: item.length(),
-                links: 1,
+                links: item.links(),
                 fingerprint: item.fingerprint(),
+                changed_nanos: item.changed_nanos(),
                 sha256: item.source_sha256(),
                 bytes: item.bytes().to_vec(),
             });
@@ -1725,6 +1739,7 @@ fn observe_platform_sources_v1(
         catalogue_length,
         catalogue_fingerprint,
         catalogue_links,
+        catalogue_changed_nanos,
         sources,
     })
 }
@@ -1751,6 +1766,7 @@ where
         || catalogue.length != first.catalogue_length
         || catalogue.links != first.catalogue_links
         || catalogue.fingerprint != first.catalogue_fingerprint
+        || catalogue.changed_nanos != first.catalogue_changed_nanos
         || catalogue.bytes != platform.catalogue_bytes
     {
         return Err(GovernedV2PackageRefusalV1::PlatformRead(
@@ -1777,6 +1793,7 @@ where
         length: catalogue.length,
         links: catalogue.links,
         fingerprint: catalogue.fingerprint,
+        changed_nanos: catalogue.changed_nanos,
         inner: platform_root,
     };
     let set = match solo_application::read_pinned_platform_sources_v1(
@@ -1828,6 +1845,7 @@ fn retain_platform_observation_v1(
                 length: item.length,
                 links: item.links,
                 fingerprint: item.fingerprint,
+                changed_nanos: item.changed_nanos,
             },
         );
     }
@@ -1837,6 +1855,7 @@ fn retain_platform_observation_v1(
         catalogue_length: observed.catalogue_length,
         catalogue_fingerprint: observed.catalogue_fingerprint,
         catalogue_links: observed.catalogue_links,
+        catalogue_changed_nanos: observed.catalogue_changed_nanos,
         sources,
     }
 }
@@ -2071,6 +2090,10 @@ fn asset_evidence_v1(
     staged: &[Vec<u8>],
 ) -> Result<Vec<crate::entity_acquisition::AcquiredAssetV1>, GovernedV2PackageRefusalV1> {
     let mut evidence = Vec::with_capacity(set.len());
+    // One authored obligation has one coordinate. Two inspections claiming the same exact position of the same
+    // source would mean one obligation's evidence silently stood in for another's, so it is refused instead.
+    let mut coordinates: std::collections::BTreeSet<(String, String, Option<usize>)> =
+        std::collections::BTreeSet::new();
     for (inspection, bytes) in set.inspections().iter().zip(staged.iter()) {
         let digest = inspection.source_digest().to_hex();
         if solo_application::sha256_media_worker_bytes_v1(bytes).to_hex() != digest {
@@ -2083,11 +2106,22 @@ fn asset_evidence_v1(
             solo_domain::AssetNamespace::Entity => "entity",
             solo_domain::AssetNamespace::Platform => "platform",
         };
+        if !coordinates.insert((
+            namespace.to_owned(),
+            obligation.reference().reference().to_owned(),
+            Some(obligation.local_index()),
+        )) {
+            return Err(GovernedV2PackageRefusalV1::Package(format!(
+                "duplicate-qualified-obligation: {}",
+                obligation.reference().reference()
+            )));
+        }
         evidence.push(crate::entity_acquisition::AcquiredAssetV1::new(
             namespace,
             obligation.reference().reference(),
             obligation.role().name(),
             obligation.slot().map(str::to_owned),
+            Some(obligation.local_index()),
             if obligation.is_internal() {
                 "internal"
             } else {

@@ -85,6 +85,7 @@ struct PlatformDocumentV1 {
     length: u64,
     links: u64,
     fingerprint: u64,
+    changed_nanos: (i64, i64),
 }
 
 /// An explicitly adopted, read-only Platform root capability.
@@ -189,6 +190,7 @@ impl PlatformRootCapabilityV1 {
             length: before.length,
             links: before.links,
             fingerprint,
+            changed_nanos: before.changed_nanos,
         })
     }
 
@@ -206,6 +208,7 @@ impl PlatformRootCapabilityV1 {
                 length: document.length,
                 links: document.links,
                 fingerprint: document.fingerprint,
+                changed_nanos: document.changed_nanos,
             },
             Err(kind) => PlatformCatalogueSourceV1::Refused(match kind {
                 PlatformAssetReadRefusalKindV1::MissingSource => {
@@ -286,6 +289,7 @@ impl PlatformAssetLibraryReadPortV1 for PlatformRootCapabilityV1 {
                 length: document.length,
                 links: document.links,
                 fingerprint: document.fingerprint,
+                changed_nanos: document.changed_nanos,
             },
             Err(kind) => PlatformAssetSourceV1::Refused(kind),
         }

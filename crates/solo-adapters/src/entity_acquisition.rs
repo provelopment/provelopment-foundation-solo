@@ -145,6 +145,7 @@ pub struct AcquiredAssetV1 {
     reference: String,
     role: &'static str,
     slot: Option<String>,
+    local_index: Option<usize>,
     exposure: &'static str,
     logical_path: String,
     byte_length: u64,
@@ -160,6 +161,7 @@ impl AcquiredAssetV1 {
         reference: &str,
         role: &'static str,
         slot: Option<String>,
+        local_index: Option<usize>,
         exposure: &'static str,
         logical_path: &str,
         byte_length: u64,
@@ -170,6 +172,7 @@ impl AcquiredAssetV1 {
             reference: reference.to_owned(),
             role,
             slot,
+            local_index,
             exposure,
             logical_path: logical_path.to_owned(),
             byte_length,
@@ -201,6 +204,15 @@ impl AcquiredAssetV1 {
         self.slot.as_deref()
     }
 
+    /// The authored position of this obligation inside its declaring owner's own list.
+    ///
+    /// It is the coordinate that keeps two obligations of different owners, or of the same owner at different
+    /// positions, distinct even when they name one identical source.
+    #[must_use]
+    pub const fn local_index(&self) -> Option<usize> {
+        self.local_index
+    }
+
     /// The authored exposure, including the non-public ones.
     #[must_use]
     pub const fn exposure(&self) -> &'static str {
@@ -228,12 +240,15 @@ impl AcquiredAssetV1 {
     /// The portable canonical line this obligation contributes to the source identity.
     fn canonical_line(&self) -> String {
         format!(
-            "asset\t{}\t{}\t{}\t{}\t{}\t{}\t{}
+            "asset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}
 ",
             self.namespace,
             self.reference,
             self.role,
             self.slot.as_deref().unwrap_or("-"),
+            self.local_index
+                .map(|index| index.to_string())
+                .unwrap_or_else(|| "-".to_owned()),
             self.exposure,
             self.byte_length,
             self.sha256
