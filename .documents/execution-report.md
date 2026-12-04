@@ -1,89 +1,92 @@
 # Execution report
 
-**Work item:** R68 — bind the stored artefact to an exact required inventory; land the index coordinate.
+**Work item:** R69 — candidate-derived artefact construction and native reload evidence.
 
 ```text
-status=INTEGRITY_HARDENED_COORDINATE_LANDED_CANDIDATE_DERIVATION_UNMET
-start_revision=c4b73a4
-verified_head=472a26a
-verified_run=47338722548
-required_identity=exact_owner_set_not_count
-inventory_self_digest=verified_before_fields
-duplicate_headers=refused
-bounded_reads=inventory_page_payload_aggregate
-exclusive_staging=occupied_root_refused
-payload_file_names=injective
-sha256=reused_solo_application_sha256_media_worker_bytes_v1
-index_coordinate=route.path_coordinate_landed
+status=PRIMARY_UNMET_ONE_GUARD_FIXED_BLOCKER_IDENTIFIED
+start_revision=472a26a
+verified_head=4e7821b
+verified_run=47342851239
+no_follow_guard=implemented_executed
+candidate_derived_constructor=attempted_withdrawn
+end_to_end_reload_evidence=none
 artefact_unit_cases=7_passed
-candidate_derived_construction=not_delivered
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47338722548`** at `472a26a`, all three jobs success.
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47342851239`** at `4e7821b`, all three jobs success.
 
-## 1. Revisions, and what is actually present
+## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `c4b73a4` |
-| Documentation synchronized from `main` | `170490f` |
-| Integrity hardening + coordinate fix, **verified head** | **`472a26a`** |
-| `main` before this report | `2458188` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `472a26a` |
+| Documentation synchronized from `main` | `d12449c` |
+| No-follow guard fix, **verified head** | **`4e7821b`** |
+| `main` before this report | `c2db6c7` |
 
-The index correction R67 reported but did not land **is present in the verified revision**:
-`crates/solo-adapters/src/page_projection.rs`, inside `DeliveryIndexV1::of`, now compares
-`route.path_coordinate(&suffix)` against the origin-scoped claims, replacing the emitted-URL-or-bare-suffix comparison.
+## 2. What was implemented and actually executed
 
-## 2. The artefact is bound to an exact required inventory
+**The ineffective link check is fixed.** The reader called `std::fs::metadata`, which follows links, so its
+`is_symlink()` test could never fire. Payloads and Page documents are now inspected with `std::fs::symlink_metadata`,
+the entry itself must be a regular file, and its declared length is bounded before any read. A link into an
+unrelated tree is now refused as `CorruptRecord` instead of being followed and read as if it were a stored payload.
 
-`PublicationArtefactV1` carries the **required qualified owner inventory** and the **route base** it was emitted under.
-`assemble` compares them as an exact set of owners, not a count: a required representation that did not render refuses
-the artefact (`Incomplete`, naming the owner), and a rendered representation nobody required refuses it (`ForeignRecord`,
-naming the owner). The inventory is persisted independently of the outputs and read back on load, so a reload can no
-longer pass the stored count as the requirement.
+Executed evidence: workspace builds, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, and
+**7 artefact unit cases pass** on both CI hosts. No new test was added for the link case itself, so this guard is
+implemented and compiled but only exercised indirectly — that distinction is deliberate below.
 
-Every record is checked against the payload it names for content identity, digest, length and **MIME**, and its emitted
-path must sit under the stored route base and end with its content key. A payload no record delivers is refused
-(`orphan:<key>`).
+## 3. The primary requirement is not met, and here is the exact blocker
 
-## 3. Inventory integrity
+Candidate-derived construction was **attempted and withdrawn**. A `from_candidate` constructor was written that would
+have enumerated the required representations from the accepted candidate's seal, rendered each through
+`project_candidate_page_v1`, and refused the whole artefact on any non-`200` or render failure. It does not compile
+because **the sealed representation type cannot enumerate itself**:
 
-- The inventory writes **its own digest**; the reader verifies it before trusting any field, so a well-formed edit is
-  refused as `CorruptRecord` rather than parsed.
-- Duplicate `candidate`, `manifest`, `route` and `pin` headers are refused (`MalformedInventory`); unknown lines and
-  field-count mismatches are refused.
-- Reads are **bounded before allocation**: inventory bytes, page count, payload count, single-payload bytes and aggregate
-  bytes; a symlinked payload is refused.
-- Storage is **exclusive**: an occupied root is refused (`ForeignRecord`, `root-not-empty`) and unrelated files are left
-  untouched.
-- Payload file names are **injective** over position and content identity, replacing the lossy sanitiser under which two
-  keys could collapse to one file.
-- The digest is the accepted `solo_application::sha256_media_worker_bytes_v1`; the duplicate SHA-256 routine R67 added is
-  removed, so the workspace keeps one cryptographic implementation.
+- `RepresentationSealV1` exposes `declared_locale`, `declared_route`, `declared_members`, `chosen_locator`,
+  `chosen_sha256`, `chosen_bytes` and `confirmed_absent_count` — **no canonical URL and no qualified owner**.
+- The canonical-URL accessor at `candidate_seal.rs:462` belongs to a different sealed type, not to the representation.
+- Enumerating instead from `IntegratedSiteSnapshotV1` needs a per-Site representation accessor that is likewise absent;
+  only Site-level counts are exposed.
 
-**Executed locally: 7 artefact unit cases pass** — SHA-256 vectors, round-trip byte and metadata equality, corrupt
-payload, missing and foreign payload, unknown profile (correctly re-signed) with a missing required identity, an
-unrequired rendered Page, an orphan payload, an edited inventory, and an occupied root. The same suite runs in both
-accepted CI jobs.
+So a candidate-driven required inventory needs a **new accessor on the seal or the snapshot**. That is an interface
+addition to accepted types, not a fix inside the artefact module, and I did not make it unilaterally. Rather than ship a
+constructor that compiles against a guessed API, or claim integration I could not verify, the code was withdrawn and the
+branch carries only what I could prove.
 
-## 4. Unmet acceptance criteria — named plainly
+Consequences, stated plainly:
 
-1. **Candidate-derived construction is not delivered.** No constructor takes the accepted `UnifiedCandidateV1` with its
-   matching snapshot and renders the required Pages itself; callers still supply rendered Page values, and the required
-   owner list is derived outside the module. Consequently there is **no end-to-end store, candidate drop, authored-source
-   deletion and reload** test, and **no nonpreferred-required-Page-invalid-body** refusal test. This is R68's primary
-   shortfall and it is not claimed as done.
-2. **Namespace work not done**: no private non-root collision test at the construction boundary, no reserved-grammar
-   impossibility proof, no alias versus public/unlisted separation, and the N135-derived repeated Site/Page identifier
-   fixture with distinct locators was not attempted. R66's refusal remains neither generalised nor explained.
-3. **Not bound to a trusted expected digest** supplied by the caller: the self-digest detects edits, but nothing yet
-   compares the stored inventory with an independently expected digest, so integrity is still not authenticity.
-4. **Residuals unchanged**: `LegacyEnvelopeValue`/`LegacyAdd` separation, complete output provenance, independent
-   candidate digest proof (preferred owner, R46 hidden-only change, nondefault output, twin roots), retained Platform
-   catalogue/source/root and opened-to-close revision/root/pin binding, Entity namespace, body mutation and presence,
-   catalogue same-byte replacement, foreign/absent root, `r58_01`/`r58_02` strengthening; typed public locations,
-   separate pure CommonMark and admitted-GFM C1 oracles with actual output, direct Markdown media, unlisted direct
-   delivery, JSON modules, background presentation, transport. Observation stays bounded and non-atomic over a quiescent
-   source. No listener, activation, publication, deployment or merge exists.
+1. **No end-to-end store, candidate drop, authored-source deletion and reload test exists.** This is the third round in
+   which the primary item is unmet.
+2. **No nonpreferred-required-Page-invalid-body refusal test exists.**
+3. **The artefact still cannot be built from a candidate at all** — only from caller-supplied rendered Page values with
+   an exact required-URL set. The assembly seam is checked and set-exact, but it is not candidate-derived.
+4. **Multi-Site routes are unproven** beyond the single `route_base` shape check; per-Site origin/base binding of each
+   record was part of the withdrawn constructor.
+5. **Not bound to a trusted expected digest** held outside the store; integrity remains distinguishable from
+   authenticity but is not yet established against an independent expectation.
+
+## 4. Other remaining criteria
+
+Namespace work still outstanding: no private non-root collision test at the construction boundary, no reserved-grammar
+impossibility proof, no alias versus public/unlisted separation, and the N135-derived repeated Site/Page identifier
+fixture with distinct locators was not attempted. Resolved earlier and preserved: the construction coordinate
+correction (`route.path_coordinate` in `DeliveryIndexV1::of`), the single accepted SHA-256, exact required-owner set
+validation, inventory self-digest, duplicate-header refusal, exclusive staging, injective payload names and the bounded
+count/byte limits.
+
+**Residuals unchanged**: `LegacyEnvelopeValue`/`LegacyAdd` separation, complete output provenance, independent candidate
+digest proof (preferred owner, R46 hidden-only change, nondefault output, twin roots), retained Platform
+catalogue/source/root and opened-to-close revision/root/pin binding, Entity namespace, body mutation and presence,
+catalogue same-byte replacement, foreign/absent root, `r58_01`/`r58_02` strengthening; typed public locations, separate
+pure CommonMark and admitted-GFM C1 oracles with actual output, direct Markdown media, unlisted direct delivery, JSON
+modules, background presentation, transport. Observation stays bounded and non-atomic over a quiescent source. No
+listener, activation, publication, deployment or merge exists.
+
+## 5. Recommendation to the MCA
+
+Authorise one interface addition — a `canonical_url()` and qualified-owner accessor on the sealed representation, or an
+enumerable representation list on the integrated snapshot — and the constructor and its end-to-end reload test become
+straightforward. Without it, every further round either repeats this blocker or produces another standalone hardening
+iteration, which is explicitly not what R69 asked for.
