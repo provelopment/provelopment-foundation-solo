@@ -4263,7 +4263,7 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
     // The authored sources are gone: no body, no Entity graphic, no Platform source.
     entity.remove("pages/home.en-001.md");
     entity.remove("pages/home-secondary.en-001.md");
-    entity.remove("favicon.png");
+    entity.remove("assets/favicon.png");
 
     let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
         .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
