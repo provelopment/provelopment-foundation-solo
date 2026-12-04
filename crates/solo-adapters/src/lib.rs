@@ -64,6 +64,7 @@ mod manifest_site_snapshot;
 mod manifest_unicode_route_literals;
 mod manifest_visibility_bridge;
 mod media_worker_host;
+pub mod publication_artefact;
 // One reserved process-native file, available on both hosts. The `any(..)` gates *module
 // availability* only; it is never a proof of the scope of an `unsafe` expression, and every
 // process-native `unsafe` inside the file still sits in its own positive `#[cfg(target_os =
