@@ -1,25 +1,27 @@
 # Execution report
 
-**Work item:** R72 — checked pin retention and the nonpreferred required-output refusal.
+**Work item:** R73 — qualified Site inventory, exact media binding and canonical claim selection.
 
 ```text
-status=BOTH_FOCUSED_CASES_EXECUTED_ON_BOTH_HOSTS_PARTIAL
-start_revision=851e9ba
-verified_head=e4215ae
-verified_run=47466989240
+status=QUALIFIED_INVENTORY_AND_EXACT_BINDING_EXECUTED_PARTIAL
+start_revision=e4215ae
+verified_head=66c458c
+verified_run=47473692973
 case_r71_01=ok_on_ubuntu_and_windows
 case_r72_01=ok_on_ubuntu_and_windows
-platform_pin=retained_on_candidate_from_checked_pin
-caller_pin_strings=removed
-nonpreferred_refusal=executed_names_owner_and_render_cause
-exact_site_media_binding=not_done
-confinement=not_done
+global_route_base=removed
+site_base=persisted_per_page_in_inventory_v2
+media_url_binding=exact_origin_plus_base_plus_site_tail_plus_key
+claim_selection=canonical_route_only_ambiguity_refused
+mixed_platform_source_deletion=attempted_reverted
+resolver_owned_origin_helper=not_done
+discriminating_negatives=not_written
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47466989240`** at `e4215ae`, all three jobs success. The log shows
-both focused cases passing on each host:
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47473692973`** at `66c458c`, all three jobs success. Both retained
+cases pass on each host:
 
 ```text
 test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok
@@ -30,57 +32,68 @@ test r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_ar
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `851e9ba` |
-| Documentation synchronized from `main` | R71 report `e547e0f` |
-| Pin retention + refusal case, **verified head** | **`e4215ae`** |
-| `main` before this report | `629ad0c` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `e4215ae` |
+| Qualified inventory + exact binding | `458fc83` |
+| Unit fixtures follow the removed route base | `a1a2cc5` |
+| **Verified head** | **`66c458c`** |
+| `main` before this report | `78f88bd` |
 
-## 2. The checked pin is retained on the candidate
+## 2. What is now exact
 
-`UnifiedCandidateV1` now carries the exact `CheckedPlatformPinV1` its authoritative digest was framed with — the value
-`CandidateAssetsV1::platform_pin()` supplied to `unified_candidate_digest_v1` — and exposes it through one narrow
-accessor. It is **retained, never recomputed**: no catalogue re-read and no reconstruction from strings, so a caller
-cannot present a pin the identity did not use. `from_candidate` takes the pin from the candidate; the caller arguments
-are gone.
+**The global route base is gone.** `PublicationArtefactV1` no longer carries one artefact-wide `route_base`; the
+inventory format is `solo.publication-artefact.v2`, and each Page line persists its **own qualified Site base** as a
+fourth field. `from_candidate` derives that base from the ledger claim itself — every segment before the claim's own
+locale segment — so an origin-root Site records `""` and a Site under one base segment records `"/s"`. The base is
+never guessed from a URL string.
 
-Executed evidence in `r71_01`: the case captures `candidate.platform_pin().library_version()` and
-`catalogue_sha256()` **before** dropping the candidate, then asserts the reloaded artefact's `pin_library()` and
-`pin_catalogue()` equal those exact values. The unified candidate digest itself was not touched — it is unchanged by
-this retention.
+**Media binding is exact, not prefix-plus-suffix.** For every record the assembly now requires
 
-## 3. The nonpreferred required-output refusal executed
+```text
+emitted_path == <Page origin> + <Page site_base> + <that Site's media tail> + "/" + content_key
+```
 
-`r72_01` builds the same two-Site, non-root fixture and makes the **nonpreferred** Site's body JSON, which the accepted
-Markdown profile refuses, while the graphics approve normally and the preferred Page renders. `from_candidate` then
-refuses the **whole** artefact, and the case asserts:
+by stripping the `/key` suffix and then the `origin + base` prefix and refusing anything that does not fit. A Page's
+records must share one tail, and every Page of the same Site must share the same tail, so a lookalike base under the
+same origin, a foreign origin, or a wrong suffix is refused instead of being accepted by a loose prefix match.
 
-- the refusal token is `incomplete`;
-- the detail **starts with `render:`**, so the cause is the renderer's own refusal, not a manifest or acquisition fault;
-- the detail **names the exact nonpreferred qualified owner** (`page=home-secondary`);
-- nothing is stored, because the refusal happens before any store call.
+**Claim selection is canonical or nothing.** `from_candidate` no longer takes the first claim that owns the owner: it
+selects claims of kind `CanonicalRoute` for that exact owner, refuses when there is none (`no-canonical-claim:…`) and
+refuses when there are two (`ambiguous-canonical-claim:…`) rather than breaking the tie by preference.
 
-Together with `r71_01` this closes the "graphic approval is not a published Page" gap on the negative side: an
-unsupported required output refuses rather than being omitted.
+An exact emitted-URL lookup was added beside the payload lookup, so a content identity resolves to the URL it is
+actually delivered at rather than to a recomputed one.
+
+R72's retention is preserved: the artefact still takes the checked pin from the candidate, and the nonpreferred
+required-Page refusal still refuses the whole artefact.
+
+## 3. What actually failed on the way here
+
+1. Clippy gate: `assemble` lost an argument, so the three unit-test invocations and the now-obsolete
+   `too_many_arguments` expectation had to follow. Caught by CI, fixed at `a1a2cc5`.
+2. **A real defect in the mixed-source fixture.** Adding a Platform graphic and deleting its source made
+   `r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes` fail at the fixture's own `remove_source`:
+   the Platform root is shared per test process, so deleting a catalogue source from one case removes it for its
+   siblings. The addition was reverted at `66c458c` rather than weakening a passing case.
 
 ## 4. Unmet acceptance criteria
 
-1. **Exact qualified Site and media binding is not done.** Each record is still checked by **origin prefix plus content-key
-   suffix** against its own Page's origin, not by exact equality against the validated per-Site origin/base plus the
-   reserved suffix. The artefact still stores one global `route_base`; per-Site `origin/base` and per-Page visibility are
-   not persisted, and a lookalike base under the same origin would not yet be refused.
-2. **Claim selection is still "first claim owning the owner"**, preferring a claim with a canonical path; it does not yet
-   select `CanonicalRoute` explicitly and verify the complete sealed owner set against canonical claims.
-3. **The mixed Platform source deletion is not exercised.** `r71_01` deletes both authored Entity bodies and the Entity
-   graphic; the fixture declares no Platform graphic, so no Platform source or catalogue deletion is tested, and the
-   platform evidence path of the reload proof is unproven.
-4. **Confinement is not done**: reads remain guarded direct `std::fs` reads with `symlink_metadata` regular-file and size
-   checks rather than held-root no-follow bounded-transfer primitives, and the trusted expectation is compared **after**
-   payload reads, not against the canonical inventory body before any payload is read.
-5. **Namespace proofs outstanding**: private non-root full-coordinate collision, reserved-grammar exclusion,
-   alias/public-unlisted separation, and the N135_11-derived repeated Site/Page identifier fixture.
-6. **Residuals unchanged**: `LegacyEnvelopeValue`/`LegacyAdd`, slot/exposure/origin/operation/source-output provenance,
-   exact physical mapping, independent candidate digest framing (preferred owner, R46 hidden, nondefault output, twin
-   roots), retained Platform catalogue/source/root, opened-to-close revision/root/pin, Entity namespace, body mutation,
-   catalogue replacement, foreign/absent root, `r58` causes/counters/lookup; typed locations, pure CommonMark and
-   admitted-GFM C1 oracles with actual output, direct Markdown media, unlisted direct delivery, JSON modules, background
-   presentation, transport. No listener, activation, publication, deployment or merge exists.
+1. **Mixed Entity/Platform source deletion is not executed.** It was implemented, failed for the reason above, and
+   reverted; the fixture again declares one authored Entity graphic, so only Entity bodies and the Entity graphic are
+   deleted before reload.
+2. **`split_origin_v1` still exists** as a local parser over the claim's validated origin. The authorized
+   resolver-owned canonical-owner resolution helper was not added, so the origin is still split here rather than
+   obtained from the resolver.
+3. **The discriminating negatives are not written**: same-origin wrong base, lookalike origin, wrong suffix, canonical
+   versus alias separation, and foreign owner with identical bytes. The refusal rules exist and run, but no case forces
+   each one.
+4. **Per-Page visibility is not persisted**, and the required inventory is still owner names only, not an independent
+   owner + URL + visibility mapping.
+5. **The canonical claim set is not cross-checked in reverse**: two canonical claims for one owner are refused, but a
+   canonical claim for an owner no representation required is not detected.
+6. **The trusted expectation is still compared after payload reads**, not against the canonical inventory body before
+   any payload is read; the reads remain guarded direct `std::fs` rather than confined held-root bounded transfers.
+7. Namespace proofs and the N135_11 repeated-identifier fixture remain outstanding; all earlier residuals
+   (legacy envelope, provenance, physical mapping, independent candidate digest framing, retained
+   catalogue/source/root, opened-to-close revisions, Entity namespace, body mutation, catalogue replacement,
+   foreign/absent root, `r58` causes and counters) are unchanged. No listener, activation, publication, deployment or
+   merge exists.
