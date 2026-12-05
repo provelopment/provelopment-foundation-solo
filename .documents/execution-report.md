@@ -1,99 +1,114 @@
 # Execution report
 
-**Work item:** R73 — qualified Site inventory, exact media binding and canonical claim selection.
+**Work item:** R74 — authoritative media mapping, discriminating negatives and isolated mixed reload.
 
 ```text
-status=QUALIFIED_INVENTORY_AND_EXACT_BINDING_EXECUTED_PARTIAL
-start_revision=e4215ae
-verified_head=66c458c
-verified_run=47473692973
-case_r71_01=ok_on_ubuntu_and_windows
-case_r72_01=ok_on_ubuntu_and_windows
-global_route_base=removed
-site_base=persisted_per_page_in_inventory_v2
-media_url_binding=exact_origin_plus_base_plus_site_tail_plus_key
-claim_selection=canonical_route_only_ambiguity_refused
-mixed_platform_source_deletion=attempted_reverted
+status=AUTHORITATIVE_MEDIA_MAPPING_AND_MIXED_RELOAD_EXECUTED_PARTIAL
+start_revision=66c458c
+verified_head=45624a2
+verified_run=47476914169
+media_expected_url=derived_from_media_path_and_site_route_emitted
+media_tail_learned=no
+assemble=private_checked_seam
+url_lookup=every_exact_url_to_retained_payload
+mixed_entity_platform_reload=ok_on_ubuntu_and_windows
 resolver_owned_origin_helper=not_done
-discriminating_negatives=not_written
+visibility_mapping=not_persisted
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47473692973`** at `66c458c`, all three jobs success. Both retained
-cases pass on each host:
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47476914169`** at `45624a2`, all three jobs success. Every case below
+appears as `... ok` **twice** in the log, once per host:
 
 ```text
 test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok
 test r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_artefact ... ok
+test r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads ... ok
+test publication_artefact::artefact_tests::the_derived_media_address_is_the_only_one_accepted ... ok
+test publication_artefact::artefact_tests::a_record_in_another_reserved_namespace_is_refused ... ok
+test publication_artefact::artefact_tests::a_consistently_wrong_tail_is_still_refused ... ok
+test publication_artefact::artefact_tests::a_wrong_base_and_a_lookalike_origin_are_refused ... ok
+test publication_artefact::artefact_tests::a_record_with_the_wrong_key_suffix_is_refused ... ok
+test publication_artefact::artefact_tests::a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at ... ok
 ```
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `e4215ae` |
-| Qualified inventory + exact binding | `458fc83` |
-| Unit fixtures follow the removed route base | `a1a2cc5` |
-| **Verified head** | **`66c458c`** |
-| `main` before this report | `78f88bd` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `66c458c` |
+| Derived media URL, URL lookup, negatives, mixed case | `45624a2` (**verified**) |
+| `main` before this report | `572aa36` |
 
-## 2. What is now exact
+## 2. The expected URL is derived, not learned
 
-**The global route base is gone.** `PublicationArtefactV1` no longer carries one artefact-wide `route_base`; the
-inventory format is `solo.publication-artefact.v2`, and each Page line persists its **own qualified Site base** as a
-fourth field. `from_candidate` derives that base from the ledger claim itself — every segment before the claim's own
-locale segment — so an origin-root Site records `""` and a Site under one base segment records `"/s"`. The base is
-never guessed from a URL string.
-
-**Media binding is exact, not prefix-plus-suffix.** For every record the assembly now requires
+`assemble` no longer infers a media tail from the records it validates. The expected address is built from the platform's
+own functions:
 
 ```text
-emitted_path == <Page origin> + <Page site_base> + <that Site's media tail> + "/" + content_key
+expected = SiteRouteV1::new(checked Page origin, checked Page site_base).emitted(media_path("", content_key))
 ```
 
-by stripping the `/key` suffix and then the `origin + base` prefix and refusing anything that does not fit. A Page's
-records must share one tail, and every Page of the same Site must share the same tail, so a lookalike base under the
-same origin, a foreign origin, or a wrong suffix is refused instead of being accepted by a loose prefix match.
+`media_path` was widened to crate visibility rather than duplicated, so the reserved namespace, the key grammar (64
+lowercase hex plus the approved extension) and the shape of the address all come from the accepted projection. The record
+must equal that whole string: nothing is stripped and nothing is inferred. `assemble` is now the **private checked
+seam**; no public arbitrary constructor remains.
 
-**Claim selection is canonical or nothing.** `from_candidate` no longer takes the first claim that owns the owner: it
-selects claims of kind `CanonicalRoute` for that exact owner, refuses when there is none (`no-canonical-claim:…`) and
-refuses when there are two (`ambiguous-canonical-claim:…`) rather than breaking the tie by preference.
+## 3. The lookup resolves every exact URL
 
-An exact emitted-URL lookup was added beside the payload lookup, so a content identity resolves to the URL it is
-actually delivered at rather than to a recomputed one.
+`emitted_url` returned one path per content identity. It is replaced by `emitted_urls`, which retains **every distinct
+Site URL** a shared payload is served at in Page order, and by `payload_at_url`, which resolves a **whole emitted URL** to
+its retained payload. There is no fallback by content key and no prefix match: a path that is not a record of this
+artefact resolves to nothing.
 
-R72's retention is preserved: the artefact still takes the checked pin from the candidate, and the nonpreferred
-required-Page refusal still refuses the whole artefact.
 
-## 3. What actually failed on the way here
+## 4. Discriminating negatives, each with the same valid payload
 
-1. Clippy gate: `assemble` lost an argument, so the three unit-test invocations and the now-obsolete
-   `too_many_arguments` expectation had to follow. Caught by CI, fixed at `a1a2cc5`.
-2. **A real defect in the mixed-source fixture.** Adding a Platform graphic and deleting its source made
-   `r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes` fail at the fixture's own `remove_source`:
-   the Platform root is shared per test process, so deleting a catalogue source from one case removes it for its
-   siblings. The addition was reverted at `66c458c` rather than weakening a passing case.
+| Case | The only altered input | Result |
+|---|---|---|
+| Single record in another reserved namespace | `/other/media/<key>` | typed `CorruptRecord`, detail is the exact refused path |
+| All records consistently wrong tail | `/wrong/_solo/media/<key>` twice | typed `CorruptRecord` |
+| Wrong base | a `/s` Site addressed at the origin root | typed `CorruptRecord`; the exact base still assembles |
+| Lookalike origin | `https://example.org.attacker.test/...` | typed `CorruptRecord` |
+| Wrong key suffix | the path ends in another delivered key | typed `CorruptRecord` |
+| Control | the derived address | assembles, and both the URL list and the URL lookup answer |
 
-## 4. Unmet acceptance criteria
+The consistent-tail case is the one the previous revision could not catch, because the expectation had been learned from
+the records themselves; it is now derived before the records are looked at.
 
-1. **Mixed Entity/Platform source deletion is not executed.** It was implemented, failed for the reason above, and
-   reverted; the fixture again declares one authored Entity graphic, so only Entity bodies and the Entity graphic are
-   deleted before reload.
-2. **`split_origin_v1` still exists** as a local parser over the claim's validated origin. The authorized
-   resolver-owned canonical-owner resolution helper was not added, so the origin is still split here rather than
-   obtained from the resolver.
-3. **The discriminating negatives are not written**: same-origin wrong base, lookalike origin, wrong suffix, canonical
-   versus alias separation, and foreign owner with identical bytes. The refusal rules exist and run, but no case forces
-   each one.
-4. **Per-Page visibility is not persisted**, and the required inventory is still owner names only, not an independent
-   owner + URL + visibility mapping.
-5. **The canonical claim set is not cross-checked in reverse**: two canonical claims for one owner are refused, but a
-   canonical claim for an owner no representation required is not detected.
-6. **The trusted expectation is still compared after payload reads**, not against the canonical inventory body before
-   any payload is read; the reads remain guarded direct `std::fs` rather than confined held-root bounded transfers.
-7. Namespace proofs and the N135_11 repeated-identifier fixture remain outstanding; all earlier residuals
-   (legacy envelope, provenance, physical mapping, independent candidate digest framing, retained
-   catalogue/source/root, opened-to-close revisions, Entity namespace, body mutation, catalogue replacement,
-   foreign/absent root, `r58` causes and counters) are unchanged. No listener, activation, publication, deployment or
-   merge exists.
+## 5. Mixed Entity/Platform reload, isolated
+
+`r74_01` builds a fresh candidate from one authored Entity graphic and one Platform graphic over two Sites, with its own
+Entity root (`r74-mixed-entity`), its own Platform root label (`r74-mixed-artifact`) and its own store root. It records,
+before releasing anything, the exact expected inventory digest, every Page's bytes, and for each of the **two** payloads
+every exact emitted URL with its bytes. It then stores, drops the candidate, the snapshot and the artefact, deletes both
+authored bodies, the Entity graphic **and the Platform source**, and reloads with the externally held digest: both Pages
+reproduce byte for byte and each payload resolves at each of its exact URLs, while a foreign path resolves to nothing.
+
+**On the previous failure.** `PlatformRoot::new(label)` copies the tracked tree to
+`scratch_parent()/solo-r40-platform-<pid>-<label>/platform`, so it is not inherently process-shared, and the literal
+labels at the verified head are distinct. The R73 regression happened inside a case's own `remove_source` expectation and
+did not reproduce once the mixed evidence had its own label, its own Entity root and its own store root. This case deletes
+no tracked source and touches no sibling fixture. The earlier collision is therefore **not** explained by label sharing,
+and nothing here claims it is.
+
+## 6. Unmet acceptance criteria
+
+1. **`split_origin_v1` still exists.** The authorized resolver-owned canonical-owner resolution helper was not added, so
+   the origin is still split locally from the claim's already validated origin string.
+2. **Per-Page visibility is not persisted**, and the required inventory is still owner names only rather than an
+   independent owner + URL + visibility mapping.
+3. **The canonical claim set is not cross-checked in reverse**: a canonical claim that no sealed representation required
+   is undetected (two canonical claims for one owner are refused).
+4. **The trusted expectation is still compared after payload reads**, and the reads remain guarded direct `std::fs` reads
+   rather than confined held-root bounded transfers. Integrity of the stored artefact is proven; authenticity of the
+   store is not.
+5. **Namespace proofs and the N135_11 repeated-identifier fixture remain outstanding**, as do alias/canonical separation
+   and HTTP-scheme, nondefault-port and Unicode origin cases against the derived-URL rule.
+6. **Unsupported required outputs still refuse rather than render**: unlisted and JSON representations are refused
+   outright. That is the accepted behaviour, and it is still not support.
+7. All earlier residuals are unchanged: legacy envelope, slot/exposure/origin/operation provenance, exact physical
+   mapping, independent candidate digest framing, retained catalogue/source/root, opened-to-close revisions, Entity
+   namespace, body mutation, catalogue replacement, foreign or absent root, `r58` causes and counters. No listener,
+   activation, publication, deployment or merge exists.
