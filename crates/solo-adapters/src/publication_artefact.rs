@@ -1495,6 +1495,9 @@ impl CanonicalAddressV1 {
     }
 
     /// Whether the claim stated this scheme's own default port.
+    ///
+    /// Asserted by the address cases only: the store uses the parsed port either way, so nothing in it needs to ask.
+    #[cfg(test)]
     const fn is_default_port(&self) -> bool {
         self.port == self.scheme.default_port()
     }
