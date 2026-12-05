@@ -4705,12 +4705,21 @@ fn r86_01_ipv6_and_idna_origins_project_store_and_reload_exactly() {
         let page = artefact.page(url).expect("the projected Page");
         assert_eq!(page.origin(), Some(origin), "the carried origin for {url}");
         assert_eq!(page.site_base(), base, "the carried base for {url}");
-        assert_eq!(
-            page.visibility(),
-            Some(solo_domain::RepresentationVisibilityV1::Public),
-            "the closed visibility token for {url}"
-        );
     }
+    // The closed visibility token is what is persisted, never a Debug rendering of the state.
+    let inventory = artefact.inventory();
+    assert_eq!(
+        inventory
+            .lines()
+            .filter(|line| line.starts_with("page\t") && line.contains("\tpublic\t"))
+            .count(),
+        2,
+        "both Pages persist the closed public token"
+    );
+    assert!(
+        !inventory.contains("Public"),
+        "no Debug spelling of the visibility is persisted: {inventory}"
+    );
     assert_eq!(artefact.media().len(), 1, "one shared payload");
     let key = artefact.media()[0].content_key().to_owned();
     assert_eq!(
