@@ -1263,6 +1263,18 @@ pub fn from_candidate(
         .map_err(|_| PublicationArtefactRefusalV1::of(Kind::Incomplete, "no-ledger"))?;
     let ledger = resolver.ledger();
     let seal = candidate.seal();
+    // One revision, or nothing is projected: the ledger's manifest and the sealed candidate must describe the same
+    // manifest, and that is decided before the first claim is read rather than discovered per Page.
+    if ledger.manifest_sha256() != seal.manifest_sha256() {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::Incomplete,
+            format!(
+                "revision:{}:{}",
+                ledger.manifest_sha256(),
+                seal.manifest_sha256()
+            ),
+        ));
+    }
     let mut pages: Vec<ArtefactPageV1> = Vec::new();
     let mut media: Vec<ArtefactMediaV1> = Vec::new();
     let mut required: Vec<String> = Vec::new();
@@ -1307,23 +1319,10 @@ pub fn from_candidate(
             .take(claim.locale_segment_index().unwrap_or(0))
             .map(|segment| format!("/{segment}"))
             .collect();
-        let Some(address) = CanonicalAddressV1::parse(&origin) else {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                format!("origin:{origin}"),
-            ));
-        };
-        let Some(encoded) = CanonicalAddressV1::encode_path(&path) else {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                format!("path:{origin}{path}"),
-            ));
-        };
-        let resolution = resolver.resolve(&crate::TrustedRequestV1::get(
-            address.authority(),
-            address.port(),
-            &encoded,
-        ));
+        // The claim's own validated base supplies scheme, canonical host, effective port and prefix. Nothing here
+        // parses an origin a second time and nothing assumes a scheme: the manifest's typed addressing is the only
+        // authority, and the resolver's own route encoding is the only encoder.
+        let resolution = resolver.resolve(&artefact_request_for_claim_v1(claim, &path));
         if resolution.code() != 200 {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
@@ -1411,191 +1410,24 @@ pub fn from_candidate(
     )
 }
 
-/// One parsed canonical address: the scheme, the authority and port a request must use, and the encoded path.
+/// The one request a canonical claim projects through: the manifest's own typed base, asked for its addressing.
 ///
-/// Nothing here reconstructs an origin. The scheme decides the default port, so `http` and `https` are told apart
-/// instead of one being assumed; a stated port is the port used; and a form that is not an origin at all — a fragment, a
-/// query, a path, credentials, a trailing separator, a non-ASCII host needing IDNA, an empty label — is refused rather
-/// than repaired.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CanonicalAddressV1 {
-    /// The scheme the claim itself states.
-    scheme: CanonicalSchemeV1,
-    /// The authority exactly as it will be requested: a host name, or a bracketed IPv6 literal, lowercased.
-    authority: String,
-    /// The effective port: stated by the claim, or the scheme's own default when the claim states none.
-    port: u16,
-}
-
-/// The two schemes a canonical claim may state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CanonicalSchemeV1 {
-    /// Plain HTTP.
-    Http,
-    /// HTTPS.
-    Https,
-}
-
-impl CanonicalSchemeV1 {
-    /// The port this scheme uses when the claim states none. This is scheme semantics, not a guess about the claim.
-    const fn default_port(self) -> u16 {
-        match self {
-            Self::Http => 80,
-            Self::Https => 443,
-        }
-    }
-}
-
-impl CanonicalAddressV1 {
-    /// Parses one canonical origin, refusing every form that is not exactly `scheme://authority[:port]`.
-    fn parse(origin: &str) -> Option<Self> {
-        let (scheme, rest) = match origin.split_once("://")? {
-            ("https", rest) => (CanonicalSchemeV1::Https, rest),
-            ("http", rest) => (CanonicalSchemeV1::Http, rest),
-            _ => return None,
-        };
-        if rest.is_empty() || rest.contains(['/', '?', '#', ' ', '\\']) || rest.contains('@') {
-            return None;
-        }
-        let (authority, port) = if let Some(bracketed) = rest.strip_prefix('[') {
-            let (literal, tail) = bracketed.split_once(']')?;
-            if literal.is_empty()
-                || !literal
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.')
-            {
-                return None;
-            }
-            let authority = format!("[{literal}]");
-            match tail {
-                "" => (authority, scheme.default_port()),
-                _ => (authority, parse_port_v1(tail.strip_prefix(':')?)?),
-            }
-        } else {
-            match rest.split_once(':') {
-                Some((host, port)) => (canonical_host_v1(host)?, parse_port_v1(port)?),
-                None => (canonical_host_v1(rest)?, scheme.default_port()),
-            }
-        };
-        Some(Self {
-            scheme,
-            authority: authority.to_ascii_lowercase(),
-            port,
-        })
-    }
-
-    /// The authority a request must carry.
-    fn authority(&self) -> &str {
-        &self.authority
-    }
-
-    /// The effective port a request must carry.
-    const fn port(&self) -> u16 {
-        self.port
-    }
-
-    /// Whether the claim stated this scheme's own default port.
-    ///
-    /// Asserted by the address cases only: the store uses the parsed port either way, so nothing in it needs to ask.
-    #[cfg(test)]
-    const fn is_default_port(&self) -> bool {
-        self.port == self.scheme.default_port()
-    }
-}
-
-impl CanonicalAddressV1 {
-    /// Percent-encodes a canonical path so the request carries exactly the path the claim names.
-    ///
-    /// An existing well-formed escape is kept (its hex digits uppercased) rather than encoded a second time, and every
-    /// other byte outside the RFC 3986 path set becomes a triplet, so a Unicode or reserved path reaches the resolver as
-    /// the bytes it denotes and never as a reinterpretation of them.
-    fn encode_path(path: &str) -> Option<String> {
-        if !path.starts_with('/') {
-            return None;
-        }
-        let bytes = path.as_bytes();
-        let mut out = String::with_capacity(bytes.len());
-        let mut index = 0;
-        while index < bytes.len() {
-            let byte = bytes[index];
-            if byte == b'%' {
-                let hex = bytes.get(index + 1..index + 3)?;
-                if hex.iter().all(u8::is_ascii_hexdigit) {
-                    out.push('%');
-                    out.push(char::from(hex[0].to_ascii_uppercase()));
-                    out.push(char::from(hex[1].to_ascii_uppercase()));
-                    index += 3;
-                    continue;
-                }
-                return None;
-            }
-            if byte.is_ascii_alphanumeric()
-                || matches!(
-                    byte,
-                    b'-' | b'_'
-                        | b'.'
-                        | b'~'
-                        | b'/'
-                        | b':'
-                        | b'@'
-                        | b'!'
-                        | b'$'
-                        | b'&'
-                        | b'\''
-                        | b'('
-                        | b')'
-                        | b'*'
-                        | b'+'
-                        | b','
-                        | b';'
-                        | b'='
-                )
-            {
-                out.push(char::from(byte));
-            } else {
-                out.push('%');
-                out.push(char::from(HEX_DIGITS_V1[usize::from(byte >> 4)]));
-                out.push(char::from(HEX_DIGITS_V1[usize::from(byte & 0x0f)]));
-            }
-            index += 1;
-        }
-        Some(out)
-    }
-}
-
-/// Upper-case hexadecimal digits, so an encoded path is written in one case.
-const HEX_DIGITS_V1: [u8; 16] = *b"0123456789ABCDEF";
-
-/// A host name, lowercased, or nothing when the text is not one.
-fn canonical_host_v1(host: &str) -> Option<String> {
-    if host.is_empty() || !host.is_ascii() {
-        return None;
-    }
-    if host.starts_with('.') || host.ends_with('.') || host.contains("..") {
-        return None;
-    }
-    for label in host.split('.') {
-        if label.is_empty() || label.len() > 63 {
-            return None;
-        }
-        if label.starts_with('-')
-            || label.ends_with('-')
-            || !label
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        {
-            return None;
-        }
-    }
-    Some(host.to_ascii_lowercase())
-}
-
-/// A port some host can actually listen on.
-fn parse_port_v1(port: &str) -> Option<u16> {
-    match port.parse::<u16>() {
-        Ok(value) if value != 0 => Some(value),
-        _ => None,
-    }
+/// `path` is the claim's canonical (or exact) path exactly as the ledger stores it; the resolver applies its own route
+/// encoding when it matches, so an address is never percent-encoded twice and never reconstructed from a URL string.
+fn artefact_request_for_claim_v1(
+    claim: &crate::manifest_route_ledger::RouteClaimV1,
+    path: &str,
+) -> crate::TrustedRequestV1 {
+    let base = claim.base();
+    crate::TrustedRequestV1::new(
+        base.scheme(),
+        base.host().text(),
+        base.port(),
+        crate::RequestMethodV1::Get,
+        path,
+        None,
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -2460,92 +2292,6 @@ mod artefact_tests {
             4096,
             "the listing stops exactly at the bound"
         );
-    }
-
-    /// The scheme is told apart, not assumed: `http` and `https` keep their own default ports.
-    ///
-    /// The old splitter stripped either scheme and returned 443 regardless, which turned every plain-HTTP claim into an
-    /// HTTPS request to a port the claim never named.
-    #[test]
-    fn a_canonical_origin_keeps_the_scheme_it_states() {
-        let secure = CanonicalAddressV1::parse("https://example.com").expect("https origin");
-        assert_eq!(secure.authority(), "example.com");
-        assert_eq!(secure.port(), 443);
-        assert!(secure.is_default_port());
-        let plain = CanonicalAddressV1::parse("http://example.com").expect("http origin");
-        assert_eq!(plain.port(), 80);
-        assert!(plain.is_default_port());
-        assert_ne!(plain, secure, "the two schemes are different addresses");
-        let other = CanonicalAddressV1::parse("http://example.com:8443").expect("explicit port");
-        assert_eq!(other.port(), 8443);
-        assert!(!other.is_default_port());
-        // A bare authority is not an origin: no scheme means no address.
-        assert_eq!(CanonicalAddressV1::parse("example.com"), None);
-        assert_eq!(CanonicalAddressV1::parse("ftp://example.com"), None);
-        assert_eq!(CanonicalAddressV1::parse("https://"), None);
-    }
-
-    /// An IPv6 literal keeps its brackets and its own port, and a non-ASCII host is refused rather than guessed at.
-    #[test]
-    fn a_canonical_origin_handles_ipv6_and_refuses_what_it_cannot_encode() {
-        let ipv6 = CanonicalAddressV1::parse("https://[2001:db8::1]:8443").expect("ipv6 origin");
-        assert_eq!(ipv6.authority(), "[2001:db8::1]");
-        assert_eq!(ipv6.port(), 8443);
-        assert_eq!(
-            CanonicalAddressV1::parse("https://[2001:db8::1]")
-                .expect("ipv6 default")
-                .port(),
-            443
-        );
-        assert_eq!(CanonicalAddressV1::parse("https://[2001:db8::1"), None);
-        assert_eq!(CanonicalAddressV1::parse("https://[::1]x"), None);
-        // Credentials, a trailing separator, an embedded path and an IDNA host are all refused, never repaired.
-        for text in [
-            "https://user:secret@example.com",
-            "https://example.com/",
-            "https://example.com/en-001/",
-            "https://exa mple.com",
-            "https://exämple.com",
-            "https://-bad.example.com",
-            "https://example..com",
-            "https://example.com:0",
-            "https://example.com:70000",
-        ] {
-            assert_eq!(CanonicalAddressV1::parse(text), None, "must refuse {text}");
-        }
-        // Case is normalised, because a host is case-insensitive and the request must not depend on the spelling.
-        assert_eq!(
-            CanonicalAddressV1::parse("https://Example.COM")
-                .expect("mixed case")
-                .authority(),
-            "example.com"
-        );
-    }
-
-    /// The path reaches the request as the bytes the claim denotes, with one escape per byte and never a double escape.
-    #[test]
-    fn a_canonical_path_is_encoded_exactly_once() {
-        let encode = |path: &str| CanonicalAddressV1::encode_path(path);
-        assert_eq!(encode("/en-001/").as_deref(), Some("/en-001/"));
-        assert_eq!(encode("/caf\u{e9}/").as_deref(), Some("/caf%C3%A9/"));
-        assert_eq!(encode("/a b").as_deref(), Some("/a%20b"));
-        assert_eq!(
-            encode("/a%20b").as_deref(),
-            Some("/a%20b"),
-            "no second escape"
-        );
-        assert_eq!(encode("/a%2fb").as_deref(), Some("/a%2Fb"), "one hex case");
-        assert_eq!(
-            encode("/a%zz").as_deref(),
-            None,
-            "a broken escape is refused"
-        );
-        assert_eq!(
-            encode("en-001/").as_deref(),
-            None,
-            "a path starts at the root"
-        );
-        assert_eq!(encode("").as_deref(), None);
     }
 
     /// A payload transfer follows the directory handle it was given, not the root, not a path and not a name.

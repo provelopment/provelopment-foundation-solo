@@ -203,6 +203,7 @@ pub struct RouteClaimV1 {
     kind: RouteClaimKindV1,
     intent: RouteClaimIntentV1,
     owner: QualifiedOwnerV1,
+    base: SiteBaseAddressV1,
     origin: String,
     segments: Vec<String>,
     exact_path: String,
@@ -235,6 +236,15 @@ impl RouteClaimV1 {
     #[must_use]
     pub fn origin(&self) -> &str {
         &self.origin
+    }
+
+    /// The validated typed base this claim was bound to: scheme, canonical host, effective port and prefix.
+    ///
+    /// This is the addressing the manifest validator accepted. A consumer asks the base for its scheme and authority
+    /// instead of parsing `origin` again, so there is one addressing implementation and not a second one downstream.
+    #[must_use]
+    pub const fn base(&self) -> &SiteBaseAddressV1 {
+        &self.base
     }
 
     /// The final path segments, prefix applied exactly once. Empty for an origin-root base region.
@@ -805,6 +815,7 @@ fn route_claim(literal: &ValidatedRouteLiteralV1, base: &SiteBaseAddressV1) -> R
         kind: RouteClaimKindV1::of_literal(literal.kind()),
         intent: RouteClaimIntentV1::from(literal.intent()),
         owner: literal.owner().clone(),
+        base: base.clone(),
         origin: base.origin_key(),
         segments,
         exact_path,
@@ -832,6 +843,7 @@ fn base_claim(
         kind,
         intent: RouteClaimIntentV1::ExactBase,
         owner,
+        base: base.clone(),
         origin: base.origin_key(),
         segments,
         exact_path,
