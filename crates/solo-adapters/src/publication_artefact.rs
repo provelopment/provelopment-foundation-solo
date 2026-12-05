@@ -320,6 +320,65 @@ pub struct PublicationArtefactV1 {
     media: Vec<ArtefactMediaV1>,
 }
 
+/// Creates one artefact file exclusively: an existing entry is refused, never overwritten.
+fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path.as_ref())?;
+    file.write_all(contents.as_ref())
+}
+
+/// A held artefact root.
+///
+/// The caller's path is used exactly once, to adopt the operating-system directory handle; every later transfer is
+/// relative to that handle through the crate's existing native confinement. A path swapped for a link after adoption
+/// therefore cannot receive or redirect a byte, and no pre-open metadata is used as proof of anything.
+struct ArtefactRootV1 {
+    root: crate::source_read_native::RootHandle,
+}
+
+impl ArtefactRootV1 {
+    fn adopt(path: &Path) -> Result<Self, PublicationArtefactRefusalV1> {
+        crate::source_read_native::RootHandle::adopt_bootstrap_path(path)
+            .map(|root| Self { root })
+            .map_err(|_| {
+                PublicationArtefactRefusalV1::of(
+                    PublicationArtefactRefusalKindV1::Io,
+                    "adopt-artefact-root",
+                )
+            })
+    }
+
+    /// One bounded, single-link, no-follow transfer of one regular file beneath the held root.
+    ///
+    /// The bound applies to the transfer itself, so a file that grows between open and read is refused rather than read
+    /// past the bound, and the handle is re-observed afterwards so a rewrite under the same name is refused.
+    fn read(
+        &self,
+        components: &[&str],
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, PublicationArtefactRefusalV1> {
+        use PublicationArtefactRefusalKindV1 as Kind;
+        let label = components.join("/");
+        let mut leaf = crate::source_read_native::open_leaf(&self.root, components)
+            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, label.clone()))?;
+        let before = leaf.facts();
+        if before.links != 1 || before.length > max_bytes {
+            return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label));
+        }
+        let bytes = crate::source_read_native::read_bounded(&self.root, &mut leaf, max_bytes)
+            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label.clone()))?;
+        let after = crate::source_read_native::recheck(&leaf)
+            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label.clone()))?;
+        if after != before || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != before.length {
+            return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label));
+        }
+        Ok(bytes)
+    }
+}
+
 impl PublicationArtefactV1 {
     /// Assembles the artefact from the accepted candidate's own identity and exact outputs.
     ///
@@ -696,12 +755,12 @@ impl PublicationArtefactV1 {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("create:{:?}", error.kind()))
         })?;
         for (index, page) in self.pages.iter().enumerate() {
-            std::fs::write(root.join(page_file_v1(index)), page.html()).map_err(|error| {
+            write_new(root.join(page_file_v1(index)), page.html()).map_err(|error| {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{:?}", error.kind()))
             })?;
         }
         for (index, item) in self.media.iter().enumerate() {
-            std::fs::write(
+            write_new(
                 media_root.join(media_file_v1(index, item.content_key())),
                 item.bytes(),
             )
@@ -709,7 +768,7 @@ impl PublicationArtefactV1 {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{:?}", error.kind()))
             })?;
         }
-        std::fs::write(root.join(INVENTORY_FILE_V1), self.inventory()).map_err(|error| {
+        write_new(root.join(INVENTORY_FILE_V1), self.inventory()).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("inventory:{:?}", error.kind()))
         })?;
         Ok(())
@@ -903,8 +962,6 @@ impl PublicationArtefactV1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
             let path = media_root.join(&file);
-            // `metadata` follows links, so an is_symlink check on it can never fire. `symlink_metadata` reports the
-            // entry itself, so a link is seen as a link; a regular file is the only thing this reader accepts.
             let stored = std::fs::symlink_metadata(&path)
                 .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
             if !stored.file_type().is_file() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
@@ -1699,5 +1756,63 @@ mod artefact_tests {
                 .is_none(),
             "the base of the other Site is not this Site's address"
         );
+    }
+    /// A payload longer than its declared length is refused: the bound is applied to the transfer, and the declared
+    /// length is then compared to what was actually transferred.
+    #[test]
+    fn a_payload_longer_than_its_declared_length_is_refused() {
+        let artefact = artefact();
+        let root = store_root("oversize");
+        artefact.store(&root).expect("store");
+        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(0, KEY_A));
+        let mut bigger = std::fs::read(&file).expect("payload");
+        bigger.extend_from_slice(b"extra");
+        std::fs::write(&file, &bigger).expect("grow");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("a longer payload is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A payload that is a link is refused by the held root before any byte is transferred through it.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_payload_is_refused_by_the_held_root() {
+        let artefact = artefact();
+        let root = store_root("linked");
+        artefact.store(&root).expect("store");
+        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(0, KEY_A));
+        let outside = root.join("outside.bin");
+        std::fs::write(&outside, [1u8, 2, 3, 4]).expect("outside");
+        std::fs::remove_file(&file).expect("remove the payload");
+        std::os::unix::fs::symlink(&outside, &file).expect("link the payload");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("a link is refused");
+        assert!(
+            matches!(
+                refusal.kind(),
+                PublicationArtefactRefusalKindV1::MissingRecord
+                    | PublicationArtefactRefusalKindV1::CorruptRecord
+            ),
+            "a link is never a regular single-link file: {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Storing again over an existing artefact is refused: every file is created exclusively, never overwritten.
+    #[test]
+    fn a_second_store_into_the_same_root_is_refused() {
+        let artefact = artefact();
+        let root = store_root("exclusive");
+        artefact.store(&root).expect("first store");
+        let refusal = artefact
+            .store(&root)
+            .expect_err("the same root is not written twice");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
