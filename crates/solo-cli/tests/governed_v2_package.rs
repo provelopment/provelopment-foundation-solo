@@ -4838,15 +4838,19 @@ fn repeated_local_id_manifest(graphics: &str) -> String {
     )
 }
 
-/// Rewrites one tab-separated field of the first stored `page` record and re-signs the inventory.
+/// Rewrites one tab-separated field of the first stored `page` record in `pristine` and re-signs the inventory.
 ///
-/// It returns the digest of the tampered body, so the caller can hold that exact value as its trust anchor and thereby
-/// prove a refusal came from the address check rather than from the digest comparison.
-fn rewrite_page_field(store_root: &std::path::Path, field: usize, value: &str) -> String {
+/// `pristine` is the inventory text exactly as it was stored, so two successive tampers stay independent of each other
+/// instead of compounding. The digest of the tampered body is returned, so the caller can hold that exact value as its
+/// trust anchor and thereby prove a refusal came from the address check rather than from the digest comparison.
+fn rewrite_page_field(
+    store_root: &std::path::Path,
+    pristine: &str,
+    field: usize,
+    value: &str,
+) -> String {
     use solo_adapters::publication_artefact::{INVENTORY_FILE_V1, publication_artefact_sha256_v1};
-    let inventory = std::fs::read_to_string(store_root.join(INVENTORY_FILE_V1))
-        .expect("the stored inventory is readable");
-    let (body, _) = inventory
+    let (body, _) = pristine
         .rsplit_once("inventory-sha256\t")
         .expect("the inventory names its own digest");
     let mut rewritten = String::new();
@@ -4957,7 +4961,16 @@ fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
     );
 
     // Negative one: a persisted origin that merely starts with the real one is refused, not accepted by prefix.
-    let lookalike = rewrite_page_field(&store_root, 4, "https://example.org.attacker.test");
+    let pristine = std::fs::read_to_string(
+        store_root.join(solo_adapters::publication_artefact::INVENTORY_FILE_V1),
+    )
+    .expect("the stored inventory is readable");
+    let lookalike = rewrite_page_field(
+        &store_root,
+        &pristine,
+        4,
+        "https://example.org.attacker.test",
+    );
     let refusal = PublicationArtefactV1::load_expected(&store_root, &lookalike)
         .expect_err("a lookalike persisted origin is refused");
     assert_eq!(
@@ -4969,10 +4982,15 @@ fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
         "the refusal names the origin: {refusal}"
     );
 
-    // Negative two: a persisted base that is a string neighbour of the Page's real base is refused.
-    let neighbour = rewrite_page_field(&store_root, 5, "/ab");
+    // Negative two: a persisted base that is a string neighbour of the Page's real base is refused. It is applied to the
+    // pristine inventory, so the two negatives stay independent of one another.
+    let neighbour = rewrite_page_field(&store_root, &pristine, 5, "/ab");
     let refusal = PublicationArtefactV1::load_expected(&store_root, &neighbour)
         .expect_err("a neighbouring persisted base is refused");
+    assert_eq!(
+        refusal.kind(),
+        solo_adapters::publication_artefact::PublicationArtefactRefusalKindV1::MalformedInventory
+    );
     assert!(
         refusal.detail().starts_with("site-base-coordinate:"),
         "the refusal names the base coordinate: {refusal}"
