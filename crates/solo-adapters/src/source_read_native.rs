@@ -381,10 +381,12 @@ pub(crate) fn adopt_held_directory(
 /// Requires the entry `name` in `parent` to still name the object `held` holds.
 ///
 /// This is the identity agreement that makes an **empty** substituted directory a refused foreign object rather than an
-/// accepted one. The create performs the same comparison inline on the descriptors it already holds; this wrapper exists
-/// so a substitution performed on a real directory can be shown to be refused by that exact rule, which is why it is
-/// compiled for the proofs only.
-#[cfg(test)]
+/// accepted one. It is a **Linux** property: `mkdirat` and the following `openat2` are two calls, so a name can be
+/// substituted between them, and identity is what refuses that. Windows returns the created handle from the single
+/// `NtCreateFile(FILE_CREATE)` that created the object, so there is no such window and this proof has nothing to prove
+/// there. The create performs the comparison inline on the descriptors it already holds; this wrapper exists so a
+/// substitution performed on a real directory can be shown to be refused by that exact rule.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn verify_name_identity(
     parent: &HeldDirectory,
     name: &str,
@@ -1073,7 +1075,10 @@ mod sys {
     }
 
     /// Requires the entry `name` in `parent` to name the same object as `held`.
-    #[cfg(test)]
+    ///
+    /// This proof is Linux-only: Windows creates the directory and returns its handle in one `NtCreateFile`, so there is
+    /// no reopen window for a substitution to occupy.
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn verify_name_identity(
         parent: &DirHandle,
         name: &str,
@@ -1651,27 +1656,7 @@ mod sys {
         Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
     }
 
-    /// Requires the entry `name` in `parent` to name the same object as `held`.
-    #[cfg(test)]
-    pub(super) fn verify_name_identity(
-        parent: &DirHandle,
-        name: &str,
-        held: &DirHandle,
-    ) -> Result<(), NativeError> {
-        // Opened with list access, exactly as the walk and the directory opener do, because a directory object opened
-        // with attributes alone is not guaranteed to be readable on this host.
-        let by_name = open_relative(parent.handle.as_raw_handle(), name, true, true)?;
-        let (named, named_is_dir) = handle_facts(by_name.as_raw_handle())?;
-        if !named_is_dir {
-            return Err(NativeError::Unsafe);
-        }
-        let (expected, _) = handle_facts(held.handle.as_raw_handle())?;
-        if named.identity != expected.identity {
-            return Err(NativeError::Unsafe);
-        }
-        Ok(())
-    }
-
+    /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
     ///
     /// The buffer is a `u64` allocation viewed as bytes, so the alignment the host may assume for the records' 64-bit
     /// fields comes from the allocation rather than from a `Vec<u8>` whose alignment is one. The bytes are then parsed
@@ -3597,25 +3582,6 @@ mod windows_confinement_proofs {
         RootHandle::adopt_bootstrap_path(&real.join("inner"))
             .expect("the same leaf through real directories is adoptable");
         println!("r88w_ancestor link_refused=true control_adopted=true");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// An empty directory substituted for the one this process created is a foreign object, and is refused.
-    #[test]
-    fn an_empty_substituted_directory_is_refused_by_the_identity_check() {
-        let base = scratch("substitute");
-        let (_root, directory) = held(&base);
-        let created = create_directory_in(&directory, "keep").expect("the directory is created");
-        verify_name_identity(&directory, "keep", &created)
-            .expect("the name names the created object");
-        std::fs::rename(base.join("keep"), base.join("moved")).expect("move the created directory");
-        std::fs::create_dir(base.join("keep")).expect("the empty substitute fixture");
-        assert_eq!(
-            verify_name_identity(&directory, "keep", &created)
-                .expect_err("an empty substitute is still a foreign object"),
-            NativeError::Unsafe
-        );
-        println!("r88w_substitute control=agreed empty=true identity=refused");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

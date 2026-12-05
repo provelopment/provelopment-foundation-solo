@@ -2921,11 +2921,13 @@ mod artefact_tests {
         );
         assert!(names.is_empty(), "a refusal appends nothing: {names:?}");
         // A well-formed chain yields its names in order. The host pads each record to the next 8-byte boundary and puts
-        // that padded length in `NextEntryOffset`, so the fixture pads identically.
-        let mut first = record(0, &utf16("alpha"));
-        first.resize(first.len().next_multiple_of(8), 0);
-        let advance = u32::try_from(first.len()).expect("advance");
+        // that padded length in `NextEntryOffset`, so the fixture pads identically — including the head record, whose
+        // padding is the very gap the next offset has to cross.
+        let mut head = record(0, &utf16("alpha"));
+        head.resize(head.len().next_multiple_of(8), 0);
+        let advance = u32::try_from(head.len()).expect("advance");
         let mut chain = record(advance, &utf16("alpha"));
+        chain.resize(chain.len().next_multiple_of(8), 0);
         chain.extend_from_slice(&record(0, &utf16("beta")));
         parse_dir_records(
             &chain,
@@ -2937,6 +2939,7 @@ mod artefact_tests {
         assert_eq!(names, vec!["alpha".to_owned(), "beta".to_owned()]);
         // A name that repeats is refused rather than silently collapsed.
         let mut repeated = record(advance, &utf16("alpha"));
+        repeated.resize(repeated.len().next_multiple_of(8), 0);
         repeated.extend_from_slice(&record(0, &utf16("alpha")));
         let mut fresh: Vec<String> = Vec::new();
         assert!(
@@ -2950,10 +2953,12 @@ mod artefact_tests {
         );
         // One record past the entry bound is refused before it is appended.
         let mut many = Vec::new();
-        let step = u32::try_from(layout.name_at + 10).expect("step");
+        let step = u32::try_from((layout.name_at + 10).next_multiple_of(8)).expect("step");
         for index in 0..4097_u32 {
             let next = if index == 4096 { 0 } else { step };
-            many.extend_from_slice(&record(next, &utf16(&format!("n{index:04}"))));
+            let mut one = record(next, &utf16(&format!("n{index:04}")));
+            one.resize(one.len().next_multiple_of(8), 0);
+            many.extend_from_slice(&one);
         }
         let mut bounded: Vec<String> = Vec::new();
         let refused = parse_dir_records(
