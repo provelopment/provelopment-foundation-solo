@@ -891,9 +891,10 @@ mod sys {
         root: &DirHandle,
         components: &[&str],
     ) -> Result<DirHandle, NativeError> {
-        let mut current = root.handle.try_clone().map_err(|_| NativeError::OtherIo)?;
+        // `FileIdBothDirectoryInfo` needs `FILE_LIST_DIRECTORY`, which the attribute-only root handle does not hold, so
+        // the root itself is re-opened relative to its own handle for reading rather than cloned.
+        let mut current = open_relative(root.handle.as_raw_handle(), ".", true, true)?;
         for component in components {
-            // `FILE_LIST_DIRECTORY` is required for `FileIdBothDirectoryInfo`, so the handle is opened for reading too.
             current = open_relative(current.as_raw_handle(), component, true, true)?;
         }
         let (_, is_dir) = handle_facts(current.as_raw_handle())?;
