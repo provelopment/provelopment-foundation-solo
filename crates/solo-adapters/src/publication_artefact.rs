@@ -316,10 +316,6 @@ impl PublicationArtefactV1 {
     ///
     /// Returns the first refusal: a missing required Page, a duplicate identity, a record naming no stored payload, or
     /// a payload whose digest and length disagree with its own bytes.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each identity part is named explicitly at the checked construction boundary"
-    )]
     pub fn assemble(
         candidate_digest: impl Into<String>,
         manifest_sha256: impl Into<String>,
@@ -1137,7 +1133,6 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            "https://example.org",
             &[String::from(OWNER)],
             pages,
             media,
@@ -1309,7 +1304,6 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            "https://example.org",
             &[
                 String::from(OWNER),
                 String::from(
@@ -1328,7 +1322,6 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            "https://example.org",
             &[],
             artefact.pages().to_vec(),
             artefact.media().to_vec(),
@@ -1347,7 +1340,6 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            "https://example.org",
             &[String::from(OWNER)],
             artefact.pages().to_vec(),
             vec![ArtefactMediaV1::new(
