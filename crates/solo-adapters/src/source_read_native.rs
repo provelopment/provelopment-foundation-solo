@@ -812,7 +812,7 @@ mod sys {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_SHARE_DELETE,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_DATA, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_SHARE_DELETE,
         FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FileAttributeTagInfo, FileBasicInfo,
         FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx, OPEN_EXISTING,
     };
@@ -891,9 +891,9 @@ mod sys {
         root: &DirHandle,
         components: &[&str],
     ) -> Result<DirHandle, NativeError> {
-        // `FileIdBothDirectoryInfo` needs `FILE_LIST_DIRECTORY`, which the attribute-only root handle does not hold, so
-        // the root itself is re-opened relative to its own handle for reading rather than cloned.
-        let mut current = open_relative(root.handle.as_raw_handle(), ".", true, true)?;
+        // The root handle is adopted with list access, so its clone can be enumerated directly and every further
+        // component is a relative open on the handle the previous step produced.
+        let mut current = root.handle.try_clone().map_err(|_| NativeError::OtherIo)?;
         for component in components {
             current = open_relative(current.as_raw_handle(), component, true, true)?;
         }
@@ -1019,7 +1019,7 @@ mod sys {
         let raw = unsafe {
             CreateFileW(
                 wide.as_ptr(),
-                FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_READ_ATTRIBUTES | FILE_READ_DATA | SYNCHRONIZE,
                 SHARE_ALL,
                 ptr::null(),
                 OPEN_EXISTING,
