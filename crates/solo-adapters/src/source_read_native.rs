@@ -600,8 +600,10 @@ impl StagingNativeError {
             NativeError::PermissionDenied => Self::PermissionDenied,
             NativeError::Unsupported => Self::Unsupported,
             // A native failure stays an I/O failure; only a proven path or object defect is
-            // reported as an unsafe location. Occupation is a native outcome, not a path defect.
-            NativeError::OtherIo | NativeError::Collision => Self::NativeFailure,
+            // reported as an unsafe location. A name already occupied where this process believed it
+            // had created a private shard namespace is exactly such a defect: the namespace is not
+            // the one this store made, so it stays the registered unsafe-path refusal.
+            NativeError::OtherIo => Self::NativeFailure,
             _ => Self::Unsafe,
         }
     }

@@ -3413,12 +3413,14 @@ mod artefact_tests {
         // The budget lives for the whole listing: two buffers that each fit comfortably, but whose sum exceeds the
         // entry bound, are refused. A per-buffer budget would have accepted both.
         let half = (DirNameBudgetV1::MAX_ENTRIES_V1 / 2) + 1;
-        let chain = |count: usize| {
+        // Two buffers of **distinct** names, so the only bound that can refuse them is the shared whole-list budget: a
+        // per-buffer budget would have accepted both, and a duplicate-name refusal is a different case entirely.
+        let chain = |count: usize, prefix: char| {
             let mut buffer: Vec<u8> = Vec::new();
             let mut offsets: Vec<usize> = Vec::with_capacity(count);
             for index in 0..count {
                 offsets.push(buffer.len());
-                buffer.extend_from_slice(&record(0, &format!("n{index:07}")));
+                buffer.extend_from_slice(&record(0, &format!("{prefix}{index:07}")));
             }
             for position in 0..count.saturating_sub(1) {
                 let at = offsets[position] + layout.next_at;
@@ -3430,11 +3432,11 @@ mod artefact_tests {
         };
         let mut shared: Vec<String> = Vec::new();
         let mut budget = DirNameBudgetV1::default();
-        let first = chain(half);
+        let first = chain(half, 'a');
         parse_dir_records(&first, layout, &mut shared, &mut budget)
             .expect("the first buffer fits on its own");
         assert_eq!(shared.len(), half);
-        let second = chain(half);
+        let second = chain(half, 'b');
         assert!(
             parse_dir_records(&second, layout, &mut shared, &mut budget).is_err(),
             "the whole-list bound is carried across buffers"
