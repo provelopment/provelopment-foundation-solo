@@ -52,6 +52,11 @@ pub(crate) enum NativeError {
     ///
     /// Distinct from [`Self::Unsafe`] on purpose: nothing about the attempted path is defective, the **parent** is simply
     /// not private enough for a create to be meaningful. It is refused before any entry is created.
+    ///
+    /// On Windows the parent's privacy is expressed by its inherited ACL rather than by mode bits, and this boundary does
+    /// not inspect a security descriptor, so the outcome is never produced there; the allowance states that rather than
+    /// pretending the check exists.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     UntrustedParent,
     /// A create found the name already taken.
     ///
@@ -376,8 +381,10 @@ pub(crate) fn adopt_held_directory(
 /// Requires the entry `name` in `parent` to still name the object `held` holds.
 ///
 /// This is the identity agreement that makes an **empty** substituted directory a refused foreign object rather than an
-/// accepted one. It is the same check `create_directory_in` performs immediately after a create, exposed so a
-/// substitution performed on a real directory can be shown to be refused by the mechanism that guards the create.
+/// accepted one. The create performs the same comparison inline on the descriptors it already holds; this wrapper exists
+/// so a substitution performed on a real directory can be shown to be refused by that exact rule, which is why it is
+/// compiled for the proofs only.
+#[cfg(test)]
 pub(crate) fn verify_name_identity(
     parent: &HeldDirectory,
     name: &str,
@@ -1066,6 +1073,7 @@ mod sys {
     }
 
     /// Requires the entry `name` in `parent` to name the same object as `held`.
+    #[cfg(test)]
     pub(super) fn verify_name_identity(
         parent: &DirHandle,
         name: &str,
@@ -1644,6 +1652,7 @@ mod sys {
     }
 
     /// Requires the entry `name` in `parent` to name the same object as `held`.
+    #[cfg(test)]
     pub(super) fn verify_name_identity(
         parent: &DirHandle,
         name: &str,
