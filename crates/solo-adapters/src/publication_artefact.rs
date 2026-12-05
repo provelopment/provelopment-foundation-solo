@@ -2920,8 +2920,10 @@ mod artefact_tests {
             .is_err()
         );
         assert!(names.is_empty(), "a refusal appends nothing: {names:?}");
-        // A well-formed chain yields its names in order.
-        let first = record(0, &utf16("alpha"));
+        // A well-formed chain yields its names in order. The host pads each record to the next 8-byte boundary and puts
+        // that padded length in `NextEntryOffset`, so the fixture pads identically.
+        let mut first = record(0, &utf16("alpha"));
+        first.resize(first.len().next_multiple_of(8), 0);
         let advance = u32::try_from(first.len()).expect("advance");
         let mut chain = record(advance, &utf16("alpha"));
         chain.extend_from_slice(&record(0, &utf16("beta")));
@@ -3338,7 +3340,11 @@ mod artefact_tests {
             for index in 0..count {
                 offsets.push(buffer.len());
                 names.push(media_file_v1(index, KEY_A));
-                buffer.extend_from_slice(&record(0, &names[index]));
+                let mut one = record(0, &names[index]);
+                // The host pads each record to the next 8-byte boundary and stores that padded length in
+                // `NextEntryOffset`, so the fixture writes the shape a real listing has.
+                one.resize(one.len().next_multiple_of(8), 0);
+                buffer.extend_from_slice(&one);
             }
             for position in 0..count.saturating_sub(1) {
                 let at = offsets[position] + layout.next_at;

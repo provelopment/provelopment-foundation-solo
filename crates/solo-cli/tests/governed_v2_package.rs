@@ -5105,11 +5105,22 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
             length,
             "the stored length is the byte length for {key}"
         );
-        assert_eq!(
-            item.mime(),
-            "image/png",
-            "the authored PNGs are the only payloads here"
-        );
+        // The two authored formats are carried per payload, so the MIME is checked against what the source encoded rather
+        // than against one assumed value: the Entity favicon is the PNG this fixture authored, and the Platform logo is
+        // the catalogue's own SVG.
+        if bytes == png() {
+            assert_eq!(
+                item.mime(),
+                "image/png",
+                "the authored PNG carries its own MIME for {key}"
+            );
+        } else {
+            assert_eq!(
+                item.mime(),
+                "image/svg+xml",
+                "the Platform logo carries its own MIME for {key}"
+            );
+        }
         delivered_bytes += length;
         let urls: Vec<String> = artefact
             .emitted_urls(&key)

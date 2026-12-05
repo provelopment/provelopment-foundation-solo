@@ -1658,7 +1658,9 @@ mod sys {
         name: &str,
         held: &DirHandle,
     ) -> Result<(), NativeError> {
-        let by_name = open_relative(parent.handle.as_raw_handle(), name, true, false)?;
+        // Opened with list access, exactly as the walk and the directory opener do, because a directory object opened
+        // with attributes alone is not guaranteed to be readable on this host.
+        let by_name = open_relative(parent.handle.as_raw_handle(), name, true, true)?;
         let (named, named_is_dir) = handle_facts(by_name.as_raw_handle())?;
         if !named_is_dir {
             return Err(NativeError::Unsafe);
