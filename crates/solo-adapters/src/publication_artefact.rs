@@ -320,10 +320,6 @@ pub struct PublicationArtefactV1 {
     media: Vec<ArtefactMediaV1>,
 }
 
-/// Verifies one file this store just created, through the host's own handle facts.
-///
-/// Both hosts report the real link count on the opened object (`st_nlink`, `NumberOfLinks`), so a hard-linked or
-
 /// One typed artefact refusal with its exact native diagnostic kept intact.
 fn refuse_a(
     kind: PublicationArtefactRefusalKindV1,
