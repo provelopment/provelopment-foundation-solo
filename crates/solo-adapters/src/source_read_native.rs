@@ -171,6 +171,31 @@ pub(crate) fn read_bounded(
     sys::read_bounded(&root.raw, &mut leaf.raw, max_bytes)
 }
 
+/// Reads one already-opened leaf through its **own** handle, bounded, without the immutable clone snapshot.
+///
+/// This is the artefact transfer contract, and it is deliberately weaker than [`read_bounded`]: it does not require the
+/// filesystem to support an unnamed temporary inode plus `FICLONE`, because a publication artefact is verified by an
+/// externally held digest and length rather than by kernel immutability. The caller must open the leaf itself, check
+/// single-link and bound before the transfer, compare the resulting bytes against its own expected digest, and recheck
+/// the handle afterwards. The authored-source path keeps [`read_bounded`] and its stronger guarantee.
+pub(crate) fn read_bounded_verified(
+    root: &RootHandle,
+    leaf: &mut OpenLeaf,
+    max_bytes: u64,
+) -> Result<Vec<u8>, NativeError> {
+    // On Linux the accepted snapshot needs `O_TMPFILE` plus `FICLONE`, which not every filesystem supports; the artefact
+    // contract reads from the held handle instead. On Windows the read handle already denies write and delete sharing, so
+    // the existing transfer *is* the handle contract and is reused rather than duplicated.
+    #[cfg(target_os = "linux")]
+    {
+        sys::read_bounded_plain(&root.raw, &mut leaf.raw, max_bytes)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        sys::read_bounded(&root.raw, &mut leaf.raw, max_bytes)
+    }
+}
+
 /// Re-observes identity, length and link count on the open handle after the read.
 pub(crate) fn recheck(leaf: &OpenLeaf) -> Result<LeafFacts, NativeError> {
     sys::recheck(&leaf.raw)
@@ -665,6 +690,34 @@ mod sys {
 
     pub(super) fn recheck(leaf: &LeafHandle) -> Result<LeafFacts, NativeError> {
         facts_of(&leaf.fd)
+    }
+
+    /// One bounded transfer from the held handle itself: no temporary inode, no `FICLONE`, no filesystem capability.
+    ///
+    /// The caller has already opened the leaf without following a link, checked that it is a regular single-link object and
+    /// bounded its length; this function repeats the bound on the handle and then reads exactly that many bytes from the same
+    /// descriptor, so the transfer cannot leave the object it was opened on. It is the artefact contract, and it exists
+    /// because the immutable clone above needs a filesystem that supports reflinks.
+    pub(super) fn read_bounded_plain(
+        _root: &DirHandle,
+        leaf: &mut LeafHandle,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, NativeError> {
+        let facts = facts_of(&leaf.fd)?;
+        if facts.links != 1 || facts.length > max_bytes {
+            return Err(NativeError::Unsafe);
+        }
+        let expected = usize::try_from(facts.length).unwrap_or(usize::MAX);
+        let mut buffer = vec![0_u8; expected];
+        let mut filled = 0_usize;
+        while filled < expected {
+            let read = rustix::io::read(&leaf.fd, &mut buffer[filled..]).map_err(map_err)?;
+            if read == 0 {
+                return Err(NativeError::Changed);
+            }
+            filled += read;
+        }
+        Ok(buffer)
     }
 }
 

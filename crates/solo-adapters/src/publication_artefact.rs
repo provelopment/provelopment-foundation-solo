@@ -330,6 +330,77 @@ fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Res
     file.write_all(contents.as_ref())
 }
 
+/// One typed artefact refusal with its exact native diagnostic kept intact.
+fn refuse_a(
+    kind: PublicationArtefactRefusalKindV1,
+    detail: String,
+) -> PublicationArtefactRefusalV1 {
+    PublicationArtefactRefusalV1::of(kind, detail)
+}
+
+/// A held artefact root: adopted once from the caller's path, then used only through its operating-system handle.
+///
+/// Every component handed to the native open is a fixed constant or a name this module derived itself, and every transfer
+/// goes through the handle the root was adopted as, so a path swapped after adoption cannot redirect a byte.
+struct ArtefactRootV1 {
+    root: crate::source_read_native::RootHandle,
+}
+
+impl ArtefactRootV1 {
+    fn adopt(path: &Path) -> Result<Self, PublicationArtefactRefusalV1> {
+        crate::source_read_native::RootHandle::adopt_bootstrap_path(path)
+            .map(|root| Self { root })
+            .map_err(|error| {
+                refuse_a(
+                    PublicationArtefactRefusalKindV1::Io,
+                    format!("adopt-artefact-root:{error:?}"),
+                )
+            })
+    }
+
+    /// One bounded, single-link, no-follow transfer of one regular file beneath the held root.
+    ///
+    /// Each stage reports itself: adoption, open, the facts at open, the transfer itself, and the recheck after it. A
+    /// failure therefore names the stage and keeps the native error, instead of collapsing into one corruption.
+    fn read(
+        &self,
+        components: &[&str],
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, PublicationArtefactRefusalV1> {
+        use crate::source_read_native::NativeError;
+        use PublicationArtefactRefusalKindV1 as Kind;
+        let label = components.join("/");
+        let mut leaf =
+            crate::source_read_native::open_leaf(&self.root, components).map_err(|error| {
+                match error {
+                    NativeError::Absent => refuse_a(Kind::MissingRecord, label.clone()),
+                    other => refuse_a(Kind::CorruptRecord, format!("open:{label}:{other:?}")),
+                }
+            })?;
+        let before = leaf.facts();
+        if before.links != 1 || before.length > max_bytes {
+            return Err(refuse_a(
+                Kind::CorruptRecord,
+                format!(
+                    "facts:{label}:links={}:length={}",
+                    before.links, before.length
+                ),
+            ));
+        }
+        let bytes =
+            crate::source_read_native::read_bounded_verified(&self.root, &mut leaf, max_bytes)
+                .map_err(|error| {
+                    refuse_a(Kind::CorruptRecord, format!("transfer:{label}:{error:?}"))
+                })?;
+        let after = crate::source_read_native::recheck(&leaf)
+            .map_err(|error| refuse_a(Kind::CorruptRecord, format!("recheck:{label}:{error:?}")))?;
+        if after != before || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != before.length {
+            return Err(refuse_a(Kind::CorruptRecord, format!("changed:{label}")));
+        }
+        Ok(bytes)
+    }
+}
+
 impl PublicationArtefactV1 {
     /// Assembles the artefact from the accepted candidate's own identity and exact outputs.
     ///
@@ -756,16 +827,10 @@ impl PublicationArtefactV1 {
         let malformed = |detail: &str| {
             PublicationArtefactRefusalV1::of(Kind::MalformedInventory, detail.to_owned())
         };
-        let inventory_path = root.join(INVENTORY_FILE_V1);
-        let inventory_bytes = std::fs::metadata(&inventory_path)
-            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, INVENTORY_FILE_V1))?
-            .len();
-        if inventory_bytes > MAX_INVENTORY_BYTES_V1 {
-            return Err(malformed("oversize-inventory"));
-        }
-        let text = std::fs::read_to_string(&inventory_path).map_err(|_| {
-            PublicationArtefactRefusalV1::of(Kind::MissingRecord, INVENTORY_FILE_V1)
-        })?;
+        // The root is adopted once; every transfer below is relative to that held handle.
+        let held = ArtefactRootV1::adopt(root)?;
+        let text = String::from_utf8(held.read(&[INVENTORY_FILE_V1], MAX_INVENTORY_BYTES_V1)?)
+            .map_err(|_| malformed("non-utf8-inventory"))?;
         // The inventory names the digest of its own bytes, so a well-formed edit is still refused.
         let Some((body, named_digest)) = text
             .rsplit_once("inventory-sha256\t")
@@ -885,14 +950,7 @@ impl PublicationArtefactV1 {
         let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
         for (index, meta) in pages.into_iter().enumerate() {
             let file = page_file_v1(index);
-            let page_path = root.join(&file);
-            let stored = std::fs::symlink_metadata(&page_path)
-                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
-            if !stored.file_type().is_file() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
-                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
-            }
-            let bytes = std::fs::read(&page_path)
-                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
+            let bytes = held.read(&[file.as_str()], MAX_PAYLOAD_BYTES_V1)?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != meta.bytes
                 || publication_artefact_sha256_v1(&bytes) != meta.digest
             {
@@ -912,14 +970,7 @@ impl PublicationArtefactV1 {
             if bytes_len > MAX_PAYLOAD_BYTES_V1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
-            let path = media_root.join(&file);
-            let stored = std::fs::symlink_metadata(&path)
-                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
-            if !stored.file_type().is_file() || stored.len() > MAX_PAYLOAD_BYTES_V1 {
-                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
-            }
-            let bytes = std::fs::read(&path)
-                .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, file.clone()))?;
+            let bytes = held.read(&[MEDIA_DIRECTORY_V1, file.as_str()], MAX_PAYLOAD_BYTES_V1)?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != bytes_len
                 || publication_artefact_sha256_v1(&bytes) != digest
             {
@@ -1763,6 +1814,31 @@ mod artefact_tests {
         assert_eq!(
             refusal.kind(),
             PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    /// The artefact contract reads an ordinary file through the held handle, with no reflink capability required.
+    #[test]
+    fn an_ordinary_file_is_read_through_the_held_root() {
+        let root = store_root("plain-transfer");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("leaf.bin"), b"plain bytes").expect("leaf");
+        let held = ArtefactRootV1::adopt(&root).expect("adopt the artefact root");
+        assert_eq!(
+            held.read(&["leaf.bin"], 64)
+                .expect("the bounded handle transfer reads it"),
+            b"plain bytes".to_vec()
+        );
+        let refusal = held
+            .read(&["leaf.bin"], 4)
+            .expect_err("the bound is applied");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert!(
+            refusal.detail().starts_with("facts:leaf.bin"),
+            "the refusing stage is named: {refusal}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
