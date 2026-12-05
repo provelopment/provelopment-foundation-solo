@@ -195,11 +195,28 @@ impl DirRecordLayoutV1 {
     }
 }
 
-/// The name budget one listing may spend, carried across every buffer the host fills.
+/// The most entries one listing may hold on **either** host: the larger of the artefact's two directory sizes.
+///
+/// It is stated once here, outside any per-host module, so the Linux reader and the Windows reader enforce the same
+/// count bound rather than two independently chosen numbers.
+pub(crate) const MAX_LISTING_ENTRIES_V1: usize = 4096;
+
+/// The most name units one listing may hold on **either** host, derived from the entry bound.
+///
+/// The unit is the host's own: Linux reports UTF-8 bytes and Windows reports UTF-16 bytes, and the widest name this
+/// product generates is 31 ASCII characters — 31 units on Linux, 62 on Windows. One stated width
+/// (`publication_artefact::MAX_GENERATED_NAME_UNITS_V1`) covers both, so both hosts spend the same whole-listing budget
+/// of `4096 * 64 = 262,144` units and any directory this artefact can create is listable by its own reader on either
+/// host. The earlier 64 KiB figure was smaller than a full legal media directory on both, so a directory the product
+/// itself creates could not be listed.
+pub(crate) const MAX_LISTING_NAME_BYTES_V1: usize =
+    MAX_LISTING_ENTRIES_V1 * crate::publication_artefact::MAX_GENERATED_NAME_UNITS_V1;
+
+/// The name budget one **Windows** listing may spend, carried across every buffer the host fills.
 ///
 /// It lives for one enumeration, not one buffer: the Windows host fills a bounded buffer repeatedly, so a budget reset
 /// per buffer would let a directory of any size pass. The entry count needs no field, because the accumulated name list
-/// is the count.
+/// is the count. Its two limits are the shared, derived ones above, so this host and the Linux reader cannot drift apart.
 #[cfg(any(windows, test))]
 #[derive(Debug, Default)]
 pub(crate) struct DirNameBudgetV1 {
@@ -209,23 +226,10 @@ pub(crate) struct DirNameBudgetV1 {
 
 #[cfg(any(windows, test))]
 impl DirNameBudgetV1 {
-    /// The most entries one listing may hold: exactly the larger of the artefact's two directory sizes.
-    pub(crate) const MAX_ENTRIES_V1: usize = 4096;
-    /// The widest single name this product can legally generate, in the host's own name units.
-    ///
-    /// It is not an arbitrary cap: the longest generated name is a media file at the highest permitted index
-    /// (`media-4095-` + sixteen digest characters + `.bin`, 31 ASCII characters), which is 31 UTF-8 bytes on Linux and
-    /// 62 UTF-16 bytes on Windows, and every page, inventory and rival name is shorter. The artefact module states the
-    /// same quantity and asserts it against the real generated names.
-    pub(crate) const MAX_SINGLE_NAME_UNITS_V1: usize =
-        crate::publication_artefact::MAX_GENERATED_NAME_UNITS_V1;
-    /// The most name bytes one listing may hold, **derived** from the entry bound and the widest legal name.
-    ///
-    /// A whole listing of maximum-length names therefore fits, and the budget is spent across every buffer the host
-    /// fills rather than reset per buffer. The earlier 64 KiB figure was smaller than one full legal media directory
-    /// (4096 names of up to 62 UTF-16 bytes), so a directory this product can itself create could not be listed.
-    pub(crate) const MAX_NAME_BYTES_V1: usize =
-        Self::MAX_ENTRIES_V1 * Self::MAX_SINGLE_NAME_UNITS_V1;
+    /// The most entries one listing may hold, shared with the Linux reader.
+    pub(crate) const MAX_ENTRIES_V1: usize = MAX_LISTING_ENTRIES_V1;
+    /// The most name bytes one listing may hold, shared with the Linux reader.
+    pub(crate) const MAX_NAME_BYTES_V1: usize = MAX_LISTING_NAME_BYTES_V1;
 }
 
 /// Walks one directory buffer and appends every name the host wrote into it.
@@ -714,8 +718,12 @@ mod sys {
     use std::path::Path;
 
     /// The entry count and total name bytes one enumeration may hold.
-    const MAX_ENTRIES_V1: usize = 4096;
-    const MAX_NAME_BYTES_V1: usize = 64 * 1024;
+    ///
+    /// Both come from the shared, derived whole-listing budget at the module root, so the Linux reader and the Windows
+    /// reader enforce the same limits. Linux reports UTF-8 name bytes, so the same 262,144-unit budget covers a full
+    /// directory of this product's widest names here as well; the previous 64 KiB figure did not.
+    const MAX_ENTRIES_V1: usize = super::MAX_LISTING_ENTRIES_V1;
+    const MAX_NAME_BYTES_V1: usize = super::MAX_LISTING_NAME_BYTES_V1;
 
     /// A create that finds the name already present is a refusal about occupation, never an absence and never a
     /// generic I/O error: the caller must be able to say "this object already exists" without reading an errno.

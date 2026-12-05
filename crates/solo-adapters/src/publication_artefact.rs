@@ -2896,6 +2896,31 @@ mod artefact_tests {
             DirNameBudgetV1::MAX_ENTRIES_V1 * MAX_GENERATED_NAME_UNITS_V1,
             "the budget is derived, not an unrelated constant"
         );
+        // One whole-listing budget is shared by both hosts, and it covers a full directory of this product's widest names
+        // in either host's units: UTF-8 bytes on Linux and UTF-16 bytes on Windows. Without this the Linux reader kept an
+        // unrelated 64 KiB cap that a full legal media directory already exceeded.
+        assert_eq!(
+            crate::source_read_native::MAX_LISTING_ENTRIES_V1,
+            DirNameBudgetV1::MAX_ENTRIES_V1,
+            "both hosts enforce one entry bound"
+        );
+        assert_eq!(
+            crate::source_read_native::MAX_LISTING_NAME_BYTES_V1,
+            DirNameBudgetV1::MAX_NAME_BYTES_V1,
+            "both hosts enforce one name-byte bound"
+        );
+        let widest_utf8 = [
+            media_file_v1(MAX_MEDIA_V1 - 1, KEY_A),
+            page_file_v1(MAX_PAGES_V1 - 1),
+        ]
+        .into_iter()
+        .map(|name| name.len())
+        .max()
+        .expect("a generated name");
+        assert!(
+            widest_utf8 <= MAX_GENERATED_NAME_UNITS_V1,
+            "the stated width must also cover the widest real UTF-8 name {widest_utf8}"
+        );
 
         // One chain builder: real media names at each permitted index, each record advancing to the next.
         let chain = |count: usize| {
