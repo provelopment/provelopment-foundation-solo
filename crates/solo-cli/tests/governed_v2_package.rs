@@ -5072,7 +5072,15 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
     );
 
     // Per payload: the candidate's own one shared allocation, and a MIME, length and digest recomputed from the bytes.
-    let mut expected: Vec<(String, String, u64, String, Vec<u8>, Vec<String>)> = Vec::new();
+    struct ExpectedPayload {
+        key: String,
+        mime: String,
+        length: u64,
+        digest: String,
+        bytes: Vec<u8>,
+        urls: Vec<String>,
+    }
+    let mut expected: Vec<ExpectedPayload> = Vec::new();
     let mut delivered_bytes = 0_u64;
     for item in artefact.media() {
         let key = item.content_key().to_owned();
@@ -5112,21 +5120,29 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
             !urls.is_empty(),
             "a delivered payload is emitted at some URL: {key}"
         );
-        expected.push((key, item.mime().to_owned(), length, digest, bytes, urls));
+        expected.push(ExpectedPayload {
+            key,
+            mime: item.mime().to_owned(),
+            length,
+            digest,
+            bytes,
+            urls,
+        });
     }
     assert!(
         delivered_bytes <= candidate.shared_payload_bytes(),
         "the candidate retains at least the bytes it delivers"
     );
     // Every emitted URL is referenced by the rendered HTML of some Page, before the reload.
-    for (key, _, _, _, _, urls) in &expected {
-        for url in urls {
+    for payload in &expected {
+        for url in &payload.urls {
             assert!(
                 artefact
                     .pages()
                     .iter()
                     .any(|page| String::from_utf8_lossy(page.html()).contains(url.as_str())),
-                "the rendered HTML references {url} for {key}"
+                "the rendered HTML references {url} for {}",
+                payload.key
             );
         }
     }
@@ -5177,29 +5193,38 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
             "exact Page bytes for {url}"
         );
     }
-    for (key, mime, length, digest, bytes, urls) in &expected {
+    for payload in &expected {
+        let key = &payload.key;
         let item = reloaded
             .media_for(key)
             .unwrap_or_else(|| panic!("the payload {key} reloads"));
         assert_eq!(
             item.bytes(),
-            bytes.as_slice(),
+            payload.bytes.as_slice(),
             "exact payload bytes for {key}"
         );
-        assert_eq!(item.mime(), mime.as_str(), "the MIME reloads for {key}");
-        assert_eq!(item.output_bytes(), *length, "the length reloads for {key}");
+        assert_eq!(
+            item.mime(),
+            payload.mime.as_str(),
+            "the MIME reloads for {key}"
+        );
+        assert_eq!(
+            item.output_bytes(),
+            payload.length,
+            "the length reloads for {key}"
+        );
         assert_eq!(
             item.output_sha256(),
-            *digest,
+            payload.digest,
             "the digest reloads for {key}"
         );
-        for url in urls {
+        for url in &payload.urls {
             assert_eq!(
                 reloaded
                     .payload_at_url(url)
                     .unwrap_or_else(|| panic!("the exact URL {url} resolves"))
                     .bytes(),
-                bytes.as_slice(),
+                payload.bytes.as_slice(),
                 "the exact emitted URL resolves to its retained payload: {url}"
             );
             assert!(
@@ -5217,7 +5242,7 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
         reloaded.media().len(),
         expected
             .iter()
-            .map(|(_, _, _, _, _, urls)| urls.len())
+            .map(|payload| payload.urls.len())
             .sum::<usize>()
     );
     let _ = std::fs::remove_dir_all(&store_root);
