@@ -421,6 +421,47 @@ impl ArtefactRootV1 {
     ///
     /// Each stage reports itself: adoption, open, the facts at open, the transfer itself, and the recheck after it. A
     /// failure therefore names the stage and keeps the native error, instead of collapsing into one corruption.
+    /// One bounded transfer through the **retained** directory that was enumerated.
+    ///
+    /// The name is opened inside the directory handle the caller already listed, so a directory replaced after the
+    /// listing cannot redirect this read: the transfer follows the object that was enumerated or it refuses.
+    fn read_in(
+        &self,
+        directory: &crate::source_read_native::HeldDirectory,
+        name: &str,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, PublicationArtefactRefusalV1> {
+        use crate::source_read_native::NativeError;
+        use PublicationArtefactRefusalKindV1 as Kind;
+        let mut leaf = crate::source_read_native::open_leaf_in(directory, name).map_err(
+            |error| match error {
+                NativeError::Absent => refuse_a(Kind::MissingRecord, name.to_owned()),
+                other => refuse_a(Kind::CorruptRecord, format!("open:{name}:{other:?}")),
+            },
+        )?;
+        let before = leaf.facts();
+        if before.links != 1 || before.length > max_bytes {
+            return Err(refuse_a(
+                Kind::CorruptRecord,
+                format!(
+                    "facts:{name}:links={}:length={}",
+                    before.links, before.length
+                ),
+            ));
+        }
+        let bytes =
+            crate::source_read_native::read_bounded_verified(&self.root, &mut leaf, max_bytes)
+                .map_err(|error| {
+                    refuse_a(Kind::CorruptRecord, format!("transfer:{name}:{error:?}"))
+                })?;
+        let after = crate::source_read_native::recheck(&leaf)
+            .map_err(|error| refuse_a(Kind::CorruptRecord, format!("recheck:{name}:{error:?}")))?;
+        if after != before || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != before.length {
+            return Err(refuse_a(Kind::CorruptRecord, format!("changed:{name}")));
+        }
+        Ok(bytes)
+    }
+
     fn read(
         &self,
         components: &[&str],
@@ -1148,10 +1189,8 @@ impl PublicationArtefactV1 {
             if bytes_len > MAX_PAYLOAD_BYTES_V1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
-            let bytes = held.read(
-                &[MEDIA_DIRECTORY_V1, file.as_str()],
-                bytes_len.min(MAX_PAYLOAD_BYTES_V1),
-            )?;
+            let bytes =
+                held.read_in(&media_directory, &file, bytes_len.min(MAX_PAYLOAD_BYTES_V1))?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != bytes_len
                 || publication_artefact_sha256_v1(&bytes) != digest
             {
@@ -2144,6 +2183,100 @@ mod artefact_tests {
             PublicationArtefactRefusalKindV1::MissingRecord
         );
         assert_eq!(refusal.detail(), MEDIA_DIRECTORY_V1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    /// The synthetic record parser: every malformed shape the host must never produce is refused, and a well-formed
+    /// chain still yields its names in order. This is pure parsing, so it executes identically on both hosts.
+    #[test]
+    fn the_directory_parser_refuses_malformed_records() {
+        use crate::source_read_native::{DirRecordLayoutV1, parse_dir_records};
+        let layout = DirRecordLayoutV1::pinned_v1();
+        let record = |next: u32, name: &[u8]| {
+            let mut bytes = vec![0_u8; layout.name_at];
+            bytes[layout.next_at..layout.next_at + 4].copy_from_slice(&next.to_le_bytes());
+            let len = u32::try_from(name.len()).expect("name length");
+            bytes[layout.name_length_at..layout.name_length_at + 4]
+                .copy_from_slice(&len.to_le_bytes());
+            bytes.extend_from_slice(name);
+            bytes
+        };
+        let utf16 = |text: &str| {
+            text.encode_utf16()
+                .flat_map(|unit| unit.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let mut names: Vec<String> = Vec::new();
+        // A header cut short of the fixed fields.
+        let short_header = vec![0_u8; layout.name_length_at];
+        assert!(parse_dir_records(&short_header, layout, &mut names).is_err());
+        // A name the buffer does not hold.
+        let mut clipped = record(0, &utf16("abc"));
+        clipped.truncate(clipped.len() - 1);
+        assert!(parse_dir_records(&clipped, layout, &mut names).is_err());
+        // An odd name length is not UTF-16 at all.
+        assert!(parse_dir_records(&record(0, &[0x61, 0x00, 0x62]), layout, &mut names).is_err());
+        // An unpaired surrogate is refused, never replaced.
+        assert!(parse_dir_records(&record(0, &[0x00, 0xd8]), layout, &mut names).is_err());
+        // A next offset that does not reach past its own record would overlap the next one.
+        assert!(parse_dir_records(&record(8, &utf16("abc")), layout, &mut names).is_err());
+        assert!(names.is_empty(), "a refusal appends nothing: {names:?}");
+        // A well-formed chain yields its names in order.
+        let first = record(0, &utf16("alpha"));
+        let advance = u32::try_from(first.len()).expect("advance");
+        let mut chain = record(advance, &utf16("alpha"));
+        chain.extend_from_slice(&record(0, &utf16("beta")));
+        parse_dir_records(&chain, layout, &mut names).expect("a well-formed chain parses");
+        assert_eq!(names, vec!["alpha".to_owned(), "beta".to_owned()]);
+        // A name that repeats is refused rather than silently collapsed.
+        let mut repeated = record(advance, &utf16("alpha"));
+        repeated.extend_from_slice(&record(0, &utf16("alpha")));
+        let mut fresh: Vec<String> = Vec::new();
+        assert!(parse_dir_records(&repeated, layout, &mut fresh).is_err());
+        // One record past the entry bound is refused before it is appended.
+        let mut many = Vec::new();
+        let step = u32::try_from(layout.name_at + 4).expect("step");
+        for index in 0..4097_u32 {
+            let next = if index == 4096 { 0 } else { step };
+            many.extend_from_slice(&record(next, &utf16("ab")));
+        }
+        let mut bounded: Vec<String> = Vec::new();
+        assert!(parse_dir_records(&many, layout, &mut bounded).is_err());
+    }
+
+    /// A payload transfer follows the directory that was enumerated, not the path it was reached by.
+    #[test]
+    fn a_payload_transfer_reads_through_the_retained_media_handle() {
+        let artefact = artefact();
+        let root = store_root("r80-retained");
+        artefact.store(&root).expect("store");
+        let media = root.join(MEDIA_DIRECTORY_V1);
+        let name = media_file_v1(0, KEY_A);
+        let original = std::fs::read(media.join(&name)).expect("original payload");
+        let held = ArtefactRootV1::adopt(&root).expect("adopt the artefact root");
+        let directory = held.directory(&[MEDIA_DIRECTORY_V1]).expect("media handle");
+        // The enumerated directory is moved aside and a replacement takes its name. Where the host keeps the handle
+        // valid across the rename, the transfer must still read the original bytes.
+        let moved = root.join("moved-media");
+        if std::fs::rename(&media, &moved).is_err() {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        std::fs::create_dir(&media).expect("a replacement directory");
+        std::fs::write(media.join(&name), b"replacement bytes").expect("replacement payload");
+        let bound = u64::try_from(original.len()).expect("bound") + 1;
+        let bytes = held
+            .read_in(&directory, &name, bound)
+            .expect("the retained handle reads the enumerated directory");
+        assert_eq!(bytes, original, "the replacement must never be transferred");
+        // A name only the replacement holds does not exist through the retained handle.
+        std::fs::write(media.join("only-in-replacement.bin"), b"x").expect("extra");
+        let refusal = held
+            .read_in(&directory, "only-in-replacement.bin", 8)
+            .expect_err("the replacement is not reachable through the retained handle");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MissingRecord
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

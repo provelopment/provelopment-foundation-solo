@@ -171,6 +171,119 @@ pub(crate) fn read_bounded(
     sys::read_bounded(&root.raw, &mut leaf.raw, max_bytes)
 }
 
+/// Where one host's directory record keeps the fixed fields this reader uses.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DirRecordLayoutV1 {
+    /// Offset of the `NextEntryOffset` field, relative to the record start.
+    pub(crate) next_at: usize,
+    /// Offset of the `FileNameLength` field, in bytes.
+    pub(crate) name_length_at: usize,
+    /// Offset of the flexible `FileName` array.
+    pub(crate) name_at: usize,
+}
+
+#[cfg(any(windows, test))]
+impl DirRecordLayoutV1 {
+    /// The documented 64-bit `FILE_ID_BOTH_DIR_INFO` record used by `FileIdBothDirectoryInfo`.
+    pub(crate) const fn pinned_v1() -> Self {
+        Self {
+            next_at: 0,
+            name_length_at: 60,
+            name_at: 104,
+        }
+    }
+}
+
+/// Walks one directory buffer and appends every name the host wrote into it.
+///
+/// Pure parsing over bytes: no IO, no typed slice and no alignment assumption, so it is exercised on both hosts with
+/// synthetic buffers as well as on the real Windows listing. Every field and name range is bounds-checked, a non-zero
+/// next offset must reach past the record it belongs to, a name that is not well-formed UTF-16 is refused rather than
+/// substituted, a duplicate name is refused, and both the entry count and the total name bytes are bounded. The whole
+/// record is validated before anything is appended, so a refusal never leaves a partial listing.
+#[cfg(any(windows, test))]
+pub(crate) fn parse_dir_records(
+    buffer: &[u8],
+    layout: DirRecordLayoutV1,
+    names: &mut Vec<String>,
+) -> Result<(), NativeError> {
+    const MAX_ENTRIES_V1: usize = 4096;
+    const MAX_NAME_BYTES_V1: usize = 64 * 1024;
+    let mut total_name_bytes = 0_usize;
+    let mut offset = 0_usize;
+    loop {
+        let record = buffer.get(offset..).ok_or(NativeError::OtherIo)?;
+        let next = read_u32_at(record, layout.next_at)?;
+        let name_length =
+            usize::try_from(read_u32_at(record, layout.name_length_at)?).unwrap_or(usize::MAX);
+        if name_length == 0 {
+            // The host wrote no record at this offset, so this buffer holds nothing further.
+            return if offset == 0 {
+                Ok(())
+            } else {
+                Err(NativeError::OtherIo)
+            };
+        }
+        if name_length % 2 != 0 {
+            return Err(NativeError::OtherIo);
+        }
+        let end = layout
+            .name_at
+            .checked_add(name_length)
+            .ok_or(NativeError::OtherIo)?;
+        let bytes = record
+            .get(layout.name_at..end)
+            .ok_or(NativeError::OtherIo)?;
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        let name = String::from_utf16(&units).map_err(|_| NativeError::Unsafe)?;
+        let following = if next == 0 {
+            0
+        } else {
+            let advance = usize::try_from(next).unwrap_or(0);
+            if advance < end {
+                // A record must be covered by its own next offset, never overlapped.
+                return Err(NativeError::OtherIo);
+            }
+            let next_offset = offset.checked_add(advance).ok_or(NativeError::OtherIo)?;
+            if next_offset >= buffer.len() {
+                return Err(NativeError::OtherIo);
+            }
+            next_offset
+        };
+        if name != "." && name != ".." {
+            if names.iter().any(|existing| existing == &name) {
+                return Err(NativeError::Unsafe);
+            }
+            let total = total_name_bytes
+                .checked_add(name_length)
+                .ok_or(NativeError::OtherIo)?;
+            if names.len() >= MAX_ENTRIES_V1 || total > MAX_NAME_BYTES_V1 {
+                return Err(NativeError::Unsafe);
+            }
+            total_name_bytes = total;
+            names.push(name);
+        }
+        if next == 0 {
+            return Ok(());
+        }
+        offset = following;
+    }
+}
+
+/// One little-endian `u32` field at a checked offset, or a refusal if the record is too short to hold it.
+#[cfg(any(windows, test))]
+fn read_u32_at(record: &[u8], at: usize) -> Result<u32, NativeError> {
+    let end = at.checked_add(4).ok_or(NativeError::OtherIo)?;
+    let field = record.get(at..end).ok_or(NativeError::OtherIo)?;
+    Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
+}
+
 /// A retained handle on one directory beneath the artefact root.
 ///
 /// It is opened once, with the same confinement the leaf reader uses, and every enumeration afterwards goes through
@@ -183,6 +296,15 @@ pub(crate) fn open_directory(
     components: &[&str],
 ) -> Result<HeldDirectory, NativeError> {
     sys::open_directory(&root.raw, components).map(HeldDirectory)
+}
+
+/// Opens one leaf by its single name **inside** the directory handle that was just enumerated.
+///
+/// The directory is the object the caller already holds and listed, so a transfer cannot be redirected to a replacement
+/// directory between the listing and the read. The name must be one validated segment.
+pub(crate) fn open_leaf_in(directory: &HeldDirectory, name: &str) -> Result<OpenLeaf, NativeError> {
+    let (raw, facts) = sys::open_leaf_in(&directory.0, name)?;
+    Ok(OpenLeaf { raw, facts })
 }
 
 /// The names one retained directory holds, exactly as the host reports them, with only `.` and `..` removed.
@@ -495,6 +617,10 @@ mod sys {
     use rustix::fs::{Mode, OFlags, ResolveFlags};
     use std::path::Path;
 
+    /// The entry count and total name bytes one enumeration may hold.
+    const MAX_ENTRIES_V1: usize = 4096;
+    const MAX_NAME_BYTES_V1: usize = 64 * 1024;
+
     /// The mechanism string reported for this host.
     pub(super) const MECHANISM: &str =
         "linux-openat2-beneath-otmpfile-excl-ficlone-immutable-clone";
@@ -599,7 +725,9 @@ mod sys {
         let fd = rustix::fs::openat2(
             &root.fd,
             relative.as_str(),
-            OFlags::RDONLY | OFlags::CLOEXEC,
+            // `NONBLOCK` makes a FIFO answer immediately instead of hanging the open before the type check can refuse
+            // it; a regular file ignores the flag.
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
             resolve,
         )
@@ -641,6 +769,38 @@ mod sys {
         Ok(DirHandle { fd })
     }
 
+    /// Opens one leaf by its single name inside a retained directory descriptor.
+    pub(super) fn open_leaf_in(
+        directory: &DirHandle,
+        name: &str,
+    ) -> Result<(LeafHandle, LeafFacts), NativeError> {
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains('/')
+            || name.contains('\0')
+        {
+            return Err(NativeError::Unsafe);
+        }
+        let resolve = ResolveFlags::BENEATH
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_XDEV;
+        let fd = rustix::fs::openat2(
+            &directory.fd,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+            resolve,
+        )
+        .map_err(map_err)?;
+        if !is_regular(&fd)? {
+            return Err(NativeError::Unsafe);
+        }
+        let facts = facts_of(&fd)?;
+        Ok((LeafHandle { fd }, facts))
+    }
+
     /// Lists one directory through a duplicate of its own descriptor.
     ///
     /// The duplicate is consumed by the directory iterator, so the retained handle is not used up by a listing and can
@@ -649,6 +809,7 @@ mod sys {
         let copy = rustix::io::dup(&directory.fd).map_err(map_err)?;
         let entries = rustix::fs::Dir::read_from(copy).map_err(map_err)?;
         let mut names = Vec::new();
+        let mut total_name_bytes = 0_usize;
         for entry in entries {
             let entry = entry.map_err(map_err)?;
             let bytes = entry.file_name().to_bytes();
@@ -656,6 +817,15 @@ mod sys {
                 continue;
             }
             let name = std::str::from_utf8(bytes).map_err(|_| NativeError::Unsafe)?;
+            if names.iter().any(|existing| existing == name) {
+                return Err(NativeError::Unsafe);
+            }
+            total_name_bytes = total_name_bytes
+                .checked_add(bytes.len())
+                .ok_or(NativeError::OtherIo)?;
+            if names.len() >= MAX_ENTRIES_V1 || total_name_bytes > MAX_NAME_BYTES_V1 {
+                return Err(NativeError::Unsafe);
+            }
             names.push(name.to_owned());
         }
         Ok(names)
@@ -1043,30 +1213,41 @@ mod sys {
 
     /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
     ///
-    /// The buffer is walked record by record until the host reports no more files; only the two true dot entries are
-    /// skipped, the record and name bounds are checked exactly, and an unpaired surrogate is refused rather than
-    /// substituted, so two distinct entries cannot collapse into one accepted name.
+    /// The buffer is a `u64` allocation viewed as bytes, so the alignment the host may assume for the records' 64-bit
+    /// fields comes from the allocation rather than from a `Vec<u8>` whose alignment is one. The bytes are then parsed
+    /// by the shared, alignment-free parser, so nothing here dereferences a typed slice over the host's output.
     pub(super) fn names_in(directory: &DirHandle) -> Result<Vec<String>, NativeError> {
+        const WORDS_V1: usize = 8192;
+
         let handle = directory.handle.as_raw_handle();
-        let mut buffer = vec![0_u8; 64 * 1024];
-        let Ok(length) = u32::try_from(buffer.len()) else {
+        let mut words = vec![0_u64; WORDS_V1];
+        let Ok(length) = u32::try_from(words.len().saturating_mul(8)) else {
             return Err(NativeError::Unsupported);
         };
         let probe: FILE_ID_BOTH_DIR_INFO = zeroed();
-        // The offset of the flexible name array, taken from a value rather than assumed.
-        let name_offset =
-            (ptr::from_ref(&probe.FileName) as usize) - (ptr::from_ref(&probe) as usize);
+        let base = ptr::from_ref(&probe) as usize;
+        let layout = super::DirRecordLayoutV1 {
+            next_at: ptr::from_ref(&probe.NextEntryOffset) as usize - base,
+            name_length_at: ptr::from_ref(&probe.FileNameLength) as usize - base,
+            name_at: ptr::from_ref(&probe.FileName) as usize - base,
+        };
+        // The generated layout is the authority; a drift from the documented record is a bug in this call, not in the
+        // parse, so it is asserted in every debug build the gate runs.
+        debug_assert_eq!(layout, super::DirRecordLayoutV1::pinned_v1());
+
         let mut names: Vec<String> = Vec::new();
         let mut class = FileIdBothDirectoryRestartInfo;
+        let mut stalled = 0_u32;
         loop {
-            // SAFETY: `handle` is a live directory handle owned by `directory` for this whole call, and `buffer` is a
-            // writable region of exactly `length` bytes, which is the documented contract of
-            // `GetFileInformationByHandleEx` for these two classes.
+            let before = names.len();
+            // SAFETY: `handle` is a live directory handle owned by `directory` for this call; `words` is a writable
+            // allocation of exactly `length` bytes, aligned for the widest field of the records the host writes, which
+            // is the documented buffer contract of `GetFileInformationByHandleEx` for these two classes.
             let ok = unsafe {
                 GetFileInformationByHandleEx(
                     handle,
                     class,
-                    buffer.as_mut_ptr().cast::<c_void>(),
+                    words.as_mut_ptr().cast::<c_void>(),
                     length,
                 )
             };
@@ -1079,39 +1260,35 @@ mod sys {
                 return Err(last_error());
             }
             class = FileIdBothDirectoryInfo;
-            let mut offset = 0_usize;
-            loop {
-                if offset + name_offset > buffer.len() {
+            // SAFETY: the same allocation as a byte view; the call above has just written records into it and no
+            // reference outlives this statement.
+            let buffer = unsafe {
+                core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * 8)
+            };
+            super::parse_dir_records(buffer, layout, &mut names)?;
+            if names.len() == before {
+                // A success answer that contributed nothing may not repeat: the walk would never end.
+                stalled += 1;
+                if stalled > 2 {
                     return Err(NativeError::OtherIo);
                 }
-                // SAFETY: the header starts at `offset`, which was bounds-checked; `read_unaligned` copies it out without
-                // assuming the buffer is aligned for the structure.
-                let info = unsafe {
-                    ptr::read_unaligned(buffer.as_ptr().add(offset).cast::<FILE_ID_BOTH_DIR_INFO>())
-                };
-                let name_len = usize::try_from(info.FileNameLength).unwrap_or(0);
-                if name_len % 2 != 0 || offset + name_offset + name_len > buffer.len() {
-                    return Err(NativeError::OtherIo);
-                }
-                // SAFETY: that byte range lies inside `buffer`, and `name_offset` is the offset of a `u16` array inside
-                // a record the host wrote as a `FILE_ID_BOTH_DIR_INFO`.
-                let units = unsafe {
-                    core::slice::from_raw_parts(
-                        buffer.as_ptr().add(offset + name_offset).cast::<u16>(),
-                        name_len / 2,
-                    )
-                };
-                let name = String::from_utf16(units).map_err(|_| NativeError::Unsafe)?;
-                if name != "." && name != ".." {
-                    names.push(name);
-                }
-                let next = usize::try_from(info.NextEntryOffset).unwrap_or(0);
-                if next == 0 {
-                    break;
-                }
-                offset = offset.checked_add(next).ok_or(NativeError::OtherIo)?;
+            } else {
+                stalled = 0;
             }
         }
+    }
+
+    /// Opens one leaf by its single name inside a retained directory handle.
+    pub(super) fn open_leaf_in(
+        directory: &DirHandle,
+        name: &str,
+    ) -> Result<(LeafHandle, LeafFacts), NativeError> {
+        let handle = open_relative(directory.handle.as_raw_handle(), name, false, true)?;
+        let (facts, is_dir) = handle_facts(handle.as_raw_handle())?;
+        if is_dir {
+            return Err(NativeError::Unsafe);
+        }
+        Ok((LeafHandle { handle }, facts))
     }
 
     /// Verifies an already-opened directory handle and takes ownership of it.
