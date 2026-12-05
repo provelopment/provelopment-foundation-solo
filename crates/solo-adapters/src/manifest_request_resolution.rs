@@ -928,6 +928,30 @@ pub fn canonical_route_url_v1(base: &SiteBaseAddressV1, path: &str) -> String {
     canonical_url(base, path)
 }
 
+/// Decodes one canonical path through the **one** decoding boundary this product has, returning its decoded spelling.
+///
+/// This is the narrow interface a consumer that must judge a stored canonical URL uses, so a publication artefact can
+/// never grow a second, weaker percent-decoding grammar of its own: the same call that decides whether a request path is
+/// well formed decides whether a stored path is. `Err` carries the authority's own refusal kind, so the caller reports
+/// that token rather than inventing one.
+pub(crate) fn decode_canonical_path_v1(path: &str) -> Result<String, RequestRefusalKindV1> {
+    let segments = decode_request_path(path)?;
+    Ok(if segments.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", segments.join("/"))
+    })
+}
+
+/// Re-encodes one decoded path through the resolver's deterministic encoder.
+///
+/// `encode(decode(path)) == path` is what makes a stored canonical URL *canonical*: one spelling per route, uppercase
+/// escapes only where an escape is required, no double encoding, no dot segment, no query and no fragment.
+#[must_use]
+pub(crate) fn encode_canonical_path_v1(path: &str) -> String {
+    encode_path(path)
+}
+
 /// The raw request target that names one route to [`RequestResolverV1::resolve`].
 ///
 /// The resolver decodes the request path at exactly one boundary, so a caller asking for a canonical route must hand

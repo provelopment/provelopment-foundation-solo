@@ -88,6 +88,23 @@ fn scratch_parent() -> PathBuf {
     }
 }
 
+/// A disposable store root whose **parent** is private.
+///
+/// The artefact store refuses a parent that group or others can write to, because such a parent lets another principal
+/// create or rename an entry inside it while this process believes it owns the namespace. A fixture therefore creates its
+/// own base directory and keeps it owner-only, which is what a real deployment parent looks like.
+fn private_store_root(tag: &str) -> PathBuf {
+    let base = scratch_parent().join(format!("{tag}-base-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir(&base).expect("the private base directory");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).expect("a private base");
+    }
+    base.join("store")
+}
+
 /// A disposable confined Entity root holding exactly the files a case declares.
 struct Root {
     dir: PathBuf,
@@ -4270,8 +4287,7 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
         candidate.platform_pin().catalogue_sha256().to_owned(),
     );
 
-    let store_root = std::env::temp_dir().join(format!("solo-r71-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store_root);
+    let store_root = private_store_root("solo-r71");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
@@ -4413,8 +4429,7 @@ fn r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses() {
     );
 
     let expected_inventory = artefact.inventory_sha256();
-    let store_root = std::env::temp_dir().join(format!("solo-r84-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store_root);
+    let store_root = private_store_root("solo-r84");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
@@ -4589,8 +4604,7 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         .collect();
     let expected_pin_library = artefact.pin_library().to_owned();
 
-    let store_root = std::env::temp_dir().join(format!("solo-r74-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store_root);
+    let store_root = private_store_root("solo-r74");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
@@ -4752,9 +4766,7 @@ fn r86_01_ipv6_and_idna_origins_project_store_and_reload_exactly() {
     }
 
     let expected_inventory = artefact.inventory_sha256();
-    let store_root =
-        std::env::temp_dir().join(format!("solo-r86-ipv6-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store_root);
+    let store_root = private_store_root("solo-r86-ipv6");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
@@ -4939,9 +4951,7 @@ fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
     assert_eq!(artefact.media().len(), 1, "one shared payload");
 
     let expected_inventory = artefact.inventory_sha256();
-    let store_root =
-        std::env::temp_dir().join(format!("solo-r86-repeated-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store_root);
+    let store_root = private_store_root("solo-r86-repeated");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
@@ -4994,6 +5004,221 @@ fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
     assert!(
         refusal.detail().starts_with("site-base-coordinate:"),
         "the refusal names the base coordinate: {refusal}"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r88_01` — mixed Entity and Platform payloads are independently verified, and survive deleting **every** source kind
+/// the fixture owns, including the disposable copy of the installed catalogue.
+///
+/// Every expectation here is derived independently of the artefact: the payload count is recomputed from the emitted
+/// records, each MIME/length/digest is recomputed from the bytes, and each payload must be the candidate's own one shared
+/// allocation. The deletion at the end is real — the scratch catalogue copy must exist before it and be gone afterwards —
+/// so the reload cannot be passing because a source survived.
+#[test]
+fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deletion() {
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, from_candidate, publication_artefact_sha256_v1,
+    };
+
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r88-mixed-entity", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r88-mixed-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must unify: {refusal}"));
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the mixed candidate must project: {refusal}"));
+
+    // An independently derived payload count: the number of **distinct content keys** the emitted records name, counted
+    // from the records rather than read back from the payload table.
+    let mut emitted_keys: Vec<String> = Vec::new();
+    for page in artefact.pages() {
+        for record in page.records() {
+            let key = record.content_key().to_owned();
+            if !emitted_keys.iter().any(|seen| seen == &key) {
+                emitted_keys.push(key);
+            }
+        }
+    }
+    assert_eq!(
+        artefact.media().len(),
+        emitted_keys.len(),
+        "the payload table holds exactly the payloads the records deliver"
+    );
+    assert_eq!(
+        artefact.media().len(),
+        2,
+        "both authored graphics are delivered as distinct payloads"
+    );
+
+    // Per payload: the candidate's own one shared allocation, and a MIME, length and digest recomputed from the bytes.
+    let mut expected: Vec<(String, String, u64, String, Vec<u8>, Vec<String>)> = Vec::new();
+    let mut delivered_bytes = 0_u64;
+    for item in artefact.media() {
+        let key = item.content_key().to_owned();
+        let bytes = item.bytes().to_vec();
+        let allocation = candidate
+            .shared_allocation(&key)
+            .unwrap_or_else(|| panic!("the candidate retains one shared allocation for {key}"));
+        assert_eq!(
+            allocation.as_ref(),
+            bytes.as_slice(),
+            "the artefact carries the candidate's own retained bytes for {key}"
+        );
+        let digest = publication_artefact_sha256_v1(&bytes);
+        assert_eq!(
+            item.output_sha256(),
+            digest,
+            "the stored digest is sha256 of the stored bytes for {key}"
+        );
+        let length = u64::try_from(bytes.len()).expect("a payload length is representable");
+        assert_eq!(
+            item.output_bytes(),
+            length,
+            "the stored length is the byte length for {key}"
+        );
+        assert_eq!(
+            item.mime(),
+            "image/png",
+            "the authored PNGs are the only payloads here"
+        );
+        delivered_bytes += length;
+        let urls: Vec<String> = artefact
+            .emitted_urls(&key)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert!(
+            !urls.is_empty(),
+            "a delivered payload is emitted at some URL: {key}"
+        );
+        expected.push((key, item.mime().to_owned(), length, digest, bytes, urls));
+    }
+    assert!(
+        delivered_bytes <= candidate.shared_payload_bytes(),
+        "the candidate retains at least the bytes it delivers"
+    );
+    // Every emitted URL is referenced by the rendered HTML of some Page, before the reload.
+    for (key, _, _, _, _, urls) in &expected {
+        for url in urls {
+            assert!(
+                artefact
+                    .pages()
+                    .iter()
+                    .any(|page| String::from_utf8_lossy(page.html()).contains(url.as_str())),
+                "the rendered HTML references {url} for {key}"
+            );
+        }
+    }
+
+    let expected_inventory = artefact.inventory_sha256();
+    let pages: Vec<(String, Vec<u8>)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.html().to_vec()))
+        .collect();
+    let store_root = private_store_root("solo-r88");
+    artefact
+        .store(&store_root)
+        .expect("the mixed artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+
+    // Every source kind this fixture owns is now gone: the Entity bodies, the Entity graphic, the Platform icon, and the
+    // disposable copy of the installed catalogue the candidate was framed against.
+    let scratch_catalogue = platform_root
+        .platform
+        .join("assets")
+        .join("catalogue-1.0.0.json");
+    assert!(
+        scratch_catalogue.is_file(),
+        "the disposable catalogue copy is real before the deletion"
+    );
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+    platform_root.remove_source(HOME_ID);
+    fs::remove_file(&scratch_catalogue).expect("remove the disposable catalogue copy");
+    assert!(
+        !scratch_catalogue.exists(),
+        "the catalogue copy is gone, so the reload below cannot be reading it"
+    );
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the artefact reloads without any source: {refusal}"));
+    for (url, html) in &pages {
+        assert_eq!(
+            reloaded
+                .page(url)
+                .unwrap_or_else(|| panic!("the required Page {url} is in the artefact"))
+                .html(),
+            html.as_slice(),
+            "exact Page bytes for {url}"
+        );
+    }
+    for (key, mime, length, digest, bytes, urls) in &expected {
+        let item = reloaded
+            .media_for(key)
+            .unwrap_or_else(|| panic!("the payload {key} reloads"));
+        assert_eq!(
+            item.bytes(),
+            bytes.as_slice(),
+            "exact payload bytes for {key}"
+        );
+        assert_eq!(item.mime(), mime.as_str(), "the MIME reloads for {key}");
+        assert_eq!(item.output_bytes(), *length, "the length reloads for {key}");
+        assert_eq!(
+            item.output_sha256(),
+            *digest,
+            "the digest reloads for {key}"
+        );
+        for url in urls {
+            assert_eq!(
+                reloaded
+                    .payload_at_url(url)
+                    .unwrap_or_else(|| panic!("the exact URL {url} resolves"))
+                    .bytes(),
+                bytes.as_slice(),
+                "the exact emitted URL resolves to its retained payload: {url}"
+            );
+            assert!(
+                reloaded
+                    .pages()
+                    .iter()
+                    .any(|page| String::from_utf8_lossy(page.html()).contains(url.as_str())),
+                "the reloaded HTML still references {url}"
+            );
+        }
+    }
+    println!(
+        "r88_01 pages={} payloads={} urls={} catalogue_deleted=true",
+        reloaded.pages().len(),
+        reloaded.media().len(),
+        expected
+            .iter()
+            .map(|(_, _, _, _, _, urls)| urls.len())
+            .sum::<usize>()
     );
     let _ = std::fs::remove_dir_all(&store_root);
 }

@@ -48,6 +48,11 @@ pub(crate) enum NativeError {
     /// Only ever produced by a call that could distinguish "no such entry" from "could
     /// not tell", and never from a permission, loop, reparse or unsupported-kernel result.
     Absent,
+    /// A create was asked for beneath a retained directory that other principals can write to.
+    ///
+    /// Distinct from [`Self::Unsafe`] on purpose: nothing about the attempted path is defective, the **parent** is simply
+    /// not private enough for a create to be meaningful. It is refused before any entry is created.
+    UntrustedParent,
     /// A create found the name already taken.
     ///
     /// This is **occupation**, not an unsafe location and not a fault. It is a separate outcome on purpose: collapsing it
@@ -301,8 +306,14 @@ pub(crate) fn parse_dir_records(
             0
         } else {
             let advance = usize::try_from(next).unwrap_or(0);
-            if advance < end {
-                // A record must be covered by its own next offset, never overlapped.
+            // The host's chain contract: the next record begins at the next **8-byte** boundary, so the advance is a
+            // multiple of eight and covers this record's own padded length. A record that claims anything else is a
+            // malformed chain and is refused rather than followed into whatever bytes happen to be there.
+            if advance % 8 != 0 {
+                return Err(NativeError::OtherIo);
+            }
+            if advance < end.next_multiple_of(8) {
+                // A record must be covered by its own next offset, including its alignment padding, never overlapped.
                 return Err(NativeError::OtherIo);
             }
             let next_offset = offset.checked_add(advance).ok_or(NativeError::OtherIo)?;
@@ -360,6 +371,19 @@ pub(crate) fn adopt_held_directory(
 ) -> Result<(RootHandle, PhysicalIdentityV1), NativeError> {
     let (raw, identity) = sys::adopt_created_root(held.0)?;
     Ok((RootHandle { raw, identity }, identity))
+}
+
+/// Requires the entry `name` in `parent` to still name the object `held` holds.
+///
+/// This is the identity agreement that makes an **empty** substituted directory a refused foreign object rather than an
+/// accepted one. It is the same check `create_directory_in` performs immediately after a create, exposed so a
+/// substitution performed on a real directory can be shown to be refused by the mechanism that guards the create.
+pub(crate) fn verify_name_identity(
+    parent: &HeldDirectory,
+    name: &str,
+    held: &HeldDirectory,
+) -> Result<(), NativeError> {
+    sys::verify_name_identity(&parent.0, name, &held.0)
 }
 
 /// Creates one persistent file exclusively inside the retained directory, writes `bytes`, and verifies the result
@@ -1006,15 +1030,62 @@ mod sys {
         adopt_owned_root(directory.fd)
     }
 
+    /// Refuses a create beneath a directory other principals can write to.
+    ///
+    /// The trust model, stated once: with **no group and no other write bit** set on the parent, only that directory's
+    /// owner — or a privileged process — can create, rename or remove an entry inside it. That is what removes the
+    /// *other-user* substitution race from the create window, and it is why the parent is checked before anything is
+    /// created rather than after. A **same-identity** concurrent actor (another process as the same uid, or root) is
+    /// expressly outside this model: it can still create and rename here, which is why the identity agreement below is
+    /// checked as well and why the residual limit is stated rather than glossed over.
+    fn verify_private_parent(fd: &rustix::fd::OwnedFd) -> Result<(), NativeError> {
+        let stat = rustix::fs::fstat(fd).map_err(map_err)?;
+        if stat.st_mode & 0o022 != 0 {
+            return Err(NativeError::UntrustedParent);
+        }
+        Ok(())
+    }
+
+    /// Whether the entry `name` in `parent` currently names the same object as the held descriptor.
+    ///
+    /// The comparison is `(st_dev, st_ino)` between the name as the parent resolves it and the descriptor's own `fstat`,
+    /// so an **empty** substitute directory is refused exactly like a non-empty one: emptiness says nothing about who
+    /// created the object, identity says everything.
+    fn name_names_object(
+        parent: &rustix::fd::OwnedFd,
+        name: &str,
+        held: &rustix::fd::OwnedFd,
+    ) -> Result<(), NativeError> {
+        let by_name = rustix::fs::statat(parent, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
+            .map_err(map_err)?;
+        let by_handle = rustix::fs::fstat(held).map_err(map_err)?;
+        if by_name.st_dev != by_handle.st_dev || by_name.st_ino != by_handle.st_ino {
+            return Err(NativeError::Unsafe);
+        }
+        Ok(())
+    }
+
+    /// Requires the entry `name` in `parent` to name the same object as `held`.
+    pub(super) fn verify_name_identity(
+        parent: &DirHandle,
+        name: &str,
+        held: &DirHandle,
+    ) -> Result<(), NativeError> {
+        if !is_single_name(name) {
+            return Err(NativeError::Unsafe);
+        }
+        name_names_object(&parent.fd, name, &held.fd)
+    }
+
     /// Creates one subdirectory exclusively beneath a retained descriptor and retains the handle it opens.
     ///
-    /// `mkdirat` followed by `openat2` is **not** atomic, and this call does not claim it is. What it does enforce: the
-    /// name is created by `mkdirat` (a taken name is [`NativeError::Collision`], never an unsafe path), the object is
-    /// then opened from the retained parent with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS |
-    /// RESOLVE_NO_XDEV` and `O_NOFOLLOW | O_DIRECTORY`, and the opened descriptor is verified to be an **empty**
-    /// directory. A substitution inside the window must therefore be a different empty directory inside the same parent,
-    /// reached without a link; the caller records that descriptor and every later write goes through it rather than
-    /// through the name, so no byte is ever written into a location a path could later redirect.
+    /// `mkdirat` followed by `openat2` is **not** atomic, and this call does not claim it is. What it does enforce, in
+    /// order: the parent is private (refused before anything is created); the name is created exclusively, so a taken
+    /// name is [`NativeError::Collision`]; the opened object is reached from the retained parent under
+    /// `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV` with `O_NOFOLLOW | O_DIRECTORY`;
+    /// it is verified to be an **empty** directory; and finally the name is required to still name **that same object**.
+    /// The last check is what refuses an empty substitute: a different empty directory at the name is a foreign object,
+    /// and identity — not emptiness — is what proves otherwise.
     pub(super) fn create_directory_in(
         parent: &DirHandle,
         name: &str,
@@ -1022,18 +1093,11 @@ mod sys {
         if !is_single_name(name) {
             return Err(NativeError::Unsafe);
         }
-        rustix::fs::mkdirat(
-            &parent.fd,
-            name,
-            Mode::RUSR
-                | Mode::WUSR
-                | Mode::XUSR
-                | Mode::RGRP
-                | Mode::XGRP
-                | Mode::ROTH
-                | Mode::XOTH,
-        )
-        .map_err(map_create_err)?;
+        verify_private_parent(&parent.fd)?;
+        // Owner-only: a directory this call creates is private by construction, so a create beneath *it* passes the same
+        // parent check without the caller having to reason about inherited permissions.
+        rustix::fs::mkdirat(&parent.fd, name, Mode::RUSR | Mode::WUSR | Mode::XUSR)
+            .map_err(map_create_err)?;
         let resolve = ResolveFlags::BENEATH
             | ResolveFlags::NO_SYMLINKS
             | ResolveFlags::NO_MAGICLINKS
@@ -1049,6 +1113,7 @@ mod sys {
         if !is_empty_directory(&fd)? {
             return Err(NativeError::Unsafe);
         }
+        name_names_object(&parent.fd, name, &fd)?;
         Ok(DirHandle { fd })
     }
 
@@ -1114,6 +1179,12 @@ mod sys {
                 continue;
             }
             let name = std::str::from_utf8(bytes).map_err(|_| NativeError::Unsafe)?;
+            // One entry may not exceed the stated per-name width here either. Linux reports UTF-8 **bytes** and Windows
+            // reports UTF-16 bytes, so one stated width covers both hosts and a directory this product creates is
+            // listable on either; a wider foreign name is refused on its own account rather than spending the budget.
+            if bytes.len() > super::MAX_LISTING_SINGLE_NAME_BYTES_V1 {
+                return Err(NativeError::Unsafe);
+            }
             if names.iter().any(|existing| existing == name) {
                 return Err(NativeError::Unsafe);
             }
@@ -1473,15 +1544,85 @@ mod sys {
         Ok((facts, is_dir))
     }
 
+    /// Opens the bootstrap path **one component at a time** from a trusted anchor.
+    ///
+    /// This is the Windows counterpart of the Linux walk, and it exists for the same reason. `CreateFileW` on a whole
+    /// path follows a reparse point in any **intermediate** component, so adopting `C:\work\link\sub`, where `link` is a
+    /// junction, silently traversed into whatever the junction named and every later operation inherited it; only the
+    /// final component carried `FILE_FLAG_OPEN_REPARSE_POINT`. Here the anchor — the drive root, the UNC share root, or
+    /// the process working directory for a relative path — is opened once, and each remaining component is then opened
+    /// **relative to the handle the previous step produced** with `OBJ_DONT_REPARSE`, and its own `ReparseTag` read from
+    /// the handle it opened. An intermediate reparse point therefore stops the walk instead of redirecting it.
+    ///
+    /// What this does **not** claim: the walk is not atomic. A component could be renamed between two steps, and the
+    /// object reached is whatever the retained handle names at that moment. The claim that afterwards matters is the one
+    /// that is enforced: the final handle is the anchor for every later operation, and no later operation resolves a
+    /// path.
+    ///
+    /// A `..` component, a second root and a drive-relative prefix are refused rather than resolved.
     pub(super) fn adopt_root(path: &Path) -> Result<(DirHandle, PhysicalIdentityV1), NativeError> {
-        use std::os::windows::ffi::OsStrExt;
-        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-        wide.push(0);
+        let mut anchor = std::ffi::OsString::new();
+        let mut names: Vec<String> = Vec::new();
+        let mut saw_root = false;
+        let mut saw_prefix = false;
+        for component in path.components() {
+            match component {
+                std::path::Component::Prefix(prefix) if !saw_root && !saw_prefix => {
+                    anchor.push(prefix.as_os_str());
+                    saw_prefix = true;
+                }
+                std::path::Component::RootDir if !saw_root => {
+                    anchor.push("\\");
+                    saw_root = true;
+                }
+                std::path::Component::RootDir => return Err(NativeError::Unsafe),
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => return Err(NativeError::Unsafe),
+                std::path::Component::Normal(name) => {
+                    names.push(name.to_str().ok_or(NativeError::Unsafe)?.to_owned());
+                }
+                std::path::Component::Prefix(_) => return Err(NativeError::Unsafe),
+            }
+        }
+        // A prefix without a root is drive-relative (`C:name`), which names a different object depending on that drive's
+        // current directory, so it is refused instead of guessed.
+        if saw_prefix && !saw_root {
+            return Err(NativeError::Unsafe);
+        }
+        let anchor_path = if saw_root {
+            std::path::PathBuf::from(anchor)
+        } else {
+            std::path::PathBuf::from(".")
+        };
+        let mut current = open_anchor_directory(&anchor_path)?;
+        for name in &names {
+            let next = open_relative(current.as_raw_handle(), name, true, true)?;
+            // The object this step opened must be a plain directory whose own `ReparseTag` is zero: a reparse point is
+            // refused here, at the component where it occurs, rather than being carried into the walk.
+            let (_step, step_is_dir) = handle_facts(next.as_raw_handle())?;
+            if !step_is_dir {
+                return Err(NativeError::Unsafe);
+            }
+            current = next;
+        }
+        let (facts, is_dir) = handle_facts(current.as_raw_handle())?;
+        if !is_dir {
+            return Err(NativeError::Unsafe);
+        }
+        Ok((DirHandle { handle: current }, facts.identity))
+    }
 
-        // SAFETY: `wide` is NUL-terminated and outlives the call; the remaining arguments
-        // are the documented constants for opening an existing directory for attribute
-        // access. `FILE_FLAG_OPEN_REPARSE_POINT` means the root itself is not silently
-        // resolved through a reparse point, and `FILE_FLAG_BACKUP_SEMANTICS` is what makes
+    /// Opens one anchor directory by name: the drive root, the UNC share root, or the working directory.
+    ///
+    /// Only the anchor is opened by a path the caller supplied, and it contains no component this walk invented. The
+    /// object's own attributes are read from the handle afterwards, so an anchor that names a reparse point is refused.
+    fn open_anchor_directory(anchor: &Path) -> Result<OwnedHandle, NativeError> {
+        use std::os::windows::ffi::OsStrExt;
+        let mut wide: Vec<u16> = anchor.as_os_str().encode_wide().collect();
+        wide.push(0);
+        // SAFETY: `wide` is NUL-terminated and outlives the call; the remaining arguments are the documented constants
+        // for opening an existing directory for attribute and list access. `FILE_FLAG_OPEN_REPARSE_POINT` means the
+        // anchor itself is not silently resolved through a reparse point, and `FILE_FLAG_BACKUP_SEMANTICS` is what makes
         // a directory openable at all.
         let raw = unsafe {
             CreateFileW(
@@ -1497,18 +1638,29 @@ mod sys {
         if raw == INVALID_HANDLE_VALUE {
             return Err(last_error());
         }
-        // SAFETY: `raw` was just returned by `CreateFileW`, is not `INVALID_HANDLE_VALUE`,
-        // is unowned, and is moved exactly once into this `OwnedHandle`, which becomes its
-        // only owner and closes it on drop.
-        let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
-        let (facts, is_dir) = handle_facts(raw)?;
-        if !is_dir {
-            return Err(NativeError::Unsafe);
-        }
-        Ok((DirHandle { handle }, facts.identity))
+        // SAFETY: `raw` was just returned by `CreateFileW`, is not `INVALID_HANDLE_VALUE`, is unowned, and is moved
+        // exactly once into this `OwnedHandle`, which becomes its only owner and closes it on drop.
+        Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
     }
 
-    /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
+    /// Requires the entry `name` in `parent` to name the same object as `held`.
+    pub(super) fn verify_name_identity(
+        parent: &DirHandle,
+        name: &str,
+        held: &DirHandle,
+    ) -> Result<(), NativeError> {
+        let by_name = open_relative(parent.handle.as_raw_handle(), name, true, false)?;
+        let (named, named_is_dir) = handle_facts(by_name.as_raw_handle())?;
+        if !named_is_dir {
+            return Err(NativeError::Unsafe);
+        }
+        let (expected, _) = handle_facts(held.handle.as_raw_handle())?;
+        if named.identity != expected.identity {
+            return Err(NativeError::Unsafe);
+        }
+        Ok(())
+    }
+
     ///
     /// The buffer is a `u64` allocation viewed as bytes, so the alignment the host may assume for the records' 64-bit
     /// fields comes from the allocation rather than from a `Vec<u8>` whose alignment is one. The bytes are then parsed
@@ -1539,6 +1691,9 @@ mod sys {
         let mut stalled = 0_u32;
         loop {
             let before = names.len();
+            // The buffer is reused across calls, so it is cleared first: a record from an earlier round can never be
+            // read back out of the tail of this one, whatever the host does or does not overwrite.
+            words.fill(0);
             // SAFETY: `handle` is a live directory handle owned by `directory` for this call; `words` is a writable
             // allocation of exactly `length` bytes, aligned for the widest field of the records the host writes, which
             // is the documented buffer contract of `GetFileInformationByHandleEx` for these two classes.
@@ -1582,6 +1737,12 @@ mod sys {
     /// `RootDirectory` is the parent handle and `ObjectName` exactly one component, so the directory is created inside
     /// the directory this process holds. `mkdir`-then-open is not atomic; here the created object's own handle is what
     /// the caller records, and its type, reparse state and identity are read from that handle afterwards.
+    ///
+    /// **Parent trust on this host.** Linux refuses a parent that group or others can write to. Windows has no mode bits
+    /// and this boundary does not inspect discretionary ACLs: the parent's security descriptor, inherited from the
+    /// operator-designated directory, is what actually governs who may create or rename entries here. That is a stated
+    /// limitation of this call rather than an assumption that the parent is private, and it is why the creation is
+    /// exclusive and the created handle is what the caller keeps.
     pub(super) fn create_directory_in(
         parent: &DirHandle,
         name: &str,
@@ -3221,6 +3382,89 @@ mod confinement_proofs {
         println!("r87_hardlink links={}", leaf.facts().links);
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    /// A create beneath a parent that group or others can write to is refused **before** anything is created.
+    #[test]
+    fn an_untrusted_parent_is_refused_before_any_create() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = scratch("untrusted");
+        let (_root, directory) = held(&base);
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o777))
+            .expect("the world-writable parent fixture");
+        assert_eq!(
+            create_directory_in(&directory, "refused")
+                .expect_err("a world-writable parent is not a private write parent"),
+            NativeError::UntrustedParent,
+            "the parent is named, not the path"
+        );
+        assert!(
+            !base.join("refused").exists(),
+            "nothing is created in an untrusted parent"
+        );
+        // The control: the same name in the same directory once it is private again.
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700))
+            .expect("the private parent fixture");
+        create_directory_in(&directory, "refused").expect("a private parent permits the create");
+        println!("r88_parent untrusted=refused created=false private=permitted");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An **empty** directory substituted for the one this process created is a foreign object, and is refused.
+    ///
+    /// Emptiness is what the R87 check proved; identity is what actually distinguishes our object from a foreign one. The
+    /// substitution here is performed on a real directory and judged by the exact check the create itself performs.
+    #[test]
+    fn an_empty_substituted_directory_is_refused_by_the_identity_check() {
+        let base = scratch("substitute");
+        let (_root, directory) = held(&base);
+        let created = create_directory_in(&directory, "keep").expect("the directory is created");
+        // The control: before any substitution the name names the object this process holds.
+        verify_name_identity(&directory, "keep", &created)
+            .expect("the name names the created object");
+        // The substitution: our object is moved aside and a **fresh, empty** directory takes its name.
+        std::fs::rename(base.join("keep"), base.join("moved")).expect("move the created directory");
+        std::fs::create_dir(base.join("keep")).expect("the empty substitute fixture");
+        assert!(
+            names_in(
+                &open_directory(
+                    &RootHandle::adopt_bootstrap_path(&base).expect("adopt"),
+                    &["keep"]
+                )
+                .expect("the substitute opens")
+            )
+            .expect("the substitute lists")
+            .is_empty(),
+            "the substitute really is empty, which is exactly why emptiness alone cannot accept it"
+        );
+        assert_eq!(
+            verify_name_identity(&directory, "keep", &created)
+                .expect_err("an empty substitute is still a foreign object"),
+            NativeError::Unsafe
+        );
+        println!("r88_substitute control=agreed empty=true identity=refused");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A descendant that crosses a mount point is refused, while the **bootstrap** is allowed to select a filesystem.
+    ///
+    /// This is the distinction the two rules exist for: choosing which filesystem the root is on is the caller's decision,
+    /// made once, at the anchor; crossing a mount point *inside* the root is an escape and is refused on the retained
+    /// handle. `/proc` is a mount of its own on every Linux host this gate runs on, and it is the real kernel that answers.
+    #[test]
+    fn a_cross_device_descendant_is_refused_while_the_bootstrap_crosses_filesystems() {
+        let root = RootHandle::adopt_bootstrap_path(std::path::Path::new("/"))
+            .expect("the filesystem root adopts");
+        RootHandle::adopt_bootstrap_path(std::path::Path::new("/proc"))
+            .expect("the bootstrap crosses into another filesystem by design");
+        assert_eq!(
+            open_directory(&root, &["proc"]).expect_err("a mount crossing is refused"),
+            NativeError::Unsafe,
+            "RESOLVE_NO_XDEV refuses the descendant"
+        );
+        // The control: a sibling on the same filesystem opens normally, so the refusal is the mount and not the parent.
+        open_directory(&root, &["etc"]).expect("a same-filesystem directory opens");
+        println!("r88_cross_device descendant=refused bootstrap=allowed control=same-filesystem");
+    }
 }
 
 /// R87 native confinement proofs on **Windows** — real `NtCreateFile` answers.
@@ -3313,6 +3557,48 @@ mod windows_confinement_proofs {
             b"first"
         );
         println!("r87w_create dir=collision payload=collision first_preserved=true");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An **intermediate** reparse point is refused by the bootstrap walk, with a direct control.
+    ///
+    /// Opening the whole path in one call followed `link` and returned whatever it named; the walk resolves each
+    /// component on the handle the previous step produced and reads that object's own `ReparseTag`, so a link in the
+    /// middle of the path stops it instead of redirecting it.
+    #[test]
+    fn an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk() {
+        let base = scratch("ancestor");
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("inner")).expect("the real tree");
+        let link = base.join("link");
+        std::os::windows::fs::symlink_dir(&real, &link).expect("the intermediate reparse fixture");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&link.join("inner"))
+                .expect_err("an intermediate reparse point is refused"),
+            NativeError::Unsafe
+        );
+        RootHandle::adopt_bootstrap_path(&real.join("inner"))
+            .expect("the same leaf through real directories is adoptable");
+        println!("r88w_ancestor link_refused=true control_adopted=true");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An empty directory substituted for the one this process created is a foreign object, and is refused.
+    #[test]
+    fn an_empty_substituted_directory_is_refused_by_the_identity_check() {
+        let base = scratch("substitute");
+        let (_root, directory) = held(&base);
+        let created = create_directory_in(&directory, "keep").expect("the directory is created");
+        verify_name_identity(&directory, "keep", &created)
+            .expect("the name names the created object");
+        std::fs::rename(base.join("keep"), base.join("moved")).expect("move the created directory");
+        std::fs::create_dir(base.join("keep")).expect("the empty substitute fixture");
+        assert_eq!(
+            verify_name_identity(&directory, "keep", &created)
+                .expect_err("an empty substitute is still a foreign object"),
+            NativeError::Unsafe
+        );
+        println!("r88w_substitute control=agreed empty=true identity=refused");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
