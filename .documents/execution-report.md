@@ -1,93 +1,98 @@
 # Execution report
 
-**Work item:** R78 — the artefact's bounds are enforced before transfer, and the store writes only into a fresh root.
+**Work item:** R79 — the artefact store is enumerated through retained directory handles on both hosts.
 
 ```text
-status=BOUNDS_AND_FRESH_ROOT_WRITES_EXECUTED_BOTH_HOSTS
-start_revision=9d0944c
-verified_head=e871dd3
-verified_run=47490351041
-parse_time_counts=required_owners_pages_records_media
-declared_aggregate=checked_before_any_transfer
-transfer_bound=declared_length_not_global_maximum
-store_aggregate=checked_same_shape_as_loader
-fresh_root=exclusive_unparented_create_then_verified_writes
-written_files_verified=regular_single_link_declared_length
-held_handle_enumeration=NOT_IMPLEMENTED
-media_extra_detection=still_path_based_read_dir
-resolver_canonical_addressing=NOT_IMPLEMENTED
+status=HELD_DIRECTORY_ENUMERATION_EXECUTED_BOTH_HOSTS
+start_revision=e871dd3
+verified_head=fba3b13
+verified_run=47497556540
+linux_enumeration=rustix_dir_on_duplicated_descriptor
+windows_enumeration=fileidbothdirectoryinfo_on_relative_read_handle
+loader_root_set=exact_inventory_media_page_N_before_any_transfer
+loader_media_set=exact_from_retained_media_handle
+path_read_dir=removed
+store_verification=host_handle_facts_not_a_constant
+windows_link_count=FILE_STANDARD_INFO_NumberOfLinks
+persistent_writes_handle_relative=NO
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47490351041`** at `e871dd3`, all three jobs success. Both new refusal
-cases print `... ok` on **both** hosts:
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47497556540`** at `fba3b13`, all three jobs success. Each new case
+prints `... ok` **twice**, once per host:
 
 ```text
-test publication_artefact::artefact_tests::a_declared_count_beyond_the_bound_is_refused_before_any_transfer ... ok
-test publication_artefact::artefact_tests::a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred ... ok
+test publication_artefact::artefact_tests::a_held_directory_enumerates_its_own_names ... ok
+test publication_artefact::artefact_tests::an_unexpected_entry_beside_the_artefact_is_refused_by_the_held_root ... ok
+test publication_artefact::artefact_tests::a_missing_media_directory_is_refused_by_the_held_root ... ok
+test publication_artefact::artefact_tests::round_trip_reloads_the_exact_bytes_and_metadata ... ok
 ```
 
-Focused local run before pushing: `cargo test -p solo-adapters --lib artefact` — **20 passed**; and
-`cargo clippy --workspace --all-targets --all-features -D warnings` clean.
+Focused local runs before pushing: `cargo test -p solo-adapters --lib artefact` — **23 passed**; `cargo fmt --check` and
+clippy `-D warnings` clean.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `9d0944c` |
-| Parse, transfer and store bounds; verified writes | `e871dd3` (**verified**) |
-| `main` before this report | `7d0056c` (R77 report) |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `e871dd3` (verified R78) |
+| Native enumeration, loader integration, handle-fact verification | `fba3b13` (**verified**) |
+| `main` before this report | `e0a86d4` |
 
-## 2. Bounds now enforced, and where
+## 2. The native enumeration
 
-| Bound | Constant | Enforced |
-|---|---|---|
-| Required owners | `MAX_REQUIRED_OWNERS_V1` = 4·1024 | while parsing, before the line is kept |
-| Pages | `MAX_PAGES_V1` = 1024 | while parsing |
-| Association records | `MAX_RECORDS_V1` = 16·1024 | while parsing, counted across all Pages |
-| Media items | `MAX_MEDIA_V1` = 4096 | while parsing |
-| One declared Page or payload | `MAX_PAYLOAD_BYTES_V1` = 64 MiB | while parsing, before any transfer |
-| Declared total (inventory + Page + payload) | `MAX_ARTEFACT_BYTES_V1` = 512 MiB | `checked_add` after the inventory self-digest, **before** the first transfer |
-| One transfer | that record's own *declared* length | the bound of each `held.read(...)` |
+| Host | Mechanism |
+|---|---|
+| Linux | `openat2` under `BENEATH`, `NO_SYMLINKS`, `NO_MAGICLINKS`, `NO_XDEV` with `DIRECTORY|NOFOLLOW`; the root lists itself through a duplicated descriptor and `rustix::fs::Dir` iterates the copy, so the retained handle can list again. |
+| Windows | Each component is a relative `NtCreateFile` on the parent handle with `OBJ_DONT_REPARSE`; `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` walks the buffer record by record, checking `NextEntryOffset`, `FileNameLength` parity and bounds, decoding with `String::from_utf16`, and ending only on `ERROR_NO_MORE_FILES`. |
 
-The transfer bound is now the record's declaration rather than the global maximum: a record declaring 4 bytes is never
-read for 64 MiB. The store computes the same checked aggregate under the same shape, so a store that could not be
-reloaded is refused at write time instead of becoming an unreadable artefact.
+Only the two true dot entries are skipped. A non-UTF-8 Linux name, an unpaired UTF-16 surrogate, or a malformed record is
+refused rather than substituted, so two distinct entries can never collapse into one accepted name. No new dependency, no
+new `unsafe` outside the existing audited Windows boundary, and the authored-source immutable snapshot is untouched.
 
-Both cases prove **precedence**, not merely the constant. The count case declares far too many owners while the root holds
-one Page and no payload; the aggregate case declares nine maximum-size payloads that do not exist on disk. A transfer would
-have answered `MissingRecord`, so `MalformedInventory: too-many-required-owners` and `Incomplete: artefact-too-large`
-demonstrably arrive before any transfer.
+## 3. The loader now enumerates, not guesses
 
-## 3. Fresh-root confined writes
+The `root.join(MEDIA_DIRECTORY_V1)` and `std::fs::read_dir` path are gone. After the inventory self-digest and declared
+aggregate, the loader enumerates the **held root** and requires exactly `inventory.txt`, `media` and `page-0…N-1`: an extra
+name is `ForeignRecord: <name>`, a missing one `MissingRecord: <name>`, both before any Page byte is read. It then opens
+`media` relative to the held root, enumerates it, and requires exactly the payload names the inventory declares, again
+before any payload transfer. This is a bounded enumeration, not an atomic directory snapshot, and is not claimed as one.
 
-`store` no longer calls `create_dir_all`. An absent root is created by one unparented, exclusive `create_dir`; an existing
-root must already be empty; `media` is created by one unparented exclusive `create_dir`; and every file is still created
-with `create_new`, so no existing entry is adopted or overwritten. Each write is then verified with `symlink_metadata`: the
-object must be a regular, single-link file of exactly the declared length (`verify_written`), the store-side counterpart of
-the loader's fact comparison. This caught a real defect in the first attempt — `create_dir_all` had been silently creating
-the artefact root, so removing it made nine existing cases fail with `create:NotFound` until the root's own exclusive
-creation was added.
 
-## 4. Unmet acceptance criteria
+## 4. Five hosted Windows failures, each diagnosed and fixed
 
-1. **Held-root directory enumeration is not implemented.** The loader still enumerates `media` with a path-based
-   `std::fs::read_dir(root.join("media"))`, so an extra file beside the inventory, an unexpected `page-N`, or a missing
-   `media` directory is still not detected from the held handle. This is R78's primary unmet item: the native module has
-   no directory listing on either host, and adding one needs `rustix::fs::Dir` on Linux plus
-   `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` inside the audited boundary. No local Windows toolchain was
-   available to prove the second half, and a Windows-only weaker check was rejected rather than shipped.
-2. **The fresh-root write is only partly handle-based.** Root, media directory and every file are created exclusively and
-   verified, but creation and writes still go through a path beneath the caller's root rather than through
-   created-then-retained handles; the native `TrustedDirectory`/`adopt_staging_root` adoption exists and is the intended
-   route for the next round.
-3. **No new write-boundary refusal cases were added** (occupied root beyond the existing case, file collision, ancestor
-   link, foreign sentinel left untouched). Only the two bound cases are new.
-4. **Resolver-owned canonical addressing is still absent**: `split_origin_v1` remains, the validated Site binding is not
-   wired into an owner-to-resolution helper, and the required representation inventory is still not independently derived.
-5. **Origin-variety, N135_11, mixed-case strengthening, catalogue deletion and independent catalogue SHA remain
-   unwritten**, as do unsupported required outputs (unlisted, JSON), which still refuse rather than render.
-6. All earlier residuals stand unchanged: legacy envelope, physical mapping, retained catalogue/source/root, opened-close
-   revision, Entity namespace, body mutation, foreign root, `r58` causes and counters, pure/admitted Markdown oracles,
-   typed public locations, transport. No listener, activation, publication, deployment or merge exists.
+The hosted Windows job was the verification environment, and it earned that role: five consecutive runs failed there,
+each with a distinct and real diagnostic.
+
+| Hosted diagnostic | Cause and correction |
+|---|---|
+| `E0252 GetLastError / ERROR_NO_MORE_FILES defined multiple times` | rustfmt had already sorted them into the Foundation brace list; the standalone import was removed. |
+| `enumerate:OtherIo` on every enumeration | the directory handles held no `FILE_LIST_DIRECTORY`; the relative open now requests read access. |
+| `open-directory::Unsafe` | re-opening the root by the name `.` was refused, so that approach was abandoned rather than papered over. |
+| `E0255 FILE_READ_DATA defined multiple times` | this native module already defines that constant for its relative opens; the import was withdrawn and the module constant is used. |
+| `cargo fmt --check` on both hosts | the widened access mask left the windows-sys import list out of order; formatting applied. |
+
+The final Windows root adoption asks for `FILE_READ_DATA` on our own root handle, which is what
+`FileIdBothDirectoryInfo` needs; subdirectories remain relative read-opened handles with reparse refusal.
+
+## 5. Unmet acceptance criteria
+
+1. **Persistent writes are not yet handle-relative.** Root, `media` and every file are created exclusively and verified
+   through native facts, but creation itself still uses `root.join(name)` with `create_new` rather than a create-new
+   relative to a retained parent handle. That is the remaining half of the write boundary.
+2. **Directory replacement, ancestor-link and cross-device negatives are not executed.** What is executed: extra and
+   missing root names, extra and missing payload names, a missing `media` directory, a linked payload, an oversized
+   declared payload and the two bound cases. A directory swapped for a link after adoption, an ancestor replacement and a
+   hard-linked payload have no case yet.
+3. **No new Windows-specific refusal fixture exists** — Windows reparse evidence still comes from the existing adoption
+   checks plus the shared root-set and payload-set cases.
+4. **Resolver-owned canonical addressing is still absent**; `split_origin_v1`, the independent representation inventory,
+   the mixed-case strengthening, origin variety and N135_11 are all unchanged.
+5. **Unsupported required outputs still refuse** (unlisted, JSON) rather than render, and the legacy envelope,
+   physical-mapping, retained catalogue, Entity namespace, body-mutation and `r58` residuals are unchanged.
+6. No listener, activation, publication, deployment or merge exists.
+
+Store verification no longer uses a constant: `verify_written` opens each freshly written file through the held root and
+compares the host's own facts — `st_nlink` on Linux, `FILE_STANDARD_INFO.NumberOfLinks` on Windows — plus the exact
+declared length.
