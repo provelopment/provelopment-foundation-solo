@@ -316,7 +316,7 @@ impl PublicationArtefactV1 {
     ///
     /// Returns the first refusal: a missing required Page, a duplicate identity, a record naming no stored payload, or
     /// a payload whose digest and length disagree with its own bytes.
-    pub fn assemble(
+    fn assemble(
         candidate_digest: impl Into<String>,
         manifest_sha256: impl Into<String>,
         pin_library: impl Into<String>,
@@ -382,9 +382,10 @@ impl PublicationArtefactV1 {
                 ));
             }
         }
-        // One media tail per qualified Site, established from that Site's first record and then required exactly: every
-        // emitted URL must be the qualified Site's own origin plus base plus that tail plus the content key.
-        let mut site_tails: Vec<(String, String)> = Vec::new();
+        // Every emitted URL is **derived**, never learned: the reserved media path of the content key, emitted under
+        // the Page's independently checked qualified Site origin and base. A record naming any other path — another
+        // reserved namespace, a consistently wrong tail, a lookalike origin, a wrong base or a wrong key suffix — is
+        // refused, because nothing here takes the expected address from the records being validated.
         for page in &pages {
             let page_origin = page
                 .canonical_url()
@@ -404,8 +405,7 @@ impl PublicationArtefactV1 {
                     format!("site-base:{site_base}"),
                 ));
             }
-            let site = format!("{page_origin}{site_base}");
-            let mut page_tail: Option<String> = None;
+            let route = crate::page_projection::SiteRouteV1::new(page_origin, site_base);
             for record in page.records() {
                 let Some(item) = media
                     .iter()
@@ -416,37 +416,16 @@ impl PublicationArtefactV1 {
                         record.content_key(),
                     ));
                 };
-                let suffix = format!("/{}", record.content_key());
-                let tail = record
-                    .emitted_path()
-                    .strip_suffix(suffix.as_str())
-                    .and_then(|prefix| prefix.strip_prefix(site.as_str()))
-                    .filter(|tail| tail.starts_with('/'));
-                let Some(tail) = tail else {
+                let expected = crate::page_projection::media_path("", record.content_key())
+                    .map(|path| route.emitted(&path))
+                    .ok_or_else(|| {
+                        PublicationArtefactRefusalV1::of(Kind::CorruptRecord, record.content_key())
+                    })?;
+                if record.emitted_path() != expected {
                     return Err(PublicationArtefactRefusalV1::of(
                         Kind::CorruptRecord,
                         record.emitted_path().to_owned(),
                     ));
-                };
-                match &page_tail {
-                    Some(known) if known != tail => {
-                        return Err(PublicationArtefactRefusalV1::of(
-                            Kind::CorruptRecord,
-                            record.emitted_path().to_owned(),
-                        ));
-                    }
-                    Some(_) => {}
-                    None => page_tail = Some(tail.to_owned()),
-                }
-                match site_tails.iter().find(|(known, _)| known == &site) {
-                    Some((_, known_tail)) if known_tail != tail => {
-                        return Err(PublicationArtefactRefusalV1::of(
-                            Kind::CorruptRecord,
-                            format!("site-tail:{site}"),
-                        ));
-                    }
-                    Some(_) => {}
-                    None => site_tails.push((site.clone(), tail.to_owned())),
                 }
                 if item.output_sha256() != record.output_sha256()
                     || item.output_bytes() != record.output_bytes()
@@ -554,15 +533,36 @@ impl PublicationArtefactV1 {
         PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY
     }
 
-    /// The exact emitted URL a content identity is delivered at, when a required Page references it.
+    /// Every exact emitted URL this artefact delivers a content identity at, one per qualified Site that uses it.
+    ///
+    /// A payload shared by two Sites is served at two different URLs; both are retained, in Page order, because a
+    /// serving layer must answer each of them and neither is an alias of the other.
     #[must_use]
-    pub fn emitted_url(&self, content_key: &str) -> Option<&str> {
-        self.pages.iter().find_map(|page| {
+    pub fn emitted_urls(&self, content_key: &str) -> Vec<&str> {
+        let mut urls: Vec<&str> = Vec::new();
+        for page in &self.pages {
+            for record in page.records() {
+                if record.content_key() == content_key && !urls.contains(&record.emitted_path()) {
+                    urls.push(record.emitted_path());
+                }
+            }
+        }
+        urls
+    }
+
+    /// The retained payload a Page's exact emitted URL resolves to, when one record claims exactly that URL.
+    ///
+    /// This is a lookup by the whole emitted URL, never by content key and never by a prefix: a path that is not a
+    /// record of this artefact resolves to nothing at all.
+    #[must_use]
+    pub fn payload_at_url(&self, url: &str) -> Option<&ArtefactMediaV1> {
+        let key = self.pages.iter().find_map(|page| {
             page.records()
                 .iter()
-                .find(|record| record.content_key() == content_key)
-                .map(ArtefactRecordV1::emitted_path)
-        })
+                .find(|record| record.emitted_path() == url)
+                .map(|record| record.content_key())
+        })?;
+        self.media.iter().find(|item| item.content_key() == key)
     }
 
     /// The digest of the inventory body: the expectation a loader may hold independently of the store.
@@ -1112,7 +1112,7 @@ mod artefact_tests {
 
     fn artefact() -> PublicationArtefactV1 {
         let media = vec![ArtefactMediaV1::new(
-            "sha256/aaa.png",
+            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
             "image/png",
             std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
         )];
@@ -1121,8 +1121,8 @@ mod artefact_tests {
             "https://example.org/en-001/home",
             std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
             vec![ArtefactRecordV1::new(
-                "sha256/aaa.png",
-                "https://example.org/_solo/media/sha256/aaa.png",
+                "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+                "https://example.org/_solo/media/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
                 "image/png",
                 4,
                 publication_artefact_sha256_v1(&[1, 2, 3, 4]),
@@ -1175,7 +1175,9 @@ mod artefact_tests {
         );
         assert_eq!(
             reloaded
-                .media_for("sha256/aaa.png")
+                .media_for(
+                    "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+                )
                 .expect("the stored payload")
                 .bytes(),
             &[1u8, 2, 3, 4]
@@ -1231,9 +1233,10 @@ mod artefact_tests {
         let artefact = artefact();
         let root = store_root("corrupt");
         artefact.store(&root).expect("store");
-        let file = root
-            .join(MEDIA_DIRECTORY_V1)
-            .join(media_file_v1(0, "sha256/aaa.png"));
+        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(
+            0,
+            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+        ));
         std::fs::write(&file, b"tampered").expect("tamper");
         let refusal = PublicationArtefactV1::load(&root).expect_err("corruption is refused");
         assert_eq!(
@@ -1248,9 +1251,10 @@ mod artefact_tests {
         let artefact = artefact();
         let root = store_root("missing");
         artefact.store(&root).expect("store");
-        let file = root
-            .join(MEDIA_DIRECTORY_V1)
-            .join(media_file_v1(0, "sha256/aaa.png"));
+        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(
+            0,
+            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+        ));
         std::fs::remove_file(&file).expect("remove");
         let refusal = PublicationArtefactV1::load(&root).expect_err("a missing payload is refused");
         assert_eq!(
@@ -1351,6 +1355,238 @@ mod artefact_tests {
         .expect_err("an orphan payload is refused");
         assert_eq!(orphan.kind(), PublicationArtefactRefusalKindV1::Incomplete);
         // The Page still names its own payload, so the missing payload is the first refusal named.
-        assert_eq!(orphan.detail(), "sha256/aaa.png");
+        assert_eq!(
+            orphan.detail(),
+            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+        );
+    }
+    const KEY_A: &str =
+        "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
+    const KEY_B: &str =
+        "sha256/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png";
+
+    fn payload(key: &str, bytes: &[u8]) -> ArtefactMediaV1 {
+        ArtefactMediaV1::new(
+            key,
+            "image/png",
+            std::sync::Arc::<[u8]>::from(bytes.to_vec()),
+        )
+    }
+
+    fn record(key: &str, emitted: &str, bytes: &[u8]) -> ArtefactRecordV1 {
+        ArtefactRecordV1::new(
+            key,
+            emitted,
+            "image/png",
+            bytes.len() as u64,
+            publication_artefact_sha256_v1(bytes),
+        )
+    }
+
+    fn page_at(
+        url: &str,
+        site_base: &str,
+        key: &str,
+        emitted: &str,
+        bytes: &[u8],
+    ) -> ArtefactPageV1 {
+        ArtefactPageV1::new(
+            OWNER,
+            url,
+            std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+            vec![record(key, emitted, bytes)],
+        )
+        .with_site_base(site_base)
+    }
+
+    fn assemble_one(
+        url: &str,
+        site_base: &str,
+        key: &str,
+        emitted: &str,
+        bytes: &[u8],
+    ) -> Result<PublicationArtefactV1, PublicationArtefactRefusalV1> {
+        PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            &[String::from(OWNER)],
+            vec![page_at(url, site_base, key, emitted, bytes)],
+            vec![payload(key, bytes)],
+        )
+    }
+
+    /// The control: only the derived address is accepted, and the URL lookup answers from it exactly.
+    #[test]
+    fn the_derived_media_address_is_the_only_one_accepted() {
+        let bytes = [1u8, 2, 3, 4];
+        let good = format!("https://example.org/_solo/media/{KEY_A}");
+        let artefact = assemble_one("https://example.org/en-001/home", "", KEY_A, &good, &bytes)
+            .expect("the derived address assembles");
+        assert_eq!(artefact.emitted_urls(KEY_A), vec![good.as_str()]);
+        assert_eq!(
+            artefact
+                .payload_at_url(&good)
+                .expect("the exact URL resolves")
+                .bytes(),
+            &bytes
+        );
+        assert!(
+            artefact
+                .payload_at_url("https://example.org/other/media/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")
+                .is_none(),
+            "a foreign path resolves to nothing"
+        );
+    }
+
+    /// One record in another reserved namespace is refused although its key and bytes are exactly right.
+    #[test]
+    fn a_record_in_another_reserved_namespace_is_refused() {
+        let bytes = [1u8, 2, 3];
+        let wrong = format!("https://example.org/other/media/{KEY_A}");
+        let refusal = assemble_one("https://example.org/en-001/home", "", KEY_A, &wrong, &bytes)
+            .expect_err("another namespace is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(refusal.detail(), wrong);
+    }
+
+    /// A non-root Site publishes under its own base: an address one base too high is refused.
+    #[test]
+    fn a_wrong_base_and_a_lookalike_origin_are_refused() {
+        let bytes = [7u8, 7];
+        let wrong_base = format!("https://secondary.example.org/_solo/media/{KEY_A}");
+        let refusal = assemble_one(
+            "https://secondary.example.org/s/en-001/home",
+            "/s",
+            KEY_A,
+            &wrong_base,
+            &bytes,
+        )
+        .expect_err("a wrong base is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+
+        let at_base = format!("https://secondary.example.org/s/_solo/media/{KEY_A}");
+        assemble_one(
+            "https://secondary.example.org/s/en-001/home",
+            "/s",
+            KEY_A,
+            &at_base,
+            &bytes,
+        )
+        .expect("the exact base still assembles");
+
+        let lookalike = format!("https://example.org.attacker.test/_solo/media/{KEY_A}");
+        let refusal = assemble_one(
+            "https://example.org/en-001/home",
+            "",
+            KEY_A,
+            &lookalike,
+            &bytes,
+        )
+        .expect_err("a lookalike origin is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+    }
+
+    /// A record whose path ends in another key is refused even when that key is itself delivered.
+    #[test]
+    fn a_record_with_the_wrong_key_suffix_is_refused() {
+        let bytes = [4u8, 4];
+        let wrong = format!("https://example.org/_solo/media/{KEY_B}");
+        let refusal = assemble_one("https://example.org/en-001/home", "", KEY_A, &wrong, &bytes)
+            .expect_err("a wrong suffix is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+    }
+
+    /// Two records sharing one consistently wrong tail are refused: the expectation is derived, not learned.
+    #[test]
+    fn a_consistently_wrong_tail_is_still_refused() {
+        let bytes = [9u8, 9];
+        let wrong_a = format!("https://example.org/wrong/_solo/media/{KEY_A}");
+        let wrong_b = format!("https://example.org/wrong/_solo/media/{KEY_B}");
+        let refusal = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            &[String::from(OWNER)],
+            vec![ArtefactPageV1::new(
+                OWNER,
+                "https://example.org/en-001/home",
+                std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+                vec![
+                    record(KEY_A, &wrong_a, &bytes),
+                    record(KEY_B, &wrong_b, &bytes),
+                ],
+            )],
+            vec![payload(KEY_A, &bytes), payload(KEY_B, &bytes)],
+        )
+        .expect_err("a consistently wrong tail is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+    }
+
+    /// One shared payload served by two Sites is retained at both exact URLs, and neither is a fallback.
+    #[test]
+    fn a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at() {
+        let bytes = [5u8, 5, 5];
+        let root_url = format!("https://example.org/_solo/media/{KEY_A}");
+        let base_url = format!("https://secondary.example.org/s/_solo/media/{KEY_A}");
+        let artefact = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            &[String::from(OWNER)],
+            vec![
+                page_at(
+                    "https://example.org/en-001/home",
+                    "",
+                    KEY_A,
+                    &root_url,
+                    &bytes,
+                ),
+                page_at(
+                    "https://secondary.example.org/s/en-001/home",
+                    "/s",
+                    KEY_A,
+                    &base_url,
+                    &bytes,
+                ),
+            ],
+            vec![payload(KEY_A, &bytes)],
+        )
+        .expect("one payload, two Sites");
+        assert_eq!(
+            artefact.emitted_urls(KEY_A),
+            vec![root_url.as_str(), base_url.as_str()],
+            "both exact URLs are retained, in Page order"
+        );
+        for url in [&root_url, &base_url] {
+            assert_eq!(
+                artefact.payload_at_url(url).expect("resolves").bytes(),
+                &bytes
+            );
+        }
+        assert!(
+            artefact
+                .payload_at_url("https://example.org/s/_solo/media/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")
+                .is_none(),
+            "the base of the other Site is not this Site's address"
+        );
     }
 }

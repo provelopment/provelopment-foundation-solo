@@ -4352,3 +4352,145 @@ fn r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_arte
         refusal.detail()
     );
 }
+
+/// `r74_01` — a mixed Entity and Platform publication survives deleting **both** authored source kinds.
+///
+/// The Entity root, the Platform root and the store root are all label-isolated, so nothing here can disturb a sibling
+/// case. Everything a reload must reproduce is captured from the actual candidate and renderer before the handles are
+/// released, and every exact emitted URL of a shared payload is looked up afterwards.
+#[test]
+fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r74-mixed-entity", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r74-mixed-artifact");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot).unwrap_or_else(|refusal| {
+        panic!("the mixed candidate must produce an artefact: {refusal}")
+    });
+    println!(
+        "r74_01 pages={} payloads={} bases={:?}",
+        artefact.pages().len(),
+        artefact.media().len(),
+        artefact
+            .pages()
+            .iter()
+            .map(|page| page.site_base().to_owned())
+            .collect::<Vec<String>>()
+    );
+    assert_eq!(artefact.pages().len(), 2, "both required Pages rendered");
+    assert_eq!(
+        artefact.media().len(),
+        2,
+        "the authored Entity graphic and the Platform graphic are distinct payloads"
+    );
+    assert_eq!(
+        artefact.pin_catalogue(),
+        candidate.platform_pin().catalogue_sha256(),
+        "the artefact keeps the candidate's own checked catalogue pin"
+    );
+
+    // Independently expected qualified addresses: one origin-root Site and one base Site, each with its own media URL.
+    let mut expected_records: Vec<(String, Vec<String>, Vec<u8>)> = Vec::new();
+    for item in artefact.media() {
+        let key = item.content_key().to_owned();
+        let urls: Vec<String> = artefact
+            .emitted_urls(&key)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert!(
+            !urls.is_empty(),
+            "a delivered payload is emitted at a URL: {key}"
+        );
+        for url in &urls {
+            assert!(
+                url == &format!("https://example.org/_solo/media/{key}")
+                    || url == &format!("https://secondary.example.org/s/_solo/media/{key}"),
+                "the emitted URL is the exact qualified Site address: {url}"
+            );
+        }
+        expected_records.push((key, urls, item.bytes().to_vec()));
+    }
+    let expected_inventory = artefact.inventory_sha256();
+    let pages: Vec<(String, Vec<u8>)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.html().to_vec()))
+        .collect();
+    let expected_pin_library = artefact.pin_library().to_owned();
+
+    let store_root = std::env::temp_dir().join(format!("solo-r74-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+
+    // Both authored source kinds are gone: the Entity bodies, the Entity graphic and the Platform source.
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+    platform_root.remove_source(HOME_ID);
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.pin_library(), expected_pin_library);
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    for (url, html) in &pages {
+        let page = reloaded
+            .page(url)
+            .unwrap_or_else(|| panic!("the required Page {url} is in the artefact"));
+        assert_eq!(page.html(), html.as_slice(), "exact Page bytes for {url}");
+    }
+    for (key, urls, bytes) in &expected_records {
+        assert_eq!(
+            reloaded
+                .media_for(key)
+                .expect("the payload reloads")
+                .bytes(),
+            bytes.as_slice(),
+            "exact payload bytes for {key}"
+        );
+        for url in urls {
+            assert_eq!(
+                reloaded
+                    .payload_at_url(url)
+                    .unwrap_or_else(|| panic!("the exact URL {url} resolves"))
+                    .bytes(),
+                bytes.as_slice(),
+                "the exact emitted URL resolves to its retained payload: {url}"
+            );
+        }
+    }
+    assert!(
+        reloaded
+            .payload_at_url("https://example.org/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
+            .is_none(),
+        "a foreign path resolves to nothing"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}

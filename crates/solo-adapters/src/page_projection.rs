@@ -947,7 +947,7 @@ impl RenderedGraphicMediaV1 {
 ///
 /// The key must be the accepted `sha256/<lowercase hex>` shape, so the derived path can carry no scheme, no
 /// traversal and no authored filename.
-fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
+pub(crate) fn media_path(base_prefix: &str, content_key: &str) -> Option<String> {
     let remainder = content_key.strip_prefix("sha256/")?;
     let (digest, extension) = match remainder.split_once('.') {
         Some((digest, extension)) => (digest, Some(extension)),
