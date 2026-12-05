@@ -560,17 +560,12 @@ impl PublicationArtefactV1 {
         // reserved namespace, a consistently wrong tail, a lookalike origin, a wrong base or a wrong key suffix — is
         // refused, because nothing here takes the expected address from the records being validated.
         for page in &pages {
-            let page_origin = page
-                .canonical_url()
-                .split_once("//")
-                .and_then(|(_, rest)| rest.split('/').next())
-                .map(|authority| format!("https://{authority}"))
-                .ok_or_else(|| {
-                    PublicationArtefactRefusalV1::of(
-                        Kind::MalformedInventory,
-                        page.canonical_url().to_owned(),
-                    )
-                })?;
+            let page_origin = page_origin_v1(page.canonical_url()).ok_or_else(|| {
+                PublicationArtefactRefusalV1::of(
+                    Kind::MalformedInventory,
+                    page.canonical_url().to_owned(),
+                )
+            })?;
             let site_base = page.site_base();
             if !site_base.is_empty() && (!site_base.starts_with('/') || site_base.ends_with('/')) {
                 return Err(PublicationArtefactRefusalV1::of(
@@ -1311,14 +1306,10 @@ pub fn from_candidate(
             .canonical_path()
             .unwrap_or_else(|| claim.exact_path())
             .to_owned();
-        // The qualified Site base is the claim's own base segments, never a guess: everything before this route's own
-        // locale segment. An origin-root Site therefore records `""`.
-        let site_base: String = claim
-            .segments()
-            .iter()
-            .take(claim.locale_segment_index().unwrap_or(0))
-            .map(|segment| format!("/{segment}"))
-            .collect();
+        // The qualified Site base is the validated prefix the manifest authored for this claim's own base, taken from
+        // the typed address directly. An origin-root Site therefore records `""`, and a base with a prefix records that
+        // prefix exactly once — no locale-segment inference can drop or duplicate it.
+        let site_base = claim.base().prefix();
         // The claim's own validated base supplies scheme, canonical host, effective port and prefix. Nothing here
         // parses an origin a second time and nothing assumes a scheme: the manifest's typed addressing is the only
         // authority, and the resolver's own route encoding is the only encoder.
@@ -1408,6 +1399,23 @@ pub fn from_candidate(
         pages,
         media,
     )
+}
+
+/// The origin a canonical URL states: `scheme://authority`, with the scheme kept exactly as written.
+///
+/// This is a split of an address the renderer already produced, not a second grammar and not a reconstruction: an
+/// `http` Page keeps `http`, a non-default port keeps its port, and an IPv6 literal keeps its brackets. Nothing here
+/// invents a scheme, which is why a non-HTTPS qualified Site no longer has its media URLs attributed to `https`.
+fn page_origin_v1(canonical_url: &str) -> Option<String> {
+    let (scheme, rest) = canonical_url.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
 }
 
 /// The one request a canonical claim projects through: the manifest's own typed base, asked for its addressing.

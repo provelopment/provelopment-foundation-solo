@@ -3695,15 +3695,28 @@ fn two_facet_manifest(graphics: &str) -> String {
 /// accepted address ledger at integration, so this fixture keeps distinct identifiers while still exercising the
 /// base-prefixed namespace coordinate, per-Site labels and two independent origins.
 fn two_facet_base_manifest(graphics: &str) -> String {
+    two_facet_base_manifest_at(
+        graphics,
+        "https://example.org",
+        "https://secondary.example.org/s",
+    )
+}
+
+/// The same two disjoint Facets, with both canonical bases supplied by the caller.
+///
+/// Addressing variety must run the production path rather than a parser test, so the bases are parameters: a manifest
+/// that states a non-HTTPS scheme, a non-default port, an IPv6 literal or a prefixed base goes through exactly the same
+/// snapshot, candidate, projection, store and reload as the accepted fixtures.
+fn two_facet_base_manifest_at(graphics: &str, root_base: &str, prefixed_base: &str) -> String {
     format!(
         "{{\n\
   \"schemaVersion\": \"2.0.0\",\n\
   \"propertyRegistryVersion\": \"1.0.0\",\n\
   \"platformAssetLibraryVersion\": \"1.0.0\",\n\
   \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
-    \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
+    \"canonical\": \"{root_base}\", \"landing\": \"home\" }},\n\
     {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
-    \"canonical\": \"https://secondary.example.org/s\", \"landing\": \"home-secondary\" }} ],\n\
+    \"canonical\": \"{prefixed_base}\", \"landing\": \"home-secondary\" }} ],\n\
   \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
     \"facets\": [\n\
       {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
@@ -4305,6 +4318,139 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
     let other = PublicationArtefactV1::load_expected(&store_root, "not-the-inventory-digest")
         .expect_err("a foreign expectation is refused");
     assert_eq!(other.detail(), "expected-inventory-digest");
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r84_01` — a non-HTTPS qualified candidate with governed media is projected, stored and reloaded exactly.
+///
+/// Both Sites state `http` on a non-default port, so no assertion here can pass by assuming HTTPS: the canonical Page
+/// URLs, each payload's emitted media URL and the payload bytes are derived from the manifest text and the reserved media
+/// namespace, asserted on the projection, and asserted again after a reload whose authored sources are gone.
+#[test]
+fn r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    const ROOT_BASE: &str = "http://example.org:8080";
+    const PREFIXED_BASE: &str = "http://secondary.example.org:8080/s";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest_at(&graphics, ROOT_BASE, PREFIXED_BASE);
+    let entity = Root::new("r84-artefact", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r84-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the non-HTTPS candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the non-HTTPS candidate must project: {refusal}"));
+
+    let expected_root = format!("{ROOT_BASE}/en-001/home");
+    let expected_prefixed = format!("{PREFIXED_BASE}/en-001/home-secondary");
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r84_01 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(
+        urls.contains(&expected_root),
+        "the root Site keeps its own scheme and port: {urls:?}"
+    );
+    assert!(
+        urls.contains(&expected_prefixed),
+        "the prefixed Site keeps its base, scheme and port: {urls:?}"
+    );
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+    let key = artefact.media()[0].content_key().to_owned();
+    assert_eq!(
+        artefact.media()[0].bytes(),
+        png().as_slice(),
+        "the payload is exactly the authored bytes"
+    );
+    // Each Page emits the same payload under its **own** origin and base, derived here independently.
+    for (url, base) in [
+        (&expected_root, ROOT_BASE),
+        (&expected_prefixed, PREFIXED_BASE),
+    ] {
+        let page = artefact.page(url).expect("the projected Page");
+        let expected_media = format!("{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        let record = page
+            .records()
+            .iter()
+            .find(|record| record.content_key() == key)
+            .unwrap_or_else(|| panic!("the payload is referenced by {url}"));
+        assert_eq!(
+            record.emitted_path(),
+            expected_media,
+            "the emitted media URL keeps the authored origin for {url}"
+        );
+        assert!(
+            page.html()
+                .windows(expected_media.len())
+                .any(|window| window == expected_media.as_bytes()),
+            "the Page bytes reference that exact URL for {url}"
+        );
+    }
+    assert_eq!(
+        artefact.page(&expected_prefixed).expect("Page").site_base(),
+        "/s",
+        "the validated prefix is carried directly, not inferred"
+    );
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root = std::env::temp_dir().join(format!("solo-r84-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    let reloaded_urls: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert_eq!(reloaded_urls.len(), 2);
+    assert!(reloaded_urls.contains(&expected_root));
+    assert!(reloaded_urls.contains(&expected_prefixed));
+    let page = reloaded
+        .page(&expected_prefixed)
+        .expect("the prefixed Page");
+    assert_eq!(page.site_base(), "/s");
+    let record = page
+        .records()
+        .iter()
+        .find(|record| record.content_key() == key)
+        .expect("the media record reloads");
+    assert_eq!(
+        record.emitted_path(),
+        format!("{PREFIXED_BASE}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}")
+    );
+    assert_eq!(
+        reloaded.media_for(&key).expect("the payload").bytes(),
+        png().as_slice(),
+        "the reloaded payload is exactly the authored bytes"
+    );
     let _ = std::fs::remove_dir_all(&store_root);
 }
 
