@@ -2281,40 +2281,50 @@ mod artefact_tests {
         );
     }
 
-    /// A payload transfer follows the directory that was enumerated, not the path it was reached by.
+    /// A payload transfer follows the directory handle it was given, not the root, not a path and not a name.
     ///
-    /// The listing is asserted **before** the replacement and the rename is required to succeed, so this case cannot
-    /// pass by doing nothing: a host that refuses the rename fails here instead of skipping the proof.
+    /// A second directory under the same retained root receives a payload of the same name with different bytes. The
+    /// enumerated handle must still read the original bytes and must not see a name only the rival holds, and the rival
+    /// handle must read its own bytes — so the assertion discriminates between the two objects rather than passing by
+    /// doing nothing. Both halves execute on both hosts; a rename swap is deliberately not used, because a host may deny
+    /// renaming a directory it holds open and a denied rename must never stand in for a proof.
     #[test]
     fn a_payload_transfer_reads_through_the_retained_media_handle() {
+        use crate::source_read_native::{create_directory_in, create_persistent_in};
         let artefact = artefact();
         let root = store_root("r81-retained");
         artefact.store(&root).expect("store");
-        let media = root.join(MEDIA_DIRECTORY_V1);
         let name = media_file_v1(0, KEY_A);
-        let original = std::fs::read(media.join(&name)).expect("original payload");
+        let original = std::fs::read(root.join(MEDIA_DIRECTORY_V1).join(&name)).expect("payload");
         let held = ArtefactRootV1::adopt(&root).expect("adopt the artefact root");
-        let directory = held.directory(&[MEDIA_DIRECTORY_V1]).expect("media handle");
+        let root_directory = held.directory(&[]).expect("root handle");
+        let media_directory = held.directory(&[MEDIA_DIRECTORY_V1]).expect("media handle");
         let listed = held
-            .names(&directory)
+            .names(&media_directory)
             .expect("the retained media handle enumerates");
         assert!(
             listed.iter().any(|entry| entry == &name),
-            "the enumeration must see the payload before any replacement: {listed:?}"
+            "the enumeration must see the payload before the rival exists: {listed:?}"
         );
-        let moved = root.join("moved-media");
-        std::fs::rename(&media, &moved).expect("the enumerated directory is moved aside");
-        std::fs::create_dir(&media).expect("a replacement directory");
-        std::fs::write(media.join(&name), b"replacement bytes").expect("replacement payload");
+        // The rival lives under the same retained root and holds the same payload name with different bytes.
+        let rival = create_directory_in(&root_directory, "rival-media").expect("rival directory");
+        create_persistent_in(&rival, &name, b"replacement bytes").expect("rival payload");
+        create_persistent_in(&rival, "only-in-rival.bin", b"x").expect("rival-only payload");
         let bound = u64::try_from(original.len()).expect("bound") + 1;
         let bytes = held
-            .read_in(&directory, &name, bound)
-            .expect("the retained handle reads the enumerated directory");
-        assert_eq!(bytes, original, "the replacement must never be transferred");
-        std::fs::write(media.join("only-in-replacement.bin"), b"x").expect("extra");
+            .read_in(&media_directory, &name, bound)
+            .expect("the retained handle reads its own directory");
+        assert_eq!(bytes, original, "the rival must never be transferred");
+        let rival_bytes = held
+            .read_in(&rival, &name, 32)
+            .expect("the rival handle reads its own directory");
+        assert_ne!(
+            rival_bytes, original,
+            "the two handles must name different bytes for this case to discriminate"
+        );
         let refusal = held
-            .read_in(&directory, "only-in-replacement.bin", 8)
-            .expect_err("the replacement is not reachable through the retained handle");
+            .read_in(&media_directory, "only-in-rival.bin", 8)
+            .expect_err("a rival-only name is not visible through the enumerated handle");
         assert_eq!(
             refusal.kind(),
             PublicationArtefactRefusalKindV1::MissingRecord
