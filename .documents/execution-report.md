@@ -1,101 +1,109 @@
 # Execution report
 
-**Work item:** R82 — resolver-owned canonical addressing, and a bounded write readback.
+**Work item:** R83 — projection through the manifest's own typed addressing; the artifact-local parser removed.
 
 ```text
-status=CANONICAL_ADDRESSING_VALIDATED_BOTH_HOSTS
-start_revision=2a29660
-verified_head=6d35f33
-verified_run=47507923568
-split_origin_v1=deleted
-scheme=stated_scheme_kept_http_80_https_443
-authority=validated_lowercased_no_idna_no_userinfo
-ipv6=bracketed_literal_with_own_port
-port=explicit_port_used_zero_and_overflow_refused
-path_encoding=single_escape_per_byte_hex_uppercased
-write_readback=bounded_expected_plus_one
-post_transfer_facts=rechecked_on_same_handle
+status=TYPED_SITE_ADDRESSING_PROJECTION_BOTH_HOSTS
+start_revision=6d35f33
+verified_head=e42fb25
+verified_run=47510158847
+canonical_address_v1=deleted
+canonical_scheme_v1=deleted
+canonical_host_v1=deleted
+parse_port_v1=deleted
+artifact_encode_path=deleted
+route_claim_base=validated_SiteBaseAddressV1
+request=claim_base_scheme_host_port_plus_claim_path
+resolver_route_encoding=only_encoder
+https_reconstruction=none
+manifest_revision=checked_before_any_projection
+render_and_reload=r71_01_r72_01_r74_01_green_both_hosts
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47507923568`** at `6d35f33`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47510158847`** at `e42fb25`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `2a296609e52a14c2bbf2f8c8ebe8f44f4594184a` (verified R81) |
-| Canonical address, bounded readback, accessor confinement | `6d35f33` (**verified**) |
-| `main` documentation synchronised at the start | `d5aa14b` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `6d35f33613977d46d9da9f8206bfda36d0b717a7` (verified R82) |
+| Typed-base projection, local parser deleted, revision guard | `e42fb25` (**verified**) |
+| `main` documentation synchronised at the start | `32e0f2d` |
 
-Executed locally before pushing: `cargo test -p solo-adapters --lib artefact` — **28 passed, 0 failed** (25 from R81 plus
-the three canonical cases below); `cargo fmt --check` clean; `cargo clippy --workspace --all-targets --all-features
---locked -- -D warnings` clean. The same lib suite is green on both CI hosts.
+Local gates before pushing: `cargo build -p solo-adapters` clean, `cargo test -p solo-adapters --lib artefact` — **25
+passed, 0 failed**, `cargo fmt --check` clean, `cargo clippy --workspace --all-targets --all-features --locked --
+-D warnings` clean.
 
-## 2. Resolver-owned canonical addressing — `split_origin_v1` is gone
+## 2. The R82 artifact-local addressing is gone, and the manifest's typed base is the only authority
 
-`from_candidate` no longer rebuilds a request by stripping a scheme and assuming 443. A claim's origin is parsed into
-`CanonicalAddressV1 { scheme, authority, port }`, and the request carries exactly that:
+Deleted outright: `CanonicalAddressV1`, `CanonicalSchemeV1`, `canonical_host_v1`, `parse_port_v1`,
+`CanonicalAddressV1::encode_path`, `HEX_DIGITS_V1`, and the three parser-level cases that only exercised them. There is no
+second host parser, no second port parser and no second path encoder in the artifact.
 
-- **The scheme is stated, not assumed.** `https` defaults to 443 and `http` to 80, so a plain-HTTP claim is no longer
-  turned into an HTTPS request on a port it never named. A bare authority (`example.com`) is not an origin and is refused.
-- **A stated port is the port used**; `:0` and anything past `u16` are refused.
-- **IPv6 literals keep their brackets** (`[2001:db8::1]:8443`); an unclosed or malformed literal is refused.
-- **Credentials, an embedded path, a trailing separator, an empty label, a leading or trailing hyphen, a non-ASCII host
-  needing IDNA, a space and a backslash are refused rather than repaired.** Refusing an IDNA host is deliberate: the store
-  will not guess a punycode form the claim did not state.
-- **The path is encoded exactly once** (`CanonicalAddressV1::encode_path`): every byte outside the RFC 3986 path set
-  becomes an upper-case triplet, so `/café/` requests `/caf%C3%A9/`; an existing well-formed escape is kept rather than
-  escaped twice; a broken escape (`%zz`) and a relative path are refused.
-
-Executed cases (`publication_artefact::artefact_tests`):
+In their place, `RouteClaimV1` carries the **validated** `SiteBaseAddressV1` the claim was bound to (scheme, canonical
+host, effective port, prefix segments) — it is the same value `route_claim` already used to derive `origin_key()`, so the
+ledger stores what the manifest validator accepted instead of a string a consumer must re-read. The production request is
+now built by one function, `artefact_request_for_claim_v1`, which asks that base for its scheme, `host().text()` (brackets
+kept for IPv6) and effective port, and passes the claim's canonical path unchanged:
 
 ```text
-a_canonical_origin_keeps_the_scheme_it_states
-a_canonical_origin_handles_ipv6_and_refuses_what_it_cannot_encode
-a_canonical_path_is_encoded_exactly_once
+TrustedRequestV1::new(base.scheme(), base.host().text(), base.port(), Get, claim_path, None, None)
 ```
 
-The first asserts `http` and `https` parse to different addresses with their own default ports, and that a bare
-authority, `ftp://` and an empty authority are all `None`. The second asserts the bracketed literal and its port, the
-default-port form, and nine refused spellings: credentials, a trailing slash, an embedded path, a space, an IDNA host, a
-leading hyphen, a doubled dot, port 0 and port 70000. The third asserts pass-through, Unicode, one-space encoding, no
-double escape, one hex case, and two refusals.
+Consequences, all of them the point of the change:
 
-## 3. The create-new readback is bounded and the handle is asked again
+- **No scheme is reconstructed.** The request carries the scheme the manifest authored, so an `http` base is no longer
+  turned into an HTTPS request and `:80`/`:443` are no longer conflated.
+- **No origin string is parsed.** The authority is the canonical host the validator produced, so case, IDNA, IPv6
+  bracketing and port validity are decided once, in the validator, and never re-decided here.
+- **No path is encoded twice.** The claim's canonical path is passed as stored and the resolver applies its own route
+  encoding, which is now the only encoder in the path.
+- **One manifest revision.** Before any claim is read, the ledger's manifest digest and the sealed candidate's digest are
+  compared and a mismatch refuses with `revision:<ledger>:<seal>`, so a projection can never mix two manifest revisions.
 
-`create_persistent_in` now reads back at most **expected length plus one** through the same handle
-(`std::io::Read::by_ref(&mut file).take(ceiling)`), instead of reading to the end of whatever the file had become, and it
-requires the readback to be exactly the declared bytes at exactly the declared length. It then reads the handle's facts a
-second time and refuses with `Changed` unless they are identical to the facts taken before the transfer, so a rewrite or a
-second link added in between is a refusal rather than a report about an object that no longer exists. The R81 guarantees
-are preserved unchanged: parent adopted once, exclusive relative root and media creation, create-new relative writes, and
-verification on the handle that wrote the bytes.
+The R81/R82 native write work is untouched: parent adopted once, exclusive relative root and media creation, create-new
+relative writes, readback bounded to the declared length plus one, and facts re-read on the same handle after transfer.
+
+## 3. Executed evidence: actual rendering through the resolver, and reload
+
+The three integration cases that render through the resolver and then store and reload the artifact ran green **twice**,
+once per host, in the verified run:
+
+```text
+test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok
+test r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_artefact ... ok
+test r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads ... ok
+```
+
+`r71_01` renders a candidate-derived artifact, deletes the authored sources and reloads it; `r74_01` does the same across
+mixed entity and platform sources; `r72_01` proves a required Page that cannot render refuses the whole artifact. All three
+now flow through the typed base above, so the addressing change is proven on the production path rather than in isolation.
+Also green twice in the same run: `a_payload_transfer_reads_through_the_retained_media_handle`,
+`a_payload_longer_than_its_declared_length_is_refused` and `an_occupied_root_is_never_written_into`.
 
 ## 4. Unmet acceptance criteria
 
-1. **The unsafe-path half of the collision distinction is not executed as its own case.** An occupied root is refused as
-   `ForeignRecord`/`root-exists` by the existing cases, but no case yet exercises a root whose parent is absent (expected
-   `Io`/`adopt-parent:...`). The path exists and is reached in other fixtures; it is not claimed as proven here.
-2. **Listing limits are not yet derived from the legal maximum generated filename on either host**, and the cumulative
-   multi-buffer excess case is not yet written. The Windows budget is cumulative per listing (R81), but its constant is
-   still 64 KiB.
-3. **Store/load symmetry limits are incomplete**: per-file, count and aggregate limits are not all enforced both before
-   creation and before content transfer, and there is no final bounded consistency pass. Expected-digest precedence
-   (re-digested tamper, missing payload), duplicate-profile/header with a matching expected digest, and the strict
-   framing/key/digest/MIME/owner/route/visibility grammar are unchanged.
-4. **Render-level addressing evidence is unchanged.** HTTP with a non-default port, IPv6, Unicode, sensitive-path, alias
-   and N135_11 repeated local IDs are proven only at the address parser, not through an actual render, because the ledger
-   fixtures for them do not exist yet. There is still no equivalence assertion between `encode_path` and the ledger's own
-   path text.
-5. **The Linux `mkdir`-then-open identity boundary is unchanged from R81**: not atomic, verified on the created handle
-   afterwards, and no stronger claim is made. Ancestor-link, hard-link, cross-device, FIFO and Windows-reparse negatives
-   remain unexecuted.
-6. **Not attempted this round:** the independent representation inventory (owner+URL+visibility+origin/base) completed
-   before render, mixed catalogue deletion, both-URLs-per-payload, independent candidate bytes/MIME/length/digest/
-   geometry/allocation/count/pin checks, `media_path`/`route.emitted` lookups, `candidate.shared_allocation`, the
-   unsupported unlisted/JSON refusal work, private non-root coordinate collision, the reserved-grammar proof, and the
-   alias/public items.
-7. No listener, activation, publication, deployment, release or merge exists, and none was attempted.
+1. **Addressing variety is not yet rendered end to end.** HTTP with a non-default port, an IPv6 base, a Unicode prefix, a
+   sensitive path, an alias and N135_11 repeated local IDs are supported by the typed base and the resolver, but no fixture
+   manifest in this round authors them, so they are not proven by an actual projection. The parser cases that previously
+   stood in for this were deleted rather than kept as a substitute — the gap is now visible instead of masked.
+2. **The required-representation inventory is not independently derived before rendering.** The builder still walks the
+   seal's representations and asks the ledger for the claim of each; the independent owner+canonical URL+visibility+
+   qualified origin/base inventory, the stable typed tokens and the reverse exact-set comparison are not built.
+3. **Artifact safety obligations remain open**: listing limits are still not derived from each host's legal maximum
+   generated filename; per-file, count and aggregate limits are not all enforced both before creation and before transfer;
+   there is no final bounded consistency pass; expected-digest precedence (re-digested tamper plus missing payload),
+   duplicate-profile/header with a matching expected digest, and the strict framing/key/digest/MIME/owner/route/visibility
+   grammar are unchanged.
+4. **The collision/unsafe-path case is still only half executed**: an occupied root is refused as
+   `ForeignRecord`/`root-exists`, but the absent-parent (`Io`) half has no case of its own. Ancestor-link, hard-link,
+   cross-device, FIFO and Windows-reparse negatives remain unexecuted, and the Linux `mkdir`-then-open identity boundary is
+   unchanged from R81 (not atomic, verified on the created handle afterwards, no stronger claim).
+5. **Unchanged product obligations:** `media_path`/`route.emitted` exact lookups, ordered associations and source metadata,
+   `candidate.shared_allocation`, mixed catalogue deletion, both URLs per payload, independent candidate bytes/MIME/
+   length/digest/geometry/allocation/count/pin checks, unsupported unlisted/JSON refusal, private non-root coordinate
+   collision, the reserved-grammar proof and the alias/public-unlisted separation.
+6. No listener, activation, publication, deployment, release or merge exists, and none was attempted.
