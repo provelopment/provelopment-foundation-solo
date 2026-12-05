@@ -12,7 +12,7 @@ use core::fmt::Write as _;
 use std::path::Path;
 
 /// The artefact profile this build writes and the only one it reads.
-pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v1";
+pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v2";
 
 /// Whether holding a stored artefact authorizes serving. Always `false`.
 pub const PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY: bool = false;
@@ -169,6 +169,7 @@ impl ArtefactRecordV1 {
 pub struct ArtefactPageV1 {
     owner: String,
     canonical_url: String,
+    site_base: String,
     html: std::sync::Arc<[u8]>,
     records: Vec<ArtefactRecordV1>,
 }
@@ -185,9 +186,26 @@ impl ArtefactPageV1 {
         Self {
             owner: owner.into(),
             canonical_url: canonical_url.into(),
+            site_base: String::new(),
             html: html.into(),
             records,
         }
+    }
+
+    /// Binds this Page to its qualified Site base: the exact path prefix its Site publishes under.
+    ///
+    /// `""` is an origin-root Site, `"/s"` a Site under one base segment. Every emitted media URL is validated against
+    /// this exact origin and base, so a record that drifted to a lookalike base of the same origin is refused.
+    #[must_use]
+    pub fn with_site_base(mut self, site_base: impl Into<String>) -> Self {
+        self.site_base = site_base.into();
+        self
+    }
+
+    /// The qualified Site base this Page publishes under.
+    #[must_use]
+    pub fn site_base(&self) -> &str {
+        &self.site_base
     }
 
     /// The complete canonical owner text of the Page that was rendered.
@@ -282,7 +300,6 @@ pub struct PublicationArtefactV1 {
     manifest_sha256: String,
     pin_library: String,
     pin_catalogue: String,
-    route_base: String,
     required_owners: Vec<String>,
     pages: Vec<ArtefactPageV1>,
     media: Vec<ArtefactMediaV1>,
@@ -308,19 +325,11 @@ impl PublicationArtefactV1 {
         manifest_sha256: impl Into<String>,
         pin_library: impl Into<String>,
         pin_catalogue: impl Into<String>,
-        route_base: impl Into<String>,
         required_owners: &[String],
         pages: Vec<ArtefactPageV1>,
         media: Vec<ArtefactMediaV1>,
     ) -> Result<Self, PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
-        let route_base = route_base.into();
-        if !route_base.starts_with("https://") || route_base.ends_with('/') {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                "route-base",
-            ));
-        }
         if required_owners.len() > MAX_PAGES_V1 || pages.len() > MAX_PAGES_V1 {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
@@ -377,15 +386,30 @@ impl PublicationArtefactV1 {
                 ));
             }
         }
+        // One media tail per qualified Site, established from that Site's first record and then required exactly: every
+        // emitted URL must be the qualified Site's own origin plus base plus that tail plus the content key.
+        let mut site_tails: Vec<(String, String)> = Vec::new();
         for page in &pages {
-            // Each record must live under its own Page’s origin, not one artefact-wide base: one entity may
-            // publish several Sites under different origins, and a record that drifted to another origin is refused.
             let page_origin = page
                 .canonical_url()
                 .split_once("//")
                 .and_then(|(_, rest)| rest.split('/').next())
                 .map(|authority| format!("https://{authority}"))
-                .unwrap_or_else(|| route_base.clone());
+                .ok_or_else(|| {
+                    PublicationArtefactRefusalV1::of(
+                        Kind::MalformedInventory,
+                        page.canonical_url().to_owned(),
+                    )
+                })?;
+            let site_base = page.site_base();
+            if !site_base.is_empty() && (!site_base.starts_with('/') || site_base.ends_with('/')) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::MalformedInventory,
+                    format!("site-base:{site_base}"),
+                ));
+            }
+            let site = format!("{page_origin}{site_base}");
+            let mut page_tail: Option<String> = None;
             for record in page.records() {
                 let Some(item) = media
                     .iter()
@@ -396,13 +420,37 @@ impl PublicationArtefactV1 {
                         record.content_key(),
                     ));
                 };
-                let exact_path = record.emitted_path().starts_with(page_origin.as_str())
-                    && record.emitted_path().ends_with(record.content_key());
-                if !exact_path {
+                let suffix = format!("/{}", record.content_key());
+                let tail = record
+                    .emitted_path()
+                    .strip_suffix(suffix.as_str())
+                    .and_then(|prefix| prefix.strip_prefix(site.as_str()))
+                    .filter(|tail| tail.starts_with('/'));
+                let Some(tail) = tail else {
                     return Err(PublicationArtefactRefusalV1::of(
                         Kind::CorruptRecord,
                         record.emitted_path().to_owned(),
                     ));
+                };
+                match &page_tail {
+                    Some(known) if known != tail => {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::CorruptRecord,
+                            record.emitted_path().to_owned(),
+                        ));
+                    }
+                    Some(_) => {}
+                    None => page_tail = Some(tail.to_owned()),
+                }
+                match site_tails.iter().find(|(known, _)| known == &site) {
+                    Some((_, known_tail)) if known_tail != tail => {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::CorruptRecord,
+                            format!("site-tail:{site}"),
+                        ));
+                    }
+                    Some(_) => {}
+                    None => site_tails.push((site.clone(), tail.to_owned())),
                 }
                 if item.output_sha256() != record.output_sha256()
                     || item.output_bytes() != record.output_bytes()
@@ -440,7 +488,6 @@ impl PublicationArtefactV1 {
             manifest_sha256: manifest_sha256.into(),
             pin_library: pin_library.into(),
             pin_catalogue: pin_catalogue.into(),
-            route_base,
             required_owners: required_owners.to_vec(),
             pages,
             media,
@@ -469,12 +516,6 @@ impl PublicationArtefactV1 {
     #[must_use]
     pub fn pin_catalogue(&self) -> &str {
         &self.pin_catalogue
-    }
-
-    /// The route base every stored Page and payload was emitted under.
-    #[must_use]
-    pub fn route_base(&self) -> &str {
-        &self.route_base
     }
 
     /// The exact required qualified owner inventory, independent of the rendered outputs.
@@ -517,6 +558,17 @@ impl PublicationArtefactV1 {
         PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY
     }
 
+    /// The exact emitted URL a content identity is delivered at, when a required Page references it.
+    #[must_use]
+    pub fn emitted_url(&self, content_key: &str) -> Option<&str> {
+        self.pages.iter().find_map(|page| {
+            page.records()
+                .iter()
+                .find(|record| record.content_key() == content_key)
+                .map(ArtefactRecordV1::emitted_path)
+        })
+    }
+
     /// The digest of the inventory body: the expectation a loader may hold independently of the store.
     #[must_use]
     pub fn inventory_sha256(&self) -> String {
@@ -539,16 +591,16 @@ impl PublicationArtefactV1 {
         let _ = writeln!(text, "candidate\t{}", self.candidate_digest);
         let _ = writeln!(text, "manifest\t{}", self.manifest_sha256);
         let _ = writeln!(text, "pin\t{}\t{}", self.pin_library, self.pin_catalogue);
-        let _ = writeln!(text, "route\t{}", self.route_base);
         for owner in &self.required_owners {
             let _ = writeln!(text, "required\t{owner}");
         }
         for (index, page) in self.pages.iter().enumerate() {
             let _ = writeln!(
                 text,
-                "page\t{index}\t{}\t{}\t{}\t{}",
+                "page\t{index}\t{}\t{}\t{}\t{}\t{}",
                 page.owner(),
                 page.canonical_url(),
+                page.site_base(),
                 page.html_sha256(),
                 page.html().len()
             );
@@ -689,6 +741,7 @@ impl PublicationArtefactV1 {
         struct PageMeta {
             owner: String,
             url: String,
+            site_base: String,
             digest: String,
             bytes: u64,
             records: Vec<ArtefactRecordV1>,
@@ -697,7 +750,6 @@ impl PublicationArtefactV1 {
         let mut manifest = None;
         let mut pin_library = None;
         let mut pin_catalogue = None;
-        let mut route_base = None;
         let mut required_owners: Vec<String> = Vec::new();
         let mut pages: Vec<PageMeta> = Vec::new();
         let mut media_meta: Vec<(String, String, u64, String)> = Vec::new();
@@ -724,11 +776,6 @@ impl PublicationArtefactV1 {
                         return Err(malformed("duplicate-manifest"));
                     }
                 }
-                Some("route") if fields.len() == 2 => {
-                    if route_base.replace(fields[1].to_owned()).is_some() {
-                        return Err(malformed("duplicate-route"));
-                    }
-                }
                 Some("required") if fields.len() == 2 => {
                     required_owners.push(fields[1].to_owned());
                 }
@@ -739,15 +786,16 @@ impl PublicationArtefactV1 {
                         return Err(malformed("duplicate-pin"));
                     }
                 }
-                Some("page") if fields.len() == 6 => {
+                Some("page") if fields.len() == 7 => {
                     if fields[1].parse::<usize>().ok() != Some(pages.len()) {
                         return Err(malformed(line));
                     }
                     pages.push(PageMeta {
                         owner: fields[2].to_owned(),
                         url: fields[3].to_owned(),
-                        digest: fields[4].to_owned(),
-                        bytes: fields[5].parse().map_err(|_| malformed(line))?,
+                        site_base: fields[4].to_owned(),
+                        digest: fields[5].to_owned(),
+                        bytes: fields[6].parse().map_err(|_| malformed(line))?,
                         records: Vec::new(),
                     });
                 }
@@ -776,19 +824,8 @@ impl PublicationArtefactV1 {
         if !saw_profile {
             return Err(malformed("profile"));
         }
-        let (
-            Some(candidate_digest),
-            Some(manifest),
-            Some(pin_library),
-            Some(pin_catalogue),
-            Some(route_base),
-        ) = (
-            candidate_digest,
-            manifest,
-            pin_library,
-            pin_catalogue,
-            route_base,
-        )
+        let (Some(candidate_digest), Some(manifest), Some(pin_library), Some(pin_catalogue)) =
+            (candidate_digest, manifest, pin_library, pin_catalogue)
         else {
             return Err(malformed("identity"));
         };
@@ -808,12 +845,10 @@ impl PublicationArtefactV1 {
             {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
-            page_values.push(ArtefactPageV1::new(
-                meta.owner,
-                meta.url,
-                bytes,
-                meta.records,
-            ));
+            page_values.push(
+                ArtefactPageV1::new(meta.owner, meta.url, bytes, meta.records)
+                    .with_site_base(meta.site_base),
+            );
         }
         let media_root = root.join(MEDIA_DIRECTORY_V1);
         let mut media_values: Vec<ArtefactMediaV1> = Vec::with_capacity(media_meta.len());
@@ -858,7 +893,6 @@ impl PublicationArtefactV1 {
             manifest,
             pin_library,
             pin_catalogue,
-            route_base,
             &required_owners,
             page_values,
             media_values,
@@ -940,7 +974,6 @@ pub fn from_candidate(
     let mut pages: Vec<ArtefactPageV1> = Vec::new();
     let mut media: Vec<ArtefactMediaV1> = Vec::new();
     let mut required: Vec<String> = Vec::new();
-    let mut route_base: Option<String> = None;
     for representation in seal.representations() {
         let owner = representation.owner();
         let owner_text = owner.canonical_text();
@@ -950,27 +983,44 @@ pub fn from_candidate(
                 owner_text,
             ));
         }
-        // The ledger's own claim for this owner is the only addressing this constructor trusts.
-        let Some(claim) = ledger.claims().iter().find(|claim| claim.owner() == owner) else {
+        // The ledger's **canonical route** claim for this exact owner is the only addressing this constructor trusts.
+        // An alias or entry-path claim is not the canonical representation route, and two canonical claims for one
+        // owner are ambiguous rather than a preference to break: nothing here takes the first match that happens to fit.
+        let mut canonical = ledger.claims().iter().filter(|claim| {
+            claim.owner() == owner
+                && claim.kind() == crate::manifest_route_ledger::RouteClaimKindV1::CanonicalRoute
+        });
+        let Some(claim) = canonical.next() else {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
-                format!("no-claim:{owner_text}"),
+                format!("no-canonical-claim:{owner_text}"),
             ));
         };
+        if canonical.next().is_some() {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                format!("ambiguous-canonical-claim:{owner_text}"),
+            ));
+        }
         let origin = claim.origin().to_owned();
         let path = claim
             .canonical_path()
             .unwrap_or_else(|| claim.exact_path())
             .to_owned();
+        // The qualified Site base is the claim's own base segments, never a guess: everything before this route's own
+        // locale segment. An origin-root Site therefore records `""`.
+        let site_base: String = claim
+            .segments()
+            .iter()
+            .take(claim.locale_segment_index().unwrap_or(0))
+            .map(|segment| format!("/{segment}"))
+            .collect();
         let Some((authority, port)) = split_origin_v1(&origin) else {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
                 format!("origin:{origin}"),
             ));
         };
-        if route_base.is_none() {
-            route_base = Some(format!("https://{authority}"));
-        }
         let resolution = resolver.resolve(&crate::TrustedRequestV1::get(&authority, port, &path));
         if resolution.code() != 200 {
             return Err(PublicationArtefactRefusalV1::of(
@@ -1014,22 +1064,28 @@ pub fn from_candidate(
                 )),
             }
         }
-        pages.push(ArtefactPageV1::new(
-            owner_text.clone(),
-            canonical_url,
-            std::sync::Arc::<[u8]>::from(page.html().as_bytes().to_vec()),
-            records,
-        ));
+        pages.push(
+            ArtefactPageV1::new(
+                owner_text.clone(),
+                canonical_url,
+                std::sync::Arc::<[u8]>::from(page.html().as_bytes().to_vec()),
+                records,
+            )
+            .with_site_base(site_base),
+        );
         required.push(owner_text);
     }
-    let route_base = route_base
-        .ok_or_else(|| PublicationArtefactRefusalV1::of(Kind::Incomplete, "no-required"))?;
+    if required.is_empty() {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::Incomplete,
+            "no-required",
+        ));
+    }
     PublicationArtefactV1::assemble(
         candidate.candidate_digest(),
         seal.manifest_sha256(),
         candidate.platform_pin().library_version(),
         candidate.platform_pin().catalogue_sha256(),
-        route_base,
         &required,
         pages,
         media,

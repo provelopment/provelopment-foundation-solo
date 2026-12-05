@@ -3522,6 +3522,7 @@ fn r58_02_deleted_sources_still_render_and_resolve_from_retained_bytes() {
 
     // Every source the candidate was built from is deleted: both Entity graphics, the page body and the Platform icon.
     entity.remove("assets/favicon.png");
+    platform_root.remove_source(HOME_ID);
     entity.remove("assets/bg.png");
     entity.remove("pages/home.en-001.md");
     platform_root.remove_source(HOME_ID);
@@ -4185,7 +4186,11 @@ fn r66_02_logo_alternative_text_is_the_site_label() {
 fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted() {
     use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
 
-    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    // One authored Entity graphic and one Platform graphic: the artefact must be independent of both source kinds.
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
     let text = two_facet_base_manifest(&graphics);
     let entity = Root::new("r71-artefact", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
@@ -4239,8 +4244,47 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
     );
     assert_eq!(
         artefact.media().len(),
-        1,
-        "one authored favicon is one shared payload for both Sites"
+        2,
+        "the authored favicon and the mixed Platform graphic are two distinct payloads"
+    );
+    // Every Page records its own qualified Site base, and every record is emitted at that exact origin plus base.
+    for page in artefact.pages() {
+        let origin = page
+            .canonical_url()
+            .split_once("//")
+            .and_then(|(_, rest)| rest.split('/').next())
+            .map(|authority| format!("https://{authority}"))
+            .expect("a Page has an origin");
+        let qualified = format!("{origin}{}", page.site_base());
+        for record in page.records() {
+            assert!(
+                record.emitted_path().starts_with(&qualified),
+                "record {} is emitted under its exact qualified Site {qualified}: {}",
+                record.content_key(),
+                record.emitted_path()
+            );
+            assert_eq!(
+                artefact.emitted_url(record.content_key()),
+                Some(record.emitted_path()),
+                "the exact emitted URL is looked up by content identity"
+            );
+        }
+    }
+    let bases: Vec<(String, String)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.site_base().to_owned()))
+        .collect();
+    assert!(
+        bases.contains(&("https://example.org/en-001/home".to_owned(), String::new())),
+        "the origin-root Site records an empty base: {bases:?}"
+    );
+    assert!(
+        bases.contains(&(
+            "https://secondary.example.org/s/en-001/home-secondary".to_owned(),
+            "/s".to_owned()
+        )),
+        "the non-root Site records its own base, not one artefact-wide base: {bases:?}"
     );
 
     // Everything a reload must reproduce is captured outside the store first.
