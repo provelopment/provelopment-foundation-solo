@@ -7218,6 +7218,11 @@ pub fn run_internal_n102_environment_parent_v1(args: &[std::ffi::OsString]) -> O
         return None;
     }
     let Some(name) = args.get(2).and_then(|token| token.to_str()) else {
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=token");
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=arity");
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=canary");
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=current-exe");
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=probe");
         return Some(63);
     };
     if args.len() > 3 || name.is_empty() || name.len() > 32 || !name.is_ascii() {
