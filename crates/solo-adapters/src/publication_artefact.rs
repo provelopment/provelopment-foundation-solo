@@ -330,6 +330,38 @@ fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Res
     file.write_all(contents.as_ref())
 }
 
+/// The link count of a written artefact file: one, or the store is not the object it claims to be.
+#[cfg(unix)]
+fn links_of(facts: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    facts.nlink()
+}
+
+/// Windows keeps no portable link count here, so the check is the regular-file and length one.
+#[cfg(not(unix))]
+fn links_of(_facts: &std::fs::Metadata) -> u64 {
+    1
+}
+
+/// Verifies one file this store just created: a regular, single-link object of exactly the declared length.
+fn verify_written(path: &Path, expected: u64) -> Result<(), PublicationArtefactRefusalV1> {
+    use PublicationArtefactRefusalKindV1 as Kind;
+    let label = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let facts = std::fs::symlink_metadata(path).map_err(|error| {
+        PublicationArtefactRefusalV1::of(Kind::Io, format!("verify:{label}:{:?}", error.kind()))
+    })?;
+    if !facts.file_type().is_file() || facts.len() != expected || links_of(&facts) != 1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::Io,
+            format!("verify:{label}:length={}", facts.len()),
+        ));
+    }
+    Ok(())
+}
+
 /// One typed artefact refusal with its exact native diagnostic kept intact.
 fn refuse_a(
     kind: PublicationArtefactRefusalKindV1,
@@ -760,39 +792,59 @@ impl PublicationArtefactV1 {
                 ));
             }
         }
-        let page_bytes: u64 = self
-            .pages()
-            .iter()
-            .map(|page| page.html().len() as u64)
-            .sum();
-        let media_bytes: u64 = self.media().iter().map(ArtefactMediaV1::output_bytes).sum();
-        if page_bytes.saturating_add(media_bytes) > MAX_ARTEFACT_BYTES_V1 {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                "artefact-too-large",
-            ));
+        let too_large = || PublicationArtefactRefusalV1::of(Kind::Incomplete, "artefact-too-large");
+        // The same checked aggregate the loader reconstructs, so a store that could not be reloaded is never written.
+        let mut declared_bytes = u64::try_from(self.inventory().len()).unwrap_or(u64::MAX);
+        for page in self.pages() {
+            let page_bytes = u64::try_from(page.html().len()).unwrap_or(u64::MAX);
+            declared_bytes = declared_bytes
+                .checked_add(page_bytes)
+                .ok_or_else(too_large)?;
+        }
+        for item in self.media() {
+            declared_bytes = declared_bytes
+                .checked_add(item.output_bytes())
+                .ok_or_else(too_large)?;
+        }
+        if declared_bytes > MAX_ARTEFACT_BYTES_V1 {
+            return Err(too_large());
+        }
+        // The root itself is created exclusively and unparented when it is absent: no ancestor is conjured, and an
+        // existing root was already required to be empty above.
+        if !root.exists() {
+            std::fs::create_dir(root).map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("root:{:?}", error.kind()))
+            })?;
         }
         let media_root = root.join(MEDIA_DIRECTORY_V1);
-        std::fs::create_dir_all(&media_root).map_err(|error| {
+        // Exclusive, unparented creation: no `create_dir_all`, so no ancestor is conjured and an existing directory is
+        // refused rather than adopted.
+        std::fs::create_dir(&media_root).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("create:{:?}", error.kind()))
         })?;
         for (index, page) in self.pages.iter().enumerate() {
-            write_new(root.join(page_file_v1(index)), page.html()).map_err(|error| {
+            let path = root.join(page_file_v1(index));
+            write_new(&path, page.html()).map_err(|error| {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{:?}", error.kind()))
             })?;
+            verify_written(&path, u64::try_from(page.html().len()).unwrap_or(u64::MAX))?;
         }
         for (index, item) in self.media.iter().enumerate() {
-            write_new(
-                media_root.join(media_file_v1(index, item.content_key())),
-                item.bytes(),
-            )
-            .map_err(|error| {
+            let path = media_root.join(media_file_v1(index, item.content_key()));
+            write_new(&path, item.bytes()).map_err(|error| {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{:?}", error.kind()))
             })?;
+            verify_written(&path, item.output_bytes())?;
         }
-        write_new(root.join(INVENTORY_FILE_V1), self.inventory()).map_err(|error| {
+        let inventory_path = root.join(INVENTORY_FILE_V1);
+        let inventory_text = self.inventory();
+        write_new(&inventory_path, &inventory_text).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("inventory:{:?}", error.kind()))
         })?;
+        verify_written(
+            &inventory_path,
+            u64::try_from(inventory_text.len()).unwrap_or(u64::MAX),
+        )?;
         Ok(())
     }
 
@@ -860,6 +912,8 @@ impl PublicationArtefactV1 {
         let mut required_owners: Vec<String> = Vec::new();
         let mut pages: Vec<PageMeta> = Vec::new();
         let mut media_meta: Vec<(String, String, u64, String)> = Vec::new();
+        // Parsing is bounded as it happens: a store cannot buy unbounded work by declaring more than the limits allow.
+        let mut record_total = 0_usize;
         let mut saw_profile = false;
         for line in body.lines() {
             let fields: Vec<&str> = line.split('\t').collect();
@@ -884,6 +938,9 @@ impl PublicationArtefactV1 {
                     }
                 }
                 Some("required") if fields.len() == 2 => {
+                    if required_owners.len() >= MAX_REQUIRED_OWNERS_V1 {
+                        return Err(malformed("too-many-required-owners"));
+                    }
                     required_owners.push(fields[1].to_owned());
                 }
                 Some("pin") if fields.len() == 3 => {
@@ -897,17 +954,28 @@ impl PublicationArtefactV1 {
                     if fields[1].parse::<usize>().ok() != Some(pages.len()) {
                         return Err(malformed(line));
                     }
+                    let declared: u64 = fields[7].parse().map_err(|_| malformed(line))?;
+                    if pages.len() >= MAX_PAGES_V1 {
+                        return Err(malformed("too-many-pages"));
+                    }
+                    if declared > MAX_PAYLOAD_BYTES_V1 {
+                        return Err(malformed("page-too-large"));
+                    }
                     pages.push(PageMeta {
                         owner: fields[2].to_owned(),
                         url: fields[3].to_owned(),
                         site_base: fields[4].to_owned(),
                         visibility: fields[5].to_owned(),
                         digest: fields[6].to_owned(),
-                        bytes: fields[7].parse().map_err(|_| malformed(line))?,
+                        bytes: declared,
                         records: Vec::new(),
                     });
                 }
                 Some("record") if fields.len() == 7 => {
+                    if record_total >= MAX_RECORDS_V1 {
+                        return Err(malformed("too-many-records"));
+                    }
+                    record_total += 1;
                     let index: usize = fields[1].parse().map_err(|_| malformed(line))?;
                     let page = pages.get_mut(index).ok_or_else(|| malformed(line))?;
                     page.records.push(ArtefactRecordV1::new(
@@ -919,10 +987,17 @@ impl PublicationArtefactV1 {
                     ));
                 }
                 Some("media") if fields.len() == 5 => {
+                    if media_meta.len() >= MAX_MEDIA_V1 {
+                        return Err(malformed("too-many-media"));
+                    }
+                    let declared: u64 = fields[3].parse().map_err(|_| malformed(line))?;
+                    if declared > MAX_PAYLOAD_BYTES_V1 {
+                        return Err(malformed("payload-too-large"));
+                    }
                     media_meta.push((
                         fields[1].to_owned(),
                         fields[2].to_owned(),
-                        fields[3].parse().map_err(|_| malformed(line))?,
+                        declared,
                         fields[4].to_owned(),
                     ));
                 }
@@ -947,10 +1022,30 @@ impl PublicationArtefactV1 {
                 "expected-inventory-digest",
             ));
         }
+        // The declared total is summed with checked arithmetic **before** anything is transferred, so a store that
+        // declares more bytes than an artefact may hold is refused without allocating or reading for it.
+        let mut declared_total = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        for meta in &pages {
+            declared_total = declared_total
+                .checked_add(meta.bytes)
+                .ok_or_else(|| malformed("too-large"))?;
+        }
+        for (_, _, declared, _) in &media_meta {
+            declared_total = declared_total
+                .checked_add(*declared)
+                .ok_or_else(|| malformed("too-large"))?;
+        }
+        if declared_total > MAX_ARTEFACT_BYTES_V1 {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                "artefact-too-large",
+            ));
+        }
         let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
         for (index, meta) in pages.into_iter().enumerate() {
             let file = page_file_v1(index);
-            let bytes = held.read(&[file.as_str()], MAX_PAYLOAD_BYTES_V1)?;
+            // The declared length *is* the transfer bound, narrowed further by the global payload bound at parse time.
+            let bytes = held.read(&[file.as_str()], meta.bytes.min(MAX_PAYLOAD_BYTES_V1))?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != meta.bytes
                 || publication_artefact_sha256_v1(&bytes) != meta.digest
             {
@@ -970,7 +1065,10 @@ impl PublicationArtefactV1 {
             if bytes_len > MAX_PAYLOAD_BYTES_V1 {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
-            let bytes = held.read(&[MEDIA_DIRECTORY_V1, file.as_str()], MAX_PAYLOAD_BYTES_V1)?;
+            let bytes = held.read(
+                &[MEDIA_DIRECTORY_V1, file.as_str()],
+                bytes_len.min(MAX_PAYLOAD_BYTES_V1),
+            )?;
             if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != bytes_len
                 || publication_artefact_sha256_v1(&bytes) != digest
             {
@@ -1043,6 +1141,15 @@ pub const MAX_PAGES_V1: usize = 1024;
 
 /// The largest number of stored payloads one artefact may carry.
 pub const MAX_MEDIA_V1: usize = 4096;
+
+/// The most association records one stored artefact may declare.
+///
+/// Bounded apart from the Page count, so a store cannot buy unbounded parsing by attaching an endlessly long
+/// association list to one Page.
+pub const MAX_RECORDS_V1: usize = 16 * MAX_PAGES_V1;
+
+/// The most required owners one stored artefact may declare.
+pub const MAX_REQUIRED_OWNERS_V1: usize = 4 * MAX_PAGES_V1;
 
 /// The largest single stored payload.
 pub const MAX_PAYLOAD_BYTES_V1: u64 = 64 << 20;
@@ -1840,6 +1947,68 @@ mod artefact_tests {
             refusal.detail().starts_with("facts:leaf.bin"),
             "the refusing stage is named: {refusal}"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    /// Writes an inventory whose trailing digest is correct, so only the bound under test can refuse it.
+    fn write_bounded_inventory(root: &std::path::Path, body: &str) {
+        let mut text = body.to_owned();
+        let digest = publication_artefact_sha256_v1(text.as_bytes());
+        text.push_str(&format!("{INVENTORY_DIGEST_FIELD_V1}\t{digest}\n"));
+        std::fs::write(root.join(INVENTORY_FILE_V1), text).expect("inventory");
+    }
+
+    /// An empty but shaped root: the refusals these cases prove must arrive before any payload is looked for.
+    fn bounded_fixture(name: &str) -> std::path::PathBuf {
+        let root = store_root(name);
+        std::fs::create_dir_all(root.join(MEDIA_DIRECTORY_V1)).expect("media");
+        std::fs::write(root.join(page_file_v1(0)), b"<html></html>").expect("page");
+        root
+    }
+
+    #[test]
+    fn a_declared_count_beyond_the_bound_is_refused_before_any_transfer() {
+        let root = bounded_fixture("r78-count");
+        let mut body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\tabc\nmanifest\tabc\npin\ta\tb\n"
+        );
+        for index in 0..=MAX_REQUIRED_OWNERS_V1 {
+            body.push_str(&format!("required\towner-{index}\n"));
+        }
+        write_bounded_inventory(&root, &body);
+        let refusal = PublicationArtefactV1::load(&root).expect_err("the count bound refuses it");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory
+        );
+        assert!(
+            refusal.detail().contains("too-many-required-owners"),
+            "{refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred() {
+        let mut body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\tabc\nmanifest\tabc\npin\ta\tb\n"
+        );
+        let mut total = 0_u64;
+        let mut index = 0_usize;
+        while total <= MAX_ARTEFACT_BYTES_V1 {
+            body.push_str(&format!(
+                "media\tkey-{index}\timage/png\t{MAX_PAYLOAD_BYTES_V1}\t0\n"
+            ));
+            total += MAX_PAYLOAD_BYTES_V1;
+            index += 1;
+        }
+        // Nine declarations of the largest permitted payload already exceed the artefact bound, and none of those files
+        // exists: a transfer would be refused as missing, so the aggregate refusal has to arrive first.
+        let root = bounded_fixture("r78-total");
+        write_bounded_inventory(&root, &body);
+        let refusal =
+            PublicationArtefactV1::load(&root).expect_err("the aggregate bound refuses it");
+        assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Incomplete);
+        assert_eq!(refusal.detail(), "artefact-too-large");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
