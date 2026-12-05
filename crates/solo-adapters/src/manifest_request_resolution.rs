@@ -918,6 +918,26 @@ fn canonical_url(base: &SiteBaseAddressV1, path: &str) -> String {
     format!("{}{}", base.origin_key(), encode_path(path))
 }
 
+/// The canonical URL of one route, through this resolver's own encoder.
+///
+/// This is the narrow interface a consumer of resolved routes uses instead of rebuilding an address itself: the
+/// expectation for a route is `origin + encode_path(path)` and never `origin + decoded path`, so a localized or
+/// otherwise non-ASCII route has exactly one spelling in an assertion as well as in an answer.
+#[must_use]
+pub fn canonical_route_url_v1(base: &SiteBaseAddressV1, path: &str) -> String {
+    canonical_url(base, path)
+}
+
+/// The raw request target that names one route to [`RequestResolverV1::resolve`].
+///
+/// The resolver decodes the request path at exactly one boundary, so a caller asking for a canonical route must hand
+/// it the **encoded** spelling; passing the ledger's decoded path would be decoded a second time and would not name
+/// the route the ledger recorded.
+#[must_use]
+pub fn canonical_request_target_v1(path: &str) -> String {
+    encode_path(path)
+}
+
 /// Builds one view per bound Site: its base, its declared locale policy, its routes and its Pages.
 fn build_site_views(
     snapshot: &IntegratedSiteSnapshotV1,

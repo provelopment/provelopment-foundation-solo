@@ -2582,7 +2582,7 @@ jobs:
           sed -i 's/whole_set_discarded=true/whole_set_discarded=false/' "$probe"
           if check_n124 "$probe"; then echo 'false privacy or whole-set flag accepted'; exit 1; fi
           echo 'n124_gate mutation=rejected'
-      # Mandatory `SOLO-WO-105 R01` Windows canaries. These four cases drive the real production
+      # Mandatory `SOLO-WO-105 R01` Windows canaries. These six cases drive the real production
       # `CreateProcessW` / attribute-list / Job Object / minimal-environment path, so a Windows job is
       # the only place such facts exist. The gate fails when a required case is absent, filtered,
       # ignored or failing: the exact names and the exact passing count are both asserted, and a
@@ -2595,7 +2595,9 @@ jobs:
             'n102_01_extra_inheritable_handle_is_excluded',
             'n102_02_parent_environment_is_excluded',
             'n102_03_native_failures_refuse_and_cleanup',
-            'n102_04_a_concurrent_worker_is_unaffected_by_a_fault'
+            'n102_04_a_concurrent_worker_is_unaffected_by_a_fault',
+            'n102_05_each_refusal_branch_names_itself',
+            'n102_06_observation_path_is_repeatable'
           )
           $log = Join-Path $env:RUNNER_TEMP 'n102-canaries.txt'
           cargo test -p solo-cli --test media_worker_host_smoke --locked n102_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
@@ -2607,10 +2609,20 @@ jobs:
               throw "required N102 case did not execute on this host: $name"
             }
           }
-          if ($text -notmatch 'test result: ok\. 4 passed; 0 failed; 0 ignored') {
-            throw 'the N102 run did not execute exactly four passing, non-ignored cases'
+          # Each pre-probe refusal branch must print one line naming only itself, and the ordinary
+          # observation must never print a refusal at all: those two facts are what make the R84
+          # transient attributable rather than opaque, so they are asserted here and not only in Rust.
+          foreach ($branch in @('refused=token', 'refused=canary', 'refused=arity')) {
+            if ($text -notmatch [regex]::Escape($branch)) {
+              throw "the helper parent never reported its own branch: $branch"
+            }
           }
-          Write-Output 'N102 gate: four required canaries executed and passed.'
+          if ($text -notmatch 'n102_05 branch=refused=token single_line=true') { throw 'n102_05 reported no single-line token branch evidence' }
+          if ($text -notmatch 'n102_06 repeats=3 refusals=0') { throw 'n102_06 reported no repeatability evidence' }
+          if ($text -notmatch 'test result: ok\. 6 passed; 0 failed; 0 ignored') {
+            throw 'the N102 run did not execute exactly six passing, non-ignored cases'
+          }
+          Write-Output 'N102 gate: six required canaries executed and passed.'
 
       # `SOLO-WO-111 R01` — the repaired object-identity canary must be stable, not lucky. The
       # corrected `n102_01` runs twelve consecutive times on real Windows hardware, each run asserting

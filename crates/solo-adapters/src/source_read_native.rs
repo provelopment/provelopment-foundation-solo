@@ -209,10 +209,23 @@ pub(crate) struct DirNameBudgetV1 {
 
 #[cfg(any(windows, test))]
 impl DirNameBudgetV1 {
-    /// The most entries one listing may hold.
+    /// The most entries one listing may hold: exactly the larger of the artefact's two directory sizes.
     pub(crate) const MAX_ENTRIES_V1: usize = 4096;
-    /// The most name bytes one listing may hold.
-    pub(crate) const MAX_NAME_BYTES_V1: usize = 64 * 1024;
+    /// The widest single name this product can legally generate, in the host's own name units.
+    ///
+    /// It is not an arbitrary cap: the longest generated name is a media file at the highest permitted index
+    /// (`media-4095-` + sixteen digest characters + `.bin`, 31 ASCII characters), which is 31 UTF-8 bytes on Linux and
+    /// 62 UTF-16 bytes on Windows, and every page, inventory and rival name is shorter. The artefact module states the
+    /// same quantity and asserts it against the real generated names.
+    pub(crate) const MAX_SINGLE_NAME_UNITS_V1: usize =
+        crate::publication_artefact::MAX_GENERATED_NAME_UNITS_V1;
+    /// The most name bytes one listing may hold, **derived** from the entry bound and the widest legal name.
+    ///
+    /// A whole listing of maximum-length names therefore fits, and the budget is spent across every buffer the host
+    /// fills rather than reset per buffer. The earlier 64 KiB figure was smaller than one full legal media directory
+    /// (4096 names of up to 62 UTF-16 bytes), so a directory this product can itself create could not be listed.
+    pub(crate) const MAX_NAME_BYTES_V1: usize =
+        Self::MAX_ENTRIES_V1 * Self::MAX_SINGLE_NAME_UNITS_V1;
 }
 
 /// Walks one directory buffer and appends every name the host wrote into it.

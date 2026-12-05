@@ -4408,7 +4408,7 @@ fn r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses() {
     }
     assert_eq!(
         artefact.page(&expected_prefixed).expect("Page").site_base(),
-        "/s",
+        Some("/s"),
         "the validated prefix is carried directly, not inferred"
     );
 
@@ -4436,7 +4436,7 @@ fn r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses() {
     let page = reloaded
         .page(&expected_prefixed)
         .expect("the prefixed Page");
-    assert_eq!(page.site_base(), "/s");
+    assert_eq!(page.site_base(), Some("/s"));
     let record = page
         .records()
         .iter()
@@ -4544,8 +4544,8 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         artefact
             .pages()
             .iter()
-            .map(|page| page.site_base().to_owned())
-            .collect::<Vec<String>>()
+            .map(|page| page.site_base().map(str::to_owned))
+            .collect::<Vec<Option<String>>>()
     );
     assert_eq!(artefact.pages().len(), 2, "both required Pages rendered");
     assert_eq!(
@@ -4637,6 +4637,336 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
             .payload_at_url("https://example.org/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
             .is_none(),
         "a foreign path resolves to nothing"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r86_01` — an IPv6 literal origin and an IDNA-canonicalised Site base project, store and reload exactly.
+///
+/// Neither assertion here can pass by assuming a default: the root Site states a bracketed IPv6 literal on a
+/// non-default port, and the prefixed Site states a U-label authority that the one addressing authority canonicalises to
+/// its A-label form. The exact canonical URLs, the exact carried origins, the exact base, each payload's emitted URL
+/// under its own origin and base, and the reload after the authored sources are deleted are all asserted against values
+/// written out in this test, not read back out of the artefact.
+#[test]
+fn r86_01_ipv6_and_idna_origins_project_store_and_reload_exactly() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    const AUT_ORIGIN: &str = "http://[2001:db8::1]:8080";
+    const AUT_ORIGIN_B: &str = "https://xn--bcher-kva.example";
+    const AUT_BASE_B: &str = "/s";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest_at(&graphics, AUT_ORIGIN, "https://bücher.example/s");
+    let entity = Root::new("r86-diverse", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r86-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the diverse-address candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the diverse-address candidate must project: {refusal}"));
+
+    let expected_root = format!("{AUT_ORIGIN}/en-001/home");
+    let expected_prefixed = format!("{AUT_ORIGIN_B}{AUT_BASE_B}/en-001/home-secondary");
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r86_01 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(
+        urls.contains(&expected_root),
+        "the IPv6 literal origin keeps its brackets and port: {urls:?}"
+    );
+    assert!(
+        urls.contains(&expected_prefixed),
+        "the U-label authority canonicalises to its A-label: {urls:?}"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, Some("")),
+        (&expected_prefixed, AUT_ORIGIN_B, Some(AUT_BASE_B)),
+    ] {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(page.origin(), Some(origin), "the carried origin for {url}");
+        assert_eq!(page.site_base(), base, "the carried base for {url}");
+        assert_eq!(
+            page.visibility(),
+            Some(solo_domain::RepresentationVisibilityV1::Public),
+            "the closed visibility token for {url}"
+        );
+    }
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+    let key = artefact.media()[0].content_key().to_owned();
+    assert_eq!(
+        artefact.media()[0].bytes(),
+        png().as_slice(),
+        "the payload is exactly the authored bytes"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, ""),
+        (&expected_prefixed, AUT_ORIGIN_B, AUT_BASE_B),
+    ] {
+        let expected_media = format!("{origin}{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        let page = artefact.page(url).expect("the projected Page");
+        let record = page
+            .records()
+            .iter()
+            .find(|record| record.content_key() == key)
+            .unwrap_or_else(|| panic!("the payload is referenced by {url}"));
+        assert_eq!(
+            record.emitted_path(),
+            expected_media,
+            "the emitted media URL keeps the authored origin for {url}"
+        );
+        assert!(
+            page.html()
+                .windows(expected_media.len())
+                .any(|window| window == expected_media.as_bytes()),
+            "the Page bytes reference that exact URL for {url}"
+        );
+    }
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root =
+        std::env::temp_dir().join(format!("solo-r86-ipv6-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    let reloaded_urls: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert!(reloaded_urls.contains(&expected_root), "{reloaded_urls:?}");
+    assert!(
+        reloaded_urls.contains(&expected_prefixed),
+        "{reloaded_urls:?}"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, ""),
+        (&expected_prefixed, AUT_ORIGIN_B, AUT_BASE_B),
+    ] {
+        let page = reloaded.page(url).expect("the reloaded Page");
+        assert_eq!(page.origin(), Some(origin), "the reloaded origin for {url}");
+        assert_eq!(page.site_base(), Some(base), "the reloaded base for {url}");
+        let expected_media = format!("{origin}{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        assert_eq!(
+            reloaded
+                .payload_at_url(&expected_media)
+                .unwrap_or_else(|| panic!("the exact URL {expected_media} resolves"))
+                .bytes(),
+            png().as_slice(),
+            "the reloaded payload answers its exact emitted URL for {url}"
+        );
+        assert_eq!(
+            reloaded.emitted_urls(&key).len(),
+            2,
+            "one payload is retained at both Sites' exact URLs"
+        );
+    }
+    assert!(
+        reloaded
+            .payload_at_url("https://xn--bcher-kva.example/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
+            .is_none(),
+        "a foreign path resolves to nothing"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// One Facet whose two Sites reuse the **same** Page identifier and the **same** local route, on one origin under two
+/// disjoint bases.
+///
+/// This is the N135_11 shape: two Sites answer `https://example.org/a/en-001/home` and
+/// `https://example.org/b/en-001/home`, so the repeated local Page id is not a collision — the base prefix is part of the
+/// address coordinate. Both representations stay separate sealed owners with separate body locators.
+fn repeated_local_id_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org/a\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"main\", \"siteId\": \"services\",\n\
+    \"canonical\": \"https://example.org/b\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [\n\
+          {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+            \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }},\n\
+          {{ \"id\": \"services\", \"label\": \"Services\", \"defaultLocale\": \"en-001\",\n\
+            \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/services-home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// Rewrites one tab-separated field of the first stored `page` record and re-signs the inventory.
+///
+/// It returns the digest of the tampered body, so the caller can hold that exact value as its trust anchor and thereby
+/// prove a refusal came from the address check rather than from the digest comparison.
+fn rewrite_page_field(store_root: &std::path::Path, field: usize, value: &str) -> String {
+    use solo_adapters::publication_artefact::{INVENTORY_FILE_V1, publication_artefact_sha256_v1};
+    let inventory = std::fs::read_to_string(store_root.join(INVENTORY_FILE_V1))
+        .expect("the stored inventory is readable");
+    let (body, _) = inventory
+        .rsplit_once("inventory-sha256\t")
+        .expect("the inventory names its own digest");
+    let mut rewritten = String::new();
+    let mut replaced = false;
+    for line in body.lines() {
+        if !replaced && line.starts_with("page\t") {
+            let mut fields: Vec<&str> = line.split('\t').collect();
+            fields[field] = value;
+            rewritten.push_str(&fields.join("\t"));
+            replaced = true;
+        } else {
+            rewritten.push_str(line);
+        }
+        rewritten.push('\n');
+    }
+    assert!(
+        replaced,
+        "the store must carry a page record to tamper with"
+    );
+    let digest = publication_artefact_sha256_v1(rewritten.as_bytes());
+    std::fs::write(
+        store_root.join(INVENTORY_FILE_V1),
+        format!("{rewritten}inventory-sha256\t{digest}\n"),
+    )
+    .expect("the tampered inventory is written");
+    digest
+}
+
+/// `r86_02` — two Sites reusing one local Page id under disjoint bases of one origin, projected and reloaded exactly.
+///
+/// The two representations share an Entity, a Facet, a local Page id and a local route string; only the Site base differs,
+/// so the exact address coordinate — not the local identifiers — is what makes them distinct owners. After the authored
+/// sources are deleted the artefact reloads, and two tampered stores are each refused by their own exact reason: a
+/// lookalike persisted origin and a persisted base that is a string neighbour of the real one.
+#[test]
+fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = repeated_local_id_manifest(&graphics);
+    let entity = Root::new("r86-repeated", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe corporate body.\n");
+    entity.write(
+        "pages/services-home.en-001.md",
+        b"# Home\n\nThe services body.\n",
+    );
+    let platform_root = PlatformRoot::new("r86-repeated-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the repeated-id candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the repeated-id candidate must project: {refusal}"));
+
+    let expected_a = "https://example.org/a/en-001/home";
+    let expected_b = "https://example.org/b/en-001/home";
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r86_02 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(urls.iter().any(|url| url == expected_a), "{urls:?}");
+    assert!(urls.iter().any(|url| url == expected_b), "{urls:?}");
+    let owners: Vec<&str> = artefact.pages().iter().map(|page| page.owner()).collect();
+    assert_ne!(
+        owners[0], owners[1],
+        "the owners differ by Site: {owners:?}"
+    );
+    for (url, base) in [(expected_a, Some("/a")), (expected_b, Some("/b"))] {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(page.origin(), Some("https://example.org"));
+        assert_eq!(page.site_base(), base);
+    }
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root =
+        std::env::temp_dir().join(format!("solo-r86-repeated-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/services-home.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    assert!(reloaded.page(expected_a).is_some(), "the /a Page reloads");
+    assert!(reloaded.page(expected_b).is_some(), "the /b Page reloads");
+    assert_eq!(
+        reloaded.page(expected_b).expect("Page").site_base(),
+        Some("/b")
+    );
+
+    // Negative one: a persisted origin that merely starts with the real one is refused, not accepted by prefix.
+    let lookalike = rewrite_page_field(&store_root, 4, "https://example.org.attacker.test");
+    let refusal = PublicationArtefactV1::load_expected(&store_root, &lookalike)
+        .expect_err("a lookalike persisted origin is refused");
+    assert_eq!(
+        refusal.kind(),
+        solo_adapters::publication_artefact::PublicationArtefactRefusalKindV1::MalformedInventory
+    );
+    assert!(
+        refusal.detail().starts_with("origin:"),
+        "the refusal names the origin: {refusal}"
+    );
+
+    // Negative two: a persisted base that is a string neighbour of the Page's real base is refused.
+    let neighbour = rewrite_page_field(&store_root, 5, "/ab");
+    let refusal = PublicationArtefactV1::load_expected(&store_root, &neighbour)
+        .expect_err("a neighbouring persisted base is refused");
+    assert!(
+        refusal.detail().starts_with("site-base-coordinate:"),
+        "the refusal names the base coordinate: {refusal}"
     );
     let _ = std::fs::remove_dir_all(&store_root);
 }

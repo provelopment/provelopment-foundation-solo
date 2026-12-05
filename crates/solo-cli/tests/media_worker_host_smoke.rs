@@ -3392,6 +3392,102 @@ mod n102 {
         faults.join().expect("fault thread");
         println!("n102_04 concurrent_probe_pid={} unaffected=true", clean.pid);
     }
+
+    /// `n102_05`: every exit-63 branch of the helper parent prints **only** its own bounded diagnostic.
+    ///
+    /// The three pre-probe branches are reachable without a confined child, so each is executed and each must produce
+    /// exactly one line naming exactly itself. Before this correction all five candidate lines were emitted from the
+    /// missing-token branch and the other four branches printed nothing, which is why a real failure was opaque.
+    #[test]
+    fn n102_05_each_refusal_branch_names_itself() {
+        let cases: [(&[&str], Option<&str>, &str); 3] = [
+            // No name argument at all: the token branch, and only it.
+            (&[], None, "refused=token"),
+            // A valid name but no canary in this process: the canary branch, and only it.
+            (&[PARENT_CANARY], None, "refused=canary"),
+            // A valid name, the canary present and a fourth argument: the arity branch, and only it.
+            (
+                &[PARENT_CANARY, "extra"],
+                Some(PARENT_CANARY_VALUE),
+                "refused=arity",
+            ),
+        ];
+        for (extra, canary, expected) in cases {
+            let mut command = Command::new(BIN);
+            command.arg(INTERNAL_N102_ENV_PARENT_FLAG_V1);
+            for argument in extra {
+                command.arg(*argument);
+            }
+            match canary {
+                Some(value) => {
+                    command.env(PARENT_CANARY, value);
+                }
+                None => {
+                    command.env_remove(PARENT_CANARY);
+                }
+            }
+            let output = command.output().expect("an isolated helper parent launch");
+            let text = String::from_utf8_lossy(&output.stdout);
+            let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+            assert_eq!(
+                output.status.code(),
+                Some(63),
+                "the helper parent must refuse for {expected}: {text}"
+            );
+            assert_eq!(
+                lines.len(),
+                1,
+                "exactly one bounded line must name the refusing branch for {expected}: {text}"
+            );
+            assert_eq!(
+                lines[0],
+                format!("{N102_ENV_PARENT_PREFIX_V1} {expected}").as_str(),
+                "the line names its own branch and nothing else"
+            );
+            println!("n102_05 branch={expected} single_line=true");
+        }
+    }
+
+    /// `n102_06`: the observation path itself is repeatable, and never reports a refusal.
+    ///
+    /// The R84 transient was an unexplained exit `63`. This repeats the ordinary observation a bounded number of times and
+    /// asserts the same bounded line each time with no `refused=` field at all, so a recurrence is now attributable to a
+    /// named branch instead of being an opaque code, and no isolation gate is relaxed to make it pass.
+    #[test]
+    fn n102_06_observation_path_is_repeatable() {
+        const REPEATS: usize = 3;
+        let mut reported = Vec::new();
+        for attempt in 0..REPEATS {
+            let output = Command::new(BIN)
+                .arg(INTERNAL_N102_ENV_PARENT_FLAG_V1)
+                .arg(PARENT_CANARY)
+                .env(PARENT_CANARY, PARENT_CANARY_VALUE)
+                .output()
+                .expect("isolated helper parent launch");
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "attempt {attempt} refused instead of observing: {text}"
+            );
+            assert!(
+                !text.contains("refused="),
+                "attempt {attempt} reported a refusal branch: {text}"
+            );
+            assert!(
+                text.contains("canary_present=0") && text.contains("system_root_present=1"),
+                "attempt {attempt} did not observe the exclusion: {text}"
+            );
+            reported.push(text.trim().to_owned());
+        }
+        println!(
+            "n102_06 repeats={REPEATS} refusals=0 distinct_lines={}",
+            reported
+                .iter()
+                .collect::<std::collections::BTreeSet<&String>>()
+                .len()
+        );
+    }
 }
 
 #[cfg(any(target_os = "linux", windows))]

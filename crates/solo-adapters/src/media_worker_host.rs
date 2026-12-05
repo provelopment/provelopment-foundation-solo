@@ -2626,6 +2626,26 @@ pub enum ImageWorkerRunRefusalV1 {
 }
 
 impl ImageWorkerRunRefusalV1 {
+    /// The bounded step token of this host failure, for a fixed diagnostic line.
+    ///
+    /// Every value is a fixed ASCII word from a closed enum, so the token can never carry a path, an errno string, a
+    /// handle or any child output.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::ExecutableUnavailable => "executable-unavailable",
+            Self::SpawnFailed => "spawn-failed",
+            Self::WriteFailed => "write-failed",
+            Self::WallTimeout => "wall-timeout",
+            Self::OutputOversize => "output-oversize",
+            Self::ReaderFailed => "reader-failed",
+            Self::ChildExited => "child-exited",
+            Self::LimitsUnverified => "limits-unverified",
+            Self::CleanupFailed => "cleanup-failed",
+            Self::HostUnsupported => "host-unsupported",
+        }
+    }
+
     /// The inward refusal kind this host failure maps to.
     ///
     /// Only a failure to prove confinement or cleanup is reported as an unverified worker; every
@@ -6929,6 +6949,21 @@ pub enum N102ProbeRefusalV1 {
     AnswerInvalid,
 }
 
+impl N102ProbeRefusalV1 {
+    /// The bounded step token this refusal names: the closed worker kind, or `answer`.
+    ///
+    /// It exists so one isolated helper process can report **which** step refused in a single bounded line instead of
+    /// exiting with an opaque code. It is a fixed ASCII word derived from a closed enum, so no file path, no variable
+    /// value, no handle and no child output can reach it.
+    #[must_use]
+    pub const fn diagnostic_token(&self) -> &'static str {
+        match self {
+            Self::Worker(kind) => kind.token(),
+            Self::AnswerInvalid => "answer",
+        }
+    }
+}
+
 /// The bounded answer of one closed handle-isolation probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct N102HandleProbeV1 {
@@ -7217,26 +7252,39 @@ pub fn run_internal_n102_environment_parent_v1(args: &[std::ffi::OsString]) -> O
     if args.get(1)? != std::ffi::OsStr::new(INTERNAL_N102_ENV_PARENT_FLAG_V1) {
         return None;
     }
+    // Each refusal below prints **only its own** step token before exiting `63`. The five causes are mutually
+    // exclusive, so one bounded line always names the branch that actually refused; a single line therefore
+    // discriminates the cause, and the previous shape — five lines emitted from the missing-token branch and
+    // nothing from the other four — could not.
     let Some(name) = args.get(2).and_then(|token| token.to_str()) else {
         println!("{N102_ENV_PARENT_PREFIX_V1} refused=token");
-        println!("{N102_ENV_PARENT_PREFIX_V1} refused=arity");
-        println!("{N102_ENV_PARENT_PREFIX_V1} refused=canary");
-        println!("{N102_ENV_PARENT_PREFIX_V1} refused=current-exe");
-        println!("{N102_ENV_PARENT_PREFIX_V1} refused=probe");
         return Some(63);
     };
     if args.len() > 3 || name.is_empty() || name.len() > 32 || !name.is_ascii() {
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=arity");
         return Some(63);
     }
     // The helper must itself carry the canary, otherwise its child observation proves nothing.
     if std::env::var_os(name).is_none() {
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=canary");
         return Some(63);
     }
     let Ok(own) = std::env::current_exe() else {
+        println!("{N102_ENV_PARENT_PREFIX_V1} refused=current-exe");
         return Some(63);
     };
-    let Ok(answer) = run_n102_environment_probe_v1(&own, name) else {
-        return Some(63);
+    let answer = match run_n102_environment_probe_v1(&own, name) {
+        Ok(answer) => answer,
+        Err(refusal) => {
+            // The confined worker run is the one branch that can fail for a transient host reason, so its own
+            // closed kind is carried out: `probe:<kind>` distinguishes a spawn, confinement, cleanup, timeout or
+            // output failure without weakening any isolation gate and without a retry.
+            println!(
+                "{N102_ENV_PARENT_PREFIX_V1} refused=probe:{}",
+                refusal.diagnostic_token()
+            );
+            return Some(63);
+        }
     };
     let code = if answer.canary_present {
         61

@@ -175,7 +175,7 @@ pub use manifest_request_resolution::{
     MAX_ACCEPT_LANGUAGE_ENTRIES_V1, MAX_REQUEST_PATH_BYTES_V1, MAX_REQUEST_SEGMENTS_V1,
     REQUEST_RESOLUTION_PROFILE_V1, RequestMethodV1, RequestRefusalKindV1, RequestResolutionV1,
     RequestResolverV1, ResolutionIntentV1, ResolutionStatusV1, ResolvedRepresentationV1,
-    TrustedRequestV1, VaryHeaderV1,
+    TrustedRequestV1, VaryHeaderV1, canonical_request_target_v1, canonical_route_url_v1,
 };
 pub use manifest_route_bidi::{
     BIDI_PROFILE_V1, BidiClassV1, BidiParagraphDirectionV1, BidiParagraphV1, SKELETON_PROFILE_V1,
@@ -212,8 +212,8 @@ pub use manifest_site_addressing::{
     SITE_ADDRESS_PROFILE_V1, SiteAddressMigrationRefusalKindV1, SiteAddressMigrationRefusalV1,
     SiteAddressRefusalKindV1, SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1,
     ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, canonicalize_host_v1,
-    migrate_v1_single_site_address_v1, validate_manifest_site_addresses_v1,
-    validate_site_address_bindings_v1,
+    canonicalize_site_base_v1, migrate_v1_single_site_address_v1,
+    validate_manifest_site_addresses_v1, validate_site_address_bindings_v1,
 };
 pub use manifest_site_snapshot::{
     IntegratedSiteSnapshotV1, IntegratedSiteV1, SITE_SNAPSHOT_PROFILE_V1, SiteManifestSourceV2,

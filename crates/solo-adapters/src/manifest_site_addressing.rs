@@ -453,6 +453,23 @@ impl SiteAddressRefusalV1 {
     }
 }
 
+/// Canonicalises one **persisted** base text through this one addressing authority.
+///
+/// A stored artefact carries its origin and Site base as two separate strings, and nothing downstream may re-invent a
+/// second grammar to judge them: this entry point is the same canonicalisation every authored base went through, so a
+/// persisted value is accepted only if it is exactly what the manifest validator would have produced. The caller
+/// compares the returned value's own [`SiteBaseAddressV1::origin_key`] and [`SiteBaseAddressV1::prefix`] against the two
+/// persisted strings, which makes the comparison exact equality rather than a prefix test.
+///
+/// # Errors
+///
+/// Returns the closed [`SiteAddressRefusalKindV1`] cause, unchanged from the authored path.
+pub fn canonicalize_site_base_v1(
+    authored: &str,
+) -> Result<SiteBaseAddressV1, SiteAddressRefusalKindV1> {
+    parse_base_address_kind(authored)
+}
+
 /// Canonicalises one authored base, attaching the safe structural location to any refusal.
 fn parse_base_address(
     authored: &str,
