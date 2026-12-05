@@ -440,7 +440,7 @@ struct DeclaredPageV1<'a> {
     origin: Option<&'a str>,
     site_base: Option<&'a str>,
     visibility: Option<RepresentationVisibilityV1>,
-    html_sha256: &'a str,
+    html_sha256: String,
     records: &'a [ArtefactRecordV1],
 }
 
@@ -567,7 +567,7 @@ fn validate_declared_v1(
         }
         // The stored Page digest is checked as a **shape** here, before any transfer: a hand-edited digest is refused on
         // its own account rather than after the bytes it does not describe have been read.
-        if !is_lower_hex_digest_v1(page.html_sha256) {
+        if !is_lower_hex_digest_v1(&page.html_sha256) {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::CorruptRecord,
                 format!("page-digest:{}", page.canonical_url),
@@ -1552,7 +1552,7 @@ impl PublicationArtefactV1 {
                 origin: Some(&meta.origin),
                 site_base: Some(&meta.site_base),
                 visibility: Some(*visibility),
-                html_sha256: &meta.digest,
+                html_sha256: meta.digest.clone(),
                 records: &meta.records,
             })
             .collect();

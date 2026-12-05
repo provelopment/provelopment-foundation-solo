@@ -2684,6 +2684,9 @@ mod sys {
                 Err(NativeError::Collision) => {
                     panic!("the sharing violation was classified as Collision")
                 }
+                Err(NativeError::UntrustedParent) => {
+                    panic!("the sharing violation was classified as UntrustedParent")
+                }
                 Ok(_) => panic!("a live writer handle must not leave the body readable"),
             }
 
@@ -2744,6 +2747,9 @@ mod sys {
                 }
                 Err(NativeError::Collision) => {
                     panic!("the blocked body open was classified as Collision")
+                }
+                Err(NativeError::UntrustedParent) => {
+                    panic!("the blocked body open was classified as UntrustedParent")
                 }
                 Ok(_) => panic!("the body opened while a handed-off writable view was alive"),
             }

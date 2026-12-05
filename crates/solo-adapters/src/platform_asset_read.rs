@@ -310,6 +310,9 @@ const fn map_native_kind(error: NativeError) -> PlatformAssetReadRefusalKindV1 {
         // A create-collision cannot arise on a read path; reported as an I/O-class failure rather than as an unsafe
         // location, because nothing about the path was shown to be defective.
         NativeError::Collision => PlatformAssetReadRefusalKindV1::OtherIo,
+        // As above: neither occupation nor an untrusted write parent can arise on a read path, and neither is a
+        // statement about the location that was read.
+        NativeError::UntrustedParent => PlatformAssetReadRefusalKindV1::OtherIo,
     }
 }
 
