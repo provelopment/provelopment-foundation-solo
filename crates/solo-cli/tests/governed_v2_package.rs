@@ -4208,7 +4208,7 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
     )
     .unwrap_or_else(|refusal| panic!("the two-Site candidate must unify: {refusal}"));
 
-    let artefact = from_candidate(&candidate, &snapshot, "1.0.0", "catalogue-fixture")
+    let artefact = from_candidate(&candidate, &snapshot)
         .unwrap_or_else(|refusal| panic!("the candidate must produce an artefact: {refusal}"));
     println!(
         "r71_01 pages={} payloads={} required={:?}",
@@ -4252,6 +4252,10 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
         .collect();
     let payload_expectation: Vec<u8> = artefact.media()[0].bytes().to_vec();
     let identity = candidate.candidate_digest().to_owned();
+    let expected_pin = (
+        candidate.platform_pin().library_version().to_owned(),
+        candidate.platform_pin().catalogue_sha256().to_owned(),
+    );
 
     let store_root = std::env::temp_dir().join(format!("solo-r71-store-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store_root);
@@ -4268,6 +4272,16 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
     let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
         .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
     assert_eq!(reloaded.candidate_digest(), identity);
+    assert_eq!(
+        reloaded.pin_library(),
+        expected_pin.0,
+        "the artefact keeps the exact checked library version the digest was framed with"
+    );
+    assert_eq!(
+        reloaded.pin_catalogue(),
+        expected_pin.1,
+        "and the exact checked catalogue digest"
+    );
     assert_eq!(
         reloaded.inventory_sha256(),
         expected_inventory,
@@ -4292,4 +4306,49 @@ fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted(
         .expect_err("a foreign expectation is refused");
     assert_eq!(other.detail(), "expected-inventory-digest");
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r72_01` — a required Page the renderer refuses stops the whole artefact before anything is stored.
+///
+/// The graphics of the nonpreferred Site approve and the preferred Page renders; the nonpreferred Page's body is JSON,
+/// which the accepted Markdown profile refuses. The artefact is refused outright, naming that exact qualified owner and
+/// the renderer's own cause, instead of omitting the unsupported required output.
+#[test]
+fn r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_artefact() {
+    use solo_adapters::publication_artefact::from_candidate;
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r72-refusal", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe preferred body.\n");
+    entity.write("pages/home-secondary.en-001.md", b"{\"a\": 1}\n");
+    let platform_root = PlatformRoot::new("r72-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the graphics and the preferred body still unify: {refusal}"));
+
+    let refusal = from_candidate(&candidate, &snapshot)
+        .expect_err("a required Page that cannot render refuses the whole artefact");
+    println!("r72_01 refusal -> {refusal}");
+    assert_eq!(refusal.token(), "incomplete");
+    assert!(
+        refusal.detail().starts_with("render:"),
+        "the cause is the renderer's own refusal: {}",
+        refusal.detail()
+    );
+    assert!(
+        refusal.detail().contains("page=home-secondary"),
+        "the exact nonpreferred qualified owner is named: {}",
+        refusal.detail()
+    );
 }

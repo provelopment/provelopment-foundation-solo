@@ -2304,6 +2304,8 @@ pub struct UnifiedCandidateV1 {
     projections: Vec<OwnerProjectionV1>,
     default_owner: QualifiedOwnerV1,
     candidate_digest: String,
+    /// The exact checked Platform pin the candidate digest was framed with, retained rather than recomputed.
+    platform_pin: solo_application::CheckedPlatformPinV1,
     physical: Vec<crate::governed_graphic_delivery::ObservedAssetV1>,
     payload_store: SharedPayloadStoreV1,
 }
@@ -2356,6 +2358,15 @@ impl UnifiedCandidateV1 {
     #[must_use]
     pub fn candidate_digest(&self) -> &str {
         &self.candidate_digest
+    }
+
+    /// The exact checked Platform pin this candidate's authoritative digest was framed with.
+    ///
+    /// This is the value the digest was built from, retained on the candidate; it is never re-read from a catalogue or
+    /// reconstructed from strings, so a caller cannot substitute a pin the identity did not use.
+    #[must_use]
+    pub const fn platform_pin(&self) -> &solo_application::CheckedPlatformPinV1 {
+        &self.platform_pin
     }
 
     /// How many representations this candidate can project.
@@ -2755,6 +2766,7 @@ where
         projections,
         default_owner: target.clone(),
         candidate_digest,
+        platform_pin: assets.platform_pin().clone(),
         physical: assets.observation_window().observations().to_vec(),
         payload_store: assets.payload_store().clone(),
     })

@@ -931,8 +931,6 @@ pub const INVENTORY_DIGEST_FIELD_V1: &str = "inventory-sha256";
 pub fn from_candidate(
     candidate: &crate::UnifiedCandidateV1,
     snapshot: &crate::IntegratedSiteSnapshotV1,
-    pin_library: &str,
-    pin_catalogue: &str,
 ) -> Result<PublicationArtefactV1, PublicationArtefactRefusalV1> {
     use PublicationArtefactRefusalKindV1 as Kind;
     let resolver = crate::RequestResolverV1::new(snapshot)
@@ -1029,8 +1027,8 @@ pub fn from_candidate(
     PublicationArtefactV1::assemble(
         candidate.candidate_digest(),
         seal.manifest_sha256(),
-        pin_library,
-        pin_catalogue,
+        candidate.platform_pin().library_version(),
+        candidate.platform_pin().catalogue_sha256(),
         route_base,
         &required,
         pages,
