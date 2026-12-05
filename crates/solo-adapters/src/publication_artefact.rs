@@ -12,7 +12,7 @@ use core::fmt::Write as _;
 use std::path::Path;
 
 /// The artefact profile this build writes and the only one it reads.
-pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v2";
+pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v3";
 
 /// Whether holding a stored artefact authorizes serving. Always `false`.
 pub const PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY: bool = false;
@@ -170,6 +170,7 @@ pub struct ArtefactPageV1 {
     owner: String,
     canonical_url: String,
     site_base: String,
+    visibility: String,
     html: std::sync::Arc<[u8]>,
     records: Vec<ArtefactRecordV1>,
 }
@@ -187,6 +188,7 @@ impl ArtefactPageV1 {
             owner: owner.into(),
             canonical_url: canonical_url.into(),
             site_base: String::new(),
+            visibility: String::from("public"),
             html: html.into(),
             records,
         }
@@ -206,6 +208,19 @@ impl ArtefactPageV1 {
     #[must_use]
     pub fn site_base(&self) -> &str {
         &self.site_base
+    }
+
+    /// The visibility the resolver proved for this representation, as the inventory persists it.
+    #[must_use]
+    pub fn visibility(&self) -> &str {
+        &self.visibility
+    }
+
+    /// Binds this Page to the visibility the resolver proved, never to an authored intention.
+    #[must_use]
+    pub fn with_visibility(mut self, visibility: impl Into<String>) -> Self {
+        self.visibility = visibility.into();
+        self
     }
 
     /// The complete canonical owner text of the Page that was rendered.
@@ -360,6 +375,19 @@ impl PublicationArtefactV1 {
                 unrequired.owner().to_owned(),
             ));
         }
+        // One qualified owner is one representation: two Pages claiming the same owner are refused even when their
+        // URLs differ, because the required inventory is a set of owners and not a set of addresses.
+        for (position, page) in pages.iter().enumerate() {
+            if pages[..position]
+                .iter()
+                .any(|earlier| earlier.owner() == page.owner())
+            {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::DuplicateRecord,
+                    page.owner().to_owned(),
+                ));
+            }
+        }
         for (position, page) in pages.iter().enumerate() {
             if pages[..position]
                 .iter()
@@ -403,6 +431,12 @@ impl PublicationArtefactV1 {
                 return Err(PublicationArtefactRefusalV1::of(
                     Kind::MalformedInventory,
                     format!("site-base:{site_base}"),
+                ));
+            }
+            if !matches!(page.visibility(), "public" | "unlisted") {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::MalformedInventory,
+                    format!("visibility:{}", page.visibility()),
                 ));
             }
             let route = crate::page_projection::SiteRouteV1::new(page_origin, site_base);
@@ -593,10 +627,11 @@ impl PublicationArtefactV1 {
         for (index, page) in self.pages.iter().enumerate() {
             let _ = writeln!(
                 text,
-                "page\t{index}\t{}\t{}\t{}\t{}\t{}",
+                "page\t{index}\t{}\t{}\t{}\t{}\t{}\t{}",
                 page.owner(),
                 page.canonical_url(),
                 page.site_base(),
+                page.visibility(),
                 page.html_sha256(),
                 page.html().len()
             );
@@ -738,6 +773,7 @@ impl PublicationArtefactV1 {
             owner: String,
             url: String,
             site_base: String,
+            visibility: String,
             digest: String,
             bytes: u64,
             records: Vec<ArtefactRecordV1>,
@@ -782,7 +818,7 @@ impl PublicationArtefactV1 {
                         return Err(malformed("duplicate-pin"));
                     }
                 }
-                Some("page") if fields.len() == 7 => {
+                Some("page") if fields.len() == 8 => {
                     if fields[1].parse::<usize>().ok() != Some(pages.len()) {
                         return Err(malformed(line));
                     }
@@ -790,8 +826,9 @@ impl PublicationArtefactV1 {
                         owner: fields[2].to_owned(),
                         url: fields[3].to_owned(),
                         site_base: fields[4].to_owned(),
-                        digest: fields[5].to_owned(),
-                        bytes: fields[6].parse().map_err(|_| malformed(line))?,
+                        visibility: fields[5].to_owned(),
+                        digest: fields[6].to_owned(),
+                        bytes: fields[7].parse().map_err(|_| malformed(line))?,
                         records: Vec::new(),
                     });
                 }
@@ -825,6 +862,16 @@ impl PublicationArtefactV1 {
         else {
             return Err(malformed("identity"));
         };
+        // The trusted expectation is compared to the canonical inventory body **before** any Page or payload byte is
+        // read: a store that is not the expected one is refused without transferring anything out of it.
+        if expected_digest
+            .is_some_and(|digest| publication_artefact_sha256_v1(body.as_bytes()) != digest)
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::CorruptRecord,
+                "expected-inventory-digest",
+            ));
+        }
         let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
         for (index, meta) in pages.into_iter().enumerate() {
             let file = page_file_v1(index);
@@ -843,7 +890,8 @@ impl PublicationArtefactV1 {
             }
             page_values.push(
                 ArtefactPageV1::new(meta.owner, meta.url, bytes, meta.records)
-                    .with_site_base(meta.site_base),
+                    .with_site_base(meta.site_base)
+                    .with_visibility(meta.visibility),
             );
         }
         let media_root = root.join(MEDIA_DIRECTORY_V1);
@@ -1067,9 +1115,26 @@ pub fn from_candidate(
                 std::sync::Arc::<[u8]>::from(page.html().as_bytes().to_vec()),
                 records,
             )
-            .with_site_base(site_base),
+            .with_site_base(site_base)
+            .with_visibility(format!("{:?}", page.facts().visibility()).to_lowercase()),
         );
         required.push(owner_text);
+    }
+    // Both directions of one set: a canonical claim that no sealed representation requires is refused, exactly as a
+    // sealed representation with no canonical claim already is.
+    for claim in ledger.claims().iter().filter(|claim| {
+        claim.kind() == crate::manifest_route_ledger::RouteClaimKindV1::CanonicalRoute
+    }) {
+        if !seal
+            .representations()
+            .iter()
+            .any(|representation| representation.owner() == claim.owner())
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                format!("unclaimed-canonical:{}", claim.owner().canonical_text()),
+            ));
+        }
     }
     if required.is_empty() {
         return Err(PublicationArtefactRefusalV1::of(
@@ -1109,6 +1174,26 @@ mod artefact_tests {
     use super::*;
 
     const OWNER: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+
+    const OWNER_B: &str = "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001";
+
+    /// One Page of one qualified owner: the same payload, its own Site and its own identity.
+    fn page_for(
+        owner: &str,
+        url: &str,
+        site_base: &str,
+        key: &str,
+        emitted: &str,
+        bytes: &[u8],
+    ) -> ArtefactPageV1 {
+        ArtefactPageV1::new(
+            owner,
+            url,
+            std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+            vec![record(key, emitted, bytes)],
+        )
+        .with_site_base(site_base)
+    }
 
     fn artefact() -> PublicationArtefactV1 {
         let media = vec![ArtefactMediaV1::new(
@@ -1540,6 +1625,31 @@ mod artefact_tests {
         );
     }
 
+    /// Two Pages claiming one qualified owner are refused even when their canonical URLs differ.
+    #[test]
+    fn a_duplicate_qualified_owner_is_refused_even_with_distinct_urls() {
+        let bytes = [8u8, 8];
+        let url = format!("https://example.org/_solo/media/{KEY_A}");
+        let refusal = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            &[String::from(OWNER)],
+            vec![
+                page_at("https://example.org/en-001/home", "", KEY_A, &url, &bytes),
+                page_at("https://example.org/en-002/home", "", KEY_A, &url, &bytes),
+            ],
+            vec![payload(KEY_A, &bytes)],
+        )
+        .expect_err("one owner is one representation");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::DuplicateRecord
+        );
+        assert_eq!(refusal.detail(), OWNER);
+    }
+
     /// One shared payload served by two Sites is retained at both exact URLs, and neither is a fallback.
     #[test]
     fn a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at() {
@@ -1551,7 +1661,7 @@ mod artefact_tests {
             "manifest-digest",
             "1.0.0",
             "catalogue-digest",
-            &[String::from(OWNER)],
+            &[String::from(OWNER), String::from(OWNER_B)],
             vec![
                 page_at(
                     "https://example.org/en-001/home",
@@ -1560,8 +1670,9 @@ mod artefact_tests {
                     &root_url,
                     &bytes,
                 ),
-                page_at(
-                    "https://secondary.example.org/s/en-001/home",
+                page_for(
+                    OWNER_B,
+                    "https://secondary.example.org/s/en-001/home-secondary",
                     "/s",
                     KEY_A,
                     &base_url,
