@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete exact qualified Site/visibility/association inventory and canonical media URL lookup, mixed Entity/Platform reload and confined bounded artifact IO with early trusted digest verification; repeated-qualified-ID rendering. Preserve accepted required nonpreferred Page refusal, checked Platform pin retention, actual two-Site construction and Entity-source-independent reload, authoritative candidate identity and external expectation check. Finish remaining provenance/source binding, independent canonical digest proof, retained Platform physical evidence/acquisition negatives, typed locations and C1.
+- Bind artifact inventory to independently expected qualified Site/owner/visibility/association and reserved media URLs, complete URL-to-payload lookup, isolated mixed Entity/Platform reload and confined bounded IO with early trusted digest verification; repeated-qualified-ID rendering. Preserve accepted per-Page Site base, canonical claim selection, required nonpreferred refusal, checked pin and actual two-Site Entity-source-independent reload. Finish remaining provenance/source binding, independent canonical digest proof, retained Platform physical evidence/acquisition negatives, typed locations and C1.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
