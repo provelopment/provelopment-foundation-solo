@@ -1476,11 +1476,10 @@ fn required_representations_v1(
     for claim in ledger.claims().iter().filter(|claim| {
         claim.kind() == crate::manifest_route_ledger::RouteClaimKindV1::CanonicalRoute
     }) {
-        let text = claim.owner().canonical_text();
-        if !required.iter().any(|entry| entry.owner == text) {
+        if !required.iter().any(|entry| entry.owner == *claim.owner()) {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::Incomplete,
-                format!("unclaimed-canonical:{text}"),
+                format!("unclaimed-canonical:{}", claim.owner().canonical_text()),
             ));
         }
     }
