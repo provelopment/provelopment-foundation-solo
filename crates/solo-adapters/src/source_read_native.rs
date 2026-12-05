@@ -807,7 +807,6 @@ mod sys {
 
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::NtCreateFile;
-    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, GetLastError};
     use windows_sys::Win32::Foundation::{
         ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, UNICODE_STRING,
     };
