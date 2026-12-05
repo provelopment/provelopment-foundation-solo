@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- Complete actual held-root confined bounded artifact reads and fresh-root confined writes, resolver-owned canonical addressing and independent required owner/URL/visibility/association inventory; repeated-qualified-ID rendering, catalogue deletion and discriminating early-digest proof. Preserve accepted exclusive individual file creation, length/link precheck refusals, owner uniqueness, visibility, canonical owner checks, authoritative media URL equality and mixed artwork-source reload. Finish remaining provenance/source binding, independent canonical digest proof, retained Platform physical evidence/acquisition negatives, typed locations and C1.
+- Complete aggregate/count/declared-length bounds, held-root directory enumeration, fresh-root confined artifact writes and resolver-owned canonical addressing with independent required owner/URL/visibility/association inventory; repeated-qualified-ID rendering, catalogue deletion and discriminating early-digest proof. Preserve accepted held-root bounded file transfers, authored-source immutable snapshot contract, exclusive file creation, owner/visibility/canonical checks, authoritative media equality and mixed artwork-source reload. Finish remaining provenance/source binding, independent canonical digest proof, retained Platform physical evidence/acquisition negatives, typed locations and C1.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
