@@ -1,35 +1,31 @@
 # Execution report
 
-**Work item:** R74 — authoritative media mapping, discriminating negatives and isolated mixed reload.
+**Work item:** R75 — one owner per representation, proven visibility, both-direction claim set and early verification.
 
 ```text
-status=AUTHORITATIVE_MEDIA_MAPPING_AND_MIXED_RELOAD_EXECUTED_PARTIAL
-start_revision=66c458c
-verified_head=45624a2
-verified_run=47476914169
-media_expected_url=derived_from_media_path_and_site_route_emitted
-media_tail_learned=no
-assemble=private_checked_seam
-url_lookup=every_exact_url_to_retained_payload
-mixed_entity_platform_reload=ok_on_ubuntu_and_windows
-resolver_owned_origin_helper=not_done
-visibility_mapping=not_persisted
+status=OWNER_UNIQUENESS_VISIBILITY_AND_EARLY_VERIFICATION_EXECUTED_PARTIAL
+start_revision=45624a2
+verified_head=ba78a36
+verified_run=47478819234
+owner_uniqueness=refused_even_with_distinct_urls
+shared_payload_fixture=two_distinct_owners
+page_visibility=persisted_inventory_v3
+canonical_claim_set=checked_in_both_directions
+trusted_expectation=compared_before_any_payload_read
+resolver_owned_addressing=not_done
+confined_bounded_io=not_done
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47476914169`** at `45624a2`, all three jobs success. Every case below
-appears as `... ok` **twice** in the log, once per host:
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47478819234`** at `ba78a36`, all three jobs success. The four cases
+below appear `... ok` **twice** in the log, once per host:
 
 ```text
 test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok
 test r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_artefact ... ok
 test r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads ... ok
-test publication_artefact::artefact_tests::the_derived_media_address_is_the_only_one_accepted ... ok
-test publication_artefact::artefact_tests::a_record_in_another_reserved_namespace_is_refused ... ok
-test publication_artefact::artefact_tests::a_consistently_wrong_tail_is_still_refused ... ok
-test publication_artefact::artefact_tests::a_wrong_base_and_a_lookalike_origin_are_refused ... ok
-test publication_artefact::artefact_tests::a_record_with_the_wrong_key_suffix_is_refused ... ok
+test publication_artefact::artefact_tests::a_duplicate_qualified_owner_is_refused_even_with_distinct_urls ... ok
 test publication_artefact::artefact_tests::a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at ... ok
 ```
 
@@ -37,78 +33,69 @@ test publication_artefact::artefact_tests::a_shared_payload_resolves_at_every_ex
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `66c458c` |
-| Derived media URL, URL lookup, negatives, mixed case | `45624a2` (**verified**) |
-| `main` before this report | `572aa36` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `45624a2` |
+| Owner uniqueness, visibility, claim set, early check | `ba78a36` (**verified**) |
+| `main` before this report | `8d5156e` |
 
-## 2. The expected URL is derived, not learned
+## 2. One qualified owner is one representation
 
-`assemble` no longer infers a media tail from the records it validates. The expected address is built from the platform's
-own functions:
+`assemble` now refuses two Pages that claim the same **qualified owner**, even when their canonical URLs differ, with
+`DuplicateRecord` and the owner as the detail. That was a real gap: the previous check only compared canonical URLs, so
+the same owner rendered twice would have been accepted as two representations.
 
-```text
-expected = SiteRouteV1::new(checked Page origin, checked Page site_base).emitted(media_path("", content_key))
-```
+The fixture that hid it is corrected. `a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at` used the **same**
+owner for both Pages; it now uses two distinct owners (`…facet=main;site=corporate;page=home…` and
+`…facet=secondary;site=corporate-secondary;page=home-secondary…`), and the regression case
+`a_duplicate_qualified_owner_is_refused_even_with_distinct_urls` executes the refusal that fixture could never have
+reached.
 
-`media_path` was widened to crate visibility rather than duplicated, so the reserved namespace, the key grammar (64
-lowercase hex plus the approved extension) and the shape of the address all come from the accepted projection. The record
-must equal that whole string: nothing is stripped and nothing is inferred. `assemble` is now the **private checked
-seam**; no public arbitrary constructor remains.
+## 3. Visibility is persisted, and the claim set is checked both ways
 
-## 3. The lookup resolves every exact URL
+Each Page now records the visibility the **resolver proved** — `page.facts().visibility()`, not an authored intention —
+and the inventory carries it under `solo.publication-artefact.v3`. Assembly refuses any visibility that is neither
+`public` nor `unlisted`, so a store cannot present a third state.
 
-`emitted_url` returned one path per content identity. It is replaced by `emitted_urls`, which retains **every distinct
-Site URL** a shared payload is served at in Page order, and by `payload_at_url`, which resolves a **whole emitted URL** to
-its retained payload. There is no fallback by content key and no prefix match: a path that is not a record of this
-artefact resolves to nothing.
+## 4. The trusted expectation is compared before anything is read
 
+`load_expected` now compares the externally held inventory digest to the **canonical inventory body** as soon as the
+inventory file has been parsed and before a single Page document or payload byte is read. A store that is not the
+expected one is refused without transferring anything out of it. The self-digest in the trailer remains a separate
+integrity check; the held expectation is what gates the reads.
 
-## 4. Discriminating negatives, each with the same valid payload
+## 5. Preserved
 
-| Case | The only altered input | Result |
-|---|---|---|
-| Single record in another reserved namespace | `/other/media/<key>` | typed `CorruptRecord`, detail is the exact refused path |
-| All records consistently wrong tail | `/wrong/_solo/media/<key>` twice | typed `CorruptRecord` |
-| Wrong base | a `/s` Site addressed at the origin root | typed `CorruptRecord`; the exact base still assembles |
-| Lookalike origin | `https://example.org.attacker.test/...` | typed `CorruptRecord` |
-| Wrong key suffix | the path ends in another delivered key | typed `CorruptRecord` |
-| Control | the derived address | assembles, and both the URL list and the URL lookup answer |
-
-The consistent-tail case is the one the previous revision could not catch, because the expectation had been learned from
-the records themselves; it is now derived before the records are looked at.
-
-## 5. Mixed Entity/Platform reload, isolated
-
-`r74_01` builds a fresh candidate from one authored Entity graphic and one Platform graphic over two Sites, with its own
-Entity root (`r74-mixed-entity`), its own Platform root label (`r74-mixed-artifact`) and its own store root. It records,
-before releasing anything, the exact expected inventory digest, every Page's bytes, and for each of the **two** payloads
-every exact emitted URL with its bytes. It then stores, drops the candidate, the snapshot and the artefact, deletes both
-authored bodies, the Entity graphic **and the Platform source**, and reloads with the externally held digest: both Pages
-reproduce byte for byte and each payload resolves at each of its exact URLs, while a foreign path resolves to nothing.
-
-**On the previous failure.** `PlatformRoot::new(label)` copies the tracked tree to
-`scratch_parent()/solo-r40-platform-<pid>-<label>/platform`, so it is not inherently process-shared, and the literal
-labels at the verified head are distinct. The R73 regression happened inside a case's own `remove_source` expectation and
-did not reproduce once the mixed evidence had its own label, its own Entity root and its own store root. This case deletes
-no tracked source and touches no sibling fixture. The earlier collision is therefore **not** explained by label sharing,
-and nothing here claims it is.
+The R74 media namespace derivation is untouched: the expected address is still
+`SiteRouteV1::new(checked origin, checked site base).emitted(media_path("", content_key))`, compared as a whole string,
+with `emitted_urls` and `payload_at_url` unchanged and `assemble` still the private checked seam. The isolated mixed
+Entity/Platform case still stores, drops, deletes both authored source kinds and reloads at both exact URLs.
 
 ## 6. Unmet acceptance criteria
 
-1. **`split_origin_v1` still exists.** The authorized resolver-owned canonical-owner resolution helper was not added, so
-   the origin is still split locally from the claim's already validated origin string.
-2. **Per-Page visibility is not persisted**, and the required inventory is still owner names only rather than an
-   independent owner + URL + visibility mapping.
-3. **The canonical claim set is not cross-checked in reverse**: a canonical claim that no sealed representation required
-   is undetected (two canonical claims for one owner are refused).
-4. **The trusted expectation is still compared after payload reads**, and the reads remain guarded direct `std::fs` reads
-   rather than confined held-root bounded transfers. Integrity of the stored artefact is proven; authenticity of the
-   store is not.
-5. **Namespace proofs and the N135_11 repeated-identifier fixture remain outstanding**, as do alias/canonical separation
-   and HTTP-scheme, nondefault-port and Unicode origin cases against the derived-URL rule.
-6. **Unsupported required outputs still refuse rather than render**: unlisted and JSON representations are refused
-   outright. That is the accepted behaviour, and it is still not support.
-7. All earlier residuals are unchanged: legacy envelope, slot/exposure/origin/operation provenance, exact physical
-   mapping, independent candidate digest framing, retained catalogue/source/root, opened-to-close revisions, Entity
-   namespace, body mutation, catalogue replacement, foreign or absent root, `r58` causes and counters. No listener,
-   activation, publication, deployment or merge exists.
+1. **Resolver-owned canonical addressing is not done.** `split_origin_v1` is still the local origin splitting in the
+   artefact, and the resolver's own validated Site binding (`OriginBindingV1` / `SiteBaseAddressV1`) was not wired into
+   a canonical owner-to-resolution helper. No second resolver was introduced.
+2. **The qualified Site origin is still reconstructed** from the rendered canonical URL rather than persisted from the
+   resolver binding; only the base is persisted from the claim.
+3. **Confined bounded artefact storage and loading is not done.** All reads remain guarded direct `std::fs` calls with
+   `symlink_metadata` type and per-file size checks; there is no held-root capability, no exclusive create-new staging,
+   no check-then-overwrite removal, and no aggregate bound. Counts are still bounded by constants, not enforced during
+   parse.
+4. **Ordered associations and source metadata are not persisted**, and payload bytes are still copied into an `Arc`
+   rather than shared through `candidate.shared_allocation`.
+5. **The required inventory is still owners plus URLs and visibility per Page, not an independently required
+   owner+URL+visibility set** checked against rendered output.
+6. **The origin-variety cases are not written**: HTTP scheme, nondefault port, IPv6 authority, Unicode encoded canonical
+   path, case-sensitive exactness, and alias-versus-canonical separation.
+7. **The N135_11 repeated-identifier fixture is not built**, and `r74_01` does not yet delete the disposable Platform
+   catalogue nor assert geometry, shared allocation or payload counts.
+8. **Unsupported required outputs still refuse rather than render**: unlisted and JSON representations are refused
+   outright — accepted behaviour, still not support.
+9. All earlier residuals are unchanged: legacy envelope, provenance, physical mapping, independent candidate digest
+   framing, retained catalogue/source/root, opened-to-close revisions, Entity namespace, body mutation, catalogue
+   replacement, foreign or absent root, `r58` causes and counters. Integrity is proven; authenticity and confinement are
+   not. No listener, activation, publication, deployment or merge exists.
+
+
+The canonical claim set is now cross-checked in both directions against the sealed representations: a canonical claim
+with no sealed representation is refused as `unclaimed-canonical:<owner>`, and a sealed representation with no canonical
+claim is refused as `no-canonical-claim:<owner>`. Previously only the second direction existed.
