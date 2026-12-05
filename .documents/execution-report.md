@@ -5,14 +5,14 @@
 ```text
 status=INVENTORY_COMPLETED_EXACT_ADDRESSING_AND_N102_VERIFIED_CONFINEMENT_AND_MEDIA_EVIDENCE_OPEN
 start_revision=0d259fa
-verified_head=854bf5f
-verified_run=47521874182
+verified_head=f0d4704
+verified_run=47523153866
 required_inventory=typed_owner_and_closed_visibility_with_resolver_encoded_address
 renderer_owner_and_visibility=compared_typed_never_adopted
 persisted_origin_and_base=shared_grammar_exact_equality
 url_derived_origin_constructor=removed
 addressing_diversity=ipv6_and_idna_and_repeated_local_ids_executed
-listing_budget=derived_from_legal_generated_names
+listing_budget=derived_and_shared_by_both_host_readers
 trusted_digest_precedence=before_parsing_executed
 n102_branches=one_accurate_line_each_executed
 n102_transient=still_unreproduced_now_attributable
@@ -21,7 +21,7 @@ candidate_media_evidence=partial_later_and_unmet
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47521874182`** at `854bf5f`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47523153866`** at `f0d4704`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`), including both Windows N102 gate steps.
 
 ## 1. Revisions
@@ -33,7 +33,8 @@ Verified on Ubuntu 24.04 **and** Windows 2025: run **`47521874182`** at `854bf5f
 | First attempt (clippy `E0308`) | `1cc5742` — run `47520405231` |
 | Second attempt (clippy `E0433`) | `ea32437` — run `47520839348` |
 | Third attempt (`r86_02` assertion) | `1bd6524` — run `47521347022` |
-| R86 verified head | `854bf5f814daa92ba7830a0b5cecbe4611a51483` |
+| First fully green head | `854bf5f` — run `47521874182` |
+| R86 verified head (Linux listing budget closed) | `f0d470471d38cf46f88bbde62ad8460839dce12c` — run `47523153866` |
 
 **Evidence limitation, stated first.** This execution environment has the pinned `1.99.1-x86_64-pc-windows-msvc`
 toolchain but **no linker** (`link.exe` is absent; only the MSVC target is installed and no Visual Studio or Windows Kits
@@ -98,10 +99,11 @@ following are `ok` in run `47521874182` on both hosts:
 - `a_duplicate_profile_line_is_refused_with_a_matching_expectation` — with the anchor set to the tampered body's own
   digest, a second `profile` line is refused as `duplicate-profile`, so the refusal is the parser's, not the digest's.
 - `the_listing_budget_is_derived_from_the_generated_names` — measures the real widest names
-  (`media_file_v1(4095, …)`, `page_file_v1(1023)`, the inventory and media names) at ≤ 64 host name units, asserts
-  `MAX_NAME_BYTES_V1 == MAX_ENTRIES_V1 * MAX_GENERATED_NAME_UNITS_V1`, parses a **full 4096-name directory of real
-  maximum-width names** successfully (251,732 of 262,144 permitted bytes) and refuses one entry past the bound while
-  stopping exactly at the bound.
+  (`media_file_v1(4095, …)`, `page_file_v1(1023)`, the inventory and media names) at ≤ 64 host name units in **both**
+  units (UTF-16 bytes as Windows reports them, and UTF-8 bytes as Linux does), asserts
+  `MAX_NAME_BYTES_V1 == MAX_ENTRIES_V1 * MAX_GENERATED_NAME_UNITS_V1`, asserts that the Linux reader's own constants are
+  the same two shared values, parses a **full 4096-name directory of real maximum-width names** successfully (251,732 of
+  262,144 permitted bytes) and refuses one entry past the bound while stopping exactly at the bound.
 
 Integration, through the production snapshot → candidate → projection → store → reload path:
 
@@ -126,6 +128,13 @@ hosts. Three earlier attempts failed and were repaired forward, not by weakening
 a typed owner in the reverse set, then a reference to `solo_domain` from a test crate that does not depend on it, then one
 assertion because the second tamper had been applied to the already-tampered store.
 
+A fifth iteration closed a defect my own first green head left behind. The derived budget only reached the Windows
+reader: the Linux reader kept its own unrelated `64 * 1024` name cap, which a full legal media directory (4096 names of up
+to 31 UTF-8 bytes, up to 126,976 bytes) already exceeded, so the product could create a directory its own reader could not
+list on that host. Both readers now take `MAX_LISTING_ENTRIES_V1` and `MAX_LISTING_NAME_BYTES_V1` from the module root —
+one derived whole-listing budget per host in that host's own units — and the budget test asserts the shared identity from
+both sides. This was found by inspecting the final diff, not by a failing test.
+
 ## 5. N102 instrumentation is corrected and now discriminating
 
 The five diagnostics were all emitted from the missing-token branch and the other four branches were silent. Each actual
@@ -134,7 +143,7 @@ refusal branch now prints **only its own** line before exiting `63`: `refused=to
 `ImageWorkerRunRefusalV1` (`spawn-failed`, `limits-unverified`, `cleanup-failed`, `wall-timeout`, …) or `answer` for a
 malformed child answer.
 
-Executed on Windows in run `47521874182`:
+Executed on Windows in runs `47521874182` and `47523153866`, with identical lines in both:
 
 ```text
 n102_05 branch=refused=token single_line=true
@@ -164,11 +173,11 @@ exactly six passing cases.
    empty-root, leaf-collision, absent-parent, outside-root ancestor-link, hardlink, FIFO, cross-device and Windows reparse
    negatives are all still open. No foreign object was cleaned up, and no native case was added.
 2. **Artifact safety is only partly advanced.** The listing count/byte budget is now derived from the legal generated
-   names with a full-directory and one-excess test, and the expected digest now precedes parsing with a discriminating
-   test. Still open: symmetric per-file/count/aggregate/record limits **before any creation**, the final bounded
-   consistency pass, record advance/alignment and buffer clearing, the strict canonical framing/key/digest/MIME/owner/
-   route/visibility grammar, and deriving the name budget from the artefact's own two directory sizes rather than one
-   stated maximum name width.
+   names and shared by both host readers, with a full-directory and one-excess test, and the expected digest now precedes
+   parsing with a discriminating test. Still open: symmetric per-file/count/aggregate/record limits **before any
+   creation**, the final bounded consistency pass, record advance/alignment and buffer clearing, the strict canonical
+   framing/key/digest/MIME/owner/route/visibility grammar, and expressing the budget as the sum of the artefact's own two
+   directory sizes rather than one stated maximum name width multiplied by the entry bound.
 3. **Candidate media evidence is only partly advanced.** Exact emitted URLs, both HTML references after reload,
    `payload_at_url`/`emitted_urls` and the shared payload's exact bytes are now asserted for the diversity fixtures. Still
    open: independent expected key/MIME/length/digest/geometry/allocation/count/pin, ordered associations and source
@@ -180,4 +189,4 @@ exactly six passing cases.
 5. The inventory remains profile `v4`. A `v3` store is refused as `UnsupportedProfile` and that refusal is now executed;
    no migration was written, because nothing is deployed.
 6. No merge, activation, publication, deployment or release exists, and none was attempted. The technical branch
-   `solo-wo-118-avif-v4-r01` remains unmerged at `854bf5f`.
+   `solo-wo-118-avif-v4-r01` remains unmerged at `f0d4704`.
