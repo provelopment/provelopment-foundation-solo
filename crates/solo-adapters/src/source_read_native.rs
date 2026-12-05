@@ -171,6 +171,28 @@ pub(crate) fn read_bounded(
     sys::read_bounded(&root.raw, &mut leaf.raw, max_bytes)
 }
 
+/// A retained handle on one directory beneath the artefact root.
+///
+/// It is opened once, with the same confinement the leaf reader uses, and every enumeration afterwards goes through
+/// that descriptor, so a path swapped after the open cannot change which directory is listed.
+pub(crate) struct HeldDirectory(sys::DirHandle);
+
+/// Opens one subdirectory beneath the held root, without following a link and without leaving the root.
+pub(crate) fn open_directory(
+    root: &RootHandle,
+    components: &[&str],
+) -> Result<HeldDirectory, NativeError> {
+    sys::open_directory(&root.raw, components).map(HeldDirectory)
+}
+
+/// The names one retained directory holds, exactly as the host reports them, with only `.` and `..` removed.
+///
+/// A name the host reports that is not valid UTF-8 is refused rather than substituted, so no two distinct entries can
+/// ever collapse into one accepted name.
+pub(crate) fn names_in(directory: &HeldDirectory) -> Result<Vec<String>, NativeError> {
+    sys::names_in(&directory.0)
+}
+
 /// Reads one already-opened leaf through its **own** handle, bounded, without the immutable clone snapshot.
 ///
 /// This is the artefact transfer contract, and it is deliberately weaker than [`read_bounded`]: it does not require the
@@ -593,6 +615,52 @@ mod sys {
         Ok((LeafHandle { fd }, facts))
     }
 
+    /// Opens one subdirectory beneath the held root with the same confinement as a leaf open.
+    pub(super) fn open_directory(
+        root: &DirHandle,
+        components: &[&str],
+    ) -> Result<DirHandle, NativeError> {
+        if components.is_empty() {
+            // The root lists itself through a duplicate of its own descriptor, so no empty path is ever resolved.
+            let fd = rustix::io::dup(&root.fd).map_err(map_err)?;
+            return Ok(DirHandle { fd });
+        }
+        let relative = components.join("/");
+        let resolve = ResolveFlags::BENEATH
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_XDEV;
+        let fd = rustix::fs::openat2(
+            &root.fd,
+            relative.as_str(),
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+            resolve,
+        )
+        .map_err(map_err)?;
+        Ok(DirHandle { fd })
+    }
+
+    /// Lists one directory through a duplicate of its own descriptor.
+    ///
+    /// The duplicate is consumed by the directory iterator, so the retained handle is not used up by a listing and can
+    /// list again. Only the two true dot entries are skipped, and a name that is not valid UTF-8 is refused.
+    pub(super) fn names_in(directory: &DirHandle) -> Result<Vec<String>, NativeError> {
+        let copy = rustix::io::dup(&directory.fd).map_err(map_err)?;
+        let entries = rustix::fs::Dir::read_from(copy).map_err(map_err)?;
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(map_err)?;
+            let bytes = entry.file_name().to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
+            }
+            let name = std::str::from_utf8(bytes).map_err(|_| NativeError::Unsafe)?;
+            names.push(name.to_owned());
+        }
+        Ok(names)
+    }
+
     /// Maps a clone-mechanism failure onto the closed refusal set.
     ///
     /// Real non-support is `Unsupported`: a filesystem without reflink (`EOPNOTSUPP`), a kernel
@@ -739,12 +807,18 @@ mod sys {
 
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::NtCreateFile;
-    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, UNICODE_STRING};
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, GetLastError};
+    use windows_sys::Win32::Foundation::{
+        ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, UNICODE_STRING,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_SHARE_DELETE,
         FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FileAttributeTagInfo, FileBasicInfo,
         FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ID_BOTH_DIR_INFO, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo,
     };
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
@@ -808,6 +882,25 @@ mod sys {
 
     fn last_error() -> NativeError {
         NativeError::OtherIo
+    }
+
+    /// Opens one subdirectory beneath the held root, one validated component at a time.
+    ///
+    /// Each step is a relative open on the parent handle the previous step produced, so the directory finally enumerated
+    /// is the one this call walked to, not whatever a path may resolve to afterwards.
+    pub(super) fn open_directory(
+        root: &DirHandle,
+        components: &[&str],
+    ) -> Result<DirHandle, NativeError> {
+        let mut current = root.handle.try_clone().map_err(|_| NativeError::OtherIo)?;
+        for component in components {
+            current = open_relative(current.as_raw_handle(), component, true, false)?;
+        }
+        let (_, is_dir) = handle_facts(current.as_raw_handle())?;
+        if !is_dir {
+            return Err(NativeError::Unsafe);
+        }
+        Ok(DirHandle { handle: current })
     }
 
     fn size_u32<T>() -> u32 {
@@ -945,6 +1038,79 @@ mod sys {
             return Err(NativeError::Unsafe);
         }
         Ok((DirHandle { handle }, facts.identity))
+    }
+
+    /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
+    ///
+    /// The buffer is walked record by record until the host reports no more files; only the two true dot entries are
+    /// skipped, the record and name bounds are checked exactly, and an unpaired surrogate is refused rather than
+    /// substituted, so two distinct entries cannot collapse into one accepted name.
+    pub(super) fn names_in(directory: &DirHandle) -> Result<Vec<String>, NativeError> {
+        let handle = directory.handle.as_raw_handle();
+        let mut buffer = vec![0_u8; 64 * 1024];
+        let Ok(length) = u32::try_from(buffer.len()) else {
+            return Err(NativeError::Unsupported);
+        };
+        let probe: FILE_ID_BOTH_DIR_INFO = zeroed();
+        // The offset of the flexible name array, taken from a value rather than assumed.
+        let name_offset =
+            (ptr::from_ref(&probe.FileName) as usize) - (ptr::from_ref(&probe) as usize);
+        let mut names: Vec<String> = Vec::new();
+        let mut class = FileIdBothDirectoryRestartInfo;
+        loop {
+            // SAFETY: `handle` is a live directory handle owned by `directory` for this whole call, and `buffer` is a
+            // writable region of exactly `length` bytes, which is the documented contract of
+            // `GetFileInformationByHandleEx` for these two classes.
+            let ok = unsafe {
+                GetFileInformationByHandleEx(
+                    handle,
+                    class,
+                    buffer.as_mut_ptr().cast::<c_void>(),
+                    length,
+                )
+            };
+            if ok == 0 {
+                // SAFETY: `GetLastError` reads the calling thread's last-error value and cannot fail.
+                let error = unsafe { GetLastError() };
+                if error == ERROR_NO_MORE_FILES {
+                    return Ok(names);
+                }
+                return Err(last_error());
+            }
+            class = FileIdBothDirectoryInfo;
+            let mut offset = 0_usize;
+            loop {
+                if offset + name_offset > buffer.len() {
+                    return Err(NativeError::OtherIo);
+                }
+                // SAFETY: the header starts at `offset`, which was bounds-checked; `read_unaligned` copies it out without
+                // assuming the buffer is aligned for the structure.
+                let info = unsafe {
+                    ptr::read_unaligned(buffer.as_ptr().add(offset).cast::<FILE_ID_BOTH_DIR_INFO>())
+                };
+                let name_len = usize::try_from(info.FileNameLength).unwrap_or(0);
+                if name_len % 2 != 0 || offset + name_offset + name_len > buffer.len() {
+                    return Err(NativeError::OtherIo);
+                }
+                // SAFETY: that byte range lies inside `buffer`, and `name_offset` is the offset of a `u16` array inside
+                // a record the host wrote as a `FILE_ID_BOTH_DIR_INFO`.
+                let units = unsafe {
+                    core::slice::from_raw_parts(
+                        buffer.as_ptr().add(offset + name_offset).cast::<u16>(),
+                        name_len / 2,
+                    )
+                };
+                let name = String::from_utf16(units).map_err(|_| NativeError::Unsafe)?;
+                if name != "." && name != ".." {
+                    names.push(name);
+                }
+                let next = usize::try_from(info.NextEntryOffset).unwrap_or(0);
+                if next == 0 {
+                    break;
+                }
+                offset = offset.checked_add(next).ok_or(NativeError::OtherIo)?;
+            }
+        }
     }
 
     /// Verifies an already-opened directory handle and takes ownership of it.

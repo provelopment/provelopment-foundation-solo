@@ -330,33 +330,27 @@ fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Res
     file.write_all(contents.as_ref())
 }
 
-/// The link count of a written artefact file: one, or the store is not the object it claims to be.
-#[cfg(unix)]
-fn links_of(facts: &std::fs::Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    facts.nlink()
-}
-
-/// Windows keeps no portable link count here, so the check is the regular-file and length one.
-#[cfg(not(unix))]
-fn links_of(_facts: &std::fs::Metadata) -> u64 {
-    1
-}
-
-/// Verifies one file this store just created: a regular, single-link object of exactly the declared length.
-fn verify_written(path: &Path, expected: u64) -> Result<(), PublicationArtefactRefusalV1> {
+/// Verifies one file this store just created, through the host's own handle facts.
+///
+/// Both hosts report the real link count on the opened object (`st_nlink`, `NumberOfLinks`), so a hard-linked or
+/// reparse-point result is detected by the same evidence the loader already trusts, and no constant stands in for it.
+fn verify_written(
+    held: &ArtefactRootV1,
+    components: &[&str],
+    expected: u64,
+) -> Result<(), PublicationArtefactRefusalV1> {
     use PublicationArtefactRefusalKindV1 as Kind;
-    let label = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let facts = std::fs::symlink_metadata(path).map_err(|error| {
-        PublicationArtefactRefusalV1::of(Kind::Io, format!("verify:{label}:{:?}", error.kind()))
-    })?;
-    if !facts.file_type().is_file() || facts.len() != expected || links_of(&facts) != 1 {
-        return Err(PublicationArtefactRefusalV1::of(
+    let label = components.join("/");
+    let leaf = crate::source_read_native::open_leaf(&held.root, components)
+        .map_err(|error| refuse_a(Kind::Io, format!("verify-open:{label}:{error:?}")))?;
+    let facts = leaf.facts();
+    if facts.links != 1 || facts.length != expected {
+        return Err(refuse_a(
             Kind::Io,
-            format!("verify:{label}:length={}", facts.len()),
+            format!(
+                "verify:{label}:links={}:length={}",
+                facts.links, facts.length
+            ),
         ));
     }
     Ok(())
@@ -388,6 +382,39 @@ impl ArtefactRootV1 {
                     format!("adopt-artefact-root:{error:?}"),
                 )
             })
+    }
+
+    /// Retains one directory beneath the root, so it can be listed and opened through the same handle.
+    fn directory(
+        &self,
+        components: &[&str],
+    ) -> Result<crate::source_read_native::HeldDirectory, PublicationArtefactRefusalV1> {
+        use PublicationArtefactRefusalKindV1 as Kind;
+        let label = components.join("/");
+        crate::source_read_native::open_directory(&self.root, components).map_err(|error| {
+            match error {
+                crate::source_read_native::NativeError::Absent => {
+                    refuse_a(Kind::MissingRecord, label)
+                }
+                other => refuse_a(
+                    Kind::CorruptRecord,
+                    format!("open-directory:{label}:{other:?}"),
+                ),
+            }
+        })
+    }
+
+    /// The exact names one retained directory holds, enumerated through that handle rather than a path.
+    fn names(
+        &self,
+        directory: &crate::source_read_native::HeldDirectory,
+    ) -> Result<Vec<String>, PublicationArtefactRefusalV1> {
+        crate::source_read_native::names_in(directory).map_err(|error| {
+            refuse_a(
+                PublicationArtefactRefusalKindV1::CorruptRecord,
+                format!("enumerate:{error:?}"),
+            )
+        })
     }
 
     /// One bounded, single-link, no-follow transfer of one regular file beneath the held root.
@@ -822,27 +849,37 @@ impl PublicationArtefactV1 {
         std::fs::create_dir(&media_root).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("create:{:?}", error.kind()))
         })?;
+        // The freshly created root is adopted once, and every written file is then verified through that handle.
+        let held = ArtefactRootV1::adopt(root)?;
         for (index, page) in self.pages.iter().enumerate() {
-            let path = root.join(page_file_v1(index));
-            write_new(&path, page.html()).map_err(|error| {
+            let file = page_file_v1(index);
+            write_new(root.join(&file), page.html()).map_err(|error| {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{:?}", error.kind()))
             })?;
-            verify_written(&path, u64::try_from(page.html().len()).unwrap_or(u64::MAX))?;
+            verify_written(
+                &held,
+                &[file.as_str()],
+                u64::try_from(page.html().len()).unwrap_or(u64::MAX),
+            )?;
         }
         for (index, item) in self.media.iter().enumerate() {
-            let path = media_root.join(media_file_v1(index, item.content_key()));
-            write_new(&path, item.bytes()).map_err(|error| {
+            let file = media_file_v1(index, item.content_key());
+            write_new(media_root.join(&file), item.bytes()).map_err(|error| {
                 PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{:?}", error.kind()))
             })?;
-            verify_written(&path, item.output_bytes())?;
+            verify_written(
+                &held,
+                &[MEDIA_DIRECTORY_V1, file.as_str()],
+                item.output_bytes(),
+            )?;
         }
-        let inventory_path = root.join(INVENTORY_FILE_V1);
         let inventory_text = self.inventory();
-        write_new(&inventory_path, &inventory_text).map_err(|error| {
+        write_new(root.join(INVENTORY_FILE_V1), &inventory_text).map_err(|error| {
             PublicationArtefactRefusalV1::of(Kind::Io, format!("inventory:{:?}", error.kind()))
         })?;
         verify_written(
-            &inventory_path,
+            &held,
+            &[INVENTORY_FILE_V1],
             u64::try_from(inventory_text.len()).unwrap_or(u64::MAX),
         )?;
         Ok(())
@@ -1041,6 +1078,31 @@ impl PublicationArtefactV1 {
                 "artefact-too-large",
             ));
         }
+        // The exact root set is enumerated through the held root **before** any Page byte is read: an unexpected entry
+        // and a missing one are both refusals, never something to work around.
+        let mut expected_root: Vec<String> = Vec::with_capacity(pages.len() + 2);
+        expected_root.push(INVENTORY_FILE_V1.to_owned());
+        expected_root.push(MEDIA_DIRECTORY_V1.to_owned());
+        for index in 0..pages.len() {
+            expected_root.push(page_file_v1(index));
+        }
+        let root_names = held.names(&held.directory(&[])?)?;
+        for name in &root_names {
+            if !expected_root.contains(name) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::ForeignRecord,
+                    name.clone(),
+                ));
+            }
+        }
+        for name in &expected_root {
+            if !root_names.contains(name) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::MissingRecord,
+                    name.clone(),
+                ));
+            }
+        }
         let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
         for (index, meta) in pages.into_iter().enumerate() {
             let file = page_file_v1(index);
@@ -1057,9 +1119,30 @@ impl PublicationArtefactV1 {
                     .with_visibility(meta.visibility),
             );
         }
-        let media_root = root.join(MEDIA_DIRECTORY_V1);
+        // The payload set is enumerated through the retained media handle: same names, same handle, no path.
+        let media_directory = held.directory(&[MEDIA_DIRECTORY_V1])?;
+        let mut expected_media: Vec<String> = Vec::with_capacity(media_meta.len());
+        for (index, (key, _, _, _)) in media_meta.iter().enumerate() {
+            expected_media.push(media_file_v1(index, key));
+        }
+        let media_names = held.names(&media_directory)?;
+        for name in &media_names {
+            if !expected_media.contains(name) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::ForeignRecord,
+                    name.clone(),
+                ));
+            }
+        }
+        for name in &expected_media {
+            if !media_names.contains(name) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::MissingRecord,
+                    name.clone(),
+                ));
+            }
+        }
         let mut media_values: Vec<ArtefactMediaV1> = Vec::with_capacity(media_meta.len());
-        let mut expected: Vec<String> = Vec::with_capacity(media_meta.len());
         for (index, (key, mime, bytes_len, digest)) in media_meta.into_iter().enumerate() {
             let file = media_file_v1(index, &key);
             if bytes_len > MAX_PAYLOAD_BYTES_V1 {
@@ -1074,20 +1157,7 @@ impl PublicationArtefactV1 {
             {
                 return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
             }
-            expected.push(file);
             media_values.push(ArtefactMediaV1::new(key, mime, bytes));
-        }
-        // A payload present in the store but absent from the inventory is a foreign record, never adopted.
-        for entry in std::fs::read_dir(&media_root).map_err(|_| {
-            PublicationArtefactRefusalV1::of(Kind::MissingRecord, MEDIA_DIRECTORY_V1)
-        })? {
-            let entry = entry.map_err(|error| {
-                PublicationArtefactRefusalV1::of(Kind::Io, format!("readdir:{:?}", error.kind()))
-            })?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !expected.contains(&name) {
-                return Err(PublicationArtefactRefusalV1::of(Kind::ForeignRecord, name));
-            }
         }
         let loaded = Self::assemble(
             candidate_digest,
@@ -1893,7 +1963,10 @@ mod artefact_tests {
         let root = store_root("linked");
         artefact.store(&root).expect("store");
         let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(0, KEY_A));
-        let outside = root.join("outside.bin");
+        // The target lives outside the artefact root, so the only defect inside the store is the link itself.
+        let field = store_root("linked-outside");
+        std::fs::create_dir_all(&field).expect("field");
+        let outside = field.join("outside.bin");
         std::fs::write(&outside, [1u8, 2, 3, 4]).expect("outside");
         std::fs::remove_file(&file).expect("remove the payload");
         std::os::unix::fs::symlink(&outside, &file).expect("link the payload");
@@ -1907,6 +1980,7 @@ mod artefact_tests {
             "a link is never a regular single-link file: {refusal}"
         );
         let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&field);
     }
 
     /// Storing again over an existing artefact is refused: every file is created exclusively, never overwritten.
@@ -2009,6 +2083,67 @@ mod artefact_tests {
             PublicationArtefactV1::load(&root).expect_err("the aggregate bound refuses it");
         assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Incomplete);
         assert_eq!(refusal.detail(), "artefact-too-large");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    /// The minimal native proof: one retained directory handle lists exactly the names it holds.
+    #[test]
+    fn a_held_directory_enumerates_its_own_names() {
+        let root = store_root("r79-enumerate");
+        std::fs::create_dir_all(root.join(MEDIA_DIRECTORY_V1)).expect("media");
+        std::fs::write(root.join("leaf.bin"), b"x").expect("leaf");
+        std::fs::write(root.join(MEDIA_DIRECTORY_V1).join("payload.bin"), b"y").expect("payload");
+        let held = ArtefactRootV1::adopt(&root).expect("adopt the artefact root");
+        let mut root_names = held
+            .names(&held.directory(&[]).expect("root directory"))
+            .expect("enumerate the root");
+        root_names.sort();
+        assert_eq!(root_names, vec!["leaf.bin", MEDIA_DIRECTORY_V1]);
+        let mut media_names = held
+            .names(
+                &held
+                    .directory(&[MEDIA_DIRECTORY_V1])
+                    .expect("media directory"),
+            )
+            .expect("enumerate the media directory");
+        media_names.sort();
+        assert_eq!(media_names, vec!["payload.bin"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unexpected_entry_beside_the_artefact_is_refused_by_the_held_root() {
+        let root = store_root("r79-extra");
+        artefact().store(&root).expect("store");
+        std::fs::write(root.join("stray.txt"), b"x").expect("stray");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("the extra entry is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        assert_eq!(refusal.detail(), "stray.txt");
+        std::fs::remove_file(root.join("stray.txt")).expect("remove the stray entry");
+        std::fs::write(root.join(MEDIA_DIRECTORY_V1).join("extra.bin"), b"x")
+            .expect("extra payload");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("the extra payload is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        assert_eq!(refusal.detail(), "extra.bin");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_media_directory_is_refused_by_the_held_root() {
+        let root = store_root("r79-no-media");
+        artefact().store(&root).expect("store");
+        std::fs::remove_dir_all(root.join(MEDIA_DIRECTORY_V1)).expect("remove media");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("the missing set is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MissingRecord
+        );
+        assert_eq!(refusal.detail(), MEDIA_DIRECTORY_V1);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
