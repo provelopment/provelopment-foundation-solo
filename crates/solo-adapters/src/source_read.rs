@@ -329,6 +329,9 @@ fn map_asset_native(error: NativeError) -> GraphicAssetReadRefusalV1 {
         NativeError::Changed => GraphicAssetReadRefusalKind::ChangedDuringRead,
         NativeError::OtherIo => GraphicAssetReadRefusalKind::OtherIo,
         NativeError::Unsupported => GraphicAssetReadRefusalKind::Unsupported,
+        // A create-collision cannot arise on a read path; if one is ever reported here it is an I/O-class failure rather
+        // than an unsafe location, because nothing about the path was shown to be defective.
+        NativeError::Collision => GraphicAssetReadRefusalKind::OtherIo,
     };
     GraphicAssetReadRefusalV1::of(kind)
 }
@@ -344,6 +347,8 @@ fn map_native(error: NativeError, member: Option<SourceCandidateKind>) -> Source
         NativeError::Changed => SourceReadRefusalKind::ChangedDuringRead,
         NativeError::OtherIo => SourceReadRefusalKind::OtherIo,
         NativeError::Unsupported => SourceReadRefusalKind::Unsupported,
+        // As above: a collision is occupation, not a defective location, so it never becomes `UnsafeLocation`.
+        NativeError::Collision => SourceReadRefusalKind::OtherIo,
     };
     SourceReadRefusalV1::new(kind, member)
 }

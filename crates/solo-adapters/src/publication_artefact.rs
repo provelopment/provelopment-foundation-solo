@@ -279,70 +279,122 @@ impl ArtefactPageV1 {
     pub fn records(&self) -> &[ArtefactRecordV1] {
         &self.records
     }
+}
 
-    /// The exact origin and Site base this Page is bound to, validated by the one addressing authority.
-    ///
-    /// The persisted origin and base are two strings, so they must not be judged by a prefix test: a lookalike
-    /// authority (`https://example.org.attacker.test`) or a base that is merely a string prefix of the Site's real one
-    /// (`/s` against `/secondary`) would pass one. Here the two strings are re-canonicalised through the same
-    /// [`crate::canonicalize_site_base_v1`] the manifest validator used, and the result must equal **both** persisted
-    /// values exactly — same scheme, same canonical host, same effective port, same prefix segments. The canonical URL
-    /// must then be that exact origin, followed at a **segment boundary** by a path inside that exact base.
-    fn exact_address_v1(&self) -> Result<crate::SiteBaseAddressV1, PublicationArtefactRefusalV1> {
-        use PublicationArtefactRefusalKindV1 as Kind;
-        let (Some(origin), Some(site_base)) = (self.origin.as_deref(), self.site_base.as_deref())
-        else {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("unaddressed:{}", self.canonical_url),
-            ));
-        };
-        let authored = format!("{origin}{site_base}");
-        let parsed = crate::canonicalize_site_base_v1(&authored).map_err(|kind| {
-            PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("address:{}:{authored}", kind.token()),
-            )
-        })?;
-        if parsed.origin_key() != origin {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("origin:{origin}:{}", parsed.origin_key()),
-            ));
-        }
-        if parsed.prefix() != site_base {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("site-base:{site_base}:{}", parsed.prefix()),
-            ));
-        }
-        // The address must be this exact origin, never a longer authority that merely starts with it.
-        let Some(path) = self.canonical_url.strip_prefix(origin) else {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("origin:{origin}:{}", self.canonical_url),
-            ));
-        };
-        if !path.is_empty() && !path.starts_with('/') {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("origin-boundary:{origin}:{}", self.canonical_url),
-            ));
-        }
-        // And the path must live inside this Site's own base, compared per segment rather than per character.
-        let inside_base = site_base.is_empty()
-            || path == site_base
-            || path
-                .strip_prefix(site_base)
-                .is_some_and(|rest| rest.starts_with('/'));
-        if !inside_base {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::MalformedInventory,
-                format!("site-base-coordinate:{site_base}:{}", self.canonical_url),
-            ));
-        }
-        Ok(parsed)
+/// The exact origin and Site base one page addressing triple states, validated by the one addressing authority.
+///
+/// This is the single implementation used by assembly, by the pre-transfer validation of a stored inventory and by the
+/// pre-creation validation of a store, so a value that would be refused on reload can never be written and a value that
+/// would be refused on write can never be read back.
+///
+/// Three separate claims are enforced. First the two persisted strings are re-canonicalised through
+/// [`crate::canonicalize_site_base_v1`] — the same grammar the manifest validator used — and the result must equal both
+/// of them **exactly**, so a lookalike authority or a base that is merely a string neighbour is refused. Second the
+/// canonical URL must be that exact origin followed at a **segment boundary** by a path inside that exact base. Third the
+/// path grammar must be canonical: no dot segment, no encoded delimiter, no query, no fragment and no separator.
+fn exact_address_parts_v1(
+    canonical_url: &str,
+    origin: &str,
+    site_base: &str,
+) -> Result<crate::SiteBaseAddressV1, PublicationArtefactRefusalV1> {
+    use PublicationArtefactRefusalKindV1 as Kind;
+    let authored = format!("{origin}{site_base}");
+    let parsed = crate::canonicalize_site_base_v1(&authored).map_err(|kind| {
+        PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("address:{}:{authored}", kind.token()),
+        )
+    })?;
+    if parsed.origin_key() != origin {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("origin:{origin}:{}", parsed.origin_key()),
+        ));
     }
+    if parsed.prefix() != site_base {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("site-base:{site_base}:{}", parsed.prefix()),
+        ));
+    }
+    // The address must be this exact origin, never a longer authority that merely starts with it.
+    let Some(path) = canonical_url.strip_prefix(origin) else {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("origin:{origin}:{canonical_url}"),
+        ));
+    };
+    if !path.is_empty() && !path.starts_with('/') {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("origin-boundary:{origin}:{canonical_url}"),
+        ));
+    }
+    // And the path must live inside this Site's own base, compared per segment rather than per character.
+    let inside_base = site_base.is_empty()
+        || path == site_base
+        || path
+            .strip_prefix(site_base)
+            .is_some_and(|rest| rest.starts_with('/'));
+    if !inside_base {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            format!("site-base-coordinate:{site_base}:{canonical_url}"),
+        ));
+    }
+    // A canonical path is a sequence of ordinary segments and nothing else. A dot segment would change what the address
+    // means once a client normalises it, an encoded delimiter would let one segment carry a separator the resolver never
+    // saw, and a query or fragment is not part of a route at all. An address that is exactly its own origin carries no
+    // segments and is accepted here; the record and owner checks still apply to it.
+    if !path.is_empty() {
+        let body = path.strip_prefix('/').unwrap_or(path);
+        for segment in body.split('/') {
+            if segment.is_empty() || segment == "." || segment == ".." {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::MalformedInventory,
+                    format!("path-segment:{canonical_url}"),
+                ));
+            }
+            let bytes = segment.as_bytes();
+            let mut index = 0_usize;
+            while index < bytes.len() {
+                let byte = bytes[index];
+                if byte == b'%' {
+                    let Some(escape) = bytes.get(index + 1..index + 3) else {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::MalformedInventory,
+                            format!("path-escape:{canonical_url}"),
+                        ));
+                    };
+                    let (Some(high), Some(low)) = (
+                        char::from(escape[0]).to_digit(16),
+                        char::from(escape[1]).to_digit(16),
+                    ) else {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::MalformedInventory,
+                            format!("path-escape:{canonical_url}"),
+                        ));
+                    };
+                    if matches!((high << 4) | low, 0 | 0x2E | 0x2F | 0x5C) {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::MalformedInventory,
+                            format!("path-encoded-delimiter:{canonical_url}"),
+                        ));
+                    }
+                    index += 3;
+                    continue;
+                }
+                if matches!(byte, b'?' | b'#' | b'\\') || byte.is_ascii_control() {
+                    return Err(PublicationArtefactRefusalV1::of(
+                        Kind::MalformedInventory,
+                        format!("path-character:{canonical_url}"),
+                    ));
+                }
+                index += 1;
+            }
+        }
+    }
+    Ok(parsed)
 }
 
 /// One retained payload the artefact stores once, however many Pages reference it.
@@ -397,6 +449,228 @@ impl ArtefactMediaV1 {
     pub fn output_bytes(&self) -> u64 {
         u64::try_from(self.bytes.len()).unwrap_or(u64::MAX)
     }
+}
+
+/// One payload as an inventory **declares** it: content identity, canonical MIME, declared length and declared digest.
+///
+/// Declared facts are what a store is about to write and what a stored inventory claims, before or without any byte
+/// having been read. Using one shape for both is what makes the write and the read validation the same validation.
+type DeclaredMediaV1 = (String, String, u64, String);
+
+/// One Page as an inventory declares it, borrowing the fields the declared validation needs.
+struct DeclaredPageV1<'a> {
+    owner: &'a str,
+    canonical_url: &'a str,
+    origin: Option<&'a str>,
+    site_base: Option<&'a str>,
+    visibility: Option<RepresentationVisibilityV1>,
+    records: &'a [ArtefactRecordV1],
+}
+
+/// The declared payload table of a value that already holds bytes.
+fn declared_media_of(media: &[ArtefactMediaV1]) -> Vec<DeclaredMediaV1> {
+    media
+        .iter()
+        .map(|item| {
+            (
+                item.content_key().to_owned(),
+                item.mime().to_owned(),
+                item.output_bytes(),
+                item.output_sha256(),
+            )
+        })
+        .collect()
+}
+
+/// Whether one text is exactly 64 lower-case hexadecimal characters, the only digest spelling this inventory stores.
+fn is_lower_hex_digest_v1(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// Validates the whole **declared** inventory: the required owner set, every Page's exact addressing, every ordered
+/// record against the payload table, and the payload table itself.
+///
+/// This is the one implementation of the artefact's cross-record invariants. Assembly calls it on a value that already
+/// holds bytes, the loader calls it on a parsed inventory **before a single file is transferred**, and the store calls
+/// it **before a single file is created**, so a value that could not be reloaded can never be written and a store that
+/// will be refused is never read from. The checks are ordered so the refusal a caller sees is the same in all three.
+fn validate_declared_v1(
+    required_owners: &[String],
+    pages: &[DeclaredPageV1<'_>],
+    declared_media: &[DeclaredMediaV1],
+) -> Result<(), PublicationArtefactRefusalV1> {
+    use PublicationArtefactRefusalKindV1 as Kind;
+    if required_owners.len() > MAX_PAGES_V1 || pages.len() > MAX_PAGES_V1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::Incomplete,
+            "too-many-pages",
+        ));
+    }
+    // The required inventory is compared as an exact set of qualified owners, never as a count: a required
+    // representation that did not render and a rendered representation nobody required are both refusals.
+    for (position, owner) in required_owners.iter().enumerate() {
+        if required_owners[..position]
+            .iter()
+            .any(|earlier| earlier == owner)
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                owner.clone(),
+            ));
+        }
+        if !pages.iter().any(|page| page.owner == owner.as_str()) {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                owner.clone(),
+            ));
+        }
+    }
+    if let Some(unrequired) = pages
+        .iter()
+        .find(|page| !required_owners.iter().any(|owner| owner == page.owner))
+    {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::ForeignRecord,
+            unrequired.owner.to_owned(),
+        ));
+    }
+    // One qualified owner is one representation: two Pages claiming the same owner are refused even when their URLs
+    // differ, because the required inventory is a set of owners and not a set of addresses.
+    for (position, page) in pages.iter().enumerate() {
+        if pages[..position]
+            .iter()
+            .any(|earlier| earlier.owner == page.owner)
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                page.owner.to_owned(),
+            ));
+        }
+    }
+    for (position, page) in pages.iter().enumerate() {
+        if pages[..position]
+            .iter()
+            .any(|earlier| earlier.canonical_url == page.canonical_url)
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                page.canonical_url.to_owned(),
+            ));
+        }
+    }
+    for (position, (key, _, _, _)) in declared_media.iter().enumerate() {
+        if declared_media[..position]
+            .iter()
+            .any(|(earlier, _, _, _)| earlier == key)
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::DuplicateRecord,
+                key.clone(),
+            ));
+        }
+    }
+    if declared_media.len() > MAX_MEDIA_V1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::Incomplete,
+            "too-many-payloads",
+        ));
+    }
+    let mut record_total = 0_usize;
+    for page in pages {
+        // Addressing is exact, not approximate: `exact_address_parts_v1` re-canonicalises the persisted origin and Site
+        // base through the one addressing authority, requires the canonical URL to sit inside both at a segment
+        // boundary, and requires a canonical path grammar. A string prefix test would accept a lookalike authority, a
+        // neighbouring base, a dot segment or an encoded delimiter.
+        let (Some(origin), Some(site_base), Some(_visibility)) =
+            (page.origin, page.site_base, page.visibility)
+        else {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::MalformedInventory,
+                format!("unaddressed:{}", page.canonical_url),
+            ));
+        };
+        let base = exact_address_parts_v1(page.canonical_url, origin, site_base)?;
+        let route = crate::page_projection::SiteRouteV1::new(base.origin_key(), base.prefix());
+        record_total = record_total
+            .checked_add(page.records.len())
+            .ok_or_else(|| {
+                PublicationArtefactRefusalV1::of(Kind::Incomplete, "too-many-records")
+            })?;
+        if record_total > MAX_RECORDS_V1 {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                "too-many-records",
+            ));
+        }
+        for (position, record) in page.records.iter().enumerate() {
+            // One page delivers one content identity once: a second record naming it would be two answers for one
+            // address, so it is refused rather than deduplicated.
+            if page.records[..position]
+                .iter()
+                .any(|earlier| earlier.content_key() == record.content_key())
+            {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::DuplicateRecord,
+                    record.content_key(),
+                ));
+            }
+            // The stored digest spelling is fixed: a record whose digest is not 64 lower-case hexadecimal characters is
+            // corrupt on its own account, before any payload is consulted.
+            if !is_lower_hex_digest_v1(record.output_sha256()) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.content_key(),
+                ));
+            }
+            let Some((_, mime, bytes, digest)) = declared_media
+                .iter()
+                .find(|(key, _, _, _)| key == record.content_key())
+            else {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::Incomplete,
+                    record.content_key(),
+                ));
+            };
+            let expected = crate::page_projection::media_path("", record.content_key())
+                .map(|path| route.emitted(&path))
+                .ok_or_else(|| {
+                    PublicationArtefactRefusalV1::of(Kind::CorruptRecord, record.content_key())
+                })?;
+            if record.emitted_path() != expected {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.emitted_path().to_owned(),
+                ));
+            }
+            if digest != record.output_sha256()
+                || *bytes != record.output_bytes()
+                || mime != record.mime()
+            {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.content_key(),
+                ));
+            }
+        }
+    }
+    // A payload nobody delivers is not part of this publication.
+    for (key, _, _, _) in declared_media {
+        let referenced = pages.iter().any(|page| {
+            page.records
+                .iter()
+                .any(|record| record.content_key() == key)
+        });
+        if !referenced {
+            return Err(PublicationArtefactRefusalV1::of(
+                Kind::Incomplete,
+                format!("orphan:{key}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The complete stored publication artefact of one accepted candidate.
@@ -576,144 +850,19 @@ impl PublicationArtefactV1 {
         pages: Vec<ArtefactPageV1>,
         media: Vec<ArtefactMediaV1>,
     ) -> Result<Self, PublicationArtefactRefusalV1> {
-        use PublicationArtefactRefusalKindV1 as Kind;
-        if required_owners.len() > MAX_PAGES_V1 || pages.len() > MAX_PAGES_V1 {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                "too-many-pages",
-            ));
-        }
-        // The required inventory is compared as an exact set of qualified owners, never as a count: a required
-        // representation that did not render and a rendered representation nobody required are both refusals.
-        for (position, owner) in required_owners.iter().enumerate() {
-            if required_owners[..position]
-                .iter()
-                .any(|earlier| earlier == owner)
-            {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::DuplicateRecord,
-                    owner.clone(),
-                ));
-            }
-            if !pages.iter().any(|page| page.owner() == owner) {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::Incomplete,
-                    owner.clone(),
-                ));
-            }
-        }
-        if let Some(unrequired) = pages
+        let declared: Vec<DeclaredPageV1<'_>> = pages
             .iter()
-            .find(|page| !required_owners.iter().any(|owner| owner == page.owner()))
-        {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::ForeignRecord,
-                unrequired.owner().to_owned(),
-            ));
-        }
-        // One qualified owner is one representation: two Pages claiming the same owner are refused even when their
-        // URLs differ, because the required inventory is a set of owners and not a set of addresses.
-        for (position, page) in pages.iter().enumerate() {
-            if pages[..position]
-                .iter()
-                .any(|earlier| earlier.owner() == page.owner())
-            {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::DuplicateRecord,
-                    page.owner().to_owned(),
-                ));
-            }
-        }
-        for (position, page) in pages.iter().enumerate() {
-            if pages[..position]
-                .iter()
-                .any(|earlier| earlier.canonical_url() == page.canonical_url())
-            {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::DuplicateRecord,
-                    page.canonical_url(),
-                ));
-            }
-        }
-        for (position, item) in media.iter().enumerate() {
-            if media[..position]
-                .iter()
-                .any(|earlier| earlier.content_key() == item.content_key())
-            {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::DuplicateRecord,
-                    item.content_key(),
-                ));
-            }
-        }
-        // Every emitted URL is **derived**, never learned: the reserved media path of the content key, emitted under
-        // the Page's independently checked qualified Site origin and base. A record naming any other path — another
-        // reserved namespace, a consistently wrong tail, a lookalike origin, a wrong base or a wrong key suffix — is
-        // refused, because nothing here takes the expected address from the records being validated.
-        for page in &pages {
-            // Addressing is exact, not approximate: `exact_address_v1` re-canonicalises the persisted origin and Site
-            // base through the one addressing authority and requires the canonical URL to sit inside both, at a segment
-            // boundary. A string prefix test on either value would accept a lookalike authority or a neighbouring base.
-            if page.visibility().is_none() {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::MalformedInventory,
-                    format!("unaddressed:{}", page.canonical_url()),
-                ));
-            }
-            let base = page.exact_address_v1()?;
-            let route = crate::page_projection::SiteRouteV1::new(base.origin_key(), base.prefix());
-            for record in page.records() {
-                let Some(item) = media
-                    .iter()
-                    .find(|item| item.content_key() == record.content_key())
-                else {
-                    return Err(PublicationArtefactRefusalV1::of(
-                        Kind::Incomplete,
-                        record.content_key(),
-                    ));
-                };
-                let expected = crate::page_projection::media_path("", record.content_key())
-                    .map(|path| route.emitted(&path))
-                    .ok_or_else(|| {
-                        PublicationArtefactRefusalV1::of(Kind::CorruptRecord, record.content_key())
-                    })?;
-                if record.emitted_path() != expected {
-                    return Err(PublicationArtefactRefusalV1::of(
-                        Kind::CorruptRecord,
-                        record.emitted_path().to_owned(),
-                    ));
-                }
-                if item.output_sha256() != record.output_sha256()
-                    || item.output_bytes() != record.output_bytes()
-                    || item.mime() != record.mime()
-                {
-                    return Err(PublicationArtefactRefusalV1::of(
-                        Kind::CorruptRecord,
-                        record.content_key(),
-                    ));
-                }
-            }
-        }
-        // A payload nobody delivers is not part of this publication.
-        for item in &media {
-            let referenced = pages.iter().any(|page| {
-                page.records()
-                    .iter()
-                    .any(|record| record.content_key() == item.content_key())
-            });
-            if !referenced {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::Incomplete,
-                    format!("orphan:{}", item.content_key()),
-                ));
-            }
-        }
-        if media.len() > MAX_MEDIA_V1 {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                "too-many-payloads",
-            ));
-        }
+            .map(|page| DeclaredPageV1 {
+                owner: page.owner(),
+                canonical_url: page.canonical_url(),
+                origin: page.origin(),
+                site_base: page.site_base(),
+                visibility: page.visibility(),
+                records: page.records(),
+            })
+            .collect();
+        let declared_media = declared_media_of(&media);
+        validate_declared_v1(required_owners, &declared, &declared_media)?;
         Ok(Self {
             candidate_digest: candidate_digest.into(),
             manifest_sha256: manifest_sha256.into(),
@@ -894,6 +1043,40 @@ impl PublicationArtefactV1 {
     pub fn store(&self, root: &Path) -> Result<(), PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
         let too_large = || PublicationArtefactRefusalV1::of(Kind::Incomplete, "artefact-too-large");
+        // Symmetric with the loader, and decided **before a single file is created**: the whole declared inventory — the
+        // required owner set, every Page's exact addressing, every ordered record and the payload table — plus the
+        // per-page and per-payload bounds and record count the loader enforces. A store its own reader would refuse is
+        // therefore never written.
+        let declared: Vec<DeclaredPageV1<'_>> = self
+            .pages
+            .iter()
+            .map(|page| DeclaredPageV1 {
+                owner: page.owner(),
+                canonical_url: page.canonical_url(),
+                origin: page.origin(),
+                site_base: page.site_base(),
+                visibility: page.visibility(),
+                records: page.records(),
+            })
+            .collect();
+        let declared_media = declared_media_of(&self.media);
+        validate_declared_v1(&self.required_owners, &declared, &declared_media)?;
+        for page in &self.pages {
+            if u64::try_from(page.html().len()).unwrap_or(u64::MAX) > MAX_PAYLOAD_BYTES_V1 {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::Incomplete,
+                    format!("page-too-large:{}", page.canonical_url()),
+                ));
+            }
+        }
+        for item in &self.media {
+            if item.output_bytes() > MAX_PAYLOAD_BYTES_V1 {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    item.content_key(),
+                ));
+            }
+        }
         // The same checked aggregate the loader reconstructs, so a store that could not be reloaded is never written.
         let mut declared_bytes = u64::try_from(self.inventory().len()).unwrap_or(u64::MAX);
         for page in self.pages() {
@@ -931,8 +1114,13 @@ impl PublicationArtefactV1 {
             })?;
         let created_root = crate::source_read_native::create_directory_in(&parent_directory, &name)
             .map_err(|error| match error {
-                crate::source_read_native::NativeError::Unsafe => {
+                // Occupation and an unsafe location are different facts and are reported as different refusals: a
+                // taken name says nothing about the path, and a refused path says nothing about occupation.
+                crate::source_read_native::NativeError::Collision => {
                     PublicationArtefactRefusalV1::of(Kind::ForeignRecord, "root-exists")
+                }
+                crate::source_read_native::NativeError::Unsafe => {
+                    PublicationArtefactRefusalV1::of(Kind::Io, "root-unsafe")
                 }
                 other => {
                     PublicationArtefactRefusalV1::of(Kind::Io, format!("create-root:{other:?}"))
@@ -1181,6 +1369,34 @@ impl PublicationArtefactV1 {
                 "artefact-too-large",
             ));
         }
+        // The persisted visibility is read back through the same closed parser the manifest uses, and the whole declared
+        // inventory is then validated — required owner set, exact addressing, ordered records, payload table — **before a
+        // single byte is transferred**. A store whose declared facts contradict each other therefore costs no transfer,
+        // and the refusal names the declared cause instead of a payload that merely happened to be read first.
+        let mut page_visibility: Vec<RepresentationVisibilityV1> = Vec::with_capacity(pages.len());
+        for meta in &pages {
+            page_visibility.push(
+                RepresentationVisibilityV1::parse_token(&meta.visibility).map_err(|_| {
+                    PublicationArtefactRefusalV1::of(
+                        Kind::MalformedInventory,
+                        format!("visibility:{}", meta.visibility),
+                    )
+                })?,
+            );
+        }
+        let declared_pages: Vec<DeclaredPageV1<'_>> = pages
+            .iter()
+            .zip(page_visibility.iter())
+            .map(|(meta, visibility)| DeclaredPageV1 {
+                owner: &meta.owner,
+                canonical_url: &meta.url,
+                origin: Some(&meta.origin),
+                site_base: Some(&meta.site_base),
+                visibility: Some(*visibility),
+                records: &meta.records,
+            })
+            .collect();
+        validate_declared_v1(&required_owners, &declared_pages, &media_meta)?;
         // The exact root set is enumerated through the held root **before** any Page byte is read: an unexpected entry
         // and a missing one are both refusals, never something to work around.
         let mut expected_root: Vec<String> = Vec::with_capacity(pages.len() + 2);
@@ -1206,36 +1422,9 @@ impl PublicationArtefactV1 {
                 ));
             }
         }
-        let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
-        for (index, meta) in pages.into_iter().enumerate() {
-            let file = page_file_v1(index);
-            // The declared length *is* the transfer bound, narrowed further by the global payload bound at parse time.
-            let bytes = held.read(&[file.as_str()], meta.bytes.min(MAX_PAYLOAD_BYTES_V1))?;
-            if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != meta.bytes
-                || publication_artefact_sha256_v1(&bytes) != meta.digest
-            {
-                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
-            }
-            // The persisted visibility is read back through the same closed parser the manifest uses, so an unknown,
-            // mixed-case or property-exposure token is a malformed store rather than a silently defaulted state.
-            let visibility =
-                RepresentationVisibilityV1::parse_token(&meta.visibility).map_err(|_| {
-                    PublicationArtefactRefusalV1::of(
-                        Kind::MalformedInventory,
-                        format!("visibility:{}", meta.visibility),
-                    )
-                })?;
-            page_values.push(ArtefactPageV1::addressed(
-                meta.owner,
-                meta.url,
-                meta.origin,
-                meta.site_base,
-                visibility,
-                bytes,
-                meta.records,
-            ));
-        }
-        // The payload set is enumerated through the retained media handle: same names, same handle, no path.
+        // **Both** retained name sets are decided before any content transfer: the payload directory is enumerated here,
+        // through its own retained handle, so a missing payload or an unexpected entry is refused without a single Page
+        // byte having been read. The previous order discovered a bad media set only after every Page had been transferred.
         let media_directory = held.directory(&[MEDIA_DIRECTORY_V1])?;
         let mut expected_media: Vec<String> = Vec::with_capacity(media_meta.len());
         for (index, (key, _, _, _)) in media_meta.iter().enumerate() {
@@ -1257,6 +1446,28 @@ impl PublicationArtefactV1 {
                     name.clone(),
                 ));
             }
+        }
+        let mut page_values: Vec<ArtefactPageV1> = Vec::with_capacity(pages.len());
+        for (index, meta) in pages.into_iter().enumerate() {
+            let file = page_file_v1(index);
+            // The declared length *is* the transfer bound, narrowed further by the global payload bound at parse time.
+            let bytes = held.read(&[file.as_str()], meta.bytes.min(MAX_PAYLOAD_BYTES_V1))?;
+            if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != meta.bytes
+                || publication_artefact_sha256_v1(&bytes) != meta.digest
+            {
+                return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, file));
+            }
+            // The visibility token was parsed and validated before any transfer, so nothing is re-decided here.
+            let visibility = page_visibility[index];
+            page_values.push(ArtefactPageV1::addressed(
+                meta.owner,
+                meta.url,
+                meta.origin,
+                meta.site_base,
+                visibility,
+                bytes,
+                meta.records,
+            ));
         }
         let mut media_values: Vec<ArtefactMediaV1> = Vec::with_capacity(media_meta.len());
         for (index, (key, mime, bytes_len, digest)) in media_meta.into_iter().enumerate() {
@@ -2979,6 +3190,259 @@ mod artefact_tests {
             bounded.len(),
             count,
             "the listing stops exactly at the bound instead of accepting the excess"
+        );
+    }
+
+    /// A payload that has a second directory entry anywhere is refused by the read contract's own link count.
+    ///
+    /// The extra link is created **outside** the artefact root, so no name set changes: the refusal can only come from
+    /// the payload handle reporting two links, which is exactly the fact worth proving.
+    #[test]
+    fn a_payload_with_a_second_link_outside_the_store_is_refused() {
+        let artefact = artefact();
+        let root = store_root("r87-hardlink");
+        artefact.store(&root).expect("store");
+        let field = store_root("r87-hardlink-field");
+        std::fs::create_dir_all(&field).expect("the field directory");
+        std::fs::hard_link(
+            root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(0, KEY_A)),
+            field.join("second-name.bin"),
+        )
+        .expect("the hardlink fixture");
+        let refusal = PublicationArtefactV1::load(&root).expect_err("a linked payload is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert!(
+            refusal.detail().starts_with("facts:"),
+            "the refusal names the observed link count: {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&field);
+    }
+
+    /// A store whose parent does not exist is refused, and nothing is created on the way to it.
+    #[test]
+    fn a_store_with_an_absent_parent_is_refused() {
+        let artefact = artefact();
+        let base = store_root("r87-absent-parent");
+        std::fs::create_dir_all(&base).expect("the base directory");
+        let target = base.join("missing").join("artefact");
+        let refusal = artefact
+            .store(&target)
+            .expect_err("an absent parent is refused");
+        assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Io);
+        assert!(
+            refusal.detail().starts_with("adopt-parent:"),
+            "the refusal names the bootstrap stage: {refusal}"
+        );
+        assert!(
+            !base.join("missing").exists(),
+            "no component is created on the way to the root"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An unrelated object beside the artefact survives both a successful store and a refused one.
+    #[test]
+    fn a_foreign_sentinel_is_never_removed_or_overwritten() {
+        let artefact = artefact();
+        let base = store_root("r87-sentinel");
+        std::fs::create_dir_all(&base).expect("the base directory");
+        let sentinel = base.join("owner-work.txt");
+        std::fs::write(&sentinel, b"operator material").expect("the sentinel");
+        let root = base.join("artefact");
+        artefact.store(&root).expect("the first store succeeds");
+        assert_eq!(
+            std::fs::read(&sentinel).expect("the sentinel survives a successful store"),
+            b"operator material"
+        );
+        let refusal = artefact
+            .store(&root)
+            .expect_err("a second store into the same root is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::ForeignRecord
+        );
+        assert_eq!(
+            refusal.detail(),
+            "root-exists",
+            "occupation is named as occupation, not as an unsafe path"
+        );
+        assert_eq!(
+            std::fs::read(&sentinel).expect("the sentinel survives a refused store"),
+            b"operator material"
+        );
+        // And the artefact it did write is still intact and loadable.
+        PublicationArtefactV1::load(&root).expect("the first artefact is untouched");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A root reached through a symlinked ancestor is refused as unsafe, which is not the same as occupation.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_beneath_a_symlinked_parent_is_refused_as_unsafe() {
+        let artefact = artefact();
+        let base = store_root("r87-parent-link");
+        std::fs::create_dir_all(base.join("real")).expect("the real parent");
+        std::os::unix::fs::symlink(base.join("real"), base.join("link"))
+            .expect("the ancestor symlink fixture");
+        let refusal = artefact
+            .store(&base.join("link").join("artefact"))
+            .expect_err("a symlinked ancestor is refused");
+        assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Io);
+        assert!(
+            refusal.detail().starts_with("adopt-parent:"),
+            "the refusal names the bootstrap stage, not occupation: {refusal}"
+        );
+        assert!(
+            !base.join("real").join("artefact").exists(),
+            "nothing is created through the link"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A canonical path is strictly canonical: a dot segment, an encoded delimiter or a query is refused.
+    #[test]
+    fn a_non_canonical_canonical_path_is_refused() {
+        let bytes = [4u8, 4];
+        let emitted = format!("https://example.org/_solo/media/{KEY_A}");
+        for (url, expected) in [
+            ("https://example.org/en-001/../home", "path-segment:"),
+            ("https://example.org/en-001/./home", "path-segment:"),
+            (
+                "https://example.org/en-001/%2E%2E/home",
+                "path-encoded-delimiter:",
+            ),
+            (
+                "https://example.org/en-001/%2Fhome",
+                "path-encoded-delimiter:",
+            ),
+            ("https://example.org/en-001/home?x=1", "path-character:"),
+            ("https://example.org/en-001/home#top", "path-character:"),
+        ] {
+            let refusal = assemble_one(url, "", KEY_A, &emitted, &bytes)
+                .expect_err("a non-canonical canonical path is refused");
+            assert_eq!(
+                refusal.kind(),
+                PublicationArtefactRefusalKindV1::MalformedInventory,
+                "{url}"
+            );
+            assert!(
+                refusal.detail().starts_with(expected),
+                "{url} must refuse as {expected}: {refusal}"
+            );
+        }
+    }
+
+    /// A record whose digest is not the stored spelling is corrupt before any payload is consulted.
+    #[test]
+    fn a_record_with_a_malformed_digest_is_refused() {
+        let bytes = [2u8, 2];
+        let emitted = format!("https://example.org/_solo/media/{KEY_A}");
+        let refusal = PublicationArtefactV1::assemble(
+            "candidate-digest",
+            "manifest-digest",
+            "1.0.0",
+            "catalogue-digest",
+            &[String::from(OWNER)],
+            vec![ArtefactPageV1::addressed(
+                OWNER,
+                "https://example.org/en-001/home",
+                "https://example.org",
+                "",
+                RepresentationVisibilityV1::Public,
+                std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+                vec![ArtefactRecordV1::new(
+                    KEY_A,
+                    &emitted,
+                    "image/png",
+                    2,
+                    "ZZZZ",
+                )],
+            )],
+            vec![payload(KEY_A, &bytes)],
+        )
+        .expect_err("a malformed stored digest is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(refusal.detail(), KEY_A);
+    }
+
+    /// An over-wide single name is refused, the stated width is accepted, and the budget is carried across buffers.
+    #[test]
+    fn an_over_wide_name_and_a_cumulative_listing_excess_are_refused() {
+        use crate::source_read_native::{DirNameBudgetV1, DirRecordLayoutV1, parse_dir_records};
+        let layout = DirRecordLayoutV1::pinned_v1();
+        let record = |next: u32, name: &str| {
+            let mut bytes = vec![0_u8; layout.name_at];
+            bytes[layout.next_at..layout.next_at + 4].copy_from_slice(&next.to_le_bytes());
+            let units: Vec<u8> = name
+                .encode_utf16()
+                .flat_map(|unit| unit.to_le_bytes())
+                .collect();
+            let length = u32::try_from(units.len()).expect("name length");
+            bytes[layout.name_length_at..layout.name_length_at + 4]
+                .copy_from_slice(&length.to_le_bytes());
+            bytes.extend_from_slice(&units);
+            bytes
+        };
+        let width = crate::source_read_native::MAX_LISTING_SINGLE_NAME_BYTES_V1;
+        // One name wider than the stated width is refused on its own account.
+        let wide = record(0, &"w".repeat((width / 2) + 1));
+        assert!(
+            parse_dir_records(
+                &wide,
+                layout,
+                &mut Vec::new(),
+                &mut DirNameBudgetV1::default()
+            )
+            .is_err(),
+            "a name wider than the stated width must refuse"
+        );
+        // Exactly the stated width is accepted, so the bound is a bound and not an off-by-one.
+        let exact = record(0, &"e".repeat(width / 2));
+        let mut names: Vec<String> = Vec::new();
+        parse_dir_records(&exact, layout, &mut names, &mut DirNameBudgetV1::default())
+            .expect("a name of exactly the stated width is accepted");
+        assert_eq!(names.len(), 1, "{names:?}");
+
+        // The budget lives for the whole listing: two buffers that each fit comfortably, but whose sum exceeds the
+        // entry bound, are refused. A per-buffer budget would have accepted both.
+        let half = (DirNameBudgetV1::MAX_ENTRIES_V1 / 2) + 1;
+        let chain = |count: usize| {
+            let mut buffer: Vec<u8> = Vec::new();
+            let mut offsets: Vec<usize> = Vec::with_capacity(count);
+            for index in 0..count {
+                offsets.push(buffer.len());
+                buffer.extend_from_slice(&record(0, &format!("n{index:07}")));
+            }
+            for position in 0..count.saturating_sub(1) {
+                let at = offsets[position] + layout.next_at;
+                let advance =
+                    u32::try_from(offsets[position + 1] - offsets[position]).expect("advance");
+                buffer[at..at + 4].copy_from_slice(&advance.to_le_bytes());
+            }
+            buffer
+        };
+        let mut shared: Vec<String> = Vec::new();
+        let mut budget = DirNameBudgetV1::default();
+        let first = chain(half);
+        parse_dir_records(&first, layout, &mut shared, &mut budget)
+            .expect("the first buffer fits on its own");
+        assert_eq!(shared.len(), half);
+        let second = chain(half);
+        assert!(
+            parse_dir_records(&second, layout, &mut shared, &mut budget).is_err(),
+            "the whole-list bound is carried across buffers"
+        );
+        assert_eq!(
+            shared.len(),
+            DirNameBudgetV1::MAX_ENTRIES_V1,
+            "the listing stops exactly at the whole-list bound"
         );
     }
 }

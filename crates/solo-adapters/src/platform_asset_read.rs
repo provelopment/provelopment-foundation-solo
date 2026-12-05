@@ -307,6 +307,9 @@ const fn map_native_kind(error: NativeError) -> PlatformAssetReadRefusalKindV1 {
         NativeError::Changed => PlatformAssetReadRefusalKindV1::ChangedDuringRead,
         NativeError::OtherIo => PlatformAssetReadRefusalKindV1::OtherIo,
         NativeError::Unsupported => PlatformAssetReadRefusalKindV1::Unsupported,
+        // A create-collision cannot arise on a read path; reported as an I/O-class failure rather than as an unsafe
+        // location, because nothing about the path was shown to be defective.
+        NativeError::Collision => PlatformAssetReadRefusalKindV1::OtherIo,
     }
 }
 

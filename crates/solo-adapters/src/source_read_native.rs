@@ -48,6 +48,12 @@ pub(crate) enum NativeError {
     /// Only ever produced by a call that could distinguish "no such entry" from "could
     /// not tell", and never from a permission, loop, reparse or unsupported-kernel result.
     Absent,
+    /// A create found the name already taken.
+    ///
+    /// This is **occupation**, not an unsafe location and not a fault. It is a separate outcome on purpose: collapsing it
+    /// into [`Self::Unsafe`] made an occupied artefact root indistinguishable from a symlinked or substituted one, so a
+    /// caller could not state which had actually happened.
+    Collision,
     /// The location, or the object found there, is not safe to treat as an authored Page
     /// source: a symlink, junction, reparse point, non-regular file, cross-device escape
     /// or a root that is not a plain directory.
@@ -201,6 +207,14 @@ impl DirRecordLayoutV1 {
 /// count bound rather than two independently chosen numbers.
 pub(crate) const MAX_LISTING_ENTRIES_V1: usize = 4096;
 
+/// The most name units **one entry** may occupy, in the host's own units.
+///
+/// A single name wider than this is refused by the shared parser rather than consuming the whole listing budget, so the
+/// per-name width and the whole-listing bound cannot disagree: `entries <= 4096` and `name <= 64` together imply the
+/// total is at most [`MAX_LISTING_NAME_BYTES_V1`], and a wider name is refused on its own account.
+pub(crate) const MAX_LISTING_SINGLE_NAME_BYTES_V1: usize =
+    crate::publication_artefact::MAX_GENERATED_NAME_UNITS_V1;
+
 /// The most name units one listing may hold on **either** host, derived from the entry bound.
 ///
 /// The unit is the host's own: Linux reports UTF-8 bytes and Windows reports UTF-16 bytes, and the widest name this
@@ -210,7 +224,7 @@ pub(crate) const MAX_LISTING_ENTRIES_V1: usize = 4096;
 /// host. The earlier 64 KiB figure was smaller than a full legal media directory on both, so a directory the product
 /// itself creates could not be listed.
 pub(crate) const MAX_LISTING_NAME_BYTES_V1: usize =
-    MAX_LISTING_ENTRIES_V1 * crate::publication_artefact::MAX_GENERATED_NAME_UNITS_V1;
+    MAX_LISTING_ENTRIES_V1 * MAX_LISTING_SINGLE_NAME_BYTES_V1;
 
 /// The name budget one **Windows** listing may spend, carried across every buffer the host fills.
 ///
@@ -262,6 +276,11 @@ pub(crate) fn parse_dir_records(
         }
         if name_length % 2 != 0 {
             return Err(NativeError::OtherIo);
+        }
+        // One entry may not be wider than the stated per-name width. Without this check the whole-listing budget could be
+        // spent by a single over-wide name, and the derivation "entries × width" would no longer bound the total.
+        if name_length > MAX_LISTING_SINGLE_NAME_BYTES_V1 {
+            return Err(NativeError::Unsafe);
         }
         let end = layout
             .name_at
@@ -579,8 +598,8 @@ impl StagingNativeError {
             NativeError::PermissionDenied => Self::PermissionDenied,
             NativeError::Unsupported => Self::Unsupported,
             // A native failure stays an I/O failure; only a proven path or object defect is
-            // reported as an unsafe location.
-            NativeError::OtherIo => Self::NativeFailure,
+            // reported as an unsafe location. Occupation is a native outcome, not a path defect.
+            NativeError::OtherIo | NativeError::Collision => Self::NativeFailure,
             _ => Self::Unsafe,
         }
     }
@@ -725,11 +744,12 @@ mod sys {
     const MAX_ENTRIES_V1: usize = super::MAX_LISTING_ENTRIES_V1;
     const MAX_NAME_BYTES_V1: usize = super::MAX_LISTING_NAME_BYTES_V1;
 
-    /// A create that finds the name already present is a refusal about occupation, never an absence and never a
-    /// generic I/O error: the caller must be able to say "this object already exists" without reading an errno.
+    /// A create that finds the name already present is a refusal about **occupation**, never an absence and never a
+    /// generic I/O error, and never an unsafe path: the caller must be able to say "this object already exists" and
+    /// distinguish it from a symlinked or substituted location.
     fn map_create_err(error: rustix::io::Errno) -> NativeError {
         if error == rustix::io::Errno::EXIST {
-            NativeError::Unsafe
+            NativeError::Collision
         } else {
             map_err(error)
         }
@@ -810,15 +830,61 @@ mod sys {
         }
     }
 
+    /// Opens the bootstrap path **one component at a time** from a trusted anchor.
+    ///
+    /// This is the ancestor-safe bootstrap. Only the final component used to be opened with `NOFOLLOW`, so any ancestor
+    /// could be a symlink and the kernel silently resolved the chain: adopting `/tmp/link/sub`, where `link` points
+    /// anywhere, opened the object on the far side and every later operation inherited it. Here each component is opened
+    /// relative to the previous descriptor with `O_NOFOLLOW | O_DIRECTORY`, starting from `/` for an absolute path or the
+    /// process working directory for a relative one, so **no** component of the chain can be a symlink and every
+    /// intermediate object must be a real directory.
+    ///
+    /// What this does **not** claim: the walk is not atomic, and no `mkdirat`/`openat2` pair here is claimed to be. A
+    /// component could be renamed between two steps, and the object reached is whatever the retained descriptor names at
+    /// that moment. The claim that matters afterwards is the one that is enforced: the final descriptor is the anchor for
+    /// every later operation, no later operation resolves a path, and no byte is ever read or written through a
+    /// re-resolved ancestor.
+    ///
+    /// A `..` component is refused rather than resolved, because a bootstrap path that climbs cannot be verified
+    /// component by component and following it would reintroduce exactly the ancestor substitution this walk removes. A
+    /// non-UTF-8 component is refused for the same reason: this walk only ever hands a component to the kernel after
+    /// validating it as one name.
     pub(super) fn adopt_root(path: &Path) -> Result<(DirHandle, PhysicalIdentityV1), NativeError> {
-        // The root itself is opened with `NOFOLLOW`, so a root that is a symlink is
-        // refused rather than silently resolved into something else.
-        let fd = rustix::fs::open(
-            path,
+        use std::os::unix::ffi::OsStrExt;
+        let mut names: Vec<&std::ffi::OsStr> = Vec::new();
+        let mut absolute = false;
+        for component in path.components() {
+            match component {
+                std::path::Component::RootDir if names.is_empty() && !absolute => absolute = true,
+                std::path::Component::RootDir => return Err(NativeError::Unsafe),
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => return Err(NativeError::Unsafe),
+                std::path::Component::Normal(name) => names.push(name),
+                std::path::Component::Prefix(_) => return Err(NativeError::Unsafe),
+            }
+        }
+        let anchor = if absolute { "/" } else { "." };
+        let mut fd = rustix::fs::open(
+            anchor,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         )
         .map_err(map_err)?;
+        for name in names {
+            let bytes = name.as_bytes();
+            if bytes.is_empty() || bytes.contains(&0) {
+                return Err(NativeError::Unsafe);
+            }
+            let text = std::str::from_utf8(bytes).map_err(|_| NativeError::Unsafe)?;
+            let next = rustix::fs::openat(
+                &fd,
+                text,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(map_err)?;
+            fd = next;
+        }
         let identity = facts_of(&fd)?.identity;
         Ok((DirHandle { fd }, identity))
     }
@@ -936,7 +1002,15 @@ mod sys {
         adopt_owned_root(directory.fd)
     }
 
-    /// Creates one subdirectory exclusively beneath a retained descriptor and opens it with the same confinement.
+    /// Creates one subdirectory exclusively beneath a retained descriptor and retains the handle it opens.
+    ///
+    /// `mkdirat` followed by `openat2` is **not** atomic, and this call does not claim it is. What it does enforce: the
+    /// name is created by `mkdirat` (a taken name is [`NativeError::Collision`], never an unsafe path), the object is
+    /// then opened from the retained parent with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS |
+    /// RESOLVE_NO_XDEV` and `O_NOFOLLOW | O_DIRECTORY`, and the opened descriptor is verified to be an **empty**
+    /// directory. A substitution inside the window must therefore be a different empty directory inside the same parent,
+    /// reached without a link; the caller records that descriptor and every later write goes through it rather than
+    /// through the name, so no byte is ever written into a location a path could later redirect.
     pub(super) fn create_directory_in(
         parent: &DirHandle,
         name: &str,
@@ -968,7 +1042,27 @@ mod sys {
             resolve,
         )
         .map_err(map_err)?;
+        if !is_empty_directory(&fd)? {
+            return Err(NativeError::Unsafe);
+        }
         Ok(DirHandle { fd })
+    }
+
+    /// Whether a descriptor names a directory that currently holds no entry other than `.` and `..`.
+    ///
+    /// It reads the descriptor's own listing through a duplicate, so it asks about the object the caller holds rather
+    /// than about a name.
+    fn is_empty_directory(fd: &rustix::fd::OwnedFd) -> Result<bool, NativeError> {
+        let copy = rustix::io::dup(fd).map_err(map_err)?;
+        let entries = rustix::fs::Dir::read_from(copy).map_err(map_err)?;
+        for entry in entries {
+            let entry = entry.map_err(map_err)?;
+            let bytes = entry.file_name().to_bytes();
+            if bytes != b"." && bytes != b".." {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Creates one persistent file exclusively beneath a retained descriptor, opened for writing and reading back.
@@ -1548,7 +1642,7 @@ mod sys {
             )
         };
         if status == STATUS_OBJECT_NAME_COLLISION {
-            return Err(NativeError::Unsafe);
+            return Err(NativeError::Collision);
         }
         if status != STATUS_SUCCESS {
             return Err(map_status(status));
@@ -1935,7 +2029,7 @@ mod sys {
             )
         };
         if status == STATUS_OBJECT_NAME_COLLISION {
-            return Err(NativeError::Unsafe);
+            return Err(NativeError::Collision);
         }
         if status != STATUS_SUCCESS {
             return Err(map_status(status));
@@ -2876,5 +2970,338 @@ mod snapshot_proofs {
             read_from_start(&replacement_clone, replacement_length).as_slice(),
             REWRITTEN
         );
+    }
+}
+
+/// R87 native confinement proofs — **real Linux kernel answers**, not synthetic buffers.
+///
+/// Every case below drives the production bootstrap walk, the production confined directory create and the production
+/// handle-relative leaf open on a real filesystem, and every case asserts a **specific** native outcome. A case that
+/// could not run would fail; none of them skips.
+#[cfg(all(test, target_os = "linux"))]
+mod confinement_proofs {
+    use super::*;
+
+    /// One disposable scratch directory under the host temporary directory.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("solo-r87-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the scratch root must be creatable");
+        path
+    }
+
+    /// A retained handle on one directory plus the same directory as a listing handle.
+    fn held(path: &std::path::Path) -> (RootHandle, HeldDirectory) {
+        let root = RootHandle::adopt_bootstrap_path(path).expect("the scratch root is adoptable");
+        let directory = open_directory(&root, &[]).expect("the root lists itself");
+        (root, directory)
+    }
+
+    /// The ancestor-safe bootstrap: a symlinked **ancestor** is refused, and the real path is still accepted.
+    ///
+    /// This is the case the previous bootstrap could not pass: it opened only the final component with `NOFOLLOW`, so
+    /// adopting `link/inner` silently resolved `link` and returned the object on the far side. The control adoption of
+    /// the same leaf through real directories keeps the refusal attributable to the link rather than to the leaf.
+    #[test]
+    fn an_ancestor_symlink_is_refused_by_the_bootstrap_walk() {
+        let base = scratch("ancestor");
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("inner")).expect("the real tree");
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("the ancestor symlink fixture");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&link.join("inner"))
+                .expect_err("a link ancestor is refused"),
+            NativeError::Unsafe,
+            "no ancestor may be a symlink"
+        );
+        let direct = RootHandle::adopt_bootstrap_path(&real.join("inner"))
+            .expect("the same leaf through real directories is adoptable");
+        assert!(direct.mechanism().contains("ficlone"));
+        println!(
+            "r87_ancestor link_refused=true control_adopted=true mechanism={}",
+            direct.mechanism()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An absent ancestor is `Absent`, and nothing is created on the way to it.
+    #[test]
+    fn an_absent_ancestor_is_absent_and_never_created() {
+        let base = scratch("absent");
+        let missing = base.join("missing").join("child");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&missing).expect_err("an absent ancestor is refused"),
+            NativeError::Absent,
+            "absence is positively established, never inferred from a fault"
+        );
+        assert!(
+            !base.join("missing").exists(),
+            "adoption must never create a component"
+        );
+        println!("r87_absent refused=absent created=false");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A bootstrap path that climbs is refused rather than resolved.
+    #[test]
+    fn a_climbing_bootstrap_path_is_refused() {
+        let base = scratch("climb");
+        let climbing = base.join("child").join("..");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&climbing).expect_err("a parent component is refused"),
+            NativeError::Unsafe
+        );
+        // The current directory is still adoptable, because that is the anchor a relative bootstrap path uses.
+        RootHandle::adopt_bootstrap_path(std::path::Path::new("."))
+            .expect("the working directory is the relative anchor");
+        println!("r87_climb parent_component=refused cwd_anchor=adopted");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A regular file is not adoptable as a root directory.
+    #[test]
+    fn a_regular_file_is_not_adoptable_as_a_root() {
+        let base = scratch("file-root");
+        let file = base.join("payload.bin");
+        std::fs::write(&file, b"not a directory").expect("the file fixture");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&file).expect_err("a file is not a root"),
+            NativeError::Unsafe
+        );
+        println!("r87_file_root refused=unsafe");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A created directory is empty on its own handle, and a second create of one name is a **collision**.
+    ///
+    /// The two outcomes are deliberately different: occupation is not an unsafe path. The create does not claim that
+    /// `mkdirat` and the following open are atomic; it claims the returned handle names an empty directory inside the
+    /// retained parent, reached without a link and without leaving it.
+    #[test]
+    fn a_created_directory_is_empty_and_a_second_create_is_a_collision() {
+        let base = scratch("create");
+        let (_root, directory) = held(&base);
+        let created =
+            create_directory_in(&directory, "fresh").expect("the fresh directory is created");
+        assert!(
+            names_in(&created)
+                .expect("the created handle lists")
+                .is_empty(),
+            "a created directory holds no entry"
+        );
+        assert_eq!(
+            create_directory_in(&directory, "fresh").expect_err("the name is taken"),
+            NativeError::Collision,
+            "occupation is a collision, not an unsafe path"
+        );
+        // A name that is already a **non-empty** directory is still only occupation, and its content is untouched.
+        std::fs::create_dir_all(base.join("prefilled")).expect("the prefilled directory");
+        std::fs::write(base.join("prefilled").join("payload.bin"), b"foreign")
+            .expect("the payload");
+        assert_eq!(
+            create_directory_in(&directory, "prefilled").expect_err("the name is taken"),
+            NativeError::Collision
+        );
+        assert_eq!(
+            std::fs::read(base.join("prefilled").join("payload.bin"))
+                .expect("the foreign payload survives"),
+            b"foreign",
+            "a refused create never writes into the occupied directory"
+        );
+        println!("r87_create empty=true second=collision foreign_preserved=true");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A single name that is not one plain component is refused before any kernel call.
+    #[test]
+    fn a_multi_component_or_dot_name_is_refused() {
+        let base = scratch("names");
+        let (_root, directory) = held(&base);
+        for name in ["", ".", "..", "a/b"] {
+            assert_eq!(
+                create_directory_in(&directory, name).expect_err("the name is not one component"),
+                NativeError::Unsafe,
+                "refused directory name: {name:?}"
+            );
+            assert_eq!(
+                create_persistent_in(&directory, name, b"x")
+                    .expect_err("the name is not one component"),
+                NativeError::Unsafe,
+                "refused payload name: {name:?}"
+            );
+        }
+        println!("r87_names refused=4");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A second create of one file name is a collision, and the first file is untouched.
+    #[test]
+    fn a_second_create_of_one_payload_name_is_a_collision() {
+        let base = scratch("payload");
+        let (_root, directory) = held(&base);
+        create_persistent_in(&directory, "payload.bin", b"first").expect("the payload is written");
+        assert_eq!(
+            create_persistent_in(&directory, "payload.bin", b"second")
+                .expect_err("the name is taken"),
+            NativeError::Collision
+        );
+        assert_eq!(
+            std::fs::read(base.join("payload.bin")).expect("the first payload survives"),
+            b"first",
+            "a refused create never overwrites"
+        );
+        println!("r87_payload second=collision first_preserved=true");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A FIFO is refused as a type refusal rather than hanging the open.
+    #[test]
+    fn a_fifo_is_refused_without_blocking() {
+        let base = scratch("fifo");
+        let path = base.join("pipe");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .expect("mkfifo must be available on this host");
+        assert!(status.success(), "the FIFO fixture must be created");
+        let (_root, directory) = held(&base);
+        assert_eq!(
+            open_leaf_in(&directory, "pipe").expect_err("a FIFO is not a regular leaf"),
+            NativeError::Unsafe
+        );
+        println!("r87_fifo refused=unsafe");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A symlinked leaf is refused, and the real name in the same directory is still served.
+    #[test]
+    fn a_symlinked_leaf_is_refused() {
+        let base = scratch("leaf-link");
+        std::fs::write(base.join("real.bin"), b"target").expect("the target");
+        std::os::unix::fs::symlink(base.join("real.bin"), base.join("link.bin"))
+            .expect("the leaf symlink fixture");
+        let (_root, directory) = held(&base);
+        assert_eq!(
+            open_leaf_in(&directory, "link.bin").expect_err("a link is not a leaf"),
+            NativeError::Unsafe
+        );
+        // The control proves the refusal is the link: the same directory serves the real name.
+        let (leaf, facts) = open_leaf_in(&directory, "real.bin").expect("the real name is a leaf");
+        assert_eq!(facts.links, 1);
+        drop(leaf);
+        println!("r87_leaf_link refused=unsafe control_links=1");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A hardlinked payload is observable as two links, which is the fact the artefact refuses on.
+    #[test]
+    fn a_hardlinked_payload_reports_two_links() {
+        let base = scratch("hardlink");
+        std::fs::write(base.join("first.bin"), b"shared").expect("the first name");
+        std::fs::hard_link(base.join("first.bin"), base.join("second.bin"))
+            .expect("the hardlink fixture");
+        let (_root, directory) = held(&base);
+        let (_leaf, facts) = open_leaf_in(&directory, "first.bin").expect("the name is a leaf");
+        assert_eq!(
+            facts.links, 2,
+            "a second directory entry is visible on the handle"
+        );
+        println!("r87_hardlink links={}", facts.links);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// R87 native confinement proofs on **Windows** — real `NtCreateFile` answers.
+///
+/// The reparse case is the one this host adds: a directory symlink is opened with `FILE_FLAG_OPEN_REPARSE_POINT`, so the
+/// object under test is the reparse point itself, and its own `ReparseTag` is what refuses it. The fixture creation is
+/// asserted rather than skipped: the hosted Windows runner holds the privilege the other accepted symlink fixtures in
+/// this suite already rely on.
+#[cfg(all(test, windows))]
+mod windows_confinement_proofs {
+    use super::*;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("solo-r87w-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the scratch root must be creatable");
+        path
+    }
+
+    fn held(path: &std::path::Path) -> (RootHandle, HeldDirectory) {
+        let root = RootHandle::adopt_bootstrap_path(path).expect("the scratch root is adoptable");
+        let directory = open_directory(&root, &[]).expect("the root lists itself");
+        (root, directory)
+    }
+
+    /// A regular file is not adoptable as a root directory.
+    #[test]
+    fn a_regular_file_is_not_adoptable_as_a_root() {
+        let base = scratch("file-root");
+        let file = base.join("payload.bin");
+        std::fs::write(&file, b"not a directory").expect("the file fixture");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&file).expect_err("a file is not a root"),
+            NativeError::Unsafe
+        );
+        println!("r87w_file_root refused=unsafe");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A directory is not a leaf, even though the handle opens.
+    #[test]
+    fn a_directory_is_not_a_leaf() {
+        let base = scratch("dir-leaf");
+        std::fs::create_dir_all(base.join("sub")).expect("the subdirectory");
+        let (_root, directory) = held(&base);
+        assert_eq!(
+            open_leaf_in(&directory, "sub").expect_err("a directory is not a leaf"),
+            NativeError::Unsafe
+        );
+        println!("r87w_dir_leaf refused=unsafe");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A directory reparse point is refused as a root, and the real directory is still adoptable.
+    #[test]
+    fn a_reparse_point_root_is_refused() {
+        let base = scratch("reparse");
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).expect("the real directory");
+        let link = base.join("link");
+        std::os::windows::fs::symlink_dir(&real, &link).expect("the reparse fixture");
+        assert_eq!(
+            RootHandle::adopt_bootstrap_path(&link).expect_err("a reparse point is not a root"),
+            NativeError::Unsafe,
+            "the opened object's own ReparseTag refuses it"
+        );
+        RootHandle::adopt_bootstrap_path(&real).expect("the real directory is adoptable");
+        println!("r87w_reparse refused=unsafe control_adopted=true");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A second create of one name is a collision, and the first object is untouched.
+    #[test]
+    fn a_second_create_is_a_collision() {
+        let base = scratch("create");
+        let (_root, directory) = held(&base);
+        create_directory_in(&directory, "fresh").expect("the fresh directory");
+        assert_eq!(
+            create_directory_in(&directory, "fresh").expect_err("the name is taken"),
+            NativeError::Collision
+        );
+        create_persistent_in(&directory, "payload.bin", b"first").expect("the payload");
+        assert_eq!(
+            create_persistent_in(&directory, "payload.bin", b"second")
+                .expect_err("the name is taken"),
+            NativeError::Collision
+        );
+        assert_eq!(
+            std::fs::read(base.join("payload.bin")).expect("the first payload survives"),
+            b"first"
+        );
+        println!("r87w_create dir=collision payload=collision first_preserved=true");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
