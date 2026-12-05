@@ -195,6 +195,26 @@ impl DirRecordLayoutV1 {
     }
 }
 
+/// The name budget one listing may spend, carried across every buffer the host fills.
+///
+/// It lives for one enumeration, not one buffer: the Windows host fills a bounded buffer repeatedly, so a budget reset
+/// per buffer would let a directory of any size pass. The entry count needs no field, because the accumulated name list
+/// is the count.
+#[cfg(any(windows, test))]
+#[derive(Debug, Default)]
+pub(crate) struct DirNameBudgetV1 {
+    /// Name bytes already accepted for this listing.
+    pub(crate) name_bytes: usize,
+}
+
+#[cfg(any(windows, test))]
+impl DirNameBudgetV1 {
+    /// The most entries one listing may hold.
+    pub(crate) const MAX_ENTRIES_V1: usize = 4096;
+    /// The most name bytes one listing may hold.
+    pub(crate) const MAX_NAME_BYTES_V1: usize = 64 * 1024;
+}
+
 /// Walks one directory buffer and appends every name the host wrote into it.
 ///
 /// Pure parsing over bytes: no IO, no typed slice and no alignment assumption, so it is exercised on both hosts with
@@ -207,10 +227,8 @@ pub(crate) fn parse_dir_records(
     buffer: &[u8],
     layout: DirRecordLayoutV1,
     names: &mut Vec<String>,
+    budget: &mut DirNameBudgetV1,
 ) -> Result<(), NativeError> {
-    const MAX_ENTRIES_V1: usize = 4096;
-    const MAX_NAME_BYTES_V1: usize = 64 * 1024;
-    let mut total_name_bytes = 0_usize;
     let mut offset = 0_usize;
     loop {
         let record = buffer.get(offset..).ok_or(NativeError::OtherIo)?;
@@ -260,13 +278,16 @@ pub(crate) fn parse_dir_records(
             if names.iter().any(|existing| existing == &name) {
                 return Err(NativeError::Unsafe);
             }
-            let total = total_name_bytes
+            let total = budget
+                .name_bytes
                 .checked_add(name_length)
                 .ok_or(NativeError::OtherIo)?;
-            if names.len() >= MAX_ENTRIES_V1 || total > MAX_NAME_BYTES_V1 {
+            if names.len() >= DirNameBudgetV1::MAX_ENTRIES_V1
+                || total > DirNameBudgetV1::MAX_NAME_BYTES_V1
+            {
                 return Err(NativeError::Unsafe);
             }
-            total_name_bytes = total;
+            budget.name_bytes = total;
             names.push(name);
         }
         if next == 0 {
@@ -282,6 +303,57 @@ fn read_u32_at(record: &[u8], at: usize) -> Result<u32, NativeError> {
     let end = at.checked_add(4).ok_or(NativeError::OtherIo)?;
     let field = record.get(at..end).ok_or(NativeError::OtherIo)?;
     Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
+}
+
+/// Creates one directory exclusively, relative to the retained parent, and returns its own handle.
+///
+/// `mkdir` followed by an open is **not** an atomic identity transfer: the handle is what the caller records, and it is
+/// verified on itself (type, reparse state, identity) after the open, so a name swapped in that interval can only make
+/// this call refuse or hand back the object its own handle names. The claim stops there and is not widened.
+pub(crate) fn create_directory_in(
+    parent: &HeldDirectory,
+    name: &str,
+) -> Result<HeldDirectory, NativeError> {
+    sys::create_directory_in(&parent.0, name).map(HeldDirectory)
+}
+
+/// Takes ownership of a directory handle this process just created, verifying type, reparse state and identity on it.
+pub(crate) fn adopt_held_directory(
+    held: HeldDirectory,
+) -> Result<(RootHandle, PhysicalIdentityV1), NativeError> {
+    let (raw, identity) = sys::adopt_created_root(held.0)?;
+    Ok((RootHandle { raw, identity }, identity))
+}
+
+/// Creates one persistent file exclusively inside the retained directory, writes `bytes`, and verifies the result
+/// **through the handle that wrote it**.
+///
+/// The handle is the object under test: its own link count and length are read from it, and the content is then read
+/// back from the start of that same handle and compared byte for byte. Nothing is reopened by name, so a name replaced
+/// after creation cannot stand in for the bytes this call wrote.
+pub(crate) fn create_persistent_in(
+    directory: &HeldDirectory,
+    name: &str,
+    bytes: &[u8],
+) -> Result<LeafFacts, NativeError> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = sys::create_file_in(&directory.0, name)?;
+    file.write_all(bytes).map_err(|_| NativeError::OtherIo)?;
+    file.sync_all().map_err(|_| NativeError::OtherIo)?;
+    let facts = sys::file_facts(&file)?;
+    let expected = u64::try_from(bytes.len()).map_err(|_| NativeError::Unsupported)?;
+    if facts.links != 1 || facts.length != expected {
+        return Err(NativeError::Unsafe);
+    }
+    file.seek(SeekFrom::Start(0))
+        .map_err(|_| NativeError::OtherIo)?;
+    let mut written = Vec::with_capacity(bytes.len());
+    file.read_to_end(&mut written)
+        .map_err(|_| NativeError::OtherIo)?;
+    if written != bytes {
+        return Err(NativeError::Changed);
+    }
+    Ok(facts)
 }
 
 /// A retained handle on one directory beneath the artefact root.
@@ -621,6 +693,25 @@ mod sys {
     const MAX_ENTRIES_V1: usize = 4096;
     const MAX_NAME_BYTES_V1: usize = 64 * 1024;
 
+    /// A create that finds the name already present is a refusal about occupation, never an absence and never a
+    /// generic I/O error: the caller must be able to say "this object already exists" without reading an errno.
+    fn map_create_err(error: rustix::io::Errno) -> NativeError {
+        if error == rustix::io::Errno::EXIST {
+            NativeError::Unsafe
+        } else {
+            map_err(error)
+        }
+    }
+
+    /// One validated name component: never empty, never a dot entry, never a separator, never NUL.
+    fn is_single_name(name: &str) -> bool {
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains('/')
+            && !name.contains('\0')
+    }
+
     /// The mechanism string reported for this host.
     pub(super) const MECHANISM: &str =
         "linux-openat2-beneath-otmpfile-excl-ficlone-immutable-clone";
@@ -638,6 +729,11 @@ mod sys {
     /// Reads identity, length and link count from the descriptor itself, never from a
     /// name, so the answer describes the object that was opened.
     fn facts_of(fd: &rustix::fd::OwnedFd) -> Result<LeafFacts, NativeError> {
+        facts_of_any(fd)
+    }
+
+    /// The same answer for any descriptor-shaped argument, so an open `File` reuses it instead of a second copy.
+    fn facts_of_any(fd: impl rustix::fd::AsFd) -> Result<LeafFacts, NativeError> {
         let stat = rustix::fs::fstat(fd).map_err(map_err)?;
         Ok(LeafFacts {
             identity: PhysicalIdentityV1::new(stat.st_dev as u64, stat.st_ino as u64, 0),
@@ -799,6 +895,77 @@ mod sys {
         }
         let facts = facts_of(&fd)?;
         Ok((LeafHandle { fd }, facts))
+    }
+
+    /// Verifies a directory handle this process just created and takes ownership of it.
+    pub(super) fn adopt_created_root(
+        directory: DirHandle,
+    ) -> Result<(DirHandle, PhysicalIdentityV1), NativeError> {
+        adopt_owned_root(directory.fd)
+    }
+
+    /// Creates one subdirectory exclusively beneath a retained descriptor and opens it with the same confinement.
+    pub(super) fn create_directory_in(
+        parent: &DirHandle,
+        name: &str,
+    ) -> Result<DirHandle, NativeError> {
+        if !is_single_name(name) {
+            return Err(NativeError::Unsafe);
+        }
+        rustix::fs::mkdirat(
+            &parent.fd,
+            name,
+            Mode::RUSR
+                | Mode::WUSR
+                | Mode::XUSR
+                | Mode::RGRP
+                | Mode::XGRP
+                | Mode::ROTH
+                | Mode::XOTH,
+        )
+        .map_err(map_create_err)?;
+        let resolve = ResolveFlags::BENEATH
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_XDEV;
+        let fd = rustix::fs::openat2(
+            &parent.fd,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+            resolve,
+        )
+        .map_err(map_err)?;
+        Ok(DirHandle { fd })
+    }
+
+    /// Creates one persistent file exclusively beneath a retained descriptor, opened for writing and reading back.
+    pub(super) fn create_file_in(
+        directory: &DirHandle,
+        name: &str,
+    ) -> Result<std::fs::File, NativeError> {
+        if !is_single_name(name) {
+            return Err(NativeError::Unsafe);
+        }
+        let resolve = ResolveFlags::BENEATH
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_XDEV;
+        let fd = rustix::fs::openat2(
+            &directory.fd,
+            name,
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+            resolve,
+        )
+        .map_err(map_create_err)?;
+        Ok(std::fs::File::from(fd))
+    }
+
+    /// The facts of an open file, read from its own descriptor.
+    pub(super) fn file_facts(file: &std::fs::File) -> Result<LeafFacts, NativeError> {
+        use std::os::fd::AsFd;
+        facts_of_any(file.as_fd())
     }
 
     /// Lists one directory through a duplicate of its own descriptor.
@@ -1236,6 +1403,8 @@ mod sys {
         debug_assert_eq!(layout, super::DirRecordLayoutV1::pinned_v1());
 
         let mut names: Vec<String> = Vec::new();
+        // One budget for the listing, not one per buffer: the host refills this buffer until it says there are no more.
+        let mut budget = super::DirNameBudgetV1::default();
         let mut class = FileIdBothDirectoryRestartInfo;
         let mut stalled = 0_u32;
         loop {
@@ -1265,7 +1434,7 @@ mod sys {
             let buffer = unsafe {
                 core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * 8)
             };
-            super::parse_dir_records(buffer, layout, &mut names)?;
+            super::parse_dir_records(buffer, layout, &mut names, &mut budget)?;
             if names.len() == before {
                 // A success answer that contributed nothing may not repeat: the walk would never end.
                 stalled += 1;
@@ -1276,6 +1445,112 @@ mod sys {
                 stalled = 0;
             }
         }
+    }
+
+    /// Creates one directory exclusively relative to a retained parent and retains the created handle.
+    ///
+    /// `RootDirectory` is the parent handle and `ObjectName` exactly one component, so the directory is created inside
+    /// the directory this process holds. `mkdir`-then-open is not atomic; here the created object's own handle is what
+    /// the caller records, and its type, reparse state and identity are read from that handle afterwards.
+    pub(super) fn create_directory_in(
+        parent: &DirHandle,
+        name: &str,
+    ) -> Result<DirHandle, NativeError> {
+        use windows_sys::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_SYNCHRONOUS_IO_NONALERT};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_WRITE_DATA,
+        };
+
+        const STATUS_OBJECT_NAME_COLLISION: NTSTATUS = 0xC000_0035u32 as NTSTATUS;
+
+        if name.is_empty()
+            || name.contains(['/', '\\'])
+            || name.contains('\0')
+            || name == "."
+            || name == ".."
+        {
+            return Err(NativeError::Unsafe);
+        }
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        let Ok(byte_len) = u16::try_from(wide.len().saturating_mul(2)) else {
+            return Err(NativeError::Unsupported);
+        };
+        let unicode = UNICODE_STRING {
+            Length: byte_len,
+            MaximumLength: byte_len,
+            Buffer: wide.as_ptr().cast_mut(),
+        };
+        let mut attributes: OBJECT_ATTRIBUTES = zeroed();
+        attributes.Length = u32::try_from(std::mem::size_of::<OBJECT_ATTRIBUTES>()).unwrap_or(0);
+        attributes.RootDirectory = parent.handle.as_raw_handle();
+        attributes.ObjectName = ptr::from_ref(&unicode).cast_mut();
+        attributes.Attributes = OBJ_DONT_REPARSE;
+
+        // Read access gives `FILE_LIST_DIRECTORY`, write access gives `FILE_ADD_FILE`, so a child can be listed and
+        // created through this handle without ever naming it again.
+        let access = FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        let options = FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
+
+        let mut io_status: IO_STATUS_BLOCK = zeroed();
+        let mut out: HANDLE = ptr::null_mut();
+
+        // SAFETY: `parent.handle` is a live handle owned by the caller; `unicode` names `wide`, a NUL-free UTF-16 buffer
+        // alive across the call whose byte length is exactly `Length`; `attributes` is initialised in full with its
+        // documented `Length`, a borrowed `ObjectName` pointer, the retained `RootDirectory` and `OBJ_DONT_REPARSE`;
+        // `io_status` and `out` are valid, aligned writable outputs; the allocation-size and EA arguments are null with
+        // length zero, the documented "none" form. `FILE_CREATE` refuses an existing name.
+        let status = unsafe {
+            NtCreateFile(
+                ptr::from_mut(&mut out),
+                access,
+                ptr::from_ref(&attributes),
+                ptr::from_mut(&mut io_status),
+                ptr::null(),
+                0,
+                share,
+                FILE_CREATE,
+                options,
+                ptr::null(),
+                0,
+            )
+        };
+        if status == STATUS_OBJECT_NAME_COLLISION {
+            return Err(NativeError::Unsafe);
+        }
+        if status != STATUS_SUCCESS {
+            return Err(map_status(status));
+        }
+        if out.is_null() || out == INVALID_HANDLE_VALUE {
+            return Err(NativeError::OtherIo);
+        }
+        // SAFETY: `out` is a valid handle returned by this successful `NtCreateFile`, is unowned, and is moved exactly
+        // once into an `OwnedHandle` that becomes its only owner.
+        let handle = unsafe { OwnedHandle::from_raw_handle(out) };
+        Ok(DirHandle { handle })
+    }
+
+    /// Verifies a directory handle this process just created and takes ownership of it.
+    pub(super) fn adopt_created_root(
+        directory: DirHandle,
+    ) -> Result<(DirHandle, PhysicalIdentityV1), NativeError> {
+        adopt_owned_root(directory.handle)
+    }
+
+    /// Creates one persistent file exclusively inside a retained directory and hands back its writable handle.
+    pub(super) fn create_file_in(
+        directory: &DirHandle,
+        name: &str,
+    ) -> Result<std::fs::File, NativeError> {
+        let handle = create_relative(directory.handle.as_raw_handle(), name, false)?;
+        Ok(std::fs::File::from(handle))
+    }
+
+    /// The facts of an open file, read from its own handle.
+    pub(super) fn file_facts(file: &std::fs::File) -> Result<LeafFacts, NativeError> {
+        use std::os::windows::io::AsRawHandle;
+        let (facts, _is_dir) = handle_facts(file.as_raw_handle())?;
+        Ok(facts)
     }
 
     /// Opens one leaf by its single name inside a retained directory handle.

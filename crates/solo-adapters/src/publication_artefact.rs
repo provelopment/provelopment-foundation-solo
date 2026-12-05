@@ -320,41 +320,9 @@ pub struct PublicationArtefactV1 {
     media: Vec<ArtefactMediaV1>,
 }
 
-/// Creates one artefact file exclusively: an existing entry is refused, never overwritten.
-fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path.as_ref())?;
-    file.write_all(contents.as_ref())
-}
-
 /// Verifies one file this store just created, through the host's own handle facts.
 ///
 /// Both hosts report the real link count on the opened object (`st_nlink`, `NumberOfLinks`), so a hard-linked or
-/// reparse-point result is detected by the same evidence the loader already trusts, and no constant stands in for it.
-fn verify_written(
-    held: &ArtefactRootV1,
-    components: &[&str],
-    expected: u64,
-) -> Result<(), PublicationArtefactRefusalV1> {
-    use PublicationArtefactRefusalKindV1 as Kind;
-    let label = components.join("/");
-    let leaf = crate::source_read_native::open_leaf(&held.root, components)
-        .map_err(|error| refuse_a(Kind::Io, format!("verify-open:{label}:{error:?}")))?;
-    let facts = leaf.facts();
-    if facts.links != 1 || facts.length != expected {
-        return Err(refuse_a(
-            Kind::Io,
-            format!(
-                "verify:{label}:links={}:length={}",
-                facts.links, facts.length
-            ),
-        ));
-    }
-    Ok(())
-}
 
 /// One typed artefact refusal with its exact native diagnostic kept intact.
 fn refuse_a(
@@ -848,25 +816,12 @@ impl PublicationArtefactV1 {
     /// Returns an `Io` refusal naming the failing operation.
     pub fn store(&self, root: &Path) -> Result<(), PublicationArtefactRefusalV1> {
         use PublicationArtefactRefusalKindV1 as Kind;
-        // Exclusive staging: an existing, non-empty root may hold unrelated files and is never written into.
-        if root.exists() {
-            let mut entries = std::fs::read_dir(root).map_err(|error| {
-                PublicationArtefactRefusalV1::of(Kind::Io, format!("root:{:?}", error.kind()))
-            })?;
-            if entries.next().is_some() {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::ForeignRecord,
-                    "root-not-empty",
-                ));
-            }
-        }
         let too_large = || PublicationArtefactRefusalV1::of(Kind::Incomplete, "artefact-too-large");
         // The same checked aggregate the loader reconstructs, so a store that could not be reloaded is never written.
         let mut declared_bytes = u64::try_from(self.inventory().len()).unwrap_or(u64::MAX);
         for page in self.pages() {
-            let page_bytes = u64::try_from(page.html().len()).unwrap_or(u64::MAX);
             declared_bytes = declared_bytes
-                .checked_add(page_bytes)
+                .checked_add(u64::try_from(page.html().len()).unwrap_or(u64::MAX))
                 .ok_or_else(too_large)?;
         }
         for item in self.media() {
@@ -877,52 +832,74 @@ impl PublicationArtefactV1 {
         if declared_bytes > MAX_ARTEFACT_BYTES_V1 {
             return Err(too_large());
         }
-        // The root itself is created exclusively and unparented when it is absent: no ancestor is conjured, and an
-        // existing root was already required to be empty above.
-        if !root.exists() {
-            std::fs::create_dir(root).map_err(|error| {
-                PublicationArtefactRefusalV1::of(Kind::Io, format!("root:{:?}", error.kind()))
+        // The parent of the requested root is adopted once, and everything below is created **relative to a retained
+        // handle**: no path join, no `create_dir_all`, no check-then-create. An existing root of any content is refused
+        // by the exclusive create itself, and an unrelated file beside it is never touched.
+        let name = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| PublicationArtefactRefusalV1::of(Kind::Io, "root-name"))?
+            .to_owned();
+        let parent_path = match root.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+            _ => std::path::PathBuf::from("."),
+        };
+        let parent = crate::source_read_native::RootHandle::adopt_bootstrap_path(&parent_path)
+            .map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("adopt-parent:{error:?}"))
             })?;
-        }
-        let media_root = root.join(MEDIA_DIRECTORY_V1);
-        // Exclusive, unparented creation: no `create_dir_all`, so no ancestor is conjured and an existing directory is
-        // refused rather than adopted.
-        std::fs::create_dir(&media_root).map_err(|error| {
-            PublicationArtefactRefusalV1::of(Kind::Io, format!("create:{:?}", error.kind()))
-        })?;
-        // The freshly created root is adopted once, and every written file is then verified through that handle.
-        let held = ArtefactRootV1::adopt(root)?;
+        let parent_directory =
+            crate::source_read_native::open_directory(&parent, &[]).map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("parent:{error:?}"))
+            })?;
+        let created_root = crate::source_read_native::create_directory_in(&parent_directory, &name)
+            .map_err(|error| match error {
+                crate::source_read_native::NativeError::Unsafe => {
+                    PublicationArtefactRefusalV1::of(Kind::ForeignRecord, "root-exists")
+                }
+                other => {
+                    PublicationArtefactRefusalV1::of(Kind::Io, format!("create-root:{other:?}"))
+                }
+            })?;
+        let (root_handle, _) = crate::source_read_native::adopt_held_directory(created_root)
+            .map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("adopt-created-root:{error:?}"))
+            })?;
+        let held = ArtefactRootV1 { root: root_handle };
+        let root_directory = held.directory(&[])?;
+        let media_directory =
+            crate::source_read_native::create_directory_in(&root_directory, MEDIA_DIRECTORY_V1)
+                .map_err(|error| {
+                    PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{error:?}"))
+                })?;
         for (index, page) in self.pages.iter().enumerate() {
-            let file = page_file_v1(index);
-            write_new(root.join(&file), page.html()).map_err(|error| {
-                PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{:?}", error.kind()))
+            crate::source_read_native::create_persistent_in(
+                &root_directory,
+                &page_file_v1(index),
+                page.html(),
+            )
+            .map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("page:{error:?}"))
             })?;
-            verify_written(
-                &held,
-                &[file.as_str()],
-                u64::try_from(page.html().len()).unwrap_or(u64::MAX),
-            )?;
         }
         for (index, item) in self.media.iter().enumerate() {
-            let file = media_file_v1(index, item.content_key());
-            write_new(media_root.join(&file), item.bytes()).map_err(|error| {
-                PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{:?}", error.kind()))
+            crate::source_read_native::create_persistent_in(
+                &media_directory,
+                &media_file_v1(index, item.content_key()),
+                item.bytes(),
+            )
+            .map_err(|error| {
+                PublicationArtefactRefusalV1::of(Kind::Io, format!("media:{error:?}"))
             })?;
-            verify_written(
-                &held,
-                &[MEDIA_DIRECTORY_V1, file.as_str()],
-                item.output_bytes(),
-            )?;
         }
-        let inventory_text = self.inventory();
-        write_new(root.join(INVENTORY_FILE_V1), &inventory_text).map_err(|error| {
-            PublicationArtefactRefusalV1::of(Kind::Io, format!("inventory:{:?}", error.kind()))
+        crate::source_read_native::create_persistent_in(
+            &root_directory,
+            INVENTORY_FILE_V1,
+            self.inventory().as_bytes(),
+        )
+        .map_err(|error| {
+            PublicationArtefactRefusalV1::of(Kind::Io, format!("inventory:{error:?}"))
         })?;
-        verify_written(
-            &held,
-            &[INVENTORY_FILE_V1],
-            u64::try_from(inventory_text.len()).unwrap_or(u64::MAX),
-        )?;
         Ok(())
     }
 
@@ -1580,7 +1557,7 @@ mod artefact_tests {
             refusal.kind(),
             PublicationArtefactRefusalKindV1::ForeignRecord
         );
-        assert_eq!(refusal.detail(), "root-not-empty");
+        assert_eq!(refusal.detail(), "root-exists");
         assert_eq!(
             std::fs::read(root.join("unrelated.txt")).expect("unrelated survives"),
             b"owner work"
@@ -2208,59 +2185,129 @@ mod artefact_tests {
         let mut names: Vec<String> = Vec::new();
         // A header cut short of the fixed fields.
         let short_header = vec![0_u8; layout.name_length_at];
-        assert!(parse_dir_records(&short_header, layout, &mut names).is_err());
+        assert!(
+            parse_dir_records(
+                &short_header,
+                layout,
+                &mut names,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         // A name the buffer does not hold.
         let mut clipped = record(0, &utf16("abc"));
         clipped.truncate(clipped.len() - 1);
-        assert!(parse_dir_records(&clipped, layout, &mut names).is_err());
+        assert!(
+            parse_dir_records(
+                &clipped,
+                layout,
+                &mut names,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         // An odd name length is not UTF-16 at all.
-        assert!(parse_dir_records(&record(0, &[0x61, 0x00, 0x62]), layout, &mut names).is_err());
+        assert!(
+            parse_dir_records(
+                &record(0, &[0x61, 0x00, 0x62]),
+                layout,
+                &mut names,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         // An unpaired surrogate is refused, never replaced.
-        assert!(parse_dir_records(&record(0, &[0x00, 0xd8]), layout, &mut names).is_err());
+        assert!(
+            parse_dir_records(
+                &record(0, &[0x00, 0xd8]),
+                layout,
+                &mut names,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         // A next offset that does not reach past its own record would overlap the next one.
-        assert!(parse_dir_records(&record(8, &utf16("abc")), layout, &mut names).is_err());
+        assert!(
+            parse_dir_records(
+                &record(8, &utf16("abc")),
+                layout,
+                &mut names,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         assert!(names.is_empty(), "a refusal appends nothing: {names:?}");
         // A well-formed chain yields its names in order.
         let first = record(0, &utf16("alpha"));
         let advance = u32::try_from(first.len()).expect("advance");
         let mut chain = record(advance, &utf16("alpha"));
         chain.extend_from_slice(&record(0, &utf16("beta")));
-        parse_dir_records(&chain, layout, &mut names).expect("a well-formed chain parses");
+        parse_dir_records(
+            &chain,
+            layout,
+            &mut names,
+            &mut crate::source_read_native::DirNameBudgetV1::default(),
+        )
+        .expect("a well-formed chain parses");
         assert_eq!(names, vec!["alpha".to_owned(), "beta".to_owned()]);
         // A name that repeats is refused rather than silently collapsed.
         let mut repeated = record(advance, &utf16("alpha"));
         repeated.extend_from_slice(&record(0, &utf16("alpha")));
         let mut fresh: Vec<String> = Vec::new();
-        assert!(parse_dir_records(&repeated, layout, &mut fresh).is_err());
+        assert!(
+            parse_dir_records(
+                &repeated,
+                layout,
+                &mut fresh,
+                &mut crate::source_read_native::DirNameBudgetV1::default()
+            )
+            .is_err()
+        );
         // One record past the entry bound is refused before it is appended.
         let mut many = Vec::new();
-        let step = u32::try_from(layout.name_at + 4).expect("step");
+        let step = u32::try_from(layout.name_at + 10).expect("step");
         for index in 0..4097_u32 {
             let next = if index == 4096 { 0 } else { step };
-            many.extend_from_slice(&record(next, &utf16("ab")));
+            many.extend_from_slice(&record(next, &utf16(&format!("n{index:04}"))));
         }
         let mut bounded: Vec<String> = Vec::new();
-        assert!(parse_dir_records(&many, layout, &mut bounded).is_err());
+        let refused = parse_dir_records(
+            &many,
+            layout,
+            &mut bounded,
+            &mut crate::source_read_native::DirNameBudgetV1::default(),
+        );
+        assert!(refused.is_err(), "the entry bound must be reached");
+        assert_eq!(
+            bounded.len(),
+            4096,
+            "the listing stops exactly at the bound"
+        );
     }
 
     /// A payload transfer follows the directory that was enumerated, not the path it was reached by.
+    ///
+    /// The listing is asserted **before** the replacement and the rename is required to succeed, so this case cannot
+    /// pass by doing nothing: a host that refuses the rename fails here instead of skipping the proof.
     #[test]
     fn a_payload_transfer_reads_through_the_retained_media_handle() {
         let artefact = artefact();
-        let root = store_root("r80-retained");
+        let root = store_root("r81-retained");
         artefact.store(&root).expect("store");
         let media = root.join(MEDIA_DIRECTORY_V1);
         let name = media_file_v1(0, KEY_A);
         let original = std::fs::read(media.join(&name)).expect("original payload");
         let held = ArtefactRootV1::adopt(&root).expect("adopt the artefact root");
         let directory = held.directory(&[MEDIA_DIRECTORY_V1]).expect("media handle");
-        // The enumerated directory is moved aside and a replacement takes its name. Where the host keeps the handle
-        // valid across the rename, the transfer must still read the original bytes.
+        let listed = held
+            .names(&directory)
+            .expect("the retained media handle enumerates");
+        assert!(
+            listed.iter().any(|entry| entry == &name),
+            "the enumeration must see the payload before any replacement: {listed:?}"
+        );
         let moved = root.join("moved-media");
-        if std::fs::rename(&media, &moved).is_err() {
-            let _ = std::fs::remove_dir_all(&root);
-            return;
-        }
+        std::fs::rename(&media, &moved).expect("the enumerated directory is moved aside");
         std::fs::create_dir(&media).expect("a replacement directory");
         std::fs::write(media.join(&name), b"replacement bytes").expect("replacement payload");
         let bound = u64::try_from(original.len()).expect("bound") + 1;
@@ -2268,7 +2315,6 @@ mod artefact_tests {
             .read_in(&directory, &name, bound)
             .expect("the retained handle reads the enumerated directory");
         assert_eq!(bytes, original, "the replacement must never be transferred");
-        // A name only the replacement holds does not exist through the retained handle.
         std::fs::write(media.join("only-in-replacement.bin"), b"x").expect("extra");
         let refusal = held
             .read_in(&directory, "only-in-replacement.bin", 8)
