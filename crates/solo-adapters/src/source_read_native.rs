@@ -85,6 +85,7 @@ pub(crate) struct LeafFacts {
 }
 
 /// An opened, identity-checked regular file beneath a root capability.
+#[derive(Debug)]
 pub(crate) struct OpenLeaf {
     raw: sys::LeafHandle,
     facts: LeafFacts,
@@ -407,6 +408,7 @@ pub(crate) fn create_persistent_in(
 ///
 /// It is opened once, with the same confinement the leaf reader uses, and every enumeration afterwards goes through
 /// that descriptor, so a path swapped after the open cannot change which directory is listed.
+#[derive(Debug)]
 pub(crate) struct HeldDirectory(sys::DirHandle);
 
 /// Opens one subdirectory beneath the held root, without following a link and without leaving the root.
@@ -2516,6 +2518,9 @@ mod sys {
                 Err(NativeError::Unsupported) => {
                     panic!("the sharing violation was classified as Unsupported")
                 }
+                Err(NativeError::Collision) => {
+                    panic!("the sharing violation was classified as Collision")
+                }
                 Ok(_) => panic!("a live writer handle must not leave the body readable"),
             }
 
@@ -2573,6 +2578,9 @@ mod sys {
                 }
                 Err(NativeError::Unsupported) => {
                     panic!("the blocked body open was classified as Unsupported")
+                }
+                Err(NativeError::Collision) => {
+                    panic!("the blocked body open was classified as Collision")
                 }
                 Ok(_) => panic!("the body opened while a handed-off writable view was alive"),
             }
@@ -3187,8 +3195,8 @@ mod confinement_proofs {
             NativeError::Unsafe
         );
         // The control proves the refusal is the link: the same directory serves the real name.
-        let (leaf, facts) = open_leaf_in(&directory, "real.bin").expect("the real name is a leaf");
-        assert_eq!(facts.links, 1);
+        let leaf = open_leaf_in(&directory, "real.bin").expect("the real name is a leaf");
+        assert_eq!(leaf.facts().links, 1);
         drop(leaf);
         println!("r87_leaf_link refused=unsafe control_links=1");
         let _ = std::fs::remove_dir_all(&base);
@@ -3202,12 +3210,13 @@ mod confinement_proofs {
         std::fs::hard_link(base.join("first.bin"), base.join("second.bin"))
             .expect("the hardlink fixture");
         let (_root, directory) = held(&base);
-        let (_leaf, facts) = open_leaf_in(&directory, "first.bin").expect("the name is a leaf");
+        let leaf = open_leaf_in(&directory, "first.bin").expect("the name is a leaf");
         assert_eq!(
-            facts.links, 2,
+            leaf.facts().links,
+            2,
             "a second directory entry is visible on the handle"
         );
-        println!("r87_hardlink links={}", facts.links);
+        println!("r87_hardlink links={}", leaf.facts().links);
         let _ = std::fs::remove_dir_all(&base);
     }
 }
