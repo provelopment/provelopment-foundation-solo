@@ -347,13 +347,24 @@ pub(crate) fn create_persistent_in(
     }
     file.seek(SeekFrom::Start(0))
         .map_err(|_| NativeError::OtherIo)?;
+    // The readback is bounded by the declared length plus one: a file that grew cannot be read to the end of whatever it
+    // now is, and one byte past the expected length is enough to see that it did.
+    let ceiling = expected.checked_add(1).ok_or(NativeError::Unsupported)?;
     let mut written = Vec::with_capacity(bytes.len());
-    file.read_to_end(&mut written)
+    std::io::Read::by_ref(&mut file)
+        .take(ceiling)
+        .read_to_end(&mut written)
         .map_err(|_| NativeError::OtherIo)?;
-    if written != bytes {
+    if written != bytes || written.len() as u64 != expected {
         return Err(NativeError::Changed);
     }
-    Ok(facts)
+    // The handle is asked again after the transfer, so a rewrite or a second link added between the two reads is a
+    // refusal rather than a report about an object that no longer exists.
+    let after = sys::file_facts(&file)?;
+    if after != facts {
+        return Err(NativeError::Changed);
+    }
+    Ok(after)
 }
 
 /// A retained handle on one directory beneath the artefact root.
