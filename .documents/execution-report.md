@@ -1,102 +1,93 @@
 # Execution report
 
-**Work item:** R77 — the artefact is read through its held root, with a bounded handle transfer.
+**Work item:** R78 — the artefact's bounds are enforced before transfer, and the store writes only into a fresh root.
 
 ```text
-status=HELD_ROOT_CONFINED_ARTEFACT_READING_EXECUTED_BOTH_HOSTS
-start_revision=85e5722
-verified_head=9d0944c
-verified_run=47483730482
-reader=held_root_adopted_open_leaf_bounded_handle_transfer_recheck
-native_contract=read_bounded_verified_distinct_from_source_snapshot
-source_reader=unchanged
-loader_transfers=inventory_page_payload_all_through_held_root
-stage_diagnostics=adopt_open_facts_transfer_recheck_changed
-counts_enforced_during_parse=no
-aggregate_bound=no
+status=BOUNDS_AND_FRESH_ROOT_WRITES_EXECUTED_BOTH_HOSTS
+start_revision=9d0944c
+verified_head=e871dd3
+verified_run=47490351041
+parse_time_counts=required_owners_pages_records_media
+declared_aggregate=checked_before_any_transfer
+transfer_bound=declared_length_not_global_maximum
+store_aggregate=checked_same_shape_as_loader
+fresh_root=exclusive_unparented_create_then_verified_writes
+written_files_verified=regular_single_link_declared_length
+held_handle_enumeration=NOT_IMPLEMENTED
+media_extra_detection=still_path_based_read_dir
+resolver_canonical_addressing=NOT_IMPLEMENTED
 serving_authority=false
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47483730482`** at `9d0944c`, all three jobs success. The relevant
-lines appear `... ok` **twice**, once per host:
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47490351041`** at `e871dd3`, all three jobs success. Both new refusal
+cases print `... ok` on **both** hosts:
 
 ```text
-test publication_artefact::artefact_tests::an_ordinary_file_is_read_through_the_held_root ... ok
-test publication_artefact::artefact_tests::a_linked_payload_is_refused_by_the_held_root ... ok
-test r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted ... ok
-test r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads ... ok
+test publication_artefact::artefact_tests::a_declared_count_beyond_the_bound_is_refused_before_any_transfer ... ok
+test publication_artefact::artefact_tests::a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred ... ok
 ```
+
+Focused local run before pushing: `cargo test -p solo-adapters --lib artefact` — **20 passed**; and
+`cargo clippy --workspace --all-targets --all-features -D warnings` clean.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `85e5722` |
-| Held-root reader, native artefact contract, loader wiring | `9d0944c` (**verified**) |
-| `main` before this report | `694a57f` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `9d0944c` |
+| Parse, transfer and store bounds; verified writes | `e871dd3` (**verified**) |
+| `main` before this report | `7d0056c` (R77 report) |
 
-## 2. The failed stage is now identified, and it is not adoption
+## 2. Bounds now enforced, and where
 
-R76 withdrew a held-root reader after it refused the inventory leaf. That refusal was produced by my own wrapper, which
-mapped every native outcome to `CorruptRecord:inventory.txt` — the diagnostic you asked me to stop losing. What the
-native module actually does on Linux is `snapshot_leaf`: an unnamed `O_TMPFILE | O_EXCL` inode plus one `ioctl_ficlone`
-to make an immutable copy-on-write view, and only then a read of the clone. On an artefact root whose filesystem does not
-support reflinks, the **snapshot** stage is what cannot succeed; adoption, open and facts are not.
+| Bound | Constant | Enforced |
+|---|---|---|
+| Required owners | `MAX_REQUIRED_OWNERS_V1` = 4·1024 | while parsing, before the line is kept |
+| Pages | `MAX_PAGES_V1` = 1024 | while parsing |
+| Association records | `MAX_RECORDS_V1` = 16·1024 | while parsing, counted across all Pages |
+| Media items | `MAX_MEDIA_V1` = 4096 | while parsing |
+| One declared Page or payload | `MAX_PAYLOAD_BYTES_V1` = 64 MiB | while parsing, before any transfer |
+| Declared total (inventory + Page + payload) | `MAX_ARTEFACT_BYTES_V1` = 512 MiB | `checked_add` after the inventory self-digest, **before** the first transfer |
+| One transfer | that record's own *declared* length | the bound of each `held.read(...)` |
 
-I did not capture the exact errno from the withdrawn attempt, so the stage is identified by execution rather than by a
-retained trace: the minimal native case now proves that adoption, open, facts, transfer and recheck all succeed for an
-ordinary file on the artefact root, and the artefact round trip that previously failed now passes on both hosts. The
-snapshot requirement is therefore the blocker; the precise `Errno` is not claimed.
+The transfer bound is now the record's declaration rather than the global maximum: a record declaring 4 bytes is never
+read for 64 MiB. The store computes the same checked aggregate under the same shape, so a store that could not be
+reloaded is refused at write time instead of becoming an unreadable artefact.
 
-## 3. The authorized narrow native contract
+Both cases prove **precedence**, not merely the constant. The count case declares far too many owners while the root holds
+one Page and no payload; the aggregate case declares nine maximum-size payloads that do not exist on disk. A transfer would
+have answered `MissingRecord`, so `MalformedInventory: too-many-required-owners` and `Incomplete: artefact-too-large`
+demonstrably arrive before any transfer.
 
-```
-read_bounded_verified(root, leaf, max)            crate-level, artefact only
-  linux   → sys::read_bounded_plain(root, leaf, max)
-  windows → sys::read_bounded(root, leaf, max)     (its read handle already denies write/delete sharing)
-```
+## 3. Fresh-root confined writes
 
-`read_bounded_plain` re-reads the facts on the held descriptor, refuses a link count other than one or a length beyond the
-bound (`NativeError::Unsafe`), allocates exactly the observed length and reads that many bytes from the same descriptor,
-treating a short read as `NativeError::Changed`. It needs no temporary inode, no reflink and no new `unsafe`; it lives
-inside the existing audited native module.
+`store` no longer calls `create_dir_all`. An absent root is created by one unparented, exclusive `create_dir`; an existing
+root must already be empty; `media` is created by one unparented exclusive `create_dir`; and every file is still created
+with `create_new`, so no existing entry is adopted or overwritten. Each write is then verified with `symlink_metadata`: the
+object must be a regular, single-link file of exactly the declared length (`verify_written`), the store-side counterpart of
+the loader's fact comparison. This caught a real defect in the first attempt — `create_dir_all` had been silently creating
+the artefact root, so removing it made nine existing cases fail with `create:NotFound` until the root's own exclusive
+creation was added.
 
-The **authored-source** reader is untouched and keeps its immutable snapshot: `read_bounded` still requires `O_TMPFILE`
-plus `FICLONE`, so nothing about source guarantees was weakened to make this work.
+## 4. Unmet acceptance criteria
 
-## 4. What the loader now does
-
-The root is adopted once, and the inventory, every Page document and every payload are transferred through that held
-handle; there is no `Path::join` on a store path, no `symlink_metadata`-then-read pair, and no `std::fs::read` left in the
-
-## 5. Unmet acceptance criteria
-
-1. **Counts are not enforced during parse.** The payload and Page counts are bounded by constants, but nothing refuses a
-   store whose inventory declares more records than the bound while parsing.
-2. **No aggregate bound.** Per-file declared length is compared to the transferred length, but declared bytes are not
-   summed with checked arithmetic before allocation.
-3. **Extra entries are detected only inside the media directory.** An unexpected file in the artefact root or beside the
-   Page documents is not refused.
-4. **Bootstrap trust is limited to what the accepted adoption actually guarantees.** The reader assumes the caller's
-   artefact root is the trusted disposable root it was given; no hostile-bootstrap safety is claimed beyond the native
-   adoption it reuses.
-5. **The precise native `Errno` of the R76 snapshot failure was not captured**; the stage is identified by the passing
-   minimal case rather than by a retained trace. A future run should capture it, for the record, on a filesystem without
-   reflink support.
-6. **Resolver-owned canonical addressing is still not done.** `split_origin_v1` remains the local origin splitting, and
-   the resolver's validated Site binding is not yet wired into a canonical owner-to-resolution helper.
-7. **The required representation inventory is still not independently derived** (owner+URL+visibility), and the mixed
-   case is still not strengthened with catalogue deletion, geometry, shared-allocation counting or independent catalogue
-   SHA.
-8. **Origin-variety cases and the N135_11 fixture remain unwritten**, and unsupported required outputs (unlisted, JSON)
-   still refuse rather than render.
-9. All earlier residuals are unchanged: legacy envelope, provenance, physical mapping, independent candidate digest
-   framing, retained catalogue/source/root, opened-to-close revisions, Entity namespace, body mutation, catalogue
-   replacement, foreign or absent root, `r58` causes and counters. No listener, activation, publication, deployment or
-   merge exists.
-
-load path. Each stage names itself in the refusal, keeping the native error:
-`adopt-artefact-root:…`, `open:<file>:…`, `facts:<file>:links=…:length=…`, `transfer:<file>:…`, `recheck:<file>:…`,
-`changed:<file>`. A link, an absent object, an oversize object and a rewrite during transfer are therefore distinguishable
-rather than one corruption.
+1. **Held-root directory enumeration is not implemented.** The loader still enumerates `media` with a path-based
+   `std::fs::read_dir(root.join("media"))`, so an extra file beside the inventory, an unexpected `page-N`, or a missing
+   `media` directory is still not detected from the held handle. This is R78's primary unmet item: the native module has
+   no directory listing on either host, and adding one needs `rustix::fs::Dir` on Linux plus
+   `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` inside the audited boundary. No local Windows toolchain was
+   available to prove the second half, and a Windows-only weaker check was rejected rather than shipped.
+2. **The fresh-root write is only partly handle-based.** Root, media directory and every file are created exclusively and
+   verified, but creation and writes still go through a path beneath the caller's root rather than through
+   created-then-retained handles; the native `TrustedDirectory`/`adopt_staging_root` adoption exists and is the intended
+   route for the next round.
+3. **No new write-boundary refusal cases were added** (occupied root beyond the existing case, file collision, ancestor
+   link, foreign sentinel left untouched). Only the two bound cases are new.
+4. **Resolver-owned canonical addressing is still absent**: `split_origin_v1` remains, the validated Site binding is not
+   wired into an owner-to-resolution helper, and the required representation inventory is still not independently derived.
+5. **Origin-variety, N135_11, mixed-case strengthening, catalogue deletion and independent catalogue SHA remain
+   unwritten**, as do unsupported required outputs (unlisted, JSON), which still refuse rather than render.
+6. All earlier residuals stand unchanged: legacy envelope, physical mapping, retained catalogue/source/root, opened-close
+   revision, Entity namespace, body mutation, foreign root, `r58` causes and counters, pure/admitted Markdown oracles,
+   typed public locations, transport. No listener, activation, publication, deployment or merge exists.
