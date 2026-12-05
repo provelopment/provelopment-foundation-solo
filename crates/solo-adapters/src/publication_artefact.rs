@@ -330,55 +330,6 @@ fn write_new(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Res
     file.write_all(contents.as_ref())
 }
 
-/// A held artefact root.
-///
-/// The caller's path is used exactly once, to adopt the operating-system directory handle; every later transfer is
-/// relative to that handle through the crate's existing native confinement. A path swapped for a link after adoption
-/// therefore cannot receive or redirect a byte, and no pre-open metadata is used as proof of anything.
-struct ArtefactRootV1 {
-    root: crate::source_read_native::RootHandle,
-}
-
-impl ArtefactRootV1 {
-    fn adopt(path: &Path) -> Result<Self, PublicationArtefactRefusalV1> {
-        crate::source_read_native::RootHandle::adopt_bootstrap_path(path)
-            .map(|root| Self { root })
-            .map_err(|_| {
-                PublicationArtefactRefusalV1::of(
-                    PublicationArtefactRefusalKindV1::Io,
-                    "adopt-artefact-root",
-                )
-            })
-    }
-
-    /// One bounded, single-link, no-follow transfer of one regular file beneath the held root.
-    ///
-    /// The bound applies to the transfer itself, so a file that grows between open and read is refused rather than read
-    /// past the bound, and the handle is re-observed afterwards so a rewrite under the same name is refused.
-    fn read(
-        &self,
-        components: &[&str],
-        max_bytes: u64,
-    ) -> Result<Vec<u8>, PublicationArtefactRefusalV1> {
-        use PublicationArtefactRefusalKindV1 as Kind;
-        let label = components.join("/");
-        let mut leaf = crate::source_read_native::open_leaf(&self.root, components)
-            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::MissingRecord, label.clone()))?;
-        let before = leaf.facts();
-        if before.links != 1 || before.length > max_bytes {
-            return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label));
-        }
-        let bytes = crate::source_read_native::read_bounded(&self.root, &mut leaf, max_bytes)
-            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label.clone()))?;
-        let after = crate::source_read_native::recheck(&leaf)
-            .map_err(|_| PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label.clone()))?;
-        if after != before || u64::try_from(bytes.len()).unwrap_or(u64::MAX) != before.length {
-            return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, label));
-        }
-        Ok(bytes)
-    }
-}
-
 impl PublicationArtefactV1 {
     /// Assembles the artefact from the accepted candidate's own identity and exact outputs.
     ///
