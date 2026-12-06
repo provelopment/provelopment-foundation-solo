@@ -971,8 +971,8 @@ pub struct OpenedCandidateGraphicsV1 {
     window: AssetObservationWindowV1,
     /// The physical identity each root stated when this acquisition was opened. The closure requires **these** objects,
     /// because membership in a manifest is a spelling and not a root.
-    entity_root: Option<solo_application::PhysicalIdentityV1>,
-    platform_root: Option<solo_application::PhysicalIdentityV1>,
+    entity_root: solo_application::PhysicalIdentityV1,
+    platform_root: solo_application::PhysicalIdentityV1,
     /// The approved library identity the pin was opened under.
     pin: OpenedPlatformPinV1,
 }
@@ -1051,7 +1051,58 @@ where
             (PrepublicationDisplayEligibilityV1::Unlisted, "unlisted")
         }
     };
+    // 3. The physical roots, required and recorded **before any transfer**: a root that cannot state which object it is
+    //    cannot be closed later, so it is refused here, before the catalogue is transferred, before a source is read and
+    //    before anything is retained. Identity is a precondition of this acquisition, not an optional observation.
+    let entity_root_identity =
+        match solo_application::GraphicAssetReadPort::root_evidence(entity_root) {
+            Some(identity) => identity,
+            None => {
+                return Err(GovernedV2PackageRefusalV1::Binding(
+                    "entity-root-identity-unprovable".to_owned(),
+                ));
+            }
+        };
+    let platform_root_identity =
+        match solo_application::PlatformAssetLibraryReadPortV1::root_evidence(platform_root) {
+            Some(identity) => identity,
+            None => {
+                return Err(GovernedV2PackageRefusalV1::Binding(
+                    "platform-root-identity-unprovable".to_owned(),
+                ));
+            }
+        };
     let catalogue = transfer_catalogue_once_v1(platform_root)?;
+    // 3b. Initial approval of the exact parsed catalogue model, from the transferred bytes and through the one
+    //     authoritative parser: the bytes must be the approved catalogue by digest, under the approved version, and the
+    //     caller's model must be exactly what that parser makes of those same bytes. Two identical supplied models
+    //     prove nothing, and a candidate that declares no Platform reference is approved here just the same.
+    let transferred_sha256 =
+        solo_application::sha256_media_worker_bytes_v1(&catalogue.bytes).to_hex();
+    if transferred_sha256 != solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1 {
+        return Err(GovernedV2PackageRefusalV1::Binding(format!(
+            "catalogue-is-not-the-approved-pin: transferred={transferred_sha256}"
+        )));
+    }
+    if platform.selected_version != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1 {
+        return Err(GovernedV2PackageRefusalV1::Binding(format!(
+            "catalogue-version-is-not-approved: {}",
+            platform.selected_version
+        )));
+    }
+    match crate::parse_platform_asset_catalogue_v1(&catalogue.bytes, platform.selected_version) {
+        Ok(approved_model) if approved_model == *platform.catalogue => {}
+        Ok(_) => {
+            return Err(GovernedV2PackageRefusalV1::Binding(
+                "catalogue-model-not-the-approved-parse".to_owned(),
+            ));
+        }
+        Err(refusal) => {
+            return Err(GovernedV2PackageRefusalV1::Binding(format!(
+                "catalogue-bytes-not-parseable: {refusal:?}"
+            )));
+        }
+    }
     let one_catalogue = OneCataloguePortV1 {
         bytes: catalogue.bytes.clone(),
         identity: catalogue.identity,
@@ -1085,10 +1136,8 @@ where
         platform_evidence,
         platform: platform_observation,
         window,
-        entity_root: solo_application::GraphicAssetReadPort::root_evidence(entity_root),
-        platform_root: solo_application::PlatformAssetLibraryReadPortV1::root_evidence(
-            platform_root,
-        ),
+        entity_root: entity_root_identity,
+        platform_root: platform_root_identity,
         pin: OpenedPlatformPinV1 {
             version: platform.selected_version.to_owned(),
             catalogue_sha256: solo_application::sha256_media_worker_bytes_v1(
@@ -1189,14 +1238,14 @@ where
     //    the identity itself, so neither side can be argued from the document: a twin root with byte-identical content
     //    is a different object, and a root that can no longer state its identity is refused rather than assumed.
     let closing_entity_root = solo_application::GraphicAssetReadPort::root_evidence(entity_root);
-    if closing_entity_root != opened_entity_root {
+    if closing_entity_root.as_ref() != Some(&opened_entity_root) {
         return Err(GovernedV2PackageRefusalV1::Binding(format!(
             "opened-entity-root-mismatch: opened={opened_entity_root:?} closing={closing_entity_root:?}"
         )));
     }
     let closing_platform_root =
         solo_application::PlatformAssetLibraryReadPortV1::root_evidence(platform_root);
-    if closing_platform_root != opened_platform_root {
+    if closing_platform_root.as_ref() != Some(&opened_platform_root) {
         return Err(GovernedV2PackageRefusalV1::Binding(format!(
             "opened-platform-root-mismatch: opened={opened_platform_root:?} closing={closing_platform_root:?}"
         )));
@@ -2711,6 +2760,21 @@ where
     E: solo_application::SourceReadPort + solo_application::GraphicAssetReadPort + ?Sized,
     P: solo_application::PlatformAssetLibraryReadPortV1 + ?Sized,
 {
+    // The Entity body port and the Entity graphic port are two readings of one root, and they must agree about which
+    // physical object that is. A candidate assembled from one tree and measured against another is exactly the
+    // substitution the closure exists to refuse, so a disagreement is refused before the acquisition opens at all.
+    match (
+        solo_application::SourceReadPort::root_evidence(entity),
+        solo_application::GraphicAssetReadPort::root_evidence(entity),
+    ) {
+        (Some(body), Some(graphics)) if body == graphics => {}
+        (body, graphics) => {
+            return Err(UnifiedCandidateRefusalV1::new(
+                "root-disagreement",
+                format!("entity-root-port-disagreement: body={body:?} graphics={graphics:?}"),
+            ));
+        }
+    }
     let opened = open_candidate_graphics_v1(snapshot, target, platform, entity, platform_root)
         .map_err(|refusal| {
             UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}"))

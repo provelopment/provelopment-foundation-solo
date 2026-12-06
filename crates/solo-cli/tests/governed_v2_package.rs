@@ -2824,6 +2824,10 @@ fn r54_01_two_complete_observations_precede_inspection() {
     }
 
     impl solo_application::GraphicAssetReadPort for ProxiedV1<'_> {
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+        }
+
         fn read_entity_asset(
             &self,
             reference: &solo_application::preflight_domain::AssetReferenceV1,
@@ -2982,6 +2986,10 @@ fn r55_01_union_orders_both_first_observations_before_any_second() {
         }
     }
     impl solo_application::GraphicAssetReadPort for UnionPortV1<'_> {
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+        }
+
         fn read_entity_asset(
             &self,
             reference: &solo_application::preflight_domain::AssetReferenceV1,
@@ -3150,6 +3158,10 @@ fn r57_01_mixed_sources_transfer_once_per_pass_and_refuse_a_replaced_platform_so
     }
 
     impl solo_application::GraphicAssetReadPort for EntityPortV1<'_> {
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+        }
+
         fn read_entity_asset(
             &self,
             reference: &solo_application::preflight_domain::AssetReferenceV1,
@@ -3168,6 +3180,10 @@ fn r57_01_mixed_sources_transfer_once_per_pass_and_refuse_a_replaced_platform_so
     }
 
     impl solo_application::PlatformAssetLibraryReadPortV1 for PlatformPortV1<'_> {
+        fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+            solo_application::PlatformAssetLibraryReadPortV1::root_evidence(self.inner)
+        }
+
         fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
             *self.catalogues.borrow_mut() += 1;
             self.inner.read_catalogue(max_bytes)
@@ -6491,6 +6507,253 @@ fn r94_01_the_physical_roots_and_the_pin_identity_must_agree() {
 /// A Platform library port that delegates every read and **cannot state its root**, so a vanished identity is refused
 /// instead of being treated as agreement.
 struct AnonymousPlatformPortV1<'a>(&'a PlatformRootCapabilityV1);
+
+/// `r95_01` — root identity is required before any transfer, and an Entity twin root cannot close an acquisition.
+///
+/// Every case closes one manifest, so the document agrees throughout. What is discriminated is the physical object the
+/// Entity port states and whether it states one at all. The counting port proves that a missing identity is refused
+/// **before** the catalogue is transferred, and the twin is a second copy of the same content in another object.
+#[test]
+fn r95_01_root_identity_is_required_before_any_transfer() {
+    use solo_adapters::{close_candidate_graphics_v1, open_candidate_graphics_v1};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = manifest(&graphics);
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = Root::new("r95-entity", &[("favicon.png", &png())]);
+    let twin = Root::new("r95-entity-twin", &[("favicon.png", &png())]);
+    let capability = entity.capability();
+    let twin_capability = twin.capability();
+    let home = PlatformRoot::new("r95-home");
+    let home_capability = home.capability();
+    let counting = CountingPlatformPortV1::new(&home_capability);
+
+    // 1. An Entity port that cannot state its root is refused at the open, before a single transfer.
+    let anonymous = AnonymousEntityPortV1(&capability);
+    let refusal =
+        open_candidate_graphics_v1(&site, &owner, catalogue.request(), &anonymous, &counting)
+            .err()
+            .map(|refusal| format!("{refusal:?}"))
+            .unwrap_or_else(|| panic!("an Entity root that states nothing cannot be opened"));
+    println!(
+        "r95_01 unprovable entity root -> {refusal} catalogue_transfers={}",
+        counting.catalogues()
+    );
+    assert!(
+        refusal.contains("entity-root-identity-unprovable"),
+        "the missing identity is named at the open: {refusal}"
+    );
+    assert_eq!(
+        counting.catalogues(),
+        0,
+        "identity is required before the catalogue is transferred"
+    );
+
+    // 2. The same content in another physical object cannot close the acquisition.
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &site,
+        catalogue.request(),
+        &twin_capability,
+        &home_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a twin Entity root cannot close the acquisition"));
+    println!("r95_01 entity twin root -> {refusal}");
+    assert!(
+        refusal.contains("opened-entity-root-mismatch"),
+        "the twin Entity root is refused as a different object: {refusal}"
+    );
+
+    // 3. Stable control: the same manifest, the same physical roots, the same approved library.
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let assets = close_candidate_graphics_v1(
+        opened,
+        &site,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the agreeing closure must succeed: {refusal:?}"));
+    println!(
+        "r95_01 stable control evidence={} owners={}",
+        assets.evidence().len(),
+        assets.owners().len()
+    );
+    assert!(!assets.evidence().is_empty(), "the closure measured assets");
+    assert_eq!(assets.owners().len(), 1, "one representation is projected");
+}
+
+/// An Entity graphic port that delegates every read and states **no** root, so a required identity is proven to be
+/// required rather than defaulted.
+struct AnonymousEntityPortV1<'a>(&'a ContentRootCapability);
+
+impl solo_application::GraphicAssetReadPort for AnonymousEntityPortV1<'_> {
+    fn read_entity_asset(
+        &self,
+        reference: &solo_application::preflight_domain::AssetReferenceV1,
+        max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        self.0.read_entity_asset(reference, max_bytes)
+    }
+}
+
+/// A Platform port that forwards its capability's evidence **and counts** the catalogue transfers it performed, so a
+/// refusal can be shown to happen before any transfer.
+struct CountingPlatformPortV1<'a> {
+    inner: &'a PlatformRootCapabilityV1,
+    catalogues: std::cell::Cell<usize>,
+}
+
+impl<'a> CountingPlatformPortV1<'a> {
+    fn new(inner: &'a PlatformRootCapabilityV1) -> Self {
+        Self {
+            inner,
+            catalogues: std::cell::Cell::new(0),
+        }
+    }
+
+    fn catalogues(&self) -> usize {
+        self.catalogues.get()
+    }
+}
+
+impl solo_application::PlatformAssetLibraryReadPortV1 for CountingPlatformPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(self.inner)
+    }
+
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        self.catalogues.set(self.catalogues.get() + 1);
+        self.inner.read_catalogue(max_bytes)
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        self.inner.read_platform_source(asset_id, max_bytes)
+    }
+}
+
+/// The installed catalogue document, exactly as the approved bytes on disk.
+fn installed_catalogue_document() -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform/assets/catalogue-1.0.0.json"),
+    )
+    .expect("the installed catalogue is present")
+}
+
+/// `r95_02` — approval of the exact parsed catalogue model comes from the transferred bytes, not from the caller.
+///
+/// The candidate declares no Platform reference, so approval cannot be inferred from what was requested. A model that
+/// is not the approved parse of the approved bytes is refused even though the bytes are right, and a catalogue that was
+/// replaced or removed in the root is refused at the transfer.
+#[test]
+fn r95_02_the_catalogue_model_is_approved_from_the_transferred_bytes() {
+    use solo_adapters::open_candidate_graphics_v1;
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let site = snapshot(&manifest(&graphics));
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = Root::new("r95-catalogue", &[("favicon.png", &png())]);
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r95-catalogue-home");
+    let home_capability = home.capability();
+
+    // 1. The same approved bytes, a supplied model that is not their approved parse.
+    let document = installed_catalogue_document();
+    let substituted_text = String::from_utf8(document)
+        .expect("the catalogue is UTF-8")
+        .replace("icons/icon-home.svg", "icons/icon-home-substituted.svg");
+    let substituted = parse_platform_asset_catalogue_v1(substituted_text.as_bytes(), VERSION)
+        .expect("the substituted document is still a valid catalogue");
+    assert_ne!(
+        substituted, catalogue.model,
+        "the substituted model really is a different model"
+    );
+    let request = solo_application::PlatformSourceRequestV1 {
+        catalogue: &substituted,
+        ..catalogue.request()
+    };
+    let refusal = open_candidate_graphics_v1(&site, &owner, request, &capability, &home_capability)
+        .err()
+        .map(|refusal| format!("{refusal:?}"))
+        .unwrap_or_else(|| panic!("a substituted catalogue model cannot open"));
+    println!("r95_02 substituted model -> {refusal}");
+    assert!(
+        refusal.contains("catalogue-model-not-the-approved-parse"),
+        "the model is refused because it is not the approved parse: {refusal}"
+    );
+
+    // 2. The catalogue document replaced in the root.
+    let replaced = PlatformRoot::new("r95-catalogue-replaced");
+    std::fs::write(
+        replaced.platform.join("assets/catalogue-1.0.0.json"),
+        b"{\"replaced\":true}",
+    )
+    .expect("the catalogue document is replaced");
+    let replaced_capability = replaced.capability();
+    let refusal = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &replaced_capability,
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a replaced catalogue cannot open"));
+    println!("r95_02 replaced catalogue -> {refusal}");
+    assert!(
+        refusal.contains("catalogue-is-not-the-approved-pin"),
+        "the replaced bytes are refused by digest: {refusal}"
+    );
+
+    // 3. The catalogue document removed from the root: refused at the transfer, before any model is considered.
+    let removed = PlatformRoot::new("r95-catalogue-removed");
+    std::fs::remove_file(removed.platform.join("assets/catalogue-1.0.0.json"))
+        .expect("the catalogue document is removed");
+    let removed_capability = removed.capability();
+    let refusal = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &removed_capability,
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a removed catalogue cannot open"));
+    println!("r95_02 removed catalogue -> {refusal}");
+    assert!(
+        !refusal.contains("opened-pin-mismatch")
+            && !refusal.contains("catalogue-model-not-the-approved-parse"),
+        "the removal is refused at the transfer, not later: {refusal}"
+    );
+}
 
 impl solo_application::PlatformAssetLibraryReadPortV1 for AnonymousPlatformPortV1<'_> {
     fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
