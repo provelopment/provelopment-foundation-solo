@@ -1,88 +1,98 @@
 # Execution report
 
-**Work item:** R93 — acquisition authority closure, with the route residuals tightened in the same round.
+**Work item:** R94 — physical root identity and whole-pin identity at closure.
 
 ```text
-status=ACQUISITION_AUTHORITY_CLOSED_AND_VERIFIED
-start_revision=ace476b
-verified_head=6b01f6c
-verified_run=47614048993
-close_order=root_then_pin_then_revision_then_visibility
-refusal_tokens=opened-root-mismatch_opened-pin-mismatch_opened-revision-mismatch_opened-visibility-mismatch
+status=PHYSICAL_ROOT_AND_PIN_IDENTITY_CLOSED_AND_VERIFIED
+start_revision=6b01f6c
+verified_head=2be144f
+verified_run=47615616329
+root_contract=root_evidence_default_none_on_both_read_ports
+entity_root_token=opened-entity-root-mismatch
+platform_root_token=opened-platform-root-mismatch
+pin_tokens=cause=version_cause=catalogue-digest_cause=catalogue-model
+pin_without_platform_references=covered
 two_pass_transaction=unchanged
-transfer_counts=unchanged
-unicode_canonical=https://example.org/en-001/caf%C3%A9
-alias_semantics=308_with_canonical_Location
+r93_guards=preserved_and_run_first
 windows_trusted_parent=unchanged
 semantic_inventory=unchanged
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47614048993`** at `6b01f6c`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47615616329`** at `2be144f`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `ace476b431df22e8f8db96e97fe7c8e1c6843c9b` (verified R92) |
-| Canonical documentation synchronised from `main` | `f516fa2` (branch commit `0bf9b0a`) |
-| Acquisition closure + route residuals | `c5e8dc9` (run `47612677208`, **failure**), `946aa5f` (run `47613186659`, **failure**), `6b01f6c` (**verified**) |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `6b01f6cb53c4f27b0d0503a1d174011083ce38a1` (verified R93) |
+| Canonical documentation synchronised from `main` | `d540235` (branch commit `e55bb57`) |
+| Physical root and pin identity | `2be144f` (**verified**) |
 
-## 2. The gap that was inspected and closed
+## 2. Root **identity**, not owner membership
 
-`close_candidate_graphics_v1` carried `manifest_sha256` from the open and never compared it with the snapshot it was
-closing over, and it settled assets and transferred the catalogue before any authority question was asked. It now decides
-agreement **first**, before `settle_asset_observation_v1`, before `transfer_catalogue_once_v1` and before any inspection:
+R93 established that the opened owner is still an owner of the closing source. That is a statement about the document.
+The R94 work makes the closure a statement about **objects**:
 
-1. **Root** — the opened owner must still be an owner of the closing source, in that source's own ledger.
-2. **Pin** — the closing source's approved parsed catalogue must demand exactly the Platform identifiers the pin was opened
-   under, compared as sorted identifier sets (the acquisition is bound to *which* approved identifiers it holds).
-3. **Revision** — the carried `manifest_sha256` must equal the closing source digest.
-4. **Visibility** — the display intent the root carries at close must be the intent the open settled on.
+- `GraphicAssetReadPort` and `PlatformAssetLibraryReadPortV1` gained a narrow `root_evidence()` contract with a `None`
+  default, mirroring `SourceReadPort`. It is an inward, additive extension: no existing implementation changed, and a
+  port that cannot state its root still says so.
+- The two held capabilities now state their own identity — `ContentRootCapability` and `PlatformRootCapabilityV1`
+  return `Some(self.identity())`, the physical identity recorded when the capability was adopted.
+- `open_candidate_graphics_v1` records both identities on the opened candidate; `close_candidate_graphics_v1` recomputes
+  them from the closing capabilities and requires equality, refusing `opened-entity-root-mismatch` or
+  `opened-platform-root-mismatch` with both sides printed. A root that stated an identity at open and states `None` at
+  close is a mismatch (`closing=None`), never an assumption of agreement.
 
-Every refusal has its own token and names both sides. The two-pass capability transaction, the single catalogue transfer,
-`transfer_catalogue_once_v1` / `verify_platform_observation_v1`, the settle observation, the retained-byte inspection and
-the accepted transfer-count mechanisms are **unchanged**; `close_candidate_graphics_v1` is re-exported so the
-discriminations are driven from integration tests rather than inferred.
+A twin root is byte-identical content in a different physical object, and is refused precisely because the comparison is
+over identities rather than bytes or paths.
 
-## 3. Executed evidence — assertions actually reached
+## 3. The pin as an identity, not an identifier list
 
-`r93_01`, executed on both hosts in the verified run, opens one real acquisition and then closes it four times:
+The request's identifiers are not a pin. The opened candidate now carries the **whole** approved library identity: the
+library version, the SHA-256 of the exact catalogue bytes the reader transferred, and the parsed catalogue model itself.
+The closure requires all three, naming the cause separately: `opened-pin-mismatch: cause=version`,
+`cause=catalogue-digest`, `cause=catalogue-model`. Candidates that declare **no** Platform reference are covered, because
+the pin is established from the library identity alone rather than from what the manifest asks for.
 
-- **Foreign root** → `Visibility("opened-root-mismatch: … is not an owner of the closing source")`, printed with the
-  qualified owner that was refused.
-- **Repinned library** → `PlatformRead("opened-pin-mismatch: opened=[] closing=["icons/icon-home.svg"]")`, printing both
-  identifier sets.
-- **Revised source** → `Binding("opened-revision-mismatch: opened=<opened digest> closing=<closing digest>")`, both
-  digests asserted present in the token.
-- **Absence evidence** → the very same source closes successfully, returning a non-empty evidence set and exactly one
-  projected owner, so the three refusals are shown to be caused by the mismatched authority.
+The R93 guards remain in place and still run first (root membership, pin identifiers, carried revision, visibility), so
+every R93 refusal keeps its accepted token; R94 adds the object-level checks after them.
 
-Route and media residuals were tightened **in the same round, not as a standalone verification**: `r91_01` now requires the
-exact percent-encoded canonical URL `https://example.org/en-001/caf%C3%A9` (and still that it differs from the authored
-spelling), and `r91_03` requires a public alias to answer **308** with the canonical URL as its `Location` while publishing
-exactly one canonical Page and reloading with the sources deleted. Both passed in the same verified run, together with the
-preserved R92 sensitive exactness, R90 delivery boundary, R89 pins, Linux parent ownership and inventory limits.
+## 4. Executed evidence — assertions actually reached
 
-## 4. Two failures, and what they proved
+`r94_01`, executed on both hosts, closes **one** manifest through five arrangements:
 
-- Run `47612677208` (`c5e8dc9`): the "repinned" fixture declared only **Entity** graphics, so its Platform identifier set
-  was empty and the closure correctly refused it as a *revision*. The fixture, not the code, was wrong.
-- Run `47613186659` (`946aa5f`): the refusal was correct (`opened=[]`, `closing=["icons/icon-home.svg"]`) but the assertion
-  named the Entity asset. Corrected to the approved identifier actually named.
+- **Twin Platform root** (a second copy of the same product tree) → `opened-platform-root-mismatch`, with the two root
+  identities printed as distinct values (`assert_ne!` on the capabilities' own evidence).
+- **Missing evidence** (a delegating port that cannot state its root) → `opened-platform-root-mismatch … closing=None`.
+- **Changed pin, `cause=version`** (`selected_version: "9.9.9"`).
+- **Catalogue replacement, `cause=catalogue-digest`** (a substituted catalogue document).
+- **Stable control** → the same manifest, roots and library close, returning non-empty asset evidence and one projected
+  owner.
 
-Both intermediate runs are recorded rather than hidden; only `6b01f6c` is claimed as verified.
+Preserved and green in the same run: `r93_01` (foreign root, repinned library, revised source, agreeing close),
+`r91_01` (exact `https://example.org/en-001/caf%C3%A9`), `r91_03` (alias **308** with the canonical `Location`, one
+canonical Page, source-deleted reload), the R90 delivery boundary, R89 pins, Linux parent ownership and every inventory
+limit. The two-pass acquisition transaction, the settle observation and the single catalogue transfer are untouched; no
+parallel acquisition mechanism was constructed.
 
-## 5. Remaining limitations
+## 5. Local versus hosted
 
-1. **Windows trusted-parent/ACL enforcement is unchanged.** No enforceable trusted-ACL boundary was added this round.
+Workspace clippy (`--workspace --all-targets --all-features --locked -D warnings`) is clean. Three
+`source_read_native::snapshot_proofs` tests fail on the local WSL filesystem (reflink and in-place rewrite behaviour) and
+pass in the hosted run that this report cites; that is the only local-vs-CI difference observed this round.
+
+## 6. Remaining limitations
+
+1. **Windows trusted-parent/ACL enforcement is unchanged**; the enforceable trusted-capability boundary is still open.
 2. **Semantic inventory validation is unchanged**: matching-anchor malformed declaration before payload, malformed-record
    versus expected-digest precedence, host-derived listing limits, symmetric pre-create/pre-transfer limits, bounded
-   pre-create inventory-size refusal and the final bounded re-list all remain open.
-3. **Catalogue replacement/changed/missing** evidence remains R57/R58's; this round added only the *pin authority*
-   discrimination, not new catalogue-liveness cases. The catalogue transaction was inspected, not rewritten.
-4. **Selected-locator and repeated-ID-after-reload assertions** were not extended; `r86_02` body isolation stands as
-   accepted.
-5. **Public/unlisted discovery/alias separation** and the unsupported-required-unlisted refusal were not re-executed.
+   pre-create inventory-size refusal and the final bounded re-list.
+3. **Catalogue liveness (replaced on disk, changed, missing during the pass) remains R57/R58 evidence.** This round added
+   pin-*presentation* discrimination, which is a different claim.
+4. **Transfer counters are still R57's**; this round's refusals provably precede settling and transferring by code order,
+   but were not instrumented with new counters.
+5. **Selected-locator, repeated-ID-after-reload and public/unlisted separation** are not extended; `r86_02` and `r47_02`
+   stand as accepted.
 6. No merge, activation, publication, deployment or release exists, and none was attempted.
