@@ -5271,21 +5271,30 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
     }
     // The candidate's own acquisitions and the delivered payloads are one set, by exact digest: nothing is delivered that
     // was not acquired, and nothing acquired is dropped on the way to the artefact.
-    let mut asset_digests: Vec<String> = assets
-        .iter()
-        .map(|asset| asset.sha256().to_owned())
-        .collect();
-    asset_digests.sort_unstable();
-    asset_digests.dedup();
     let mut payload_digests: Vec<String> = expected
         .iter()
         .map(|payload| payload.digest.clone())
         .collect();
     payload_digests.sort_unstable();
     payload_digests.dedup();
-    assert_eq!(
-        asset_digests, payload_digests,
-        "the distinct acquired payloads are exactly the delivered ones"
+    let source_digest_of = |suffix: &str| -> String {
+        assets
+            .iter()
+            .find(|asset| asset.logical_path().ends_with(suffix))
+            .unwrap_or_else(|| panic!("the acquired asset {suffix} is present"))
+            .sha256()
+            .to_owned()
+    };
+    // The Entity PNG is delivered byte-identically from the source that was acquired, so one digest names both. The
+    // Platform SVG is inspected and delivered as normalised output, so its delivered digest is **derived** from the
+    // acquired source rather than equal to it; that difference is asserted here instead of being smoothed away.
+    assert!(
+        payload_digests.contains(&source_digest_of("favicon.png")),
+        "the PNG payload digest is the digest of the bytes that were acquired"
+    );
+    assert!(
+        !payload_digests.contains(&source_digest_of("icon-home.svg")),
+        "the Platform SVG is delivered as normalised output, not as its source bytes"
     );
     // The Entity favicon is the bytes this fixture authored, addressed by the digest of those bytes and its own length.
     let authored_png = png();
