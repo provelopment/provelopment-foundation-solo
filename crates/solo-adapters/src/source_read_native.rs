@@ -1799,6 +1799,10 @@ mod sys {
         user: Vec<u8>,
         system: Vec<u8>,
         administrators: Vec<u8>,
+        /// `CREATOR OWNER` and `OWNER RIGHTS` name the object's owner, which this boundary already requires to be the
+        /// token user above, so an ACE naming either grants authority to this process and to nobody else.
+        creator_owner: Vec<u8>,
+        owner_rights: Option<Vec<u8>>,
     }
 
     pub(super) fn well_known_sid(kind: i32, bytes: u32) -> Option<Vec<u8>> {
@@ -1845,7 +1849,9 @@ mod sys {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
         const BUILTIN_ADMINISTRATORS: i32 = 26;
+        const CREATOR_OWNER: i32 = 3;
         const LOCAL_SYSTEM: i32 = 22;
+        const OWNER_RIGHTS: i32 = 74;
 
         let mut token: HANDLE = ptr::null_mut();
         // SAFETY: the pseudo-handle of the current process is always valid, `token` is a writable out-parameter and the
@@ -1882,6 +1888,8 @@ mod sys {
             user: sid_slice.to_vec(),
             system: well_known_sid(LOCAL_SYSTEM, 64)?,
             administrators: well_known_sid(BUILTIN_ADMINISTRATORS, 128)?,
+            creator_owner: well_known_sid(CREATOR_OWNER, 64)?,
+            owner_rights: well_known_sid(OWNER_RIGHTS, 64),
         })
     }
 
@@ -1999,6 +2007,11 @@ mod sys {
             if sid_is(sid, &authority.user)
                 || sid_is(sid, &authority.system)
                 || sid_is(sid, &authority.administrators)
+                || sid_is(sid, &authority.creator_owner)
+                || authority
+                    .owner_rights
+                    .as_ref()
+                    .is_some_and(|rights| sid_is(sid, rights))
             {
                 continue;
             }
