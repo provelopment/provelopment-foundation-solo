@@ -5158,6 +5158,199 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
         }
     }
 
+    // Independent keys: a content key must name the sha256 of the bytes it addresses and the authored extension, so a key
+    // that drifted from its payload is visible here without trusting the key table it came from.
+    for payload in &expected {
+        assert!(
+            payload.key.contains(&payload.digest),
+            "the content key states the digest of its own bytes: {}",
+            payload.key
+        );
+        let extension = if payload.mime == "image/png" {
+            ".png"
+        } else {
+            ".svg"
+        };
+        assert!(
+            payload.key.ends_with(extension),
+            "the content key carries the authored extension {extension}: {}",
+            payload.key
+        );
+    }
+
+    // Exact pins, each re-derived from what the fixture itself holds: the manifest digest is the checked snapshot's own,
+    // the catalogue pin is the sha256 of the installed catalogue bytes this candidate was framed against, and the
+    // library pin is the version that catalogue declares. None of the three is read back from the artefact's own field.
+    assert_eq!(
+        artefact.manifest_sha256(),
+        snapshot.source_digest(),
+        "the artefact is bound to the exact checked manifest revision"
+    );
+    assert_eq!(
+        artefact.candidate_digest(),
+        candidate.candidate_digest(),
+        "the artefact is bound to the exact candidate identity"
+    );
+    let installed_catalogue_digest = sha256_media_worker_bytes_v1(&catalogue.bytes).to_hex();
+    assert_eq!(
+        installed_catalogue_digest, CATALOGUE_SHA256,
+        "the installed catalogue is the approved revision"
+    );
+    assert_eq!(
+        artefact.pin_catalogue(),
+        installed_catalogue_digest,
+        "the catalogue pin is the exact revision the fixture framed against"
+    );
+    assert_eq!(
+        artefact.pin_library(),
+        VERSION,
+        "the library pin is the version the catalogue declares"
+    );
+    assert_eq!(
+        candidate.platform_pin().catalogue_sha256(),
+        installed_catalogue_digest,
+        "the candidate's own pin names the same catalogue revision"
+    );
+
+    // Retained acquisition and revision binding: the Platform root's disposable copy is byte-identical to the installed
+    // catalogue and names the pinned revision, so the reload below cannot be passing because that copy survived.
+    let scratch_copy = platform_root
+        .platform
+        .join("assets")
+        .join("catalogue-1.0.0.json");
+    let scratch_bytes = fs::read(&scratch_copy).expect("the disposable catalogue copy is readable");
+    assert_eq!(
+        sha256_media_worker_bytes_v1(&scratch_bytes).to_hex(),
+        artefact.pin_catalogue(),
+        "the scratch copy is the pinned catalogue revision"
+    );
+    assert_eq!(
+        scratch_bytes, catalogue.bytes,
+        "the scratch copy is byte-identical to the installed catalogue"
+    );
+
+    // Ordered associations and source metadata: exactly two acquired assets, each naming its own declaring owner, from
+    // distinct namespaces, with real geometry — and the authored PNG's own IHDR states the geometry it must carry.
+    let assets = candidate.acquisition().assets();
+    assert_eq!(
+        assets.len(),
+        2,
+        "one Entity graphic and one Platform graphic are acquired"
+    );
+    let declaring: Vec<Option<&str>> = assets.iter().map(|asset| asset.declaring_owner()).collect();
+    assert!(
+        declaring.iter().all(Option::is_some),
+        "every acquired asset names its declaring owner: {declaring:?}"
+    );
+    assert_ne!(
+        declaring[0], declaring[1],
+        "the two assets have distinct declaring owners: {declaring:?}"
+    );
+    let namespaces: Vec<&str> = assets.iter().map(|asset| asset.namespace()).collect();
+    assert_ne!(
+        namespaces[0], namespaces[1],
+        "the two assets come from distinct namespaces: {namespaces:?}"
+    );
+    for asset in assets {
+        assert!(
+            !asset.sha256().is_empty() && asset.byte_length() > 0,
+            "every acquired asset carries its own digest and byte length"
+        );
+        assert!(
+            asset.exposure() == "public",
+            "the fixture declares public exposure for every graphic"
+        );
+    }
+    // The candidate's own acquisitions and the delivered payloads are one set, by exact digest: nothing is delivered that
+    // was not acquired, and nothing acquired is dropped on the way to the artefact.
+    let mut asset_digests: Vec<String> = assets
+        .iter()
+        .map(|asset| asset.sha256().to_owned())
+        .collect();
+    asset_digests.sort();
+    let mut payload_digests: Vec<String> = expected
+        .iter()
+        .map(|payload| payload.digest.clone())
+        .collect();
+    payload_digests.sort();
+    assert_eq!(
+        asset_digests, payload_digests,
+        "each delivered payload is exactly one acquired asset"
+    );
+    // The Entity favicon is the bytes this fixture authored, addressed by the digest of those bytes and its own length.
+    let authored_png = png();
+    let authored_sha = sha256_media_worker_bytes_v1(&authored_png).to_hex();
+    let authored_len =
+        u64::try_from(authored_png.len()).expect("the authored PNG length is representable");
+    assert!(
+        assets.iter().any(|asset| asset.sha256() == authored_sha
+            && asset.byte_length() == authored_len
+            && asset.logical_path().ends_with("favicon.png")),
+        "the authored Entity graphic is acquired by its own digest, length and locator"
+    );
+
+    // No cross-body and no cross-Site association: each Page carries its own body only, is qualified by its own Site
+    // origin, and never emits the other Site's address or the other Page's payload URL.
+    let root_page = artefact
+        .pages()
+        .iter()
+        .find(|page| page.canonical_url().ends_with("/en-001/home"))
+        .expect("the root Site's Page is required");
+    let secondary_page = artefact
+        .pages()
+        .iter()
+        .find(|page| page.canonical_url().ends_with("/en-001/home-secondary"))
+        .expect("the non-root Site's Page is required");
+    let root_html = String::from_utf8_lossy(root_page.html()).to_string();
+    let secondary_html = String::from_utf8_lossy(secondary_page.html()).to_string();
+    assert!(
+        root_html.contains("The first body."),
+        "the root Page carries its own body"
+    );
+    assert!(
+        !root_html.contains("The second body."),
+        "the root Page never carries the other Page's body"
+    );
+    assert!(
+        secondary_html.contains("The second body."),
+        "the non-root Page carries its own body"
+    );
+    assert!(
+        !secondary_html.contains("The first body."),
+        "the non-root Page never carries the other Page's body"
+    );
+    assert!(
+        root_html.contains("https://example.org/"),
+        "the root Page is qualified by its own origin"
+    );
+    assert!(
+        !root_html.contains("secondary.example.org"),
+        "the root Page never names the other Site's origin"
+    );
+    assert!(
+        secondary_html.contains("https://secondary.example.org/s/"),
+        "the non-root Page is qualified by its own origin and base"
+    );
+    assert!(
+        !secondary_html.contains("//example.org/"),
+        "the non-root Page never names the other Site's origin"
+    );
+    for page in artefact.pages() {
+        for record in page.records() {
+            assert!(
+                record
+                    .emitted_path()
+                    .starts_with(if page.canonical_url().ends_with("/home") {
+                        "https://example.org"
+                    } else {
+                        "https://secondary.example.org/s"
+                    }),
+                "each record is emitted under the Page's own origin and base: {}",
+                record.emitted_path()
+            );
+        }
+    }
+
     let expected_inventory = artefact.inventory_sha256();
     let pages: Vec<(String, Vec<u8>)> = artefact
         .pages()
@@ -5257,4 +5450,65 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
             .sum::<usize>()
     );
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r89_02` — a candidate framed against one manifest revision cannot be projected through another.
+///
+/// The second revision differs only in a label, so its addressing is identical and nothing but the revision digest can
+/// tell the two apart. The refusal must name the guard and both exact digests, and it must happen before any Page is
+/// rendered or stored: a revision boundary that only failed per-Page would leave half a projection behind.
+#[test]
+fn r89_02_a_candidate_from_another_revision_is_refused_before_any_page_renders() {
+    use solo_adapters::publication_artefact::from_candidate;
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r89-revision", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r89-revision-platform");
+    let catalogue = Catalogue::load();
+    let checked = snapshot(&text);
+    let owner = target_of(&checked);
+    let candidate = unify_candidate_v1(
+        &checked,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    // One label differs, so the revision digest differs while every route stays identical.
+    let other_text = text.replace("\"label\": \"Acme\"", "\"label\": \"Acme Renamed\"");
+    assert_ne!(other_text, text, "the second revision really differs");
+    let other = snapshot(&other_text);
+    let candidate_revision = checked.source_digest().to_owned();
+    let other_revision = other.source_digest().to_owned();
+    assert_ne!(
+        other_revision, candidate_revision,
+        "the two revisions have distinct digests"
+    );
+
+    let refusal = from_candidate(&candidate, &other)
+        .expect_err("a candidate from another revision must not project");
+    let detail = refusal.detail().to_owned();
+    assert!(
+        detail.starts_with("revision:"),
+        "the refusal names the revision guard rather than a Page: {detail}"
+    );
+    assert!(
+        detail.contains(candidate_revision.as_str()),
+        "the refusal names the candidate's own revision: {detail}"
+    );
+    assert!(
+        detail.contains(other_revision.as_str()),
+        "the refusal names the snapshot it was asked to project through: {detail}"
+    );
+    println!("r89_02 revision_refused=true detail={detail}");
 }

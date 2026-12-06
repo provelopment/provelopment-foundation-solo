@@ -1039,20 +1039,43 @@ mod sys {
         adopt_owned_root(directory.fd)
     }
 
-    /// Refuses a create beneath a directory other principals can write to.
+    /// Refuses a create beneath a directory that is not this process's own private write parent.
     ///
-    /// The trust model, stated once: with **no group and no other write bit** set on the parent, only that directory's
-    /// owner — or a privileged process — can create, rename or remove an entry inside it. That is what removes the
-    /// *other-user* substitution race from the create window, and it is why the parent is checked before anything is
-    /// created rather than after. A **same-identity** concurrent actor (another process as the same uid, or root) is
-    /// expressly outside this model: it can still create and rename here, which is why the identity agreement below is
+    /// The trust model, stated once: a parent is trusted only when **both** hold — it carries **no group and no other
+    /// write bit**, and it is **owned by this process's effective UID**. The mode alone is not enough: a directory owned
+    /// by another principal can be made restrictive and widened again at that principal's discretion, so an inherited
+    /// restrictive mode is never treated as trust. Together they mean only that owner — or a privileged process — can
+    /// create, rename or remove an entry inside it, which is what removes the *other-user* substitution race from the
+    /// create window. That is why the parent is checked before anything is created rather than after.
+    ///
+    /// A **same-identity** concurrent actor (another process as the same uid, or a privileged process acting as this uid)
+    /// is expressly outside this model: it can still create and rename here, which is why the name/identity agreement is
     /// checked as well and why the residual limit is stated rather than glossed over.
     fn verify_private_parent(fd: &rustix::fd::OwnedFd) -> Result<(), NativeError> {
         let stat = rustix::fs::fstat(fd).map_err(map_err)?;
-        if stat.st_mode & 0o022 != 0 {
+        if !parent_facts_are_private(stat.st_mode, stat.st_uid, current_effective_uid()) {
             return Err(NativeError::UntrustedParent);
         }
         Ok(())
+    }
+
+    /// Whether an observed parent is trusted: restrictive mode **and** owned by this process's effective UID.
+    ///
+    /// Kept as a pure predicate over the two facts actually observed, so the decision is testable without a privileged
+    /// fixture: the ownership arm can be exercised with synthesised uid values instead of a directory owned by a second
+    /// principal, which no unprivileged test can create.
+    pub(super) const fn parent_facts_are_private(
+        mode: u32,
+        owner: u32,
+        effective_uid: u32,
+    ) -> bool {
+        mode & 0o022 == 0 && owner == effective_uid
+    }
+
+    /// This process's effective UID, taken from the existing Linux `libc` seam.
+    fn current_effective_uid() -> u32 {
+        // `rustix` wraps the same kernel observation without an unsafe block, which this module does not permit.
+        rustix::process::geteuid().as_raw()
     }
 
     /// Whether the entry `name` in `parent` currently names the same object as the held descriptor.
@@ -3383,6 +3406,40 @@ mod confinement_proofs {
         );
         println!("r87_hardlink links={}", leaf.facts().links);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The parent trust decision is mode **and** ownership, and the ownership arm is checkable without root.
+    ///
+    /// An unprivileged test cannot create a directory owned by a second principal, so the discriminating facts are
+    /// exercised directly: a restrictive parent owned by someone else, and another principal's directory adopted by a
+    /// privileged process, are both refused, while a restrictive parent owned by this process is trusted.
+    #[test]
+    fn a_parent_owned_by_another_principal_is_never_trusted() {
+        assert!(
+            sys::parent_facts_are_private(0o700, 1000, 1000),
+            "a private parent this process owns is trusted"
+        );
+        assert!(
+            sys::parent_facts_are_private(0o500, 1000, 1000),
+            "read and execute for the owner is still a private parent"
+        );
+        assert!(
+            !sys::parent_facts_are_private(0o700, 0, 1000),
+            "a restrictive parent owned by another principal is not trusted"
+        );
+        assert!(
+            !sys::parent_facts_are_private(0o700, 1000, 0),
+            "a privileged process does not adopt another principal's directory as trusted"
+        );
+        assert!(
+            !sys::parent_facts_are_private(0o770, 1000, 1000),
+            "a group-writable parent is not trusted even when this process owns it"
+        );
+        assert!(
+            !sys::parent_facts_are_private(0o707, 1000, 1000),
+            "an other-writable parent is not trusted even when this process owns it"
+        );
+        println!("r89_parent_trust mode_and_ownership=true");
     }
 
     /// A create beneath a parent that group or others can write to is refused **before** anything is created.
