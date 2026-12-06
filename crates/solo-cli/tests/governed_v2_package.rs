@@ -5531,3 +5531,253 @@ fn r89_02_a_candidate_from_another_revision_is_refused_before_any_page_renders()
     );
     println!("r89_02 revision_refused=true detail={detail}");
 }
+
+/// `r90_01` — the delivery boundary itself carries the whole obligation, before any artefact exists.
+///
+/// Everything here is asserted on `UnifiedCandidateV1::projections` → `OwnerProjectionV1::approved` →
+/// `DeliveryIndexV1::associations` and `ProjectedMediaV1`, i.e. on the same interfaces the renderer and the artefact
+/// consume. Every expectation is derived independently: keys from the sha256 of the bytes plus the authored extension,
+/// geometry from the authored PNG's own IHDR, provenance from the fixture's declarations, and each URL from the Site base
+/// plus the reserved media namespace.
+#[test]
+fn r90_01_the_delivery_boundary_carries_exact_keys_geometry_provenance_and_allocation() {
+    use solo_adapters::publication_artefact::publication_artefact_sha256_v1;
+
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r90-delivery", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r90-delivery-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the fixture candidate must unify: {refusal}"));
+
+    // Four qualified authored acquisitions: two graphics declared by each of the two Facets.
+    assert_eq!(
+        candidate.acquisition().assets().len(),
+        4,
+        "each Facet authors both graphics"
+    );
+    // The authored PNG's own IHDR states the geometry its delivery must carry.
+    let authored_png = png();
+    let stated = (
+        u32::from_be_bytes([
+            authored_png[16],
+            authored_png[17],
+            authored_png[18],
+            authored_png[19],
+        ]),
+        u32::from_be_bytes([
+            authored_png[20],
+            authored_png[21],
+            authored_png[22],
+            authored_png[23],
+        ]),
+    );
+    // The two qualified Sites the fixture publishes.
+    let sites = ["https://example.org", "https://secondary.example.org/s"];
+
+    assert_eq!(
+        candidate.projections().len(),
+        2,
+        "one approved projection per Facet"
+    );
+    let mut all_media: Vec<&solo_adapters::ProjectedMediaV1> = Vec::new();
+    let mut delivered: Vec<(String, Vec<String>)> = Vec::new();
+    let mut png_geometry_checked = false;
+    for projection in candidate.projections() {
+        let owner_text = projection.owner().canonical_text();
+        assert!(
+            projection.is_required(),
+            "the fixture's representations are public: {owner_text}"
+        );
+        let (_, media, index) = projection.approved().unwrap_or_else(|| {
+            panic!(
+                "{owner_text} approved a package: {:?}",
+                projection.refusal_code()
+            )
+        });
+        assert_eq!(
+            media.len(),
+            2,
+            "both authored graphics are delivered for {owner_text}"
+        );
+        let associations = index.associations();
+        assert_eq!(
+            associations.len(),
+            2,
+            "each authored entry is one ordered association for {owner_text}"
+        );
+        for (position, item) in media.iter().enumerate() {
+            let bytes = item.bytes();
+            let digest = publication_artefact_sha256_v1(bytes);
+            assert_eq!(
+                item.output_sha256(),
+                digest,
+                "the delivery digest is the sha256 of exactly its bytes"
+            );
+            assert_eq!(
+                item.output_bytes(),
+                u64::try_from(bytes.len()).expect("a payload length is representable"),
+                "the delivery length is its byte length"
+            );
+            let extension = if item.mime() == "image/png" {
+                "png"
+            } else {
+                "svg"
+            };
+            assert_eq!(
+                item.content_key(),
+                format!("sha256/{digest}.{extension}"),
+                "the canonical content key is exactly the digest plus the authored extension"
+            );
+            assert_eq!(
+                item.effective_owner(),
+                owner_text.as_str(),
+                "the delivery was selected for its own owner"
+            );
+            assert!(
+                item.declaring_owner().is_some(),
+                "the delivery keeps the owner that authored it"
+            );
+            if item.mime() == "image/png" {
+                assert_eq!(
+                    (item.width(), item.height()),
+                    stated,
+                    "the PNG geometry is the geometry its own IHDR states"
+                );
+                png_geometry_checked = true;
+            } else {
+                assert!(
+                    item.width() > 0 && item.height() > 0,
+                    "the normalised SVG delivery carries real geometry"
+                );
+            }
+            let association = &associations[position];
+            assert_eq!(
+                association.entry_position(),
+                position,
+                "the association keeps the package's own entry order"
+            );
+            assert_eq!(
+                association.content_key(),
+                item.content_key(),
+                "the ordered entry resolves to this payload"
+            );
+            assert_eq!(
+                association.effective_owner(),
+                owner_text.as_str(),
+                "the ordered entry belongs to the same owner"
+            );
+            assert_eq!(
+                association.reference(),
+                item.reference(),
+                "the ordered entry keeps its authored reference"
+            );
+            assert_eq!(
+                association.namespace_token(),
+                if item.mime() == "image/png" {
+                    "entity"
+                } else {
+                    "platform"
+                },
+                "the entry was read from the namespace it was authored in"
+            );
+            assert_eq!(
+                association.output_sha256(),
+                item.output_sha256(),
+                "the association names the digest of the payload it delivers"
+            );
+            let site = sites
+                .iter()
+                .find(|site| association.emitted_path().starts_with(*site))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "the emitted path names one of the fixture's Sites: {}",
+                        association.emitted_path()
+                    )
+                });
+            assert_eq!(
+                association.emitted_path(),
+                format!(
+                    "{site}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{}",
+                    item.content_key()
+                ),
+                "the emitted URL is the Site base plus the reserved namespace and the exact key"
+            );
+            let emitted = association.emitted_path().to_owned();
+            match delivered
+                .iter_mut()
+                .find(|(key, _)| key == item.content_key())
+            {
+                Some((_, urls)) => urls.push(emitted),
+                None => delivered.push((item.content_key().to_owned(), vec![emitted])),
+            }
+            all_media.push(item);
+        }
+    }
+    assert!(
+        png_geometry_checked,
+        "the authored PNG's geometry was checked against its delivery"
+    );
+    assert_eq!(
+        delivered.len(),
+        2,
+        "the four ordered entries are two distinct content identities"
+    );
+    for (key, urls) in &delivered {
+        assert_eq!(
+            urls.len(),
+            2,
+            "each payload is delivered under exactly one URL per Site: {key}"
+        );
+        for site in sites {
+            let expected = format!("{site}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+            assert!(
+                urls.iter().any(|url| url == &expected),
+                "the exactly expected URL {expected} is delivered"
+            );
+        }
+    }
+    // Actual shared allocation identity: one allocation per distinct content identity, shared by every consumer.
+    let mut shared_pairs = 0_usize;
+    for (position, held) in all_media.iter().enumerate() {
+        for other in all_media.iter().skip(position + 1) {
+            if held.content_key() == other.content_key() {
+                assert!(
+                    held.shares_allocation_with(other),
+                    "one immutable allocation serves every consumer of {}",
+                    held.content_key()
+                );
+                shared_pairs += 1;
+            }
+        }
+    }
+    assert_eq!(
+        shared_pairs, 2,
+        "both payloads are one shared allocation across the two Facets"
+    );
+    println!(
+        "r90_01 projections={} payloads={} urls={} shared_pairs={shared_pairs}",
+        candidate.projections().len(),
+        delivered.len(),
+        delivered.iter().map(|(_, urls)| urls.len()).sum::<usize>()
+    );
+}
