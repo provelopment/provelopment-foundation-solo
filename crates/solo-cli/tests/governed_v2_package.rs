@@ -5833,7 +5833,6 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     use solo_adapters::{TrustedRequestV1, canonical_request_target_v1};
 
     const PATH: &str = "/en-001/caf\u{e9}";
-    const ALIAS: &str = "/fr/home";
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
     let text = unicode_sensitive_alias_manifest(&graphics);
     let entity = Root::new("r91-unicode", &[("favicon.png", &png())]);
