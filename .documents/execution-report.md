@@ -1,98 +1,216 @@
 # Execution report
 
-**Work item:** R84 — authoritative origin through assembly, and a real non-HTTPS candidate projected, stored and reloaded.
+**Work item:** R88 — close the remaining artifact boundary (trusted write parent, created-directory identity, Windows
+intermediate reparse, symmetric pre-creation validation) and advance independent candidate-media evidence.
 
 ```text
-status=NON_HTTPS_CANDIDATE_PROJECTION_VERIFIED_BOTH_HOSTS
-start_revision=e42fb25
-verified_head=86d0962
-verified_run=47512291067
-assemble_https_reconstruction=deleted
-page_origin=split_from_address_keeping_authored_scheme
-site_base=validated_base_prefix_not_locale_inference
-request=typed_base_scheme_host_port_plus_claim_path
-https_reconstruction=none_on_the_artifact_path
-fixture_bases=parameterised
-r84_01=ok_on_both_hosts
-serving_authority=false
+status=TRUSTED_PARENT_CREATED_IDENTITY_AND_SYMMETRIC_VALIDATION_VERIFIED_MEDIA_EVIDENCE_ADVANCED
+start_revision=7b8fcb9
+verified_head=71f922a
+verified_run=47533545403
+write_parent=private_parent_required_before_any_create
+created_identity=name_must_name_the_object_empty_substitute_is_foreign
+windows_bootstrap=component_walk_intermediate_reparse_refused
+cross_device=bootstrap_selects_filesystem_descendant_NO_XDEV_refused
+inventory_limit=pre_creation_symmetric_with_loader
+route_validation=authoritative_decode_encode_equality
+framing_mime_digest=shared_by_assemble_store_load
+linux_per_name_width=closed
+windows_record_alignment=8_byte_advance_and_buffer_cleared
+final_consistency=bounded_second_look_not_a_snapshot
+candidate_media=independent_key_bytes_mime_length_digest_allocation_catalogue_deletion
+n102_gate=six_cases_still_green_transient_not_reproduced
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47512291067`** at `86d0962`, all three jobs success
-(`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47533545403`** at `71f922a`, all three jobs success, including both
+Windows N102 gate steps.
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `e42fb25363537c0d1c00710e68973c8e790391ae` (verified R83) |
-| Authored origin through assembly, typed prefix, HTTP candidate evidence | `86d0962` (**verified**) |
-| `main` documentation synchronised at the start | `8225d1d` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `7b8fcb926b9df61241789907dbc8af38de922a4f` (verified R87) |
+| `main` documentation synchronised at the start | `3c9e9d0` |
+| Attempt 1 — lint: `E0308` ×2, `E0004` ×3 | `2447a81` — run `47530348041` |
+| Attempt 2 — lint: `verify_name_identity` never used | `219357a` — run `47531126805` |
+| Attempt 3 — lint: dead code, `UntrustedParent` never constructed | `3c48e40` — run `47531698423` |
+| Attempt 4 — lint: `type_complexity`; then four test failures | `5443ed6` — run `47532314533` |
+| Attempt 5 — two remaining test failures | `910107d` — run `47532944675` |
+| R88 verified head | `71f922a` |
+| Diff scope (six files) | +961 / −122 |
 
-## 2. The last HTTPS reconstruction is gone, and the prefix is consumed directly
+**Evidence limitation, stated first, unchanged from R86/R87.** This environment has the pinned
+`1.99.1-x86_64-pc-windows-msvc` toolchain but **no linker**, so `cargo check`, `cargo build` and `cargo test` cannot run
+here. `cargo fmt --all -- --check` (which needs no linker) is the only local gate and it passed. Every compile, every
+kernel answer and every assertion below comes from the hosted workflow.
 
-Two production changes, both on the real artifact path:
+## 2. The trusted write parent and the created-directory identity
 
-- **`assemble` no longer synthesises an origin.** It used to take `canonical_url.split_once("//")`, keep only the
-  authority and write `format!("https://{authority}")`, so every stored media-route expectation was an HTTPS URL no matter
-  what the manifest authored. It now splits `scheme://authority` **once** and keeps the scheme the address states
-  (`page_origin_v1`), refusing a scheme that is neither `http` nor `https`, an empty authority and credentials. An `http`
-  Page with a non-default port therefore keeps `http` and its port, and an IPv6 literal keeps its brackets.
-- **The qualified Site base is the validated prefix, not an inference.** `from_candidate` used to take the claim's
-  segments up to the locale index; it now takes `claim.base().prefix()` from the typed address, so a base with a prefix
-  records it exactly once and no locale-index arithmetic can drop or duplicate it. An origin-root Site still records `""`.
+**A private parent is now required, and refused before anything is created.** `create_directory_in` `fstat`s the
+retained parent and refuses with a new outcome, `NativeError::UntrustedParent`, when group or other **write** bits are set
+— before `mkdirat`, so no entry exists to clean up. The trust model is stated once, in the code and here: with no group or
+other write bit, only that directory's owner (or a privileged process) can create, rename or remove an entry inside it,
+which removes the *other-user* substitution race from the create window. A **same-identity** concurrent actor — another
+process as the same uid, or root — remains outside this model, which is why the identity agreement below exists and why
+that residue is stated rather than implied.
 
-R83's typed request construction and the upfront manifest-digest guard are unchanged: the request carries the base's own
-scheme, canonical host text and effective port, with the claim's canonical path handed to the resolver's own encoder.
+**An empty substitute is still a foreign object.** The create now ends by requiring the name to still name **the object it
+opened**: `(st_dev, st_ino)` of the name as the parent resolves it must equal the descriptor's own `fstat`. Emptiness was
+what R87 proved; identity is what actually distinguishes our object from someone else's, and an attacker's *empty*
+directory is refused exactly like a non-empty one. The check is not claimed to be atomic: `mkdirat` and the following
+`openat2` remain two calls, and a substitution that lands *before* the open yields a handle to the substitute — which is
+then the object the name names, is empty, is inside the retained parent, and is the only object every later write goes
+through. No byte is ever written through a re-resolved path.
 
-## 3. Executed evidence: a real `http` origin on port 8080, governed media, store and reload
+**Windows refuses intermediate reparse traversal, not just a final one.** `CreateFileW` on a whole path follows a reparse
+point in any *intermediate* component; only the final one carried `FILE_FLAG_OPEN_REPARSE_POINT`, so adopting
+`…\link\inner` silently traversed the link. `adopt_root` is now the Windows counterpart of the Linux walk: the anchor
+(drive root, UNC share root, or the working directory) is opened once, each remaining component is opened **relative to
+the handle the previous step produced** with `OBJ_DONT_REPARSE`, and each object's own `ReparseTag` is read and refused.
+A `..` component, a second root and a drive-relative prefix are refused rather than resolved.
 
-`r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses` — printed `... ok` **twice** in the verified
-run, once per host. It runs the production path with no shortcuts: the two-Site fixture now takes both canonical bases as
-parameters, and this case states `http://example.org:8080` and `http://secondary.example.org:8080/s`, so nothing can pass
-by assuming HTTPS. The case asserts, all values derived outside the artefact:
+**Bootstrap filesystem selection is distinguished from descendant escape.** The bootstrap walk deliberately does **not**
+request `NO_XDEV`: choosing which filesystem the root is on is the caller's decision, made once, at the anchor. Every
+*descendant* open and create still requests `RESOLVE_NO_XDEV`, so crossing a mount point inside the root is refused. That
+distinction is now executed, not merely described (see §4).
 
-- both canonical Page URLs exactly — `http://example.org:8080/en-001/home` and
-  `http://secondary.example.org:8080/s/en-001/home-secondary`;
-- the prefixed Page's site base is `/s`, carried directly from the typed prefix;
-- the one shared payload's **two** emitted media URLs, each under its own Page's origin and base
-  (`{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}`), and that each Page's bytes reference its own exact URL;
-- the payload bytes are exactly the authored bytes;
-- after `store` and `load_expected` with the authored Markdown and PNG deleted: both URLs, the `/s` base, the reloaded
-  record's emitted media URL and the reloaded payload bytes, all identical.
+## 3. Symmetric artifact validation, completed
 
-Also green twice in the same run: `r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted` (the
-accepted HTTPS regression, which now flows through the new origin split and typed prefix). Locally,
-`cargo test -p solo-adapters --lib artefact` — **25 passed, 0 failed**; `cargo build`, `fmt --check` and
-`clippy -D warnings` clean.
+**The inventory byte limit is now pre-creation.** `MAX_INVENTORY_BYTES_V1` was load-only, so a store could write an
+inventory its own reader would refuse. `store` now builds the inventory text **once**, bounds its length before anything
+is created, and writes exactly the bytes it judged.
 
-**Disclosure.** The first attempt of this run (`86d0962`) failed only on
-`media_worker_host_smoke::n102::n102_02_parent_environment_is_excluded` in the Windows job — a case unrelated to this work
-that printed both `... ok` and `FAILED` within that same run, i.e. it is order- or parallelism-sensitive. The failed jobs
-were re-run unchanged and the run is now fully green; `r84_01` was `ok` in both attempts. The governed package gate cannot
-run on this workstation at all (`catalogue-unavailable: Unsupported` for `Catalogue::load()`), including for the
-pre-existing `r71_01`, so hosted CI is the only host that executes it.
+**One identity validator, three call sites.** `validate_identity_v1` checks the four carried identity values and the
+required owner list as *stored text* — each must be framable (no tab, line break or control), because a value carrying a
+separator would reload as a different record and the store would then not describe itself. It runs from `assemble`, from
+`store` before creation and from `load_expecting` before transfer.
 
-## 4. Unmet acceptance criteria
+**Framing, MIME and digest shapes are decided before any payload is touched.** The declared validator now refuses a
+Page owner, URL, content key or emitted path that cannot be written into one inventory line, a Site base that carries a
+control character, a MIME that is not a canonical token `type/subtype` (with an optional parameter tail), and any Page,
+record or payload digest that is not 64 lower-case hexadecimal characters. `ArtefactMediaV1` digests were previously
+unchecked.
 
-1. **The remaining addressing variety is still unrendered.** IPv6, Unicode, sensitive spellings, aliases, N135_11 repeated
-   local IDs and disjoint bases are supported by the typed base and the resolver but no fixture authors them, so they are
-   not proven by an actual projection. Only the non-HTTPS + non-default-port case is executed.
-2. **The independent required inventory is not built.** `assemble` still validates the required set from the pages it is
-   handed rather than from an independently derived owner + canonical URL + visibility + origin/base inventory compared
-   against the renderer, and there is still no stable typed token per representation.
-3. **Dedicated negative cases are missing**: a mismatched ledger/candidate revision and a wrong expected inventory are
-   guarded in code (R83) but only the latter has a case (`r71_01`); the revision refusal has none of its own.
-4. **Artifact safety limits are unchanged**: listing limits are not derived from each host's legal maximum generated
-   filename; per-file, count and aggregate limits are not all enforced both before creation and before transfer; there is
-   no final bounded consistency pass; expected-digest precedence, duplicate profile/header with a matching expected digest,
-   and the strict framing/key/digest/MIME/owner/route/visibility grammar are open.
-5. **Native boundary items are unchanged**: the collision/unsafe-path distinction is still only half executed (occupied
-   root refused as `ForeignRecord`/`root-exists`; no absent-parent case), no ancestor-link, hard-link, cross-device, FIFO or
-   Windows-reparse negative is executed, and the Linux `mkdir`-then-open identity boundary remains non-atomic with no
-   stronger claim.
-6. **Unchanged product obligations**: mixed catalogue deletion, independent candidate bytes/MIME/length/digest/geometry/
-   allocation/count/pin checks, `candidate.shared_allocation`, `media_path`/`route.emitted` exact lookups beyond the media
-   assertions above, unsupported unlisted/JSON refusal, private non-root coordinate collision, the reserved-grammar proof
-   and the alias/public-unlisted separation.
-7. No listener, activation, publication, deployment, release or merge exists, and none was attempted.
+**The artifact-local route scan is gone; the authority decides.** `exact_address_parts_v1` now takes the path portion of
+the stored canonical URL through the **one** decoding boundary this product has
+(`decode_canonical_path_v1`, the same call the request resolver makes) and re-encodes it with the one encoder
+(`encode_canonical_path_v1`), requiring `encode(decode(path)) == path`. One equality refuses a malformed escape, invalid
+UTF-8, a control character, an encoded delimiter, a backslash, a dot segment, double encoding, a lower-case or
+unnecessary escape, a raw character the encoder would have escaped, a query and a fragment — each reported with the
+resolver's own token (`dot-segment-forbidden`, `encoded-delimiter`, `ambiguous-encoded-escape`, `control-character`,
+`malformed-percent-encoding`, `invalid-utf8`) plus `path-noncanonical` for a round-trip mismatch. An empty inner segment,
+which round-trips unchanged, is still refused. The R86 exact origin and base equality and the R87 path negatives are
+preserved; only their *spelling* moved to the authority's vocabulary.
+
+**Both hosts now bound one name, and Windows validates the chain.** The Linux reader enforces the same per-name width the
+Windows reader does, so one stated width covers both units and the derived whole-listing budget cannot be spent by one
+over-wide entry. The Windows parser now requires `NextEntryOffset` to be a multiple of eight and to cover the record's own
+padded length, and the reused buffer is zeroed before every call, so a record from an earlier round can never be read back
+out of the tail of this one.
+
+**A bounded final consistency pass, not a snapshot.** After the transfers, both retained name sets are enumerated once
+more through their retained handles and must still be exactly the sets the inventory named. The report does not claim
+this is an atomic view of the directory — an entry could be added between the check and the caller's next read — it is a
+second, bounded look that catches a set which changed while the bytes were being read.
+
+## 4. Executed evidence
+
+**Native, real kernel answers, Linux** (`source_read_native::confinement_proofs`), all `ok` in `47533545403`:
+
+- `an_untrusted_parent_is_refused_before_any_create` — a parent set to `0777` yields `UntrustedParent`, and the refused
+  name does not exist afterwards; the same name is then created once the parent is `0700`, so the refusal is the parent.
+- `an_empty_substituted_directory_is_refused_by_the_identity_check` — the name agrees with the created object, then the
+  object is renamed aside and a **fresh empty** directory takes the name; the test first proves the substitute really is
+  empty and then gets `Unsafe` from the same check the create performs.
+- `a_cross_device_descendant_is_refused_while_the_bootstrap_crosses_filesystems` — adopting `/` and then `/proc` succeeds
+  (the bootstrap selects a filesystem), `open_directory(root, ["proc"])` is refused (`RESOLVE_NO_XDEV`), and a
+  same-filesystem sibling opens normally as the control.
+
+**Native, real handles, Windows** (`windows_confinement_proofs`), all `ok`:
+`an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk` — a real directory symlink in an *intermediate* position
+is refused while the same leaf through real directories is adoptable, which is exactly the case a single `CreateFileW`
+could not pass.
+
+**Artefact level, both hosts, all `ok`:**
+
+- `a_store_beneath_a_world_writable_parent_is_refused` (Unix) — `Io`/`parent-untrusted`, the root does not exist
+  afterwards, and the same store succeeds and reloads once the parent is private.
+- `a_non_canonical_canonical_path_is_refused` — eleven refusals through the authority (`..`, `.`, `%2E%2E`, `%2F`,
+  a lower-case escape, a raw `café`, `%252F`, `%01`, a query, a fragment, an empty inner segment) **plus the control**:
+  `https://example.org/en-001/caf%C3%A9` is accepted and carried verbatim, so the rules refuse spellings rather than
+  non-ASCII routes.
+- `a_record_with_a_malformed_digest_is_refused`, `an_over_wide_name_and_a_cumulative_listing_excess_are_refused` (now
+  with host-shaped 8-byte-padded records), and the R87 artefacts `a_root_beneath_a_symlinked_parent_is_refused_as_unsafe`,
+  `a_store_with_an_absent_parent_is_refused`, `a_foreign_sentinel_is_never_removed_or_overwritten`,
+  `a_payload_with_a_second_link_outside_the_store_is_refused`.
+
+**The R87 native proofs are preserved and still execute**: `an_ancestor_symlink_is_refused_by_the_bootstrap_walk`,
+`an_absent_ancestor_is_absent_and_never_created`, `a_climbing_bootstrap_path_is_refused`,
+`a_regular_file_is_not_adoptable_as_a_root`, `a_created_directory_is_empty_and_a_second_create_is_a_collision`,
+`a_multi_component_or_dot_name_is_refused`, `a_second_create_of_one_payload_name_is_a_collision`,
+`a_fifo_is_refused_without_blocking`, `a_symlinked_leaf_is_refused`, `a_hardlinked_payload_reports_two_links`, and the
+Windows `a_regular_file_is_not_adoptable_as_a_root`, `a_directory_is_not_a_leaf`, `a_reparse_point_root_is_refused`,
+`a_second_create_is_a_collision`.
+
+## 5. Candidate media and representation evidence — advanced
+
+`r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deletion` runs a **mixed Entity and Platform**
+publication through unify → project → store → reload, and asserts, for the first time in this suite:
+
+- **An independently derived payload count**: the number of distinct content keys counted from the emitted *records*,
+  compared with the payload table, and required to be the two authored graphics.
+- **Per payload**, all decided independently of the artefact: the **candidate's own one shared allocation**
+  (`candidate.shared_allocation(key)`) whose bytes are the artefact's bytes; the digest recomputed from those bytes; the
+  length recomputed from those bytes; and the MIME **each source actually encoded** — `image/png` for the authored
+  favicon (identified by its bytes), `image/svg+xml` for the catalogue's logo. The first run of this test failed on a
+  hard-coded `image/png` expectation and the fixture taught the real value; the assertion now derives it.
+- **Both emitted URLs and the HTML references**: every emitted URL of every payload must appear in the rendered HTML of
+  some Page, before the reload and again after it, and `payload_at_url` must resolve that exact URL to that payload.
+- **Real catalogue deletion**: the disposable copy of the installed catalogue is asserted to exist, then removed
+  (`catalogue-1.0.0.json`) together with the Entity bodies, the Entity graphic and the Platform icon, and the reload must
+  still reproduce exact Page bytes, exact payload bytes, MIME, length and digest. The reload therefore cannot be passing
+  because a source survived.
+
+Accepted R84/R86 roundtrips (non-https, IPv6 and IDNA origins, repeated local ids under disjoint bases) and R71/R74
+mixed-source deletion remain in place and green.
+
+## 6. N102 — gate preserved, transient still unresolved
+
+The six-case Windows gate and the bounded per-branch diagnostics are unchanged and green: `n102_01`–`n102_04`,
+`n102_05` (one accurate line per refusal branch), `n102_06` (`repeats=3 refusals=0`, three distinct lines) and the 12-run
+event-identity repeatability step. The underlying transient did **not** recur in any of the six runs of this work item, so
+nothing new was learned about it and no retry, weakening or speculative fault machinery was added.
+
+## 7. Unmet acceptance criteria and explicit limitations
+
+1. **The pre-creation inventory byte limit is enforced but not independently reachable by a bounded fixture.** Reaching
+   `MAX_INVENTORY_BYTES_V1` (1 MiB) needs roughly 3,900 record lines, and every record must reference a declared payload
+   whose count is capped at `MAX_MEDIA_V1 = 4096` while the declared validation is quadratic over pages × media × records.
+   The check therefore closes a real write/read asymmetry — a store can no longer write an inventory its loader refuses —
+   but no test in this round exercises the refusal itself. That is stated instead of simulated with a lowered limit.
+2. **Windows parent trust is not inspected.** Mode bits do not exist there and this boundary does not read a security
+   descriptor, so the parent's inherited ACL governs privacy and `UntrustedParent` is never produced on that host. The
+   variant carries an explicit, explained `allow(dead_code)` on Windows rather than a pretence that the check exists.
+3. **The substitution window is narrowed, not removed.** `mkdirat` + `openat2` remain two calls; the enforced claims are
+   that the parent is private to other users, that the opened object is empty, inside the parent and link-free, and that
+   the name still names that object. A same-uid concurrent actor can still rename inside a private parent.
+4. **The bounded final consistency pass is a second look, not a snapshot**, and both it and the identity agreement
+   compare *current* state — neither is an atomic view of a directory.
+5. **Windows identity agreement is a proof-free zone by construction**: the created handle comes back from the same
+   `NtCreateFile` that created the object, so there is no reopen window; the Linux-only proof says so rather than
+   pretending the same test applies on both hosts.
+6. **Not attempted in this round** (unchanged and still open): the private non-root coordinate collision, the
+   reserved-grammar proof, alias/public-unlisted separation, `LegacyEnvelopeValue`/`LegacyAdd`, slot/exposure/origin/
+   operation/source-output provenance, exact physical mapping and no-overwrite, independent candidate framing for
+   preferred-owner/R46 hidden/nondefault/twin roots, the retained Platform catalogue/source/root and opened-close
+   revision/root/pin, the exact approved parsed catalogue and no-refs, Entity namespace, body mutation and presence,
+   catalogue replacement, foreign/absent root, the r58 exact causes and Platform counters, typed public locations, the
+   separate pure CommonMark/admitted GFM C1 oracles, direct Markdown media, unlisted direct delivery, JSON modules,
+   background presentation and transport. The representation items the plan also named — a *sensitive spelling*, an
+   *alias*, a *revision mismatch*, *distinct selected locators/body markers for repeated ids* and *cross-body exclusion*,
+   and the *unsupported required unlisted/JSON* refusals — were **not** added this round; R86's diversity fixtures remain
+   the newest evidence there, and `r88_01` advances the media/association half of that list only.
+7. The inventory remains profile `v4`; nothing is deployed, so no migration was written.
+8. No merge, activation, publication, deployment or release exists, and none was attempted. The technical branch
+   `solo-wo-118-avif-v4-r01` remains unmerged at `71f922a`.
