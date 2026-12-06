@@ -838,6 +838,23 @@ fn extension_matches_mime_v1(key: &str, mime: &str) -> bool {
     }
 }
 
+/// Whether one field is a decimal number spelled the way the serializer writes it: digits only, no padding, no surplus
+/// zero and no sign. The canonical serializer writes `0`, `1`, `2`, … and never `00` or `+1`.
+fn is_canonical_decimal_v1(text: &str) -> bool {
+    !text.is_empty()
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && (text == "0" || !text.starts_with('0'))
+}
+
+/// Whether the trailing digest line is the canonical trailer: one line, last, carrying a 64-character lower-case
+/// hexadecimal digest, with the body before it exactly the bytes the digest names.
+fn canonical_inventory_trailer_v1(text: &str, body: &str, digest: &str) -> bool {
+    is_lower_hex_digest_v1(digest)
+        && text.starts_with(body)
+        && text.len() == body.len() + INVENTORY_DIGEST_FIELD_V1.len() + 1 + 64 + 1
+        && text.ends_with('\n')
+}
+
 /// Whether one inventory body is framed exactly as the canonical serializer writes it: every line is one non-empty
 /// tab-separated record terminated by a single newline, with no carriage return and no blank line.
 fn canonical_inventory_framing_v1(body: &str) -> bool {
@@ -885,6 +902,13 @@ fn validate_identity_v1(
         return Err(PublicationArtefactRefusalV1::of(
             Kind::MalformedInventory,
             "identity:pin",
+        ));
+    }
+    // Structural validity is not approval: the library version must be the one this product approves.
+    if pin_library != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            "identity:pin-version",
         ));
     }
     for owner in required_owners {
@@ -1490,8 +1514,11 @@ impl PublicationArtefactV1 {
                 "expected-inventory-digest",
             ));
         }
-        // Canonical framing is decided on the body itself, before a single record is parsed: an inventory the canonical
-        // serializer would never have written is malformed as framing, not as a record.
+        // The trailing digest line must be the canonical trailer of exactly this body before the body is framed: an
+        // inventory the canonical serializer would never have written is malformed as framing, not as a record.
+        if !canonical_inventory_trailer_v1(&text, &body, &named_digest) {
+            return Err(malformed("trailer"));
+        }
         if !canonical_inventory_framing_v1(&body) {
             return Err(malformed("framing"));
         }
@@ -1555,6 +1582,9 @@ impl PublicationArtefactV1 {
                     }
                 }
                 Some("page") if fields.len() == 9 => {
+                    if !is_canonical_decimal_v1(fields[1]) || !is_canonical_decimal_v1(fields[8]) {
+                        return Err(malformed(line));
+                    }
                     if fields[1].parse::<usize>().ok() != Some(pages.len()) {
                         return Err(malformed(line));
                     }
@@ -1581,6 +1611,9 @@ impl PublicationArtefactV1 {
                         return Err(malformed("too-many-records"));
                     }
                     record_total += 1;
+                    if !is_canonical_decimal_v1(fields[1]) || !is_canonical_decimal_v1(fields[5]) {
+                        return Err(malformed(line));
+                    }
                     let index: usize = fields[1].parse().map_err(|_| malformed(line))?;
                     let page = pages.get_mut(index).ok_or_else(|| malformed(line))?;
                     page.records.push(ArtefactRecordV1::new(
@@ -1594,6 +1627,9 @@ impl PublicationArtefactV1 {
                 Some("media") if fields.len() == 5 => {
                     if media_meta.len() >= MAX_MEDIA_V1 {
                         return Err(malformed("too-many-media"));
+                    }
+                    if !is_canonical_decimal_v1(fields[3]) {
+                        return Err(malformed(line));
                     }
                     let declared: u64 = fields[3].parse().map_err(|_| malformed(line))?;
                     if declared > MAX_PAYLOAD_BYTES_V1 {
@@ -3944,5 +3980,85 @@ mod artefact_tests {
             .expect_err("the production guard refuses it");
         assert_eq!(refusal.detail(), "inventory-too-large", "{refusal}");
         assert!(!root.exists(), "the destination root is never created");
+    }
+
+    /// A structurally valid pin whose library version is not the approved one is refused: `verified_parity` proves shape,
+    /// not approval.
+    #[test]
+    fn r102_a_pin_version_outside_the_approved_library_version_is_refused() {
+        let page = page_for(
+            OWNER,
+            "https://example.org/en-001/home",
+            "",
+            KEY_A,
+            artefact_payload_url().as_str(),
+            &[1u8, 2, 3, 4],
+        );
+        let refusal = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            DIGEST_B,
+            "2.0.0",
+            DIGEST_A,
+            &[String::from(OWNER)],
+            vec![page],
+            vec![ArtefactMediaV1::new(
+                artefact_payload_key(),
+                "image/png",
+                std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
+            )],
+        )
+        .expect_err("a version this product does not approve is refused");
+        assert_eq!(refusal.detail(), "identity:pin-version", "{refusal}");
+    }
+
+    /// The same artefact with the approved version assembles: the negative above is about the version, not about the
+    /// fixture.
+    #[test]
+    fn r102_the_approved_library_version_is_the_control() {
+        let page = page_for(
+            OWNER,
+            "https://example.org/en-001/home",
+            "",
+            KEY_A,
+            artefact_payload_url().as_str(),
+            &[1u8, 2, 3, 4],
+        );
+        let artefact = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            DIGEST_B,
+            solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
+            DIGEST_A,
+            &[String::from(OWNER)],
+            vec![page],
+            vec![ArtefactMediaV1::new(
+                artefact_payload_key(),
+                "image/png",
+                std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
+            )],
+        )
+        .expect("the approved version is accepted");
+        assert_eq!(
+            artefact.pin_library(),
+            solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1
+        );
+    }
+
+    /// A padded index is not the canonical spelling the serializer writes, and is refused as framing before any payload.
+    #[test]
+    fn r102_a_padded_decimal_index_is_refused() {
+        let body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{DIGEST_A}\nmanifest\t{DIGEST_B}\npin\t1.0.0\t{DIGEST_A}\nrequired\t{OWNER}\npage\t00\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{DIGEST_B}\t16\n"
+        );
+        let (root, _) = crafted_declaration("r102-padded-index", &body);
+        let refusal = PublicationArtefactV1::load(&root).expect_err("a padded index is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory
+        );
+        println!(
+            "r102_framing padded_index=refused detail={}",
+            refusal.detail()
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
