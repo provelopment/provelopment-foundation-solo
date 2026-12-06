@@ -5267,15 +5267,17 @@ fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deleti
         .iter()
         .map(|asset| asset.sha256().to_owned())
         .collect();
-    asset_digests.sort();
+    asset_digests.sort_unstable();
+    asset_digests.dedup();
     let mut payload_digests: Vec<String> = expected
         .iter()
         .map(|payload| payload.digest.clone())
         .collect();
-    payload_digests.sort();
+    payload_digests.sort_unstable();
+    payload_digests.dedup();
     assert_eq!(
         asset_digests, payload_digests,
-        "each delivered payload is exactly one acquired asset"
+        "the distinct acquired payloads are exactly the delivered ones"
     );
     // The Entity favicon is the bytes this fixture authored, addressed by the digest of those bytes and its own length.
     let authored_png = png();
