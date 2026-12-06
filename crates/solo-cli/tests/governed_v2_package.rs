@@ -5834,7 +5834,22 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
 
     const PATH: &str = "/en-001/caf\u{e9}";
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
-    let text = unicode_sensitive_alias_manifest(&graphics);
+    // The alias declaration is refused at integration (proved separately by `r91_02`), so the route case slices it out of
+    // the same fixture text and proves the Unicode, case-sensitive route itself.
+    let authored = unicode_sensitive_alias_manifest(&graphics);
+    let alias_start = authored
+        .find(", \"aliases\": [")
+        .expect("the fixture authored its alias clause");
+    let alias_end = authored[alias_start..]
+        .find("] }")
+        .expect("the fixture's alias clause closes")
+        + alias_start
+        + 3;
+    let text = format!("{}{}", &authored[..alias_start], &authored[alias_end..]);
+    assert!(
+        !text.contains("aliases"),
+        "the route case carries no alias declaration"
+    );
     let entity = Root::new("r91-unicode", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Cafe\n\nThe unicode body.\n");
     let platform_root = PlatformRoot::new("r91-unicode-platform");
