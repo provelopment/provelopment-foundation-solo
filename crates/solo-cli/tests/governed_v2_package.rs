@@ -6239,7 +6239,9 @@ fn r93_01_the_closing_snapshot_must_agree_with_the_opened_authority() {
     let pin_token = refusal;
     println!("r93_01 repinned -> {pin_token}");
     assert!(
-        pin_token.contains("opened-pin-mismatch") && pin_token.contains("favicon"),
+        pin_token.contains("opened-pin-mismatch")
+            && pin_token.contains("icons/icon-home.svg")
+            && pin_token.contains("opened=[]"),
         "the mismatch names both pins: {pin_token}"
     );
 
