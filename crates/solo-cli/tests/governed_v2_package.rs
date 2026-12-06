@@ -6214,11 +6214,9 @@ fn r93_01_the_closing_snapshot_must_agree_with_the_opened_authority() {
         "the root is refused as a root, before anything else: {foreign_token}"
     );
 
-    // 2. A different approved library: same root, same revision shape, but the closing source demands another pin.
-    let repinned = snapshot(&manifest(&properties(&[public_entity(
-        "background",
-        "bg.png",
-    )])));
+    // 2. A different approved library: same root, same asset bytes, but the closing source demands another
+    //    pin. The opened candidate pinned no Platform identifier at all, so any declared one is a different pin.
+    let repinned = snapshot(&manifest(&properties(&[public_platform("logo", HOME_ID)])));
     let opened = open_candidate_graphics_v1(
         &opening,
         &owner,
