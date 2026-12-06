@@ -1,98 +1,96 @@
 # Execution report
 
-**Work item:** R94 — physical root identity and whole-pin identity at closure.
+**Work item:** R95 — required root identities before transfer, and catalogue-model approval from the transferred bytes.
 
 ```text
-status=PHYSICAL_ROOT_AND_PIN_IDENTITY_CLOSED_AND_VERIFIED
-start_revision=6b01f6c
-verified_head=2be144f
-verified_run=47615616329
-root_contract=root_evidence_default_none_on_both_read_ports
-entity_root_token=opened-entity-root-mismatch
-platform_root_token=opened-platform-root-mismatch
-pin_tokens=cause=version_cause=catalogue-digest_cause=catalogue-model
-pin_without_platform_references=covered
-two_pass_transaction=unchanged
-r93_guards=preserved_and_run_first
+status=ROOT_IDENTITY_REQUIRED_AND_CATALOGUE_MODEL_APPROVED
+start_revision=2be144f
+verified_head=73b8167
+verified_run=47618368888
+none_equals_none=closed
+root_identity=required_at_open_before_any_transfer
+entity_root_tokens=entity-root-identity-unprovable_opened-entity-root-mismatch
+platform_root_token=platform-root-identity-unprovable
+port_agreement=body_graphic_root_disagreement_refused
+catalogue_model=approved_by_authoritative_parser_over_transferred_bytes
 windows_trusted_parent=unchanged
 semantic_inventory=unchanged
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47615616329`** at `2be144f`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47618368888`** at `73b8167`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `6b01f6cb53c4f27b0d0503a1d174011083ce38a1` (verified R93) |
-| Canonical documentation synchronised from `main` | `d540235` (branch commit `e55bb57`) |
-| Physical root and pin identity | `2be144f` (**verified**) |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `2be144f7392c0f9a2ea822a33d43cd00890fd127` (verified R94) |
+| Canonical documentation synchronised from `main` | `a46e5fe` (branch commit `84a97a1`) |
+| Required identities, catalogue approval, delegating ports | `7403ec2` (run `47617470489`, **failure**), then `73b8167` (**verified**) |
 
-## 2. Root **identity**, not owner membership
+## 2. The `None == None` defect is closed
 
-R93 established that the opened owner is still an owner of the closing source. That is a statement about the document.
-The R94 work makes the closure a statement about **objects**:
+R94 compared `Option<PhysicalIdentityV1>`, so two incapable ports agreed. Now:
 
-- `GraphicAssetReadPort` and `PlatformAssetLibraryReadPortV1` gained a narrow `root_evidence()` contract with a `None`
-  default, mirroring `SourceReadPort`. It is an inward, additive extension: no existing implementation changed, and a
-  port that cannot state its root still says so.
-- The two held capabilities now state their own identity — `ContentRootCapability` and `PlatformRootCapabilityV1`
-  return `Some(self.identity())`, the physical identity recorded when the capability was adopted.
-- `open_candidate_graphics_v1` records both identities on the opened candidate; `close_candidate_graphics_v1` recomputes
-  them from the closing capabilities and requires equality, refusing `opened-entity-root-mismatch` or
-  `opened-platform-root-mismatch` with both sides printed. A root that stated an identity at open and states `None` at
-  close is a mismatch (`closing=None`), never an assumption of agreement.
+- **Identity is a precondition of the open.** `open_candidate_graphics_v1` asks both ports for their root identity
+  **before** `transfer_catalogue_once_v1`, before any source read and before anything is retained, and refuses
+  `entity-root-identity-unprovable` / `platform-root-identity-unprovable` when a port states none.
+- **The opened value is non-optional**: `OpenedCandidateGraphicsV1` holds `PhysicalIdentityV1` values, not `Option`s, so
+  no closure can compare two absences.
+- **Close requires the same objects**, mapping a vanished closing identity to `…-root-mismatch … closing=None` rather
+  than to agreement.
+- **The body port and the graphic port must agree.** `unify_candidate_over_ports_v1` compares
+  `SourceReadPort::root_evidence` with `GraphicAssetReadPort::root_evidence` over the same Entity port and refuses
+  `entity-root-port-disagreement` when they differ, so a candidate cannot be assembled from one tree and measured
+  against another.
+- **Legitimate delegating ports forward evidence.** `ProxiedV1`, `UnionPortV1`, `EntityPortV1`, `PlatformPortV1`,
+  `CountingEntityPortV1` and `ProbedPlatformPortV1` forward their held capability's identity; only the deliberately
+  anonymous ports state none.
 
-A twin root is byte-identical content in a different physical object, and is refused precisely because the comparison is
-over identities rather than bytes or paths.
+## 3. Catalogue-model approval, not model agreement
 
-## 3. The pin as an identity, not an identifier list
-
-The request's identifiers are not a pin. The opened candidate now carries the **whole** approved library identity: the
-library version, the SHA-256 of the exact catalogue bytes the reader transferred, and the parsed catalogue model itself.
-The closure requires all three, naming the cause separately: `opened-pin-mismatch: cause=version`,
-`cause=catalogue-digest`, `cause=catalogue-model`. Candidates that declare **no** Platform reference are covered, because
-the pin is established from the library identity alone rather than from what the manifest asks for.
-
-The R93 guards remain in place and still run first (root membership, pin identifiers, carried revision, visibility), so
-every R93 refusal keeps its accepted token; R94 adds the object-level checks after them.
+At the open, after the single transfer and before anything is derived from it, the library is approved three ways: the
+transferred bytes must hash to `APPROVED_PLATFORM_CATALOGUE_SHA256_V1`, the selected version must be
+`APPROVED_PLATFORM_LIBRARY_VERSION_V1`, and the **authoritative parser** must turn those same bytes into exactly the
+supplied model (`catalogue-model-not-the-approved-parse` otherwise). Comparing two supplied models is no longer sufficient
+evidence, and a candidate that declares **no** Platform reference is approved identically.
 
 ## 4. Executed evidence — assertions actually reached
 
-`r94_01`, executed on both hosts, closes **one** manifest through five arrangements:
+Both new tests passed on both hosts in the verified run.
 
-- **Twin Platform root** (a second copy of the same product tree) → `opened-platform-root-mismatch`, with the two root
-  identities printed as distinct values (`assert_ne!` on the capabilities' own evidence).
-- **Missing evidence** (a delegating port that cannot state its root) → `opened-platform-root-mismatch … closing=None`.
-- **Changed pin, `cause=version`** (`selected_version: "9.9.9"`).
-- **Catalogue replacement, `cause=catalogue-digest`** (a substituted catalogue document).
-- **Stable control** → the same manifest, roots and library close, returning non-empty asset evidence and one projected
-  owner.
+- **`r95_01`** — an Entity port that states no root is refused at the open with `entity-root-identity-unprovable`, and the
+  counting Platform port records **0 catalogue transfers**, proving identity precedes transfer. A twin Entity root
+  (identical content, another object) cannot close: `opened-entity-root-mismatch`. The stable control closes with
+  non-empty evidence and one projected owner.
+- **`r95_02`** — the same approved bytes with a substituted model (a second valid catalogue parsed from a modified
+  document, asserted different) is refused with `catalogue-model-not-the-approved-parse`; a catalogue document replaced on
+  disk is refused with `catalogue-is-not-the-approved-pin`; a catalogue document removed from the root is refused at the
+  transfer, before any model is considered.
 
-Preserved and green in the same run: `r93_01` (foreign root, repinned library, revised source, agreeing close),
-`r91_01` (exact `https://example.org/en-001/caf%C3%A9`), `r91_03` (alias **308** with the canonical `Location`, one
-canonical Page, source-deleted reload), the R90 delivery boundary, R89 pins, Linux parent ownership and every inventory
-limit. The two-pass acquisition transaction, the settle observation and the single catalogue transfer are untouched; no
-parallel acquisition mechanism was constructed.
+Preserved and green in the same run: R94's twin Platform root, version and digest refusals and its stable control; R93's
+foreign root, repinned library, revised source and agreeing close; R92's exact `https://example.org/en-001/caf%C3%A9` and
+alias **308** with the canonical `Location`; R90's delivery boundary; R89's pins; the R57/R58 movement and
+retained-byte cases; the two-pass transaction and the single catalogue transfer.
 
-## 5. Local versus hosted
+## 5. The failure that proved the requirement bites
 
-Workspace clippy (`--workspace --all-targets --all-features --locked -D warnings`) is clean. Three
-`source_read_native::snapshot_proofs` tests fail on the local WSL filesystem (reflink and in-place rewrite behaviour) and
-pass in the hosted run that this report cites; that is the only local-vs-CI difference observed this round.
+Run `47617470489` (`7403ec2`): `r95_01` and `r95_02` passed, while three accepted fixtures failed — `r58_01`/`r58_02` with
+`entity-root-port-disagreement: body=Some(...) graphics=None` and `r60_02` with `platform-root-identity-unprovable`. The
+requirement was correct and two delegating test ports were not forwarding; `73b8167` fixes exactly that, and only that.
 
 ## 6. Remaining limitations
 
-1. **Windows trusted-parent/ACL enforcement is unchanged**; the enforceable trusted-capability boundary is still open.
-2. **Semantic inventory validation is unchanged**: matching-anchor malformed declaration before payload, malformed-record
-   versus expected-digest precedence, host-derived listing limits, symmetric pre-create/pre-transfer limits, bounded
-   pre-create inventory-size refusal and the final bounded re-list.
-3. **Catalogue liveness (replaced on disk, changed, missing during the pass) remains R57/R58 evidence.** This round added
-   pin-*presentation* discrimination, which is a different claim.
-4. **Transfer counters are still R57's**; this round's refusals provably precede settling and transferring by code order,
-   but were not instrumented with new counters.
-5. **Selected-locator, repeated-ID-after-reload and public/unlisted separation** are not extended; `r86_02` and `r47_02`
-   stand as accepted.
+1. Windows trusted-parent/ACL enforcement is still not implemented, and the enforceable trusted-capability boundary stays
+   open. This is the second round in which it was requested and not delivered.
+2. Semantic inventory validation is still unchanged: matching-anchor malformed declaration before payload,
+   malformed-record versus expected-digest precedence, host-derived listing limits, symmetric pre-create/pre-transfer
+   limits, bounded pre-create inventory-size refusal and the final bounded re-list.
+3. Representation and media residuals were not extended this round: no new selected-locator, repeated-ID-after-reload,
+   public/unlisted separation or media-provenance assertions were added.
+4. Catalogue liveness is proven at the open only. Replacement, change and removal are refused when the library is
+   transferred; a catalogue that moves between the two passes is still R57/R60 platform-changed evidence.
+5. Transfer counters are asserted for the open path (zero transfers before a missing identity is refused); the close path
+   still relies on R57 counters.
 6. No merge, activation, publication, deployment or release exists, and none was attempted.
