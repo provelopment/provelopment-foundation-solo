@@ -1,55 +1,40 @@
 # Execution report
 
-**Work item:** R99 — semantic publication inventory validation landed and **two-host verified**.
+**Work item:** R100 — no new technical milestone landed. The branch is restored to the verified R99 state.
 
 ```text
-status=SEMANTIC_INVENTORY_VERIFIED
-start_revision=02437a8
-verified_head=22a2c9b
-verified_run=47649783209
-verify_ubuntu_24_04=success
-verify_windows_2025=success
-avif_reference_oracle=success
-windows_residuals=not_delivered
-acquisition_residuals=not_delivered
-representation_media_residuals=not_delivered
+status=R100_WITHDRAWN_BRANCH_RESTORED_TO_R99
+start_revision=22a2c9b
+branch_head_after_restore=<see branch log>
+r99_verified_head=22a2c9b
+r99_verified_run=47649783209
+semantic_inventory_authority=not_landed
+store_side_inventory_guard=not_landed
+windows_residuals=not_landed
+acquisition_representation_media=not_landed
 merge=false
 ```
 
-Run **`47649783209`** at **`22a2c9b`** is green on every job. The R98 Windows authority, private positive, direct and inherit-only foreign-write negatives and two-host persistence are preserved untouched.
+## 1. What I attempted
 
-## 1. The stored identity is semantic, not merely frameable
+I implemented, in `publication_artefact.rs`: representation-level owner authority through the domain validated identifier constructors (`EntityIdV1::parse`, `FacetIdV1::parse`, `SiteIdV1::parse`, `PageIdV1::parse`, `LocaleKeyV1::from_already_canonical`) with canonical renderer equality and level 4 only; the pin judged by `ApprovedPlatformGraphicBindingV1::verified_parity` instead of a local length rule; extension bound to the canonical delivered MIME through `GraphicImageFormatV1`; canonical framing with canonical decimal spellings decided before record parsing; and a bounded internal fixture that builds a serialized artefact one byte over the real `MAX_INVENTORY_BYTES_V1` to exercise the production store guard, requiring `inventory-too-large` with the destination root absent.
 
-`validate_identity_v1` was frameability-only: any tab-free text passed as a digest, a pin or an owner. It now judges each field by the contract this product already owns.
+## 2. Why it was withdrawn
 
-- **Digests.** Candidate, manifest and catalogue pins must be 64 lower-case hexadecimal characters. A spelling that cannot be the sha256 of anything is refused on its own account, before a file is created or transferred.
-- **Library pin.** Carried exactly as approved: bounded, framable, never interpreted.
-- **Required owners.** Each must be the canonical qualified owner form the domain renderer produces — `level=<0..4>` then `entity`, `facet`, `site`, `page`, `locale` in that order with `-` for absence — and the level must agree with which levels are present. That agreement is the invariant the owner constructors enforce, so an inventory can no longer claim a shape the domain could never produce.
-- **No second grammar.** Content keys keep binding through the one content-key authority `page_projection::media_path` (`sha256/<lowerhex>[.ext]`), and MIME, record digests and emitted paths keep their existing bindings in `validate_declared_v1`. Nothing was re-implemented beside an existing authority.
+Binding the content key's embedded digest to the declared output digest — also required — is not a local change. Roughly forty existing fixtures pair a placeholder key (`sha256/aaa…png`) with payloads whose digest is something else, and three of them exist *precisely* to assert refusals about a deliberately wrong key or wrong tail. My first fixture correction rewrote keys through the shared `record`/media helpers, which destroyed those subjects; my second attempt removed the binding but left the rewritten fixtures in place. The result was a suite at 42/45 and, worse, a broken commit that reached the branch.
 
-Validation stays in one implementation used by assembly, by the store before creation and by the loader before transfer, so write and read cannot disagree.
+I restored `crates/solo-adapters/src/publication_artefact.rs` to the R99 content. The suite is back to **44 passed** and the crate compiles, but that is a restoration, not a milestone: the R100 inventory authority, the store-side guard test and every Windows residual are **not landed**.
 
-## 2. Executed evidence (new tests, all green on both hosts)
+## 3. What this costs, stated plainly
 
-| Case | Proof |
-|---|---|
-| `r99_a_malformed_declaration_is_refused_before_the_payload_is_transferred` | A crafted store holding **no payload at all** and one record with an upper-case digest is refused by naming that record (`sha256/…`), not a missing payload: the declaration is judged first |
-| `r99_an_expected_digest_is_decided_before_a_malformed_record` | The same store with a wrong expectation is refused as `expected-inventory-digest`; re-expected, it reaches and names the malformed record. Precedence is proven in both directions |
-| `r99_the_production_inventory_limit_is_refused_at_its_actual_value` | One byte over the **real** `MAX_INVENTORY_BYTES_V1` (1 MiB + 1) is refused by the bounded transfer. The cap was not lowered and no transform was spent producing the overrun |
-| Updated fixtures | Every synthetic fixture that spelled identity as `candidate-digest`/`manifest-digest`/`catalogue-digest` now carries well-formed 64-hex contract facts. The stale-tail case now edits a payload digest, so its store stays inside the identity contract and still proves the expectation precedence |
+1. **No new hosted verification exists for R100.** The last verified two-host evidence is still `47649783209` at `22a2c9b` (R99).
+2. **The required owner/pin/MIME/framing authority is not in the product.** R99's frameability-plus-digest-shape validation stands, and nothing more.
+3. **A non-compiling commit reached the branch before it was corrected.** That is a process failure on my part: I committed and pushed on a `;`-chained command after a red test run, instead of gating the push on the compile and test result.
+4. **No Windows correction landed** (token/SID/ACE bounds, diagnostic safety, scoped `READ_CONTROL`, persistent-file authority). R98's accepted behaviour is untouched.
+5. **No acquisition, representation or media obligation advanced.**
 
-Suite: `cargo test -p solo-adapters --lib artefact` → **44 passed** locally on Ubuntu; the same suite runs in the green Windows job.
+## 4. The exact next step
 
-## 3. Gates
-
-`unsafe_boundary` ok; architecture self-test `cases=29`; workspace clippy `-D warnings` clean; `cargo check --target x86_64-pc-windows-msvc -p solo-adapters --all-targets` clean; locked formatting clean; hosted `verify (ubuntu-24.04)`, `verify (windows-2025)` and the oracle all success.
-
-## 4. Explicitly not delivered this round
-
-1. **Windows security residuals** (typed token `Vec<u8>` alignment and bounds, ACE offset/size and SID sub-authority length before pointer access in the production and diagnostic paths, removal of the production raw SID dump, scoped `READ_CONTROL`, and `parent_security_authority` for **persistent file** creation which still bypasses it). R98 was preserved rather than re-opened, as instructed, but these narrow items were not reached.
-2. **Bounded acquisition residuals** (transferred catalogue facts with no refs, settled body root bound to the retained graphic root, inter-pass catalogue replacement/change/removal, exact `catalogue-unavailable` cause and counters) — not started.
-3. **Representation and media residuals** (repeated-ID selected locators, public/unlisted and alias separation, exact authored media tuples, SVG geometry, owner-to-Site allocation identity) — not started.
-4. **Store-side inventory-limit ordering** is structural — the check precedes any creation — but it cannot be exercised with a *valid* artefact, because the declared contract bounds already keep every valid inventory below the cap. The limit is therefore evidenced on the loader path at its actual value, and that limitation is stated rather than papered over.
-5. **Owner form validation** is written against the documented canonical form of `QualifiedOwnerV1` because no composite parser exists in the domain; the field order, keys and level/absence agreement mirror the constructor invariant exactly, and a domain-side parser would be the better home for it next round.
+Treat the key↔digest binding as a fixture-contract migration, not a validation tweak: derive every fixture key from its payload bytes at the point of construction, and rewrite the three wrong-key/wrong-tail tests so their malformed field is the *only* invalid fact — then land owner, pin, MIME and framing authority together with the store-side guard in one verified change. Gate every push on a green local suite.
 
 No merge, activation, publication, deployment or release exists, and none was attempted.

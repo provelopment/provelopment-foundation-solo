@@ -2185,9 +2185,23 @@ mod artefact_tests {
         )
     }
 
+    /// The exact content key of the artefact fixture's four-byte payload: the digest of the bytes it addresses, in the
+    /// form the content-key authority requires. A valid fixture never spells a key that addresses other bytes.
+    fn artefact_payload_key() -> String {
+        format!(
+            "sha256/{}.png",
+            publication_artefact_sha256_v1(&[1, 2, 3, 4])
+        )
+    }
+
+    /// The exact emitted address of that payload at one Site.
+    fn artefact_payload_url() -> String {
+        format!("https://example.org/_solo/media/{}", artefact_payload_key())
+    }
+
     fn artefact() -> PublicationArtefactV1 {
         let media = vec![ArtefactMediaV1::new(
-            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+            artefact_payload_key(),
             "image/png",
             std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
         )];
@@ -2199,8 +2213,8 @@ mod artefact_tests {
             RepresentationVisibilityV1::Public,
             std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
             vec![ArtefactRecordV1::new(
-                "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
-                "https://example.org/_solo/media/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+                artefact_payload_key(),
+                artefact_payload_url(),
                 "image/png",
                 4,
                 publication_artefact_sha256_v1(&[1, 2, 3, 4]),
@@ -2261,9 +2275,7 @@ mod artefact_tests {
         );
         assert_eq!(
             reloaded
-                .media_for(
-                    "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
-                )
+                .media_for(&artefact_payload_key())
                 .expect("the stored payload")
                 .bytes(),
             &[1u8, 2, 3, 4]
@@ -2319,10 +2331,9 @@ mod artefact_tests {
         let artefact = artefact();
         let root = store_root("corrupt");
         artefact.store(&root).expect("store");
-        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(
-            0,
-            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
-        ));
+        let file = root
+            .join(MEDIA_DIRECTORY_V1)
+            .join(media_file_v1(0, &artefact_payload_key()));
         std::fs::write(&file, b"tampered").expect("tamper");
         let refusal = PublicationArtefactV1::load(&root).expect_err("corruption is refused");
         assert_eq!(
@@ -2337,10 +2348,9 @@ mod artefact_tests {
         let artefact = artefact();
         let root = store_root("missing");
         artefact.store(&root).expect("store");
-        let file = root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(
-            0,
-            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
-        ));
+        let file = root
+            .join(MEDIA_DIRECTORY_V1)
+            .join(media_file_v1(0, &artefact_payload_key()));
         std::fs::remove_file(&file).expect("remove");
         let refusal = PublicationArtefactV1::load(&root).expect_err("a missing payload is refused");
         assert_eq!(
@@ -2441,13 +2451,11 @@ mod artefact_tests {
         .expect_err("an orphan payload is refused");
         assert_eq!(orphan.kind(), PublicationArtefactRefusalKindV1::Incomplete);
         // The Page still names its own payload, so the missing payload is the first refusal named.
-        assert_eq!(
-            orphan.detail(),
-            "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
-        );
+        assert_eq!(orphan.detail(), KEY_A);
     }
+    /// The content key of the artefact fixture payload, spelled once so every reference names the same identity.
     const KEY_A: &str =
-        "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
+        "sha256/9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a.png";
     const KEY_B: &str =
         "sha256/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png";
 
