@@ -1959,8 +1959,17 @@ mod sys {
         if status != 0 || descriptor.is_null() {
             return None;
         }
-        let private = if owner.is_null() || !sid_is(owner, &authority.user) {
-            // The object belongs to another principal, whatever its ACL says.
+        let private = if owner.is_null() {
+            // An object with no recorded owner is not evidence of ownership.
+            Some(false)
+        } else if authority.classify(&sid_text(owner)) == "foreign"
+            || matches!(
+                authority.classify(&sid_text(owner)),
+                "creator-owner" | "owner-rights"
+            )
+        {
+            // The object belongs to a principal whose authority is not this process's own. `CREATOR OWNER` and
+            // `OWNER RIGHTS` are placeholders that never name a real owner, so they are not acceptable here either.
             Some(false)
         } else if dacl.is_null() {
             // An absent DACL grants everything to everyone, and is never evidence of privacy.
@@ -2014,10 +2023,15 @@ mod sys {
             if inherit_only != inherited_only {
                 continue;
             }
-            // Only an access-allowed ACE grants. A deny ACE restricts, and any other type is a form this boundary does
-            // not read through, so it is left to the ACL's own ordering instead of being interpreted.
-            if i32::from(header.AceType) != 0 {
-                continue;
+            // Only an access-allowed ACE grants. A deny ACE restricts; a system-audit, mandatory-label, resource
+            // attribute or scoped-policy ACE carries no discretionary grant; those are left to the ACL's own ordering.
+            // An object or callback ACE **does** carry a grant, in a form whose object-type GUIDs and callback
+            // conditions this boundary does not parse, so it is unsupported authority and the decision fails closed
+            // rather than reading past it as if it granted nothing.
+            match i32::from(header.AceType) {
+                0 => {}
+                1 | 2 | 3 | 0x11 | 0x12 | 0x13 => continue,
+                _ => return None,
             }
             // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a
             // SID, must be four-byte aligned, and must lie inside the ACL it was read from.
