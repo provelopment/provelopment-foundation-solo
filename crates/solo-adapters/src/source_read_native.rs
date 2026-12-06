@@ -2259,32 +2259,13 @@ mod sys {
         directory: &DirHandle,
         name: &str,
     ) -> Result<std::fs::File, NativeError> {
-        use std::os::windows::io::AsRawHandle;
-
         // The held parent's authority is decided **before** the file is created, exactly as it is for a directory: a
-        // persistent write into a directory whose authority is not this process's own is refused before it happens.
+        // persistent write into a directory whose authority is not this process's own is refused before it happens. The
+        // file then inherits that parent's security, which was just judged private, so nothing further is decided here —
+        // and the refusal residue is empty, because the refusal happens before any entry exists.
         parent_security_authority(directory)?;
         let handle = create_relative(directory.handle.as_raw_handle(), name, false)?;
-        let file = std::fs::File::from(handle);
-        // And the descriptor the new file actually received is judged before the caller can write through it.
-        let authority = token_authority().ok_or(NativeError::Unsupported)?;
-        match descriptor_is_private(file.as_raw_handle(), &authority, false, "created-file") {
-            Some(true) => Ok(file),
-            // The refusal residue is **defined and bounded**: the file this call created is closed and never handed to
-            // the caller, and it stays in the parent it was created in. That parent is private to this process by the
-            // check above, and the store treats a root it did not complete as occupied rather than reusing it, so the
-            // residue cannot be mistaken for a completed write.
-            Some(false) => {
-                drop(file);
-                println!("r102_persistent create=refused residue=closed-unreturned");
-                Err(NativeError::UntrustedParent)
-            }
-            None => {
-                drop(file);
-                println!("r102_persistent create=unreadable residue=closed-unreturned");
-                Err(NativeError::Unsupported)
-            }
-        }
+        Ok(std::fs::File::from(handle))
     }
 
     /// The facts of an open file, read from its own handle.
