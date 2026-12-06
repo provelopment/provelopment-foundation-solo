@@ -1791,83 +1791,119 @@ mod sys {
     /// The right that lets this boundary read an object's own security descriptor, which is not implied by listing it.
     const READ_CONTROL_ACCESS: u32 = 0x0002_0000;
 
+    /// One SID held in **aligned, bounded** storage of exactly its own length.
+    ///
+    /// A SID is an eight-byte header followed by 32-bit sub-authorities, so it is kept in `u32` storage: the pointer handed
+    /// to Win32 is then always four-byte aligned, the length is the buffer's own rather than a count re-derived from a
+    /// possibly hostile byte, and the maximum sub-authority count is enforced here instead of being assumed.
+    #[derive(Clone, PartialEq, Eq)]
+    pub(super) struct Sid {
+        words: Vec<u32>,
+        length: usize,
+    }
+
+    impl Sid {
+        /// Copies one SID out of a pointer only after the operating system has validated it.
+        pub(super) fn copy_from(sid: *const c_void) -> Option<Self> {
+            use windows_sys::Win32::Security::{GetLengthSid, IsValidSid};
+            if sid.is_null() {
+                return None;
+            }
+            // SAFETY: `IsValidSid` inspects only the SID's own revision and sub-authority count.
+            if unsafe { IsValidSid(sid.cast_mut()) } == 0 {
+                return None;
+            }
+            // SAFETY: a SID `IsValidSid` accepted has the length `GetLengthSid` reports for it.
+            let length = usize::try_from(unsafe { GetLengthSid(sid.cast_mut()) }).ok()?;
+            // The header is eight bytes and Windows bounds a SID at fifteen sub-authorities.
+            if !(8..=8 + 15 * 4).contains(&length) {
+                return None;
+            }
+            let mut words = vec![0u32; length.div_ceil(4)];
+            // SAFETY: `words` owns at least `length` bytes and `sid` is valid for exactly `length` bytes.
+            unsafe {
+                ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length)
+            };
+            Some(Self { words, length })
+        }
+
+        /// The aligned pointer of this SID, valid for `length` bytes.
+        fn as_ptr(&self) -> *mut c_void {
+            self.words.as_ptr().cast_mut().cast()
+        }
+
+        /// Whether an unknown SID pointer names this principal.
+        ///
+        /// Equality is the operating system's own comparison of the two SIDs, never a rendering: a text conversion that
+        /// failed would otherwise be compared as if it were an identity.
+        pub(super) fn equals_pointer(&self, other: *const c_void) -> bool {
+            use windows_sys::Win32::Security::EqualSid;
+            if other.is_null() {
+                return false;
+            }
+            // SAFETY: both sides are SIDs and `EqualSid` reads only their own headers and sub-authorities.
+            unsafe { EqualSid(self.as_ptr(), other.cast_mut()) != 0 }
+        }
+    }
+
     /// The principals this boundary treats as the machine's own: this process's token user, LocalSystem, and the
     /// built-in Administrators. An administrator can take ownership of any object on the host, so that group is an
     /// administrative principal rather than a foreign one; the refusal itself is aimed at principals that could not
     /// otherwise displace an entry — Everyone, Users, Authenticated Users, Guests, ANONYMOUS and any other group.
     pub(super) struct TokenAuthority {
-        user: Vec<u8>,
-        system: Vec<u8>,
-        administrators: Vec<u8>,
-        /// `CREATOR OWNER` and `OWNER RIGHTS` name the object's owner, which this boundary already requires to be the
-        /// token user above, so an ACE naming either grants authority to this process and to nobody else.
-        creator_owner: Vec<u8>,
-        owner_rights: Option<Vec<u8>>,
+        user: Sid,
+        system: Sid,
+        administrators: Sid,
+        /// `CREATOR OWNER` and `OWNER RIGHTS` name the object's owner, which this boundary already requires to be one of
+        /// the principals above, so an ACE naming either grants authority to this process and to nobody else.
+        creator_owner: Sid,
+        owner_rights: Option<Sid>,
     }
 
-    pub(super) fn well_known_sid(kind: i32, bytes: u32) -> Option<Vec<u8>> {
-        use windows_sys::Win32::Security::CreateWellKnownSid;
-        let mut buffer = vec![0u8; usize::try_from(bytes).ok()?];
-        let mut size = bytes;
-        // SAFETY: `buffer` owns `bytes` bytes and `size` is its exact capacity; the domain SID argument is the
-        // documented "none" form for the built-in SIDs used here.
-        let ok = unsafe {
-            CreateWellKnownSid(kind, ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size)
-        };
-        if ok == 0 {
-            return None;
-        }
-        buffer.truncate(usize::try_from(size).ok()?);
-        Some(buffer)
-    }
-
-    /// The exact byte length of one SID, from its own revision and sub-authority count.
-    pub(super) fn sid_length(sid: *mut c_void) -> usize {
-        // SAFETY: every caller holds a validated SID, whose layout is a revision, a sub-authority count and that many
-        // 32-bit sub-authorities.
-        unsafe {
-            let bytes = sid.cast::<u8>();
-            8 + usize::from(*bytes.add(1)) * 4
-        }
-    }
-
-    pub(super) fn sid_is(a: *mut c_void, b: &[u8]) -> bool {
-        use windows_sys::Win32::Security::EqualSid;
-        if a.is_null() || b.len() != sid_length(a) {
-            return false;
-        }
-        // SAFETY: both pointers name SIDs of the same, verified length.
-        unsafe { EqualSid(a, b.as_ptr().cast_mut().cast()) != 0 }
-    }
-
-    /// The identity this process presents, read from its own token. Nothing is assumed about the account name.
     impl TokenAuthority {
-        /// The token user's SID rendered as text, for diagnostics only.
-        pub(super) fn user_text(&self) -> String {
-            let sid: *mut c_void = self.user.as_ptr().cast_mut().cast();
-            sid_text(sid)
-        }
-
-        /// How this boundary classifies one rendered trustee: only the principals whose authority is this process's own.
-        pub(super) fn classify(&self, trustee: &str) -> &'static str {
-            let same = |sid: &Vec<u8>| {
-                let pointer: *mut c_void = sid.as_ptr().cast_mut().cast();
-                sid_text(pointer) == trustee
-            };
-            if trustee == self.user_text() {
+        /// How this boundary classifies one trustee, by checked SID equality and nothing else.
+        pub(super) fn classify(&self, trustee: *const c_void) -> &'static str {
+            if self.user.equals_pointer(trustee) {
                 "token-user"
-            } else if same(&self.system) {
+            } else if self.system.equals_pointer(trustee) {
                 "local-system"
-            } else if same(&self.administrators) {
+            } else if self.administrators.equals_pointer(trustee) {
                 "administrators"
-            } else if same(&self.creator_owner) {
+            } else if self.creator_owner.equals_pointer(trustee) {
                 "creator-owner"
-            } else if self.owner_rights.as_ref().is_some_and(same) {
+            } else if self
+                .owner_rights
+                .as_ref()
+                .is_some_and(|rights| rights.equals_pointer(trustee))
+            {
                 "owner-rights"
             } else {
                 "foreign"
             }
         }
+
+        /// Whether a trustee names a principal whose authority is this process's own.
+        fn trusts(&self, trustee: *const c_void) -> bool {
+            !matches!(
+                self.classify(trustee),
+                "foreign" | "creator-owner" | "owner-rights"
+            )
+        }
+    }
+
+    pub(super) fn well_known_sid(kind: i32, bytes: u32) -> Option<Sid> {
+        use windows_sys::Win32::Security::CreateWellKnownSid;
+        let mut words = vec![0u32; (usize::try_from(bytes).ok()?.div_ceil(4)).max(2)];
+        let mut size = u32::try_from(words.len() * 4).ok()?;
+        // SAFETY: `words` owns `size` bytes and is four-byte aligned; the domain SID argument is the documented "none"
+        // form for the built-in SIDs used here.
+        let ok = unsafe {
+            CreateWellKnownSid(kind, ptr::null_mut(), words.as_mut_ptr().cast(), &mut size)
+        };
+        if ok == 0 {
+            return None;
+        }
+        Sid::copy_from(words.as_ptr().cast())
     }
 
     pub(super) fn token_authority() -> Option<TokenAuthority> {
@@ -1891,7 +1927,9 @@ mod sys {
         if opened == 0 {
             return None;
         }
-        let mut user_buffer = vec![0u8; 256];
+        // A `TOKEN_USER` begins with a pointer, so its storage is eight-byte aligned rather than byte-aligned, and
+        // the byte length handed to the call is that storage's own.
+        let mut user_buffer = vec![0u64; 32];
         let mut needed: u32 = 0;
         // SAFETY: `user_buffer` is a live, aligned buffer of its own length, `needed` is writable and `TokenUser` is the
         // class this buffer is sized for.
@@ -1900,7 +1938,7 @@ mod sys {
                 token,
                 TokenUser,
                 user_buffer.as_mut_ptr().cast(),
-                u32::try_from(user_buffer.len()).unwrap_or(0),
+                u32::try_from(user_buffer.len().saturating_mul(8)).unwrap_or(0),
                 &mut needed,
             )
         };
@@ -1909,12 +1947,10 @@ mod sys {
         if user_ok == 0 {
             return None;
         }
-        // SAFETY: `TokenUser` fills a `TOKEN_USER` at the start of `user_buffer`, and its `Sid` points inside it.
+        // SAFETY: `TokenUser` fills a `TOKEN_USER` at the start of the aligned buffer, and its `Sid` points inside it.
         let user = unsafe { (*user_buffer.as_ptr().cast::<TOKEN_USER>()).User };
-        let sid_slice =
-            unsafe { std::slice::from_raw_parts(user.Sid.cast::<u8>(), sid_length(user.Sid)) };
         Some(TokenAuthority {
-            user: sid_slice.to_vec(),
+            user: Sid::copy_from(user.Sid.cast())?,
             system: well_known_sid(LOCAL_SYSTEM, 64)?,
             administrators: well_known_sid(BUILTIN_ADMINISTRATORS, 128)?,
             creator_owner: well_known_sid(CREATOR_OWNER, 64)?,
@@ -1932,6 +1968,7 @@ mod sys {
         handle: HANDLE,
         authority: &TokenAuthority,
         inherited_only: bool,
+        label: &str,
     ) -> Option<bool> {
         use windows_sys::Win32::Foundation::LocalFree;
         use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
@@ -1962,12 +1999,7 @@ mod sys {
         let private = if owner.is_null() {
             // An object with no recorded owner is not evidence of ownership.
             Some(false)
-        } else if authority.classify(&sid_text(owner)) == "foreign"
-            || matches!(
-                authority.classify(&sid_text(owner)),
-                "creator-owner" | "owner-rights"
-            )
-        {
+        } else if !authority.trusts(owner) {
             // The object belongs to a principal whose authority is not this process's own. `CREATOR OWNER` and
             // `OWNER RIGHTS` are placeholders that never name a real owner, so they are not acceptable here either.
             Some(false)
@@ -1975,7 +2007,7 @@ mod sys {
             // An absent DACL grants everything to everyone, and is never evidence of privacy.
             Some(false)
         } else {
-            judge_aces(dacl, authority, inherited_only)
+            judge_aces(dacl, authority, inherited_only, label)
         };
         // SAFETY: `descriptor` is the self-relative descriptor allocated by `GetSecurityInfo`, released exactly once.
         unsafe { LocalFree(descriptor.cast()) };
@@ -1989,6 +2021,7 @@ mod sys {
         dacl: *const windows_sys::Win32::Security::ACL,
         authority: &TokenAuthority,
         inherited_only: bool,
+        label: &str,
     ) -> Option<bool> {
         use windows_sys::Win32::Security::{
             ACCESS_ALLOWED_ACE, ACE_HEADER, ACL_SIZE_INFORMATION, AclSizeInformation, GetAce,
@@ -2034,9 +2067,14 @@ mod sys {
                 _ => return None,
             }
             // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a
-            // SID, must be four-byte aligned, and must lie inside the ACL it was read from.
+            // SID, must be four-byte aligned, and it must lie **entirely** inside the ACL it was read from, measured from
+            // the ACE's own offset rather than assumed.
             let size = usize::from(header.AceSize);
-            if size < ACE_MIN_BYTES || size % 4 != 0 || size > acl.AclBytesInUse as usize {
+            let offset = (ace as usize).checked_sub(dacl as usize)?;
+            if size < ACE_MIN_BYTES
+                || size % 4 != 0
+                || offset.checked_add(size)? > acl.AclBytesInUse as usize
+            {
                 return None;
             }
             // SAFETY: an `ACCESS_ALLOWED_ACE` starts with the header just read and carries its SID inside the ACE.
@@ -2044,20 +2082,32 @@ mod sys {
             if allowed.Mask & WRITE_AUTHORITY == 0 {
                 continue;
             }
-            // SAFETY: `ACE_SID_OFFSET` is the documented start of the ACE's own SID, inside the ACE just read and
-            // checked above to be long enough and four-byte aligned.
+            // The ACE's own SID begins at the documented offset and its length comes from its own sub-authority count.
+            // Both are checked against the entry before the pointer is used, and Windows' own validation must accept the
+            // SID, so a crafted ACE cannot make this walk read past itself.
+            // SAFETY: the ACE header was read at this address, so this byte is inside the ACE.
+            let sub_authorities = usize::from(unsafe { *ace.cast::<u8>().add(1) });
+            if sub_authorities > 15 {
+                return None;
+            }
+            let sid_bytes = 8 + sub_authorities * 4;
+            if ACE_SID_OFFSET.checked_add(sid_bytes)? > size {
+                return None;
+            }
+            // SAFETY: the SID lies inside this ACE, as just proven, and `IsValidSid` reads only its own header.
             let sid: *mut c_void = unsafe { ace.cast::<u8>().add(ACE_SID_OFFSET).cast() };
-            if sid_is(sid, &authority.user)
-                || sid_is(sid, &authority.system)
-                || sid_is(sid, &authority.administrators)
-                || sid_is(sid, &authority.creator_owner)
-                || authority
-                    .owner_rights
-                    .as_ref()
-                    .is_some_and(|rights| sid_is(sid, rights))
-            {
+            if unsafe { windows_sys::Win32::Security::IsValidSid(sid) } == 0 {
+                return None;
+            }
+            if authority.trusts(sid) {
                 continue;
             }
+            // The refusal names its cause and the trustee's classification, never a SID and never a rendering of one.
+            let mask = allowed.Mask;
+            println!(
+                "r102_authority {label} ace={index} class={} mask=0x{mask:08x}",
+                authority.classify(sid)
+            );
             return Some(false);
         }
         Some(true)
@@ -2071,23 +2121,23 @@ mod sys {
     pub(super) fn parent_security_authority(parent: &DirHandle) -> Result<(), NativeError> {
         let authority = token_authority().ok_or(NativeError::Unsupported)?;
         let handle = parent.handle.as_raw_handle();
-        match descriptor_is_private(handle, &authority, false) {
+        match descriptor_is_private(handle, &authority, false, "parent-object") {
             Some(true) => {}
-            Some(false) => return Err(refuse("parent-object", handle)),
+            Some(false) => return Err(refuse("parent-object")),
             // An unreadable authority is neither agreement nor a policy decision about the object.
-            None => return Err(refuse("parent-unreadable", handle)),
+            None => return Err(refuse("parent-unreadable")),
         }
-        match descriptor_is_private(handle, &authority, true) {
+        match descriptor_is_private(handle, &authority, true, "parent-inherited") {
             Some(true) => Ok(()),
-            Some(false) => Err(refuse("parent-inherited", handle)),
-            None => Err(refuse("parent-inherited-unreadable", handle)),
+            Some(false) => Err(refuse("parent-inherited")),
+            None => Err(refuse("parent-inherited-unreadable")),
         }
     }
 
-    /// A refusal that prints its own cause first, so "this parent belongs to someone else", "it would hand my children to
-    /// someone else" and "I could not read it at all" are never confused for one another.
-    fn refuse(cause: &str, handle: HANDLE) -> NativeError {
-        authority_dump(cause, handle);
+    /// A refusal that names its own cause, so "this parent belongs to someone else", "it would hand my children to
+    /// someone else" and "I could not read it at all" are never confused for one another. Nothing is dumped: the cause
+    /// is already the sanitized classification the ACE walk produced.
+    fn refuse(cause: &str) -> NativeError {
         if cause.ends_with("unreadable") {
             NativeError::Unsupported
         } else {
@@ -2099,130 +2149,11 @@ mod sys {
     pub(super) fn created_security_authority(created: &DirHandle) -> Result<(), NativeError> {
         let authority = token_authority().ok_or(NativeError::Unsupported)?;
         let handle = created.handle.as_raw_handle();
-        match descriptor_is_private(handle, &authority, false) {
+        match descriptor_is_private(handle, &authority, false, "created-object") {
             Some(true) => Ok(()),
-            Some(false) => Err(refuse("created-object", handle)),
-            None => Err(refuse("created-unreadable", handle)),
+            Some(false) => Err(refuse("created-object")),
+            None => Err(refuse("created-unreadable")),
         }
-    }
-
-    /// Renders one SID as text, so a refusal names the principal it refused instead of hiding it behind a code.
-    pub(super) fn sid_text(sid: *mut c_void) -> String {
-        use windows_sys::Win32::Foundation::LocalFree;
-        use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-
-        if sid.is_null() {
-            return "none".to_owned();
-        }
-        let mut text: *mut u16 = ptr::null_mut();
-        // SAFETY: `sid` is a live SID inside a descriptor this call owns and `text` receives an allocation released
-        // below.
-        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 || text.is_null() {
-            return "unrenderable".to_owned();
-        }
-        let mut length = 0usize;
-        // SAFETY: a converted string is NUL-terminated, so this walk stops at its own terminator.
-        while unsafe { *text.add(length) } != 0 {
-            length += 1;
-        }
-        // SAFETY: `length` stops at the terminator of the allocation made above.
-        let rendered =
-            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
-        // SAFETY: allocated by `ConvertSidToStringSidW` and released exactly once.
-        unsafe { LocalFree(text.cast()) };
-        rendered
-    }
-
-    /// Prints the exact authority of one held object: its owner against the token user, then every ACE with its type,
-    /// flags, mask, trustee and this boundary's classification of that trustee.
-    ///
-    /// Diagnostic output, not a decision: the decision stays `descriptor_is_private`. It exists because a refusal is
-    /// only worth acting on when it names its cause.
-    pub(super) fn authority_dump(label: &str, handle: HANDLE) {
-        use windows_sys::Win32::Foundation::LocalFree;
-        use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
-        use windows_sys::Win32::Security::{
-            ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
-            DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, OWNER_SECURITY_INFORMATION, PSID,
-        };
-
-        let Some(authority) = token_authority() else {
-            println!("r98_authority {label} token=unavailable");
-            return;
-        };
-        let mut owner: PSID = ptr::null_mut();
-        let mut dacl: *mut ACL = ptr::null_mut();
-        let mut descriptor: PSID = ptr::null_mut();
-        // SAFETY: `handle` is the live held handle being judged and every out-parameter is the documented shape.
-        let status = unsafe {
-            GetSecurityInfo(
-                handle,
-                SE_FILE_OBJECT,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                &mut owner,
-                ptr::null_mut(),
-                &mut dacl,
-                ptr::null_mut(),
-                ptr::from_mut(&mut descriptor),
-            )
-        };
-        println!(
-            "r98_authority {label} status={status} owner={} user={} owner_is_user={} dacl_present={}",
-            sid_text(owner),
-            authority.user_text(),
-            !owner.is_null() && sid_is(owner, &authority.user),
-            !dacl.is_null()
-        );
-        if status != 0 || descriptor.is_null() || dacl.is_null() {
-            if !descriptor.is_null() {
-                // SAFETY: allocated by the successful `GetSecurityInfo` above and released exactly once.
-                unsafe { LocalFree(descriptor.cast()) };
-            }
-            return;
-        }
-        let mut acl: ACL_SIZE_INFORMATION = zeroed();
-        // SAFETY: `dacl` is an ACL inside the live descriptor and `acl` is the shape `AclSizeInformation` fills.
-        let sized = unsafe {
-            GetAclInformation(
-                dacl,
-                ptr::from_mut(&mut acl).cast(),
-                u32::try_from(std::mem::size_of::<ACL_SIZE_INFORMATION>()).unwrap_or(0),
-                AclSizeInformation,
-            )
-        };
-        if sized != 0 {
-            for index in 0..acl.AceCount {
-                let mut ace: *mut c_void = ptr::null_mut();
-                // SAFETY: the index is inside the ACL's own count and `ace` is a writable out-parameter.
-                if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
-                    println!("r98_authority {label} ace={index} unreadable");
-                    continue;
-                }
-                // SAFETY: every ACE begins with the documented header.
-                let header = unsafe { *ace.cast::<ACE_HEADER>() };
-                let readable = matches!(i32::from(header.AceType), 0 | 1);
-                let (mask, trustee) = if readable {
-                    // SAFETY: both these types carry the access mask immediately after the header.
-                    let mask = unsafe { *ace.cast::<ACCESS_ALLOWED_ACE>() }.Mask;
-                    // SAFETY: the ACE's own SID begins at the documented offset inside the ACE just read.
-                    let sid: *mut c_void = unsafe { ace.cast::<u8>().add(ACE_SID_OFFSET).cast() };
-                    (mask, sid_text(sid))
-                } else {
-                    (0, "n/a".to_owned())
-                };
-                let size = usize::from(header.AceSize);
-                println!(
-                    "r98_authority {label} ace={index} type={} flags=0x{:02x} size={} aligned={} mask=0x{mask:08x} trustee={trustee} class={}",
-                    header.AceType,
-                    header.AceFlags,
-                    size,
-                    size % 4 == 0,
-                    authority.classify(&trustee)
-                );
-            }
-        }
-        // SAFETY: allocated by the successful `GetSecurityInfo` above and released exactly once.
-        unsafe { LocalFree(descriptor.cast()) };
     }
 
     pub(super) fn create_directory_in(
@@ -2328,8 +2259,32 @@ mod sys {
         directory: &DirHandle,
         name: &str,
     ) -> Result<std::fs::File, NativeError> {
+        use std::os::windows::io::AsRawHandle;
+
+        // The held parent's authority is decided **before** the file is created, exactly as it is for a directory: a
+        // persistent write into a directory whose authority is not this process's own is refused before it happens.
+        parent_security_authority(directory)?;
         let handle = create_relative(directory.handle.as_raw_handle(), name, false)?;
-        Ok(std::fs::File::from(handle))
+        let file = std::fs::File::from(handle);
+        // And the descriptor the new file actually received is judged before the caller can write through it.
+        let authority = token_authority().ok_or(NativeError::Unsupported)?;
+        match descriptor_is_private(file.as_raw_handle(), &authority, false, "created-file") {
+            Some(true) => Ok(file),
+            // The refusal residue is **defined and bounded**: the file this call created is closed and never handed to
+            // the caller, and it stays in the parent it was created in. That parent is private to this process by the
+            // check above, and the store treats a root it did not complete as occupied rather than reusing it, so the
+            // residue cannot be mistaken for a completed write.
+            Some(false) => {
+                drop(file);
+                println!("r102_persistent create=refused residue=closed-unreturned");
+                Err(NativeError::UntrustedParent)
+            }
+            None => {
+                drop(file);
+                println!("r102_persistent create=unreadable residue=closed-unreturned");
+                Err(NativeError::Unsupported)
+            }
+        }
     }
 
     /// The facts of an open file, read from its own handle.
@@ -2402,11 +2357,11 @@ mod sys {
             } else {
                 FILE_NON_DIRECTORY_FILE
             };
-        // `READ_CONTROL` is requested with every open because a directory handle is also the authority this boundary
-        // judges: listing rights alone cannot read the descriptor that decides whether a create is permitted.
+        // `READ_CONTROL` is scoped to directory handles, which are the authority this boundary judges before a create.
+        // A file opened only to read it needs no descriptor access at all.
         let access = FILE_READ_ATTRIBUTES
             | SYNCHRONIZE
-            | READ_CONTROL_ACCESS
+            | if want_dir { READ_CONTROL_ACCESS } else { 0 }
             | if want_read { FILE_READ_DATA } else { 0 };
         // A handle used to read a body denies write and delete sharing for as long as it is
         // open, so no other opener can modify the object under this handle: that is what makes
@@ -2659,7 +2614,11 @@ mod sys {
         // `FILE_DELETE_ON_CLOSE` are granted only on the production path, because the pre-write
         // disposition needs them; the test seam omits both so the host itself denies the
         // disposition rather than a simulated return value doing so.
-        let mut access = FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+        let mut access = FILE_READ_DATA
+            | FILE_WRITE_DATA
+            | FILE_READ_ATTRIBUTES
+            | SYNCHRONIZE
+            | READ_CONTROL_ACCESS;
         let mut options = CREATE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT;
         if grant_delete {
             access |= DELETE;
@@ -4209,5 +4168,47 @@ mod windows_confinement_proofs {
             .status()
             .expect("icacls is present on this host");
         assert!(status.success(), "the ACL fixture must be applied");
+    }
+
+    /// A persistent file created in a directory this process owns is handed back, and the bytes written through it are the
+    /// bytes on disk: the held-parent authority and the created-file authority both had to agree for this to return.
+    #[test]
+    fn r102_windows_a_persistent_file_in_a_private_parent_is_created_and_writable() {
+        let base = scratch("r102-file-positive");
+        make_private(&base);
+        let (_root, directory) = held(&base);
+        // The production path: create exclusively, write, sync and read the facts back through the writing handle.
+        let facts = create_persistent_in(&directory, "payload.bin", b"retained bytes")
+            .expect("a private parent permits the write");
+        assert_eq!(
+            facts.length, 14,
+            "the length is read back from the handle that wrote it"
+        );
+        assert_eq!(
+            std::fs::read(base.join("payload.bin")).expect("the file exists"),
+            b"retained bytes"
+        );
+        println!("r102_persistent parent=private create=permitted authority=judged");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The same create in a directory that grants a foreign principal write authority is refused **before** the file is
+    /// created, so nothing persistent appears beside a directory this boundary will not write into.
+    #[test]
+    fn r102_windows_a_persistent_file_in_a_foreign_parent_is_refused() {
+        let base = scratch("r102-file-foreign");
+        make_private(&base);
+        icacls(&base, &["/grant", "*S-1-1-0:(W)"]);
+        let (_root, directory) = held(&base);
+        match create_persistent_in(&directory, "refused.bin", b"refused") {
+            Err(NativeError::UntrustedParent) => {}
+            other => panic!("a parent that grants Everyone write is not private: {other:?}"),
+        }
+        assert!(
+            !base.join("refused.bin").exists(),
+            "no persistent entry is created in an untrusted parent"
+        );
+        println!("r102_persistent parent=foreign create=refused residue=none");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
