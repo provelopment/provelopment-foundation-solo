@@ -1,81 +1,88 @@
 # Execution report
 
-**Work item:** R92 — corrected route fixtures, and the Unicode, sensitive and alias scenarios actually executed.
+**Work item:** R93 — acquisition authority closure, with the route residuals tightened in the same round.
 
 ```text
-status=UNICODE_SENSITIVE_AND_ALIAS_ROUTES_EXECUTED_AND_VERIFIED
-start_revision=eb478c6
-verified_head=ace476b
-verified_run=47610330011
-fixture_shape=verbatim_route_object_with_matching_entry_path
-alias_shape=same_locale_en-001_reach-us
-adoption_and_integration=separate_required_successes
-early_return=removed
-alias_request=issued_and_names_canonical_target
-validator_modified=false
-selected_locator=not_asserted
-retained_catalogue=not_inspected
+status=ACQUISITION_AUTHORITY_CLOSED_AND_VERIFIED
+start_revision=ace476b
+verified_head=6b01f6c
+verified_run=47614048993
+close_order=root_then_pin_then_revision_then_visibility
+refusal_tokens=opened-root-mismatch_opened-pin-mismatch_opened-revision-mismatch_opened-visibility-mismatch
+two_pass_transaction=unchanged
+transfer_counts=unchanged
+unicode_canonical=https://example.org/en-001/caf%C3%A9
+alias_semantics=308_with_canonical_Location
 windows_trusted_parent=unchanged
+semantic_inventory=unchanged
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47610330011`** at `ace476b`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47614048993`** at `6b01f6c`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `eb478c6a56d34c1ac06089db01448f0c4d2ffd36` (verified R91) |
-| Corrected fixtures and executed route scenarios | `ace476b` (**verified**) |
-| `main` documentation synchronised at the start | `2967f8f` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `ace476b431df22e8f8db96e97fe7c8e1c6843c9b` (verified R92) |
+| Canonical documentation synchronised from `main` | `f516fa2` (branch commit `0bf9b0a`) |
+| Acquisition closure + route residuals | `c5e8dc9` (run `47612677208`, **failure**), `946aa5f` (run `47613186659`, **failure**), `6b01f6c` (**verified**) |
 
-## 2. The fixtures are corrected, and the validator was not touched
+## 2. The gap that was inspected and closed
 
-- **The alias is now the shape the product accepts.** The R91 alias `/fr/home` broke the containing representation's
-  `en-001` locale contract and was rightly refused. It is replaced by a **same-locale** alias
-  `/en-001/reach-us` — the shape the accepted route-literal tests author (`/fr-fr/accueil` with
-  `/fr-fr/presentation`).
-- **No substring surgery.** R91 sliced the alias clause out of a fixture, which consumed the route object's closing brace.
-  Each case now builds a **structurally valid manifest directly** from a verbatim route object plus its matching entry
-  path (`route_manifest(graphics, route, entry)`), so a case can neither consume a brace nor leave a fragment.
-- **Adoption and integration are separate, required successes** in every case (`adopt` then `integrate`, each with its own
-  failure message), and the catch-all successful early return is gone: a route the parser reads but the integrator refuses
-  is a failure, not a pass.
-- **No validator change.** A correctly authored fixture was accepted by the existing authority, so the R91 suspicion of a
-  validator defect is withdrawn: the defect was in the fixtures.
+`close_candidate_graphics_v1` carried `manifest_sha256` from the open and never compared it with the snapshot it was
+closing over, and it settled assets and transferred the catalogue before any authority question was asked. It now decides
+agreement **first**, before `settle_asset_observation_v1`, before `transfer_catalogue_once_v1` and before any inspection:
+
+1. **Root** — the opened owner must still be an owner of the closing source, in that source's own ledger.
+2. **Pin** — the closing source's approved parsed catalogue must demand exactly the Platform identifiers the pin was opened
+   under, compared as sorted identifier sets (the acquisition is bound to *which* approved identifiers it holds).
+3. **Revision** — the carried `manifest_sha256` must equal the closing source digest.
+4. **Visibility** — the display intent the root carries at close must be the intent the open settled on.
+
+Every refusal has its own token and names both sides. The two-pass capability transaction, the single catalogue transfer,
+`transfer_catalogue_once_v1` / `verify_platform_observation_v1`, the settle observation, the retained-byte inspection and
+the accepted transfer-count mechanisms are **unchanged**; `close_candidate_graphics_v1` is re-exported so the
+discriminations are driven from integration tests rather than inferred.
 
 ## 3. Executed evidence — assertions actually reached
 
-- **`r91_01` Unicode route** (`/en-001/café`, default case matching): the manifest **parses and integrates**; the resolver
-  answers the canonical request target `200` and names a canonical URL that is the **encoded** spelling (asserted
-  different from `https://example.org/en-001/café`); the artefact publishes **exactly that URL** once, owned by the
-  approved projection's owner (not inferred from the URL), with one payload whose key is exactly
-  `sha256/<digest>.png` computed from its bytes, one emitted URL, and that URL present in the Page HTML; after `store`
-  and with **both authored sources deleted**, `load_expected` returns the identical Page bytes and `payload_at_url`
-  resolves the same payload.
-- **`r91_02` sensitive route** (`/en-001/Contact`, `caseMatching: "sensitive"`): parses and integrates; the authored
-  spelling resolves `200` and the canonical URL keeps `/Contact`; the other spelling (`/en-001/contact`) is **not** `200`
-  and **names no representation** at all.
-- **`r91_03` public alias**: the manifest parses and integrates; the canonical route resolves `200`; an **actual alias
-  request** to `/en-001/reach-us` is issued and is **answered** (`< 400`) with a target equal to the canonical URL
-  (a serve or a redirect, both accepted); the artefact then publishes **exactly one** Page, at that canonical URL — no
-  duplicate publisher — and after `store` with the sources deleted the reload holds one Page with identical bytes.
+`r93_01`, executed on both hosts in the verified run, opens one real acquisition and then closes it four times:
 
-Preserved and green in the same run: the R90 delivery-boundary proof (exact keys, IHDR geometry, provenance, per-Site URLs,
-shared allocation), the R89 pins and revision refusal, the Linux parent-ownership trust, resolver encoding, inventory
-limits and persistence, and the repeated-local-id body isolation from R91.
+- **Foreign root** → `Visibility("opened-root-mismatch: … is not an owner of the closing source")`, printed with the
+  qualified owner that was refused.
+- **Repinned library** → `PlatformRead("opened-pin-mismatch: opened=[] closing=["icons/icon-home.svg"]")`, printing both
+  identifier sets.
+- **Revised source** → `Binding("opened-revision-mismatch: opened=<opened digest> closing=<closing digest>")`, both
+  digests asserted present in the token.
+- **Absence evidence** → the very same source closes successfully, returning a non-empty evidence set and exactly one
+  projected owner, so the three refusals are shown to be caused by the mismatched authority.
 
-## 4. Unmet acceptance criteria
+Route and media residuals were tightened **in the same round, not as a standalone verification**: `r91_01` now requires the
+exact percent-encoded canonical URL `https://example.org/en-001/caf%C3%A9` (and still that it differs from the authored
+spelling), and `r91_03` requires a public alias to answer **308** with the canonical URL as its `Location` while publishing
+exactly one canonical Page and reloading with the sources deleted. Both passed in the same verified run, together with the
+preserved R92 sensitive exactness, R90 delivery boundary, R89 pins, Linux parent ownership and inventory limits.
 
-1. **Selected-locator evidence is not asserted.** The repeated-local-id case proves body isolation and distinct URLs, but
-   the per-Page *selected source locator* is still not checked at the projection boundary.
-2. **Repeated-ID reload assertions are unchanged** beyond what `r86_02` already covers; no new reload-with-locator case
-   was added.
-3. **Visibility obligations were not re-executed**: public/unlisted separation and the dedicated unsupported-required-
-   unlisted refusal rest on the accepted `r47_02` evidence and were not extended this round.
-4. **Retained Platform catalogue acquisition was not inspected**, so no catalogue replacement, revision, root or
-   pin-binding gap was closed.
-5. **Windows trusted-parent and the semantic inventory defects** (matching-anchor malformed declarations, expected-digest
-   precedence, host-derived listing limits, symmetric limits, final bounded re-list) are unchanged.
+## 4. Two failures, and what they proved
+
+- Run `47612677208` (`c5e8dc9`): the "repinned" fixture declared only **Entity** graphics, so its Platform identifier set
+  was empty and the closure correctly refused it as a *revision*. The fixture, not the code, was wrong.
+- Run `47613186659` (`946aa5f`): the refusal was correct (`opened=[]`, `closing=["icons/icon-home.svg"]`) but the assertion
+  named the Entity asset. Corrected to the approved identifier actually named.
+
+Both intermediate runs are recorded rather than hidden; only `6b01f6c` is claimed as verified.
+
+## 5. Remaining limitations
+
+1. **Windows trusted-parent/ACL enforcement is unchanged.** No enforceable trusted-ACL boundary was added this round.
+2. **Semantic inventory validation is unchanged**: matching-anchor malformed declaration before payload, malformed-record
+   versus expected-digest precedence, host-derived listing limits, symmetric pre-create/pre-transfer limits, bounded
+   pre-create inventory-size refusal and the final bounded re-list all remain open.
+3. **Catalogue replacement/changed/missing** evidence remains R57/R58's; this round added only the *pin authority*
+   discrimination, not new catalogue-liveness cases. The catalogue transaction was inspected, not rewritten.
+4. **Selected-locator and repeated-ID-after-reload assertions** were not extended; `r86_02` body isolation stands as
+   accepted.
+5. **Public/unlisted discovery/alias separation** and the unsupported-required-unlisted refusal were not re-executed.
 6. No merge, activation, publication, deployment or release exists, and none was attempted.
