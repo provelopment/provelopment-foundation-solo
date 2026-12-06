@@ -4193,7 +4193,9 @@ mod windows_confinement_proofs {
             directory,
             &[
                 "/inheritance:r",
+                "/grant:r",
                 &format!("{user}:(OI)(CI)F"),
+                "/grant:r",
                 "*S-1-5-18:(OI)(CI)F",
             ],
         );
