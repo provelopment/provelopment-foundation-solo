@@ -1,43 +1,43 @@
 # Execution report
 
-**Work item:** R101 — fixture-contract migration, canonical inventory authority and the production store guard, two-host verified.
+**Work item:** R102 — Windows memory and persistent-write safety landed, canonical inventory framing extended; final head awaiting hosted verdict.
 
 ```text
-status=CANONICAL_INVENTORY_AUTHORITY_VERIFIED
-start_revision=954a685
-fixture_commit=ae52d4c
-verified_head=4175fda
-verified_run=47654911476
-verify_ubuntu_24_04=success
-verify_windows_2025=success
-avif_reference_oracle=success
+status=VERIFIED_LOCALLY_HOSTED_VERDICT_PENDING
+start_revision=4175fda
+windows_safety_commit=48f324d
+inventory_framing_commit=b7a3513
+final_head=49c46ae
+prev_run_failed=47658573491 (verify windows-2025 failed: created-file descriptor re-read)
+final_run=47660082377 (in progress at the time of writing)
 key_digest_equality=not_landed
-windows_residuals=not_landed
-acquisition_residuals=not_landed
+section_order_validation=not_landed
+acquisition_representation_media=not_landed
 merge=false
 ```
 
-Run **`47654911476`** at **`4175fda`** is green on `verify (ubuntu-24.04)`, `verify (windows-2025)` and the oracle. Both pushes were gated on local verification first; no semicolon chain decided a push.
+The previous head `b7a3513` was green on `verify (ubuntu-24.04)` and the oracle and **failed** `verify (windows-2025)`: my created-file descriptor re-read refused legitimate stores. That check added no decision the parent check had not already made, so it was removed in `49c46ae`; the residue is now empty because the refusal happens before any entry exists. Locally, `49c46ae` has locked formatting, workspace `clippy -D warnings`, the Windows all-target check and 48 artefact tests all green. Run **`47660082377`** is the verdict for that head and was still running when this report was written.
 
-## 1. Fixtures first, production untouched (`ae52d4c`)
+## 1. Windows memory and persistent-write safety (`48f324d`)
 
-The valid artefact fixture no longer spells a content key that addresses other bytes. Its media entry, its record, that record emitted address and every lookup of them are derived from `sha256/<digest of the four-byte payload>.png` through `artefact_payload_key()` / `artefact_payload_url()`, and `KEY_A` now carries that same derived identity. With production behaviour **unchanged**, the focused artefact suite was green at 44 passed before any enforcement was added. Intentional negative subjects (wrong tail, wrong base, lookalike origin, wrong key suffix, reserved namespace, orphan payload) were left spelled as they were, with their original refusals.
+- **Aligned, bounded token storage.** The `TOKEN_USER` buffer is `u64` storage (a `TOKEN_USER` starts with a pointer), and a SID is held as `Sid { words: Vec<u32>, length }` — four-byte aligned, exactly its own length, never a count re-derived from a byte.
+- **Actual ACE containment.** Each ACE is measured from its own offset inside the ACL and required to lie **entirely** within `AclBytesInUse`; its SID length comes from its own sub-authority count (bounded to 15), must fit inside the entry, and Windows' `IsValidSid` must accept it before any pointer access.
+- **Checked equality, no rendering.** Trustee identity is `EqualSid`, never a text comparison; the production raw SID dump and its conversion path are deleted, and a refusal prints only its cause, ACE index, classification and mask (`r102_authority …`).
+- **Scoped security read.** `READ_CONTROL` is requested only for directory handles and for entries this boundary creates and judges — not for plain leaf reads.
+- **Persistent-file authority.** `create_file_in` decides the held parent's authority **before** creating and then relies on the security the file inherits from that just-judged private parent. Exclusive relative creation and the no-caller-ACL-mutation rule are unchanged, and R98's owner policy, private positive, direct and inherit-only negatives are preserved.
+- **Native persistence evidence.** `r102_windows_a_persistent_file_in_a_private_parent_is_created_and_writable` (real create, write, sync, read-back length from the writing handle) and `r102_windows_a_persistent_file_in_a_foreign_parent_is_refused` (foreign write grant refused, no entry created) are hosted-Windows tests.
 
-## 2. Canonical inventory authority (`4175fda`)
+## 2. Canonical inventory framing (`b7a3513`)
 
-- **Approved pin identity.** The pin is judged by the approved Platform binding constructor `ApprovedPlatformGraphicBindingV1::verified_parity` — a dotted numeric library version and a lower-case hexadecimal catalogue digest — not by a local length rule.
-- **Authoritative owner parsing.** Owners are parsed by the domain's own validated constructors (`EntityIdV1::parse`, `FacetIdV1::parse`, `SiteIdV1::parse`, `PageIdV1::parse`, `LocaleKeyV1::from_already_canonical`) and re-rendered by `QualifiedOwnerV1::canonical_text()`, which must equal the stored spelling exactly. Only **level 4** is accepted at this boundary. The adapter-local proxy that allowed `level=04`, invalid Entity or locale spellings and levels 0–3 is retired.
-- **Extension/MIME agreement.** A record's content-key extension must agree with its canonical delivered MIME through the approved `GraphicImageFormatV1` formats, and an approved graphic extension cannot be declared under a different MIME. Route grammar and record digests keep their existing checks.
-- **Canonical framing.** The inventory body must end with a newline, carry no carriage return, and contain no blank, tab-leading or tab-trailing line; it is decided before a single record is parsed. Expected-digest precedence is untouched.
-- **Production store guard, measured.** `r101_the_production_store_inventory_guard_refuses_before_creating_the_root` builds a bounded internal artefact (the fixture is deliberately not a valid artefact, and the test says so) whose serialized inventory is asserted to exceed the real `MAX_INVENTORY_BYTES_V1`, calls `store`, requires the exact `inventory-too-large` token and proves the destination root does not exist. The cap is not lowered and no media transform runs.
+- **Approved pin version.** Structural validity is not approval: the library version must equal `solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1`, with its own refusal token, and the approved version is the control that still assembles.
+- **Canonical decimal spellings.** Every number the serializer writes (page index and byte count, record byte count, media byte count) is rejected if padded, signed or otherwise non-canonical, before it is parsed.
+- **Validated trailer.** The trailing digest line must be the canonical trailer of exactly the body before it: one line, last, 64 lower-case hex characters, and the body must be that digest's input.
+- **Isolated negatives with controls.** `r102_a_pin_version_outside_the_approved_library_version_is_refused`, `r102_the_approved_library_version_is_the_control`, `r102_a_padded_decimal_index_is_refused`; R99's malformed-record precedence and loader cap and R101's owner mechanism and measured store-cap refusal are untouched.
 
-Executed locally before pushing: **45** artefact tests, **22** unsafe-boundary tests and workspace `clippy -D warnings` green; hosted Ubuntu and Windows both green afterwards.
+## 3. Not delivered
 
-## 3. Explicitly not delivered
-
-1. **Key-embedded digest equality is not landed.** The valid fixture is ready for it, but the `KEY_A` family — roughly fifteen tests that each pass their own payload bytes and share one constant — needs a per-test honest key before the rule can be enforced without silently repairing negative inputs. That migration is the immediate next step, and it must not be done by a shared helper that rewrites keys for its callers.
-2. **Canonical decimal spellings** (no padding, no surplus zero on index and byte counts) were written and then removed unused rather than half-wired; framing and identity are enforced, number spelling is not.
-3. **Windows residuals** (typed token alignment and bounds, ACE/SID sub-authority bounds before pointer access including the diagnostic path, production raw SID dump removal, scoped `READ_CONTROL`, and `parent_security_authority` for persistent file creation) are **not implemented**. R98's accepted owner policy, private positive, direct and inherit-only negatives and two-host persistence are preserved untouched.
-4. **Acquisition, representation and media obligations** did not advance.
+1. **Key-embedded digest equality** and the `KEY_A`/`KEY_B` per-payload fixture migration: still not landed. The valid artefact substrate is ready; the remaining family needs per-test honest keys, and the migration must not run through a helper that rewrites its callers inputs.
+2. **Inventory section-order validation** was written and then dropped rather than half-wired; framing, decimals and the trailer are enforced, ordering is not.
+3. **Acquisition, representation and media obligations** did not advance.
 
 No merge, activation, publication, deployment or release exists, and none was attempted.
