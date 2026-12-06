@@ -3372,6 +3372,10 @@ impl solo_application::SourceReadPort for CountingEntityPortV1<'_> {
 }
 
 impl solo_application::GraphicAssetReadPort for CountingEntityPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+    }
+
     fn read_entity_asset(
         &self,
         reference: &solo_application::preflight_domain::AssetReferenceV1,
@@ -3404,6 +3408,10 @@ struct ProbedPlatformPortV1<'a> {
 }
 
 impl solo_application::PlatformAssetLibraryReadPortV1 for ProbedPlatformPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(self.inner)
+    }
+
     fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
         self.inner.read_catalogue(max_bytes)
     }
