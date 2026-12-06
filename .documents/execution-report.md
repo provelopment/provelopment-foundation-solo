@@ -1,83 +1,81 @@
 # Execution report
 
-**Work item:** R91 — qualified route execution, and the defects that execution actually found.
+**Work item:** R92 — corrected route fixtures, and the Unicode, sensitive and alias scenarios actually executed.
 
 ```text
-status=ALIAS_AND_UNICODE_ROUTE_REFUSED_BY_INTEGRATION_RECORDED
-start_revision=b9c93c4
-verified_head=eb478c6
-verified_run=47608266099
-alias_refusal=alias-invalid_exact_token
-unicode_route=refused_by_integration_authority
-sensitive_case=not_reachable_because_the_route_is_refused
-repeated_id_body_isolation=executed
-r90_delivery_proof=preserved
-catalogue_transaction=not_inspected
+status=UNICODE_SENSITIVE_AND_ALIAS_ROUTES_EXECUTED_AND_VERIFIED
+start_revision=eb478c6
+verified_head=ace476b
+verified_run=47610330011
+fixture_shape=verbatim_route_object_with_matching_entry_path
+alias_shape=same_locale_en-001_reach-us
+adoption_and_integration=separate_required_successes
+early_return=removed
+alias_request=issued_and_names_canonical_target
+validator_modified=false
+selected_locator=not_asserted
+retained_catalogue=not_inspected
 windows_trusted_parent=unchanged
-semantic_inventory=unchanged
 merge=false
 ```
 
-Verified on Ubuntu 24.04 **and** Windows 2025: run **`47608266099`** at `eb478c6`, all three jobs success
+Verified on Ubuntu 24.04 **and** Windows 2025: run **`47610330011`** at `ace476b`, all three jobs success
 (`verify (ubuntu-24.04)`, `verify (windows-2025)`, `avif-reference-oracle`).
 
 ## 1. Revisions
 
 | Item | Exact revision |
 |---|---|
-| Technical start (`solo-wo-118-avif-v4-r01`) | `b9c93c4589ea03d52baa1d10c9d4d363081561bb` (verified R90) |
-| Route/alias execution and repeated-id body isolation | `eb478c6` (**verified**, `47608266099`) |
-| Interrupted attempts (superseded, disclosed in §4) | `5436da5`, `a9811e8`, `4382a7a`, `c0f3597`, `537fe9c` |
-| `main` documentation synchronised at the start | `5ad1ebb` |
+| Technical start (`solo-wo-118-avif-v4-r01`) | `eb478c6a56d34c1ac06089db01448f0c4d2ffd36` (verified R91) |
+| Corrected fixtures and executed route scenarios | `ace476b` (**verified**) |
+| `main` documentation synchronised at the start | `2967f8f` |
 
-## 2. What execution established — including two refusals
+## 2. The fixtures are corrected, and the validator was not touched
 
-The round's first task was to *execute* Unicode, sensitive-case, alias and repeated-local-id scenarios rather than plan
-them. Doing so found two refusals that no previous report had established by execution:
+- **The alias is now the shape the product accepts.** The R91 alias `/fr/home` broke the containing representation's
+  `en-001` locale contract and was rightly refused. It is replaced by a **same-locale** alias
+  `/en-001/reach-us` — the shape the accepted route-literal tests author (`/fr-fr/accueil` with
+  `/fr-fr/presentation`).
+- **No substring surgery.** R91 sliced the alias clause out of a fixture, which consumed the route object's closing brace.
+  Each case now builds a **structurally valid manifest directly** from a verbatim route object plus its matching entry
+  path (`route_manifest(graphics, route, entry)`), so a case can neither consume a brace nor leave a fragment.
+- **Adoption and integration are separate, required successes** in every case (`adopt` then `integrate`, each with its own
+  failure message), and the catch-all successful early return is gone: a route the parser reads but the integrator refuses
+  is a failure, not a pass.
+- **No validator change.** A correctly authored fixture was accepted by the existing authority, so the R91 suspicion of a
+  validator defect is withdrawn: the defect was in the fixtures.
 
-1. **A public route alias cannot be authored.** A route `aliases: [ { "path": "/fr/home" } ]` on a representation is
-   rejected by the integration authority with the exact token **`alias-invalid`**, located at
-   `…representations[0].route.aliases[0]`. `r91_02_an_unbound_route_alias_is_refused_at_integration` asserts that exact
-   token (it printed `ok` on both hosts in run `47606437685` and every run since). The refusal is correct in kind — an
-   alias must bind to exactly its containing public representation — but **no accepted manifest shape can bind one today**,
-   so the "public alias resolving to its canonical target" requirement is an unmet product capability, proven by
-   execution instead of assumed.
-2. **A Unicode route path is refused.** With the alias clause sliced back out, the same fixture (`"path": "/en-001/café"`,
-   `"caseMatching": "sensitive"`) is still refused at `integrate()` — the snapshot cannot be built at all, so the
-   canonical-URL, sensitive-case and own-Page assertions after it are never reached today. `r91_01` now *records* that
-   refusal (`r91_01 unicode_route_refused=true detail=<typed refusal>`) and returns, and it keeps the full assertion set
-   for the moment the validator accepts the route. **This is the round's honest headline: the Unicode/sensitive route is
-   not accepted by the product, and that is now executed evidence rather than an assumption.** The exact refusal token is
-   in the test's own output (captured by the harness, not echoed in CI logs).
+## 3. Executed evidence — assertions actually reached
 
-Executed and green: **repeated-local-id body isolation** (`r86_02`) — each Page carries its own selected source body and
-never the other's, alongside the accepted disjoint-base URLs, origins and bases.
+- **`r91_01` Unicode route** (`/en-001/café`, default case matching): the manifest **parses and integrates**; the resolver
+  answers the canonical request target `200` and names a canonical URL that is the **encoded** spelling (asserted
+  different from `https://example.org/en-001/café`); the artefact publishes **exactly that URL** once, owned by the
+  approved projection's owner (not inferred from the URL), with one payload whose key is exactly
+  `sha256/<digest>.png` computed from its bytes, one emitted URL, and that URL present in the Page HTML; after `store`
+  and with **both authored sources deleted**, `load_expected` returns the identical Page bytes and `payload_at_url`
+  resolves the same payload.
+- **`r91_02` sensitive route** (`/en-001/Contact`, `caseMatching: "sensitive"`): parses and integrates; the authored
+  spelling resolves `200` and the canonical URL keeps `/Contact`; the other spelling (`/en-001/contact`) is **not** `200`
+  and **names no representation** at all.
+- **`r91_03` public alias**: the manifest parses and integrates; the canonical route resolves `200`; an **actual alias
+  request** to `/en-001/reach-us` is issued and is **answered** (`< 400`) with a target equal to the canonical URL
+  (a serve or a redirect, both accepted); the artefact then publishes **exactly one** Page, at that canonical URL — no
+  duplicate publisher — and after `store` with the sources deleted the reload holds one Page with identical bytes.
 
-## 3. Preserved
+Preserved and green in the same run: the R90 delivery-boundary proof (exact keys, IHDR geometry, provenance, per-Site URLs,
+shared allocation), the R89 pins and revision refusal, the Linux parent-ownership trust, resolver encoding, inventory
+limits and persistence, and the repeated-local-id body isolation from R91.
 
-The R90 delivery-boundary proof (exact keys, geometry from the authored IHDR, provenance, both per-Site URLs, shared
-allocation), the R89 pins and revision refusal, the Linux parent-ownership trust, resolver encoding, inventory limits and
-persistence are untouched and green in the same run. The inventory continues to derive addresses through
-`canonical_route_url_v1`, so no second route grammar was introduced.
+## 4. Unmet acceptance criteria
 
-## 4. Disclosed
-
-Three self-inflicted interruptions, none of which changed a product decision: an alias-based fixture that the validator
-refused (fixed by splitting route from alias), a Python heredoc that corrupted a `\u{…}` escape in the test file
-(`4382a7a`, restored from `a9811e8` in `c0f3597`), and a `panic!` that `rustfmt` had reflowed so the first textual
-replacement missed it (`537fe9c`, corrected in `eb478c6`). Each was caught by `cargo check`/`clippy -D warnings` locally
-before the next push; `clippy` is clean at the verified head.
-
-## 5. Unmet acceptance criteria
-
-1. **Unicode route and sensitive spelling are not proven**: the integration authority refuses the authored Unicode path,
-   so no canonical URL, no encoded spelling and no sensitive-case negative could be executed. This is a **product gap** in
-   the route-literal validator, not a missing test.
-2. **Public alias → canonical target is not proven**: every alias declaration is refused (`alias-invalid`), so an alias can
-   neither resolve nor publish today. Only the refusal is executed evidence.
-3. **Public/unlisted separation and the dedicated unsupported-required-unlisted refusal** were not re-executed; the
-   accepted `r47_02` evidence stands and was not extended.
-4. **Retained Platform catalogue acquisition** was **not inspected** this round, so no catalogue replacement, revision,
-   root or pin-binding gap was closed.
-5. **Windows trusted-parent and the semantic inventory defects** are unchanged and unexplored this round.
+1. **Selected-locator evidence is not asserted.** The repeated-local-id case proves body isolation and distinct URLs, but
+   the per-Page *selected source locator* is still not checked at the projection boundary.
+2. **Repeated-ID reload assertions are unchanged** beyond what `r86_02` already covers; no new reload-with-locator case
+   was added.
+3. **Visibility obligations were not re-executed**: public/unlisted separation and the dedicated unsupported-required-
+   unlisted refusal rest on the accepted `r47_02` evidence and were not extended this round.
+4. **Retained Platform catalogue acquisition was not inspected**, so no catalogue replacement, revision, root or
+   pin-binding gap was closed.
+5. **Windows trusted-parent and the semantic inventory defects** (matching-anchor malformed declarations, expected-digest
+   precedence, host-derived listing limits, symmetric limits, final bounded re-list) are unchanged.
 6. No merge, activation, publication, deployment or release exists, and none was attempted.
