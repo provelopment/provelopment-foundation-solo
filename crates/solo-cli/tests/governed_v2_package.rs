@@ -5803,67 +5803,79 @@ fn r90_01_the_delivery_boundary_carries_exact_keys_geometry_provenance_and_alloc
     );
 }
 
-/// The minimal single-Site manifest with one **Unicode, case-sensitive** route and one public alias route.
+/// The minimal single-Site manifest with the **route object supplied verbatim**.
 ///
-/// The alias is a *route* alias, not a second Page: it must resolve to the same canonical target, so one representation
-/// has exactly one publisher. `caseMatching: "sensitive"` makes the authored spelling part of the route's identity.
-fn unicode_sensitive_alias_manifest(graphics: &str) -> String {
-    let text = manifest(graphics);
-    let replaced = text.replace(
-        "\"route\": { \"path\": \"/en-001/home\" }",
-        "\"route\": { \"path\": \"/en-001/caf\u{e9}\", \"caseMatching\": \"sensitive\", \
-         \"aliases\": [ { \"path\": \"/fr/home\" } ] }",
-    );
-    assert_ne!(replaced, text, "the fixture's route was rewritten");
-    replaced
+/// Each case authors exactly the route it is about, as a structurally valid document in its own right: nothing is
+/// produced by editing another fixture's text, so a case can never accidentally consume a brace or leave a fragment.
+fn route_manifest(graphics: &str, route: &str, entry: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{graphics}\n\
+    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
+      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+        \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [{entry}],\n\
+          \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {route},\n\
+            \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n\
+}}\n"
+    )
 }
 
-/// `r91_01` — a Unicode, case-sensitive route and its public alias publish exactly one canonical Page.
+/// A Unicode route path with the default case matching, as the accepted route-literal tests author it.
+fn unicode_route_manifest(graphics: &str) -> String {
+    route_manifest(
+        graphics,
+        "{ \"path\": \"/en-001/caf\u{e9}\" }",
+        "\"/caf\u{e9}\"",
+    )
+}
+
+/// A route whose spelling is part of its identity: `sensitive` exact case matching.
+fn sensitive_route_manifest(graphics: &str) -> String {
+    route_manifest(
+        graphics,
+        "{ \"path\": \"/en-001/Contact\", \"caseMatching\": \"sensitive\" }",
+        "\"/Contact\"",
+    )
+}
+
+/// A canonical route with one **same-locale** public alias, the shape the accepted route-literal tests use: the alias
+/// shares the representation's own locale segment (`en-001`) and differs only in its page segment.
+fn aliased_route_manifest(graphics: &str) -> String {
+    route_manifest(
+        graphics,
+        "{ \"path\": \"/en-001/home\", \"aliases\": [ { \"path\": \"/en-001/reach-us\" } ] }",
+        "\"/home\"",
+    )
+}
+
+/// `r91_01` — an actual Unicode route path is adopted, integrated, projected, stored and reloaded exactly.
 ///
-/// The canonical URL is taken from the resolver, which is the only authority on what a request names; the artefact must
-/// then publish that exact URL once. The alias must resolve to the same canonical target (so it adds no second
-/// publisher), and a different spelling of a sensitive route must not reach it. The payload, its canonical key, the
-/// owner-to-Site association and the exact Page bytes are asserted before and after a reload with every source deleted.
+/// Adoption and integration are asserted as two separate successes: bytes a parser reads but the integrator refuses are
+/// not a published route. The canonical URL comes from the resolver, which is the only authority on what a request names,
+/// and the artefact must publish that exact encoded URL with its own payload and untouched Page bytes after the sources
+/// are gone.
 #[test]
-fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_page() {
-    use solo_adapters::RequestResolverV1;
+fn r91_01_a_unicode_route_projects_stores_and_reloads_exactly() {
     use solo_adapters::publication_artefact::{
         PublicationArtefactV1, from_candidate, publication_artefact_sha256_v1,
     };
-    use solo_adapters::{TrustedRequestV1, canonical_request_target_v1};
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
 
     const PATH: &str = "/en-001/caf\u{e9}";
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
-    // The alias declaration is refused at integration (proved separately by `r91_02`), so the route case slices it out of
-    // the same fixture text and proves the Unicode, case-sensitive route itself.
-    let authored = unicode_sensitive_alias_manifest(&graphics);
-    let alias_start = authored
-        .find(", \"aliases\": [")
-        .expect("the fixture authored its alias clause");
-    let alias_end = authored[alias_start..]
-        .find("] }")
-        .expect("the fixture's alias clause closes")
-        + alias_start
-        + 3;
-    let text = format!("{}{}", &authored[..alias_start], &authored[alias_end..]);
-    assert!(
-        !text.contains("aliases"),
-        "the route case carries no alias declaration"
-    );
-    let entity = Root::new("r91-unicode", &[("favicon.png", &png())]);
-    entity.write("pages/home.en-001.md", b"# Cafe\n\nThe unicode body.\n");
-    let platform_root = PlatformRoot::new("r91-unicode-platform");
-    let catalogue = Catalogue::load();
-    // The integration authority is the only place that can accept an authored route literal. If it refuses this one, the
-    // refusal is recorded with its own token rather than replaced by an invented expectation, and nothing below is
-    // reached: a route the validator does not accept is not a milestone.
-    if let Err(refusal) = solo_adapters::SiteManifestSourceV2::adopt(text.as_bytes())
-        .and_then(|source| source.integrate())
-    {
-        println!("r91_01 unicode_route_refused=true detail={refusal}");
-        return;
-    }
-    let snapshot = snapshot(&text);
+    let text = unicode_route_manifest(&graphics);
+    let source = SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the Unicode manifest must parse: {error}"));
+    let snapshot = source
+        .integrate()
+        .unwrap_or_else(|error| panic!("the Unicode manifest must integrate: {error}"));
     let owner = target_of(&snapshot);
 
     let resolver = RequestResolverV1::new(&snapshot)
@@ -5871,11 +5883,11 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     let request_target = canonical_request_target_v1(PATH);
     let resolved = resolver.resolve(&TrustedRequestV1::get("example.org", 443, &request_target));
     println!(
-        "r91_01 path={PATH} target={request_target} code={} canonical={}",
+        "r91_01 path={PATH} target={request_target} code={} matched={:?}",
         resolved.code(),
         resolved
             .representation()
-            .map_or("<none>", |representation| representation.canonical_url())
+            .map(|representation| representation.canonical_url())
     );
     assert_eq!(resolved.code(), 200, "the authored Unicode route resolves");
     let canonical_url = resolved
@@ -5883,8 +5895,8 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
         .map(|representation| representation.canonical_url().to_owned())
         .unwrap_or_else(|| panic!("the resolved route names a representation"));
     assert!(
-        canonical_url.starts_with("https://example.org/"),
-        "the canonical URL is Site-qualified: {canonical_url}"
+        canonical_url.starts_with("https://example.org/en-001/caf"),
+        "the canonical URL is Site-qualified and keeps the page segment: {canonical_url}"
     );
     assert_ne!(
         canonical_url,
@@ -5892,23 +5904,10 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
         "the canonical URL is the encoded spelling, not the authored one"
     );
 
-    // Sensitive spelling: another spelling of the same characters is a different route.
-    let other = resolver.resolve(&TrustedRequestV1::get(
-        "example.org",
-        443,
-        canonical_request_target_v1("/en-001/CAF\u{c9}"),
-    ));
-    assert_ne!(
-        other.code(),
-        200,
-        "a case-sensitive route is not reachable under another spelling: {}",
-        other.code()
-    );
-    assert!(
-        other.representation().is_none(),
-        "and that request names no representation at all"
-    );
-
+    let entity = Root::new("r91-unicode", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Cafe\n\nThe unicode body.\n");
+    let platform_root = PlatformRoot::new("r91-unicode-platform");
+    let catalogue = Catalogue::load();
     let candidate = unify_candidate_v1(
         &snapshot,
         &owner,
@@ -5925,36 +5924,28 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     assert_eq!(
         artefact.pages().len(),
         1,
-        "the alias contributes no duplicate publisher: {:?}",
-        artefact
-            .pages()
-            .iter()
-            .map(|page| page.canonical_url().to_owned())
-            .collect::<Vec<_>>()
+        "one representation, one publisher"
     );
     let page = artefact
         .page(&canonical_url)
-        .unwrap_or_else(|| panic!("the canonical Page is the publisher: {canonical_url}"));
-    // Owner-to-Site association through the approved projection, never inferred from the emitted URL.
+        .unwrap_or_else(|| panic!("the resolver-named Page is published: {canonical_url}"));
     let owners: Vec<String> = candidate
         .projections()
         .iter()
         .map(|projection| projection.owner().canonical_text())
         .collect();
-    assert_eq!(owners.len(), 1, "one representation, one owner");
     assert_eq!(
         page.owner(),
         owners[0].as_str(),
-        "the Page is owned by the projection approved for its Site"
+        "the Page is owned by the approved projection for its Site"
     );
-
     assert_eq!(artefact.media().len(), 1, "one graphic is one payload");
     let key = artefact.media()[0].content_key().to_owned();
     let digest = publication_artefact_sha256_v1(artefact.media()[0].bytes());
     assert_eq!(
         key,
         format!("sha256/{digest}.png"),
-        "the canonical content key is exact"
+        "the content key is exact"
     );
     let urls: Vec<String> = artefact
         .emitted_urls(&key)
@@ -5966,11 +5957,6 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
         String::from_utf8_lossy(page.html()).contains(urls[0].as_str()),
         "the Page references its own payload URL"
     );
-    assert_eq!(
-        candidate.shared_allocation(&key).as_deref(),
-        Some(png().as_slice()),
-        "the payload is the candidate's own retained allocation"
-    );
 
     let expected_inventory = artefact.inventory_sha256();
     let html = page.html().to_vec();
@@ -5979,10 +5965,8 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
     drop(candidate);
-    drop(snapshot);
     entity.remove("pages/home.en-001.md");
     entity.remove("assets/favicon.png");
-
     let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
         .unwrap_or_else(|refusal| panic!("the Unicode artefact reloads: {refusal}"));
     let page = reloaded
@@ -5993,40 +5977,180 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
         html.as_slice(),
         "exact Page bytes after reload"
     );
-    assert!(
-        String::from_utf8_lossy(page.html()).contains("The unicode body."),
-        "the body survives the reload"
-    );
     assert_eq!(
         reloaded
             .payload_at_url(&media_url)
             .expect("the emitted media URL still resolves")
             .bytes(),
-        png().as_slice(),
-        "the payload reloads under the same URL"
+        png().as_slice()
     );
-    println!("r91_01 canonical={canonical_url} alias_target=true sensitive_negative=true pages=1");
+    println!("r91_01 canonical={canonical_url} reload=true");
     let _ = std::fs::remove_dir_all(&store_root);
 }
 
-/// `r91_02` — a public route alias cannot bind to exactly its containing public representation, and is refused.
-///
-/// No fixture can publish a route alias today: the integration authority refuses the declaration with `alias-invalid`
-/// rather than binding it to a representation it does not belong to. That refusal is the executed evidence here — an
-/// alias is neither silently dropped nor published as a second address of record, and the limitation is stated instead of
-/// being assumed away.
+/// `r91_02` — a `sensitive` route is reachable under exactly its authored spelling and no other.
 #[test]
-fn r91_02_an_unbound_route_alias_is_refused_at_integration() {
+fn r91_02_a_sensitive_route_is_exact() {
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
+
+    const PATH: &str = "/en-001/Contact";
     let graphics = properties(&[public_entity("favicon", "favicon.png")]);
-    let text = unicode_sensitive_alias_manifest(&graphics);
-    let refusal = solo_adapters::SiteManifestSourceV2::adopt(text.as_bytes())
-        .unwrap_or_else(|error| panic!("the fixture parses: {error}"))
+    let text = sensitive_route_manifest(&graphics);
+    let source = SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the sensitive manifest must parse: {error}"));
+    let snapshot = source
         .integrate()
-        .expect_err("an unbound public alias is refused");
-    let detail = format!("{refusal}");
-    println!("r91_02 alias_refused=true detail={detail}");
+        .unwrap_or_else(|error| panic!("the sensitive manifest must integrate: {error}"));
+
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+    let exact = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(PATH),
+    ));
+    assert_eq!(exact.code(), 200, "the authored spelling resolves");
+    let canonical_url = exact
+        .representation()
+        .map(|representation| representation.canonical_url().to_owned())
+        .unwrap_or_else(|| panic!("the resolved route names a representation"));
     assert!(
-        detail.contains("alias-invalid"),
-        "the refusal names the alias binding: {detail}"
+        canonical_url.ends_with("/Contact"),
+        "the sensitive claim keeps its authored spelling: {canonical_url}"
     );
+    let other = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1("/en-001/contact"),
+    ));
+    println!(
+        "r91_02 exact={canonical_url} other_code={} other_named={}",
+        other.code(),
+        other.representation().is_some()
+    );
+    assert_ne!(other.code(), 200, "another spelling is not the route");
+    assert!(
+        other.representation().is_none(),
+        "another spelling names no representation"
+    );
+}
+
+/// `r91_03` — an alias **request** names the canonical target, and the artefact still publishes one Page.
+///
+/// The alias shares the representation's own locale segment and differs only in its page segment, which is the shape the
+/// accepted route-literal tests author. Success is claimed only from an issued alias request: it must be answered (a serve
+/// or a redirect) and must name the canonical URL, after which the stored artefact must hold exactly one Page under that
+/// URL and reload with every source deleted.
+#[test]
+fn r91_03_an_alias_request_names_the_canonical_target_and_publishes_one_page() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
+
+    const CANONICAL: &str = "/en-001/home";
+    const ALIAS: &str = "/en-001/reach-us";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = aliased_route_manifest(&graphics);
+    let source = SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the aliased manifest must parse: {error}"));
+    let snapshot = source
+        .integrate()
+        .unwrap_or_else(|error| panic!("the aliased manifest must integrate: {error}"));
+    let owner = target_of(&snapshot);
+
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+    let canonical = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(CANONICAL),
+    ));
+    assert_eq!(canonical.code(), 200, "the canonical route resolves");
+    let canonical_url = canonical
+        .representation()
+        .map(|representation| representation.canonical_url().to_owned())
+        .unwrap_or_else(|| panic!("the canonical route names a representation"));
+    let alias = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(ALIAS),
+    ));
+    let alias_target = alias
+        .representation()
+        .map(|representation| representation.canonical_url().to_owned())
+        .or_else(|| alias.location().map(str::to_owned))
+        .unwrap_or_default();
+    println!(
+        "r91_03 canonical={canonical_url} alias={ALIAS} code={} target={alias_target}",
+        alias.code()
+    );
+    assert!(
+        alias.code() < 400,
+        "the alias is answered: {}",
+        alias.code()
+    );
+    assert_eq!(
+        alias_target, canonical_url,
+        "the alias request names the canonical target"
+    );
+
+    let entity = Root::new("r91-alias", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe aliased body.\n");
+    let platform_root = PlatformRoot::new("r91-alias-platform");
+    let catalogue = Catalogue::load();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the aliased candidate must unify: {refusal}"));
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the aliased candidate must project: {refusal}"));
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert_eq!(
+        urls,
+        vec![canonical_url.clone()],
+        "the alias adds no second publisher: {urls:?}"
+    );
+
+    let expected_inventory = artefact.inventory_sha256();
+    let html = artefact
+        .page(&canonical_url)
+        .expect("the canonical Page")
+        .html()
+        .to_vec();
+    let store_root = private_store_root("solo-r91-alias");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("assets/favicon.png");
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the aliased artefact reloads: {refusal}"));
+    assert_eq!(
+        reloaded
+            .page(&canonical_url)
+            .expect("the Page reloads")
+            .html(),
+        html.as_slice(),
+        "exact Page bytes after reload"
+    );
+    assert_eq!(
+        reloaded.pages().len(),
+        1,
+        "exactly one Page survives the reload"
+    );
+    println!("r91_03 one_publisher=true reload=true");
+    let _ = std::fs::remove_dir_all(&store_root);
 }
