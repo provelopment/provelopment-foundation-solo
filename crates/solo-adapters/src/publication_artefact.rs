@@ -635,6 +635,13 @@ fn validate_declared_v1(
                     record.content_key(),
                 ));
             }
+            // And its permitted extension is bound to the canonical delivered MIME through the approved formats.
+            if !extension_matches_mime_v1(record.content_key(), record.mime()) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.content_key(),
+                ));
+            }
             let Some((_, mime, bytes, digest)) = declared_media
                 .iter()
                 .find(|(key, _, _, _)| key == record.content_key())
@@ -757,27 +764,22 @@ fn is_canonical_mime_v1(text: &str) -> bool {
     parameters.is_none_or(|tail| !tail.trim().is_empty())
 }
 
-/// Whether one text is exactly the canonical form of a qualified representation owner.
+/// Whether one text is a canonical **representation-level** qualified owner.
 ///
-/// The form is the one the domain's own renderer produces — `level=<0..4>` followed by `entity`, `facet`, `site`, `page`
-/// and `locale` in that order, with `-` for an absent level — and the level must agree with which levels are present. That
-/// agreement is the invariant the owner constructors enforce ("a Facet without an Entity, a Site without a Facet, a Page
-/// without a Site or a locale without a Page cannot be expressed"), so an inventory cannot claim a shape the domain could
-/// never have produced. Nothing here re-derives an identity: it judges the stored spelling against that one form.
-fn is_canonical_qualified_owner_v1(text: &str) -> bool {
+/// The five identifiers are parsed by the domain's own validated constructors and the owner is re-rendered by the
+/// canonical renderer; the stored spelling must equal that rendering exactly, so a padded level (`level=04`), an invalid
+/// Entity or locale spelling or a stray segment is refused rather than proxied locally. Only level 4 is accepted here: an
+/// artefact stores the representations that were required and delivered, so an Entity, Facet, Site or Page coordinate is
+/// not an owner of bytes.
+fn is_canonical_representation_owner_v1(text: &str) -> bool {
     if !is_frameable_v1(text) {
         return false;
     }
     let mut fields = text.split(';');
-    let Some(level) = fields
-        .next()
-        .and_then(|first| first.strip_prefix("level="))
-        .and_then(|level| level.parse::<u8>().ok())
-        .filter(|level| *level <= 4)
-    else {
+    if fields.next() != Some("level=4") {
         return false;
-    };
-    let mut levels: Vec<&str> = Vec::with_capacity(5);
+    }
+    let mut values: Vec<&str> = Vec::with_capacity(5);
     for name in ["entity", "facet", "site", "page", "locale"] {
         let Some(field) = fields.next() else {
             return false;
@@ -788,31 +790,64 @@ fn is_canonical_qualified_owner_v1(text: &str) -> bool {
         else {
             return false;
         };
-        // An identifier is never empty and never carries the field's own delimiter; `-` is the absence marker only.
-        if value.is_empty() || value.contains('=') || value.contains(',') {
-            return false;
-        }
-        levels.push(value);
+        values.push(value);
     }
-    // No further field: a seventh segment is not part of this form.
     if fields.next().is_some() {
         return false;
     }
-    // The Entity is the one level that always exists.
-    if levels[0] == "-" {
+    let (Ok(entity), Ok(facet), Ok(site), Ok(page), Ok(locale)) = (
+        solo_domain::EntityIdV1::parse(values[0]),
+        solo_domain::FacetIdV1::parse(values[1]),
+        solo_domain::SiteIdV1::parse(values[2]),
+        solo_domain::PageIdV1::parse(values[3]),
+        solo_domain::LocaleKeyV1::from_already_canonical(values[4]),
+    ) else {
         return false;
-    }
-    // Every further level is present exactly when the owner stands at or below it.
-    for (position, value) in levels.iter().enumerate().skip(1) {
-        let present = *value != "-";
-        if present != (usize::from(level) >= position) {
-            return false;
-        }
-    }
-    true
+    };
+    solo_domain::QualifiedOwnerV1::representation(entity, facet, site, page, locale)
+        .canonical_text()
+        == text
 }
 
-/// Validates the artefact's four identity fields and its required owner list **as stored text**.
+/// The extension a content key carries, if any.
+fn content_key_extension_v1(key: &str) -> Option<&str> {
+    key.strip_prefix("sha256/")?
+        .split_once('.')
+        .map(|(_, extension)| extension)
+}
+
+/// Whether a content key's extension and a declared MIME agree through the approved graphic formats.
+///
+/// The formats and their extensions are the production media authority; nothing is re-listed here. A payload delivered as
+/// one of those formats must carry that format's own extension, and an approved graphic extension cannot be declared under
+/// a different MIME. Payloads outside the graphic formats keep only the canonical-MIME grammar.
+fn extension_matches_mime_v1(key: &str, mime: &str) -> bool {
+    use solo_application::GraphicImageFormatV1 as Format;
+    let extension = content_key_extension_v1(key);
+    let borrowed = Format::ALL.iter().find(|format| {
+        format
+            .accepted_extensions()
+            .contains(&extension.unwrap_or_default())
+    });
+    match Format::ALL
+        .iter()
+        .find(|format| format.canonical_mime() == mime)
+    {
+        Some(format) => extension.is_some_and(|ext| format.accepted_extensions().contains(&ext)),
+        None => borrowed.is_none(),
+    }
+}
+
+/// Whether one inventory body is framed exactly as the canonical serializer writes it: every line is one non-empty
+/// tab-separated record terminated by a single newline, with no carriage return and no blank line.
+fn canonical_inventory_framing_v1(body: &str) -> bool {
+    body.ends_with('\n')
+        && !body.contains('\r')
+        && body
+            .lines()
+            .all(|line| !line.is_empty() && !line.starts_with('\t') && !line.ends_with('\t'))
+}
+
 ///
 /// Each of these is written into one delimited inventory line, so each must be framable: a value carrying a tab or a line
 /// break would reload as a different line, and the store would then hold an artefact that does not describe itself. Beyond
@@ -842,16 +877,18 @@ fn validate_identity_v1(
             ));
         }
     }
-    // The library pin is a version, not a digest: it is carried exactly as approved, bounded and framable, and never
-    // interpreted here.
-    if !is_frameable_v1(pin_library) || pin_library.len() > 128 {
+    // The pin is judged by the approved Platform binding that produced it, never by a local length rule: that binding's
+    // own constructor requires a dotted numeric library version and a lower-case hexadecimal catalogue digest.
+    if solo_domain::ApprovedPlatformGraphicBindingV1::verified_parity(pin_library, pin_catalogue)
+        .is_err()
+    {
         return Err(PublicationArtefactRefusalV1::of(
             Kind::MalformedInventory,
-            "identity:pin-library",
+            "identity:pin",
         ));
     }
     for owner in required_owners {
-        if !is_canonical_qualified_owner_v1(owner) {
+        if !is_canonical_representation_owner_v1(owner) {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::MalformedInventory,
                 format!("identity:required:{owner}"),
@@ -1452,6 +1489,11 @@ impl PublicationArtefactV1 {
                 Kind::CorruptRecord,
                 "expected-inventory-digest",
             ));
+        }
+        // Canonical framing is decided on the body itself, before a single record is parsed: an inventory the canonical
+        // serializer would never have written is malformed as framing, not as a record.
+        if !canonical_inventory_framing_v1(&body) {
+            return Err(malformed("framing"));
         }
         struct PageMeta {
             owner: String,
@@ -2821,7 +2863,7 @@ mod artefact_tests {
     fn a_declared_count_beyond_the_bound_is_refused_before_any_transfer() {
         let root = bounded_fixture("r78-count");
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
         );
         for index in 0..=MAX_REQUIRED_OWNERS_V1 {
             body.push_str(&format!("required\towner-{index}\n"));
@@ -2842,7 +2884,7 @@ mod artefact_tests {
     #[test]
     fn a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred() {
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
         );
         let mut total = 0_u64;
         let mut index = 0_usize;
@@ -3840,7 +3882,7 @@ mod artefact_tests {
     /// that is malformed on its own account, in a store that holds no payload at all.
     fn malformed_record_body() -> String {
         format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{}\nmedia\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{}\nmedia\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
             DIGEST_B.to_uppercase()
         )
     }
@@ -3874,5 +3916,33 @@ mod artefact_tests {
             "with the expectation satisfied the declaration itself refuses: {refused}"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The **production** store-side inventory guard, reached through a bounded internal fixture: a serialized artefact
+    /// one byte over the real limit, built directly so the pre-creation guard is what decides. The cap is untouched, no
+    /// media transform runs, the refusal is the exact token and the destination root is never created.
+    #[test]
+    fn r101_the_production_store_inventory_guard_refuses_before_creating_the_root() {
+        let oversize =
+            "x".repeat(usize::try_from(MAX_INVENTORY_BYTES_V1).expect("a bounded limit") + 1);
+        let artefact = PublicationArtefactV1 {
+            candidate_digest: DIGEST_A.to_owned(),
+            manifest_sha256: DIGEST_B.to_owned(),
+            pin_library: "1.0.0".to_owned(),
+            pin_catalogue: DIGEST_A.to_owned(),
+            required_owners: vec![oversize],
+            pages: Vec::new(),
+            media: Vec::new(),
+        };
+        assert!(
+            u64::try_from(artefact.inventory().len()).expect("bounded") > MAX_INVENTORY_BYTES_V1,
+            "the serialized inventory really exceeds the production limit"
+        );
+        let root = store_root("r101-store-cap");
+        let refusal = artefact
+            .store(&root)
+            .expect_err("the production guard refuses it");
+        assert_eq!(refusal.detail(), "inventory-too-large", "{refusal}");
+        assert!(!root.exists(), "the destination root is never created");
     }
 }
