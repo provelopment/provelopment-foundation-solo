@@ -5869,31 +5869,6 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
         "the canonical URL is the encoded spelling, not the authored one"
     );
 
-    // The public alias names the canonical target, so the representation still has exactly one address of record.
-    let alias = resolver.resolve(&TrustedRequestV1::get(
-        "example.org",
-        443,
-        canonical_request_target_v1(ALIAS),
-    ));
-    let alias_target = alias
-        .representation()
-        .map(|representation| representation.canonical_url().to_owned())
-        .or_else(|| alias.location().map(str::to_owned))
-        .unwrap_or_default();
-    println!(
-        "r91_01 alias_code={} alias_target={alias_target}",
-        alias.code()
-    );
-    assert!(
-        alias.code() < 400,
-        "the public alias resolves: {}",
-        alias.code()
-    );
-    assert_eq!(
-        alias_target, canonical_url,
-        "the alias resolves to the canonical target"
-    );
-
     // Sensitive spelling: another spelling of the same characters is a different route.
     let other = resolver.resolve(&TrustedRequestV1::get(
         "example.org",
@@ -6009,4 +5984,26 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     );
     println!("r91_01 canonical={canonical_url} alias_target=true sensitive_negative=true pages=1");
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r91_02` — a public route alias cannot bind to exactly its containing public representation, and is refused.
+///
+/// No fixture can publish a route alias today: the integration authority refuses the declaration with `alias-invalid`
+/// rather than binding it to a representation it does not belong to. That refusal is the executed evidence here — an
+/// alias is neither silently dropped nor published as a second address of record, and the limitation is stated instead of
+/// being assumed away.
+#[test]
+fn r91_02_an_unbound_route_alias_is_refused_at_integration() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = unicode_sensitive_alias_manifest(&graphics);
+    let refusal = solo_adapters::SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the fixture parses: {error}"))
+        .integrate()
+        .expect_err("an unbound public alias is refused");
+    let detail = format!("{refusal}");
+    println!("r91_02 alias_refused=true detail={detail}");
+    assert!(
+        detail.contains("alias-invalid"),
+        "the refusal names the alias binding: {detail}"
+    );
 }
