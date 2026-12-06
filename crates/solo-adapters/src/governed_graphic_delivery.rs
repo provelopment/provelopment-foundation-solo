@@ -969,6 +969,25 @@ pub struct OpenedCandidateGraphicsV1 {
     platform_evidence: Vec<String>,
     platform: ObservedPlatformSourcesV1,
     window: AssetObservationWindowV1,
+    /// The physical identity each root stated when this acquisition was opened. The closure requires **these** objects,
+    /// because membership in a manifest is a spelling and not a root.
+    entity_root: Option<solo_application::PhysicalIdentityV1>,
+    platform_root: Option<solo_application::PhysicalIdentityV1>,
+    /// The approved library identity the pin was opened under.
+    pin: OpenedPlatformPinV1,
+}
+
+/// The identity of exactly one approved Platform library: its version, the digest of the catalogue bytes the reader
+/// transferred, and the parsed catalogue model itself.
+///
+/// A list of requested identifiers is not a pin: two libraries can agree on identifiers while disagreeing on the
+/// version, on the bytes or on the model those identifiers resolve to. This value is the whole of the pin, so a closure
+/// can require it as a whole.
+#[derive(Debug, Clone)]
+struct OpenedPlatformPinV1 {
+    version: String,
+    catalogue_sha256: String,
+    model: solo_application::PlatformAssetCatalogueV1,
 }
 
 impl OpenedCandidateGraphicsV1 {
@@ -1066,6 +1085,18 @@ where
         platform_evidence,
         platform: platform_observation,
         window,
+        entity_root: solo_application::GraphicAssetReadPort::root_evidence(entity_root),
+        platform_root: solo_application::PlatformAssetLibraryReadPortV1::root_evidence(
+            platform_root,
+        ),
+        pin: OpenedPlatformPinV1 {
+            version: platform.selected_version.to_owned(),
+            catalogue_sha256: solo_application::sha256_media_worker_bytes_v1(
+                platform.catalogue_bytes,
+            )
+            .to_hex(),
+            model: platform.catalogue.clone(),
+        },
     })
 }
 
@@ -1096,6 +1127,9 @@ where
         platform_evidence,
         platform: platform_sources,
         window,
+        entity_root: opened_entity_root,
+        platform_root: opened_platform_root,
+        pin: opened_pin,
     } = opened;
 
     // 0. Agreement with the closing authority, decided before any asset is settled, any catalogue is transferred and
@@ -1119,11 +1153,11 @@ where
         inventory_v1(snapshot).map_err(GovernedV2PackageRefusalV1::Candidate)?;
     let mut closing_pin: Vec<String> = closing_inventory.platform_references().to_vec();
     closing_pin.sort_unstable();
-    let mut opened_pin: Vec<String> = platform_evidence.clone();
-    opened_pin.sort_unstable();
-    if closing_pin != opened_pin {
+    let mut opened_identifiers: Vec<String> = platform_evidence.clone();
+    opened_identifiers.sort_unstable();
+    if closing_pin != opened_identifiers {
         return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-            "opened-pin-mismatch: opened={opened_pin:?} closing={closing_pin:?}"
+            "opened-pin-mismatch: opened={opened_identifiers:?} closing={closing_pin:?}"
         )));
     }
     // Then the revision, carried from the open and compared before the second observation reads anything.
@@ -1148,6 +1182,47 @@ where
         return Err(GovernedV2PackageRefusalV1::Visibility(format!(
             "opened-visibility-mismatch: {}",
             target.canonical_text()
+        )));
+    }
+    // 5. The physical roots. Agreement about an owner in a manifest is agreement about a **spelling**; the acquisition
+    //    was opened through two held physical objects, and the closure must be over those same objects. The port states
+    //    the identity itself, so neither side can be argued from the document: a twin root with byte-identical content
+    //    is a different object, and a root that can no longer state its identity is refused rather than assumed.
+    let closing_entity_root = solo_application::GraphicAssetReadPort::root_evidence(entity_root);
+    if closing_entity_root != opened_entity_root {
+        return Err(GovernedV2PackageRefusalV1::Binding(format!(
+            "opened-entity-root-mismatch: opened={opened_entity_root:?} closing={closing_entity_root:?}"
+        )));
+    }
+    let closing_platform_root =
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(platform_root);
+    if closing_platform_root != opened_platform_root {
+        return Err(GovernedV2PackageRefusalV1::Binding(format!(
+            "opened-platform-root-mismatch: opened={opened_platform_root:?} closing={closing_platform_root:?}"
+        )));
+    }
+    // 6. The pin as an identity, not as a list of requested identifiers: the library version, the digest of the exact
+    //    catalogue bytes the reader handed over, and the parsed catalogue model those bytes must still mean. Any of the
+    //    three moving is a different approved library, and each cause is named separately.
+    if opened_pin.version != platform.selected_version {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+            "opened-pin-mismatch: cause=version opened={} closing={}",
+            opened_pin.version, platform.selected_version
+        )));
+    }
+    let closing_catalogue_sha256 =
+        solo_application::sha256_media_worker_bytes_v1(platform.catalogue_bytes).to_hex();
+    if opened_pin.catalogue_sha256 != closing_catalogue_sha256 {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+            "opened-pin-mismatch: cause=catalogue-digest opened={} closing={}",
+            opened_pin.catalogue_sha256, closing_catalogue_sha256
+        )));
+    }
+    if opened_pin.model != *platform.catalogue {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+            "opened-pin-mismatch: cause=catalogue-model opened={} entries closing={} entries",
+            opened_pin.model.entries().len(),
+            platform.catalogue.entries().len()
         )));
     }
     settle_asset_observation_v1(&window, &plan, entity_root)?;

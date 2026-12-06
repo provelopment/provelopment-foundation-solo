@@ -467,6 +467,15 @@ pub enum PlatformAssetSourceV1 {
 /// extension, resolve an Entity reference or return a usable handle. Every refusal is a closed
 /// category, so a port cannot leak an operating-system path into a diagnostic.
 pub trait PlatformAssetLibraryReadPortV1 {
+    /// The physical identity of the single root this port reads through, when the port can state it.
+    ///
+    /// It exists so a closure over a held root can require **that** physical root instead of a spelling of it. A port
+    /// that cannot state its root returns `None`, and a consumer that needs the proof must then refuse rather than
+    /// assume agreement.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        None
+    }
+
     /// Reads the product catalogue document, within `max_bytes`.
     fn read_catalogue(&self, max_bytes: u64) -> PlatformCatalogueSourceV1;
 

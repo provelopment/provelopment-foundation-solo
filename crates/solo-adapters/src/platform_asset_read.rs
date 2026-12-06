@@ -272,6 +272,11 @@ impl PlatformRootCapabilityV1 {
 }
 
 impl PlatformAssetLibraryReadPortV1 for PlatformRootCapabilityV1 {
+    /// The held handle is the root: every read through this capability is relative to this physical object.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        Some(self.identity())
+    }
+
     fn read_catalogue(&self, max_bytes: u64) -> PlatformCatalogueSourceV1 {
         self.read_catalogue_document(max_bytes)
     }

@@ -6307,3 +6307,201 @@ fn r93_01_the_closing_snapshot_must_agree_with_the_opened_authority() {
     assert!(!assets.evidence().is_empty(), "the close measured assets");
     assert_eq!(assets.owners().len(), 1, "one representation is projected");
 }
+
+/// `r94_01` — the closure must be over the **physical** roots and the **whole** approved pin, not over a manifest.
+///
+/// Every case here closes the same manifest bytes that were opened, so the R93 membership and revision guards all agree:
+/// what is discriminated is the physical object each root states and the library version, catalogue bytes and parsed
+/// catalogue model. The candidate declares no Platform reference at all, so the pin is established from the library
+/// identity alone.
+#[test]
+fn r94_01_the_physical_roots_and_the_pin_identity_must_agree() {
+    use solo_adapters::{close_candidate_graphics_v1, open_candidate_graphics_v1};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = manifest(&graphics);
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = Root::new("r94-entity", &[("favicon.png", &png())]);
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r94-home");
+    let twin = PlatformRoot::new("r94-twin");
+    let home_capability = home.capability();
+    let twin_capability = twin.capability();
+    let home_identity =
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(&home_capability);
+    let twin_identity =
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(&twin_capability);
+    println!(
+        "r94_01 home={home_identity:?} twin={twin_identity:?} catalogue_entries={}",
+        catalogue.model.entries().len()
+    );
+    // The twin is a second copy of the same product tree: same content, a different physical object.
+    assert!(
+        home_identity.is_some(),
+        "a held Platform root states its identity"
+    );
+    assert!(twin_identity.is_some(), "the twin states its identity too");
+    assert_ne!(
+        home_identity, twin_identity,
+        "two roots with identical content are still two objects"
+    );
+
+    // 1. Same manifest, same approved library, a twin Platform root.
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &site,
+        catalogue.request(),
+        &capability,
+        &twin_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a twin Platform root cannot close the acquisition"));
+    println!("r94_01 twin root -> {refusal}");
+    assert!(
+        refusal.contains("opened-platform-root-mismatch"),
+        "the twin is refused as a different root: {refusal}"
+    );
+
+    // 2. Same manifest, same library, a closing port that can no longer state its root.
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let anonymous = AnonymousPlatformPortV1(&home_capability);
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &site,
+        catalogue.request(),
+        &capability,
+        &anonymous,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("an unprovable root cannot close the acquisition"));
+    println!("r94_01 missing evidence -> {refusal}");
+    assert!(
+        refusal.contains("opened-platform-root-mismatch") && refusal.contains("closing=None"),
+        "a vanished root identity is refused rather than assumed: {refusal}"
+    );
+
+    // 3. Same manifest, same physical roots, a different approved library version.
+    let repinned = solo_application::PlatformSourceRequestV1 {
+        selected_version: "9.9.9",
+        ..catalogue.request()
+    };
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &site,
+        repinned,
+        &capability,
+        &home_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a different library version cannot close the acquisition"));
+    println!("r94_01 version -> {refusal}");
+    assert!(
+        refusal.contains("opened-pin-mismatch: cause=version"),
+        "the version is named as the cause: {refusal}"
+    );
+
+    // 4. Same manifest, same physical roots, a replaced catalogue document.
+    let replaced = solo_application::PlatformSourceRequestV1 {
+        catalogue_bytes: b"a replaced catalogue document",
+        ..catalogue.request()
+    };
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &site,
+        replaced,
+        &capability,
+        &home_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a replaced catalogue cannot close the acquisition"));
+    println!("r94_01 catalogue -> {refusal}");
+    assert!(
+        refusal.contains("opened-pin-mismatch: cause=catalogue-digest"),
+        "the catalogue bytes are named as the cause: {refusal}"
+    );
+
+    // 5. Stable control: the same manifest, the same physical roots and the same approved library close.
+    let opened = open_candidate_graphics_v1(
+        &site,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let assets = close_candidate_graphics_v1(
+        opened,
+        &site,
+        catalogue.request(),
+        &capability,
+        &home_capability,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the agreeing closure must succeed: {refusal:?}"));
+    println!(
+        "r94_01 stable control evidence={} owners={}",
+        assets.evidence().len(),
+        assets.owners().len()
+    );
+    assert!(!assets.evidence().is_empty(), "the closure measured assets");
+    assert_eq!(assets.owners().len(), 1, "one representation is projected");
+}
+
+/// A Platform library port that delegates every read and **cannot state its root**, so a vanished identity is refused
+/// instead of being treated as agreement.
+struct AnonymousPlatformPortV1<'a>(&'a PlatformRootCapabilityV1);
+
+impl solo_application::PlatformAssetLibraryReadPortV1 for AnonymousPlatformPortV1<'_> {
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        self.0.read_catalogue(max_bytes)
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        self.0.read_platform_source(asset_id, max_bytes)
+    }
+}

@@ -252,6 +252,11 @@ impl SourceReadPort for ContentRootCapability {
 /// transfers one immutable instant of it and re-observes the same handle afterwards. A file whose
 /// link count is not exactly one is refused, because a hardlink makes ownership ambiguous here.
 impl GraphicAssetReadPort for ContentRootCapability {
+    /// The held handle is the root: every read through this capability is relative to this physical object.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        Some(self.identity())
+    }
+
     fn read_entity_asset(
         &self,
         reference: &AssetReferenceV1,

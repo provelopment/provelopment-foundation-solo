@@ -403,6 +403,15 @@ pub enum EntityAssetSourceV1 {
 /// list, scan, glob, guess an extension, resolve a platform asset or read a Page source, and it
 /// returns no handle a caller could keep using.
 pub trait GraphicAssetReadPort {
+    /// The physical identity of the single root this port reads through, when the port can state it.
+    ///
+    /// It exists so a closure over a held root can require **that** physical root instead of a spelling of it. A port
+    /// that cannot state its root returns `None`, and a consumer that needs the proof must then refuse rather than
+    /// assume agreement.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        None
+    }
+
     /// Reads one already authored Entity asset reference, within `max_bytes`.
     fn read_entity_asset(
         &self,
