@@ -2202,8 +2202,9 @@ mod sys {
                 let header = unsafe { *ace.cast::<ACE_HEADER>() };
                 let readable = matches!(i32::from(header.AceType), 0 | 1);
                 let (mask, trustee) = if readable {
-                    // SAFETY: both types carry the mask after the header and the SID at its documented offset.
+                    // SAFETY: both these types carry the access mask immediately after the header.
                     let mask = unsafe { *ace.cast::<ACCESS_ALLOWED_ACE>() }.Mask;
+                    // SAFETY: the ACE's own SID begins at the documented offset inside the ACE just read.
                     let sid: *mut c_void = unsafe { ace.cast::<u8>().add(ACE_SID_OFFSET).cast() };
                     (mask, sid_text(sid))
                 } else {
@@ -4191,14 +4192,8 @@ mod windows_confinement_proofs {
         icacls(
             directory,
             &[
-                // The owner must be this process's own token user, so it is set explicitly rather than inherited: the
-                // audit requires that equality and the fixture has to build the state it judges.
-                "/setowner",
-                &user,
                 "/inheritance:r",
-                "/grant:r",
                 &format!("{user}:(OI)(CI)F"),
-                "/grant:r",
                 "*S-1-5-18:(OI)(CI)F",
             ],
         );
