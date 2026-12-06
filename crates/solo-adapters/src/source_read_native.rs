@@ -1780,6 +1780,17 @@ mod sys {
     /// An allow-ACE that applies only to children does not grant anything on the object itself.
     const INHERIT_ONLY_ACE: u8 = 0x08;
 
+    /// Where an access-allowed ACE's own SID begins: the four-byte `ACE_HEADER`, then the four-byte access mask. Windows
+    /// aligns a SID to a four-byte boundary, which that layout already ends on, so the offset is derived rather than
+    /// discovered by a macro the architecture guard would refuse.
+    const ACE_SID_OFFSET: usize = 8;
+
+    /// The smallest well-formed access-allowed ACE: the eight bytes above plus an eight-byte SID.
+    const ACE_MIN_BYTES: usize = 16;
+
+    /// The right that lets this boundary read an object's own security descriptor, which is not implied by listing it.
+    const READ_CONTROL_ACCESS: u32 = 0x0002_0000;
+
     /// The principals this boundary treats as the machine's own: this process's token user, LocalSystem, and the
     /// built-in Administrators. An administrator can take ownership of any object on the host, so that group is an
     /// administrative principal rather than a foreign one; the refusal itself is aimed at principals that could not
@@ -1971,17 +1982,20 @@ mod sys {
             if i32::from(header.AceType) != 0 {
                 continue;
             }
+            // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a
+            // SID, must be four-byte aligned, and must lie inside the ACL it was read from.
+            let size = usize::from(header.AceSize);
+            if size < ACE_MIN_BYTES || size % 4 != 0 || size > acl.AclBytesInUse as usize {
+                return None;
+            }
             // SAFETY: an `ACCESS_ALLOWED_ACE` starts with the header just read and carries its SID inside the ACE.
             let allowed = unsafe { *ace.cast::<ACCESS_ALLOWED_ACE>() };
             if allowed.Mask & WRITE_AUTHORITY == 0 {
                 continue;
             }
-            // SAFETY: `SidStart` is the first byte of the ACE's own SID, inside the ACE just read.
-            let sid: *mut c_void = unsafe {
-                ace.cast::<u8>()
-                    .add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
-                    .cast()
-            };
+            // SAFETY: `ACE_SID_OFFSET` is the documented start of the ACE's own SID, inside the ACE just read and
+            // checked above to be long enough and four-byte aligned.
+            let sid: *mut c_void = unsafe { ace.cast::<u8>().add(ACE_SID_OFFSET).cast() };
             if sid_is(sid, &authority.user)
                 || sid_is(sid, &authority.system)
                 || sid_is(sid, &authority.administrators)
@@ -1999,15 +2013,29 @@ mod sys {
     /// children would inherit. Both refusals are the same refusal, because both mean this boundary will not create in a
     /// directory whose authority is not this process's own.
     pub(super) fn parent_security_authority(parent: &DirHandle) -> Result<(), NativeError> {
-        let authority = token_authority().ok_or(NativeError::UntrustedParent)?;
+        let authority = token_authority().ok_or(NativeError::Unsupported)?;
         let handle = parent.handle.as_raw_handle();
-        if descriptor_is_private(handle, &authority, false) != Some(true) {
-            return Err(NativeError::UntrustedParent);
+        match descriptor_is_private(handle, &authority, false) {
+            Some(true) => {}
+            Some(false) => return Err(NativeError::UntrustedParent),
+            // An unreadable authority is neither agreement nor a policy decision about the object.
+            None => return Err(NativeError::Unsupported),
         }
-        if descriptor_is_private(handle, &authority, true) != Some(true) {
-            return Err(NativeError::UntrustedParent);
+        match descriptor_is_private(handle, &authority, true) {
+            Some(true) => Ok(()),
+            Some(false) => Err(NativeError::UntrustedParent),
+            None => Err(NativeError::Unsupported),
         }
-        Ok(())
+    }
+
+    /// Judges the descriptor a **created** entry actually received, before the caller is handed it.
+    pub(super) fn created_security_authority(created: &DirHandle) -> Result<(), NativeError> {
+        let authority = token_authority().ok_or(NativeError::Unsupported)?;
+        match descriptor_is_private(created.handle.as_raw_handle(), &authority, false) {
+            Some(true) => Ok(()),
+            Some(false) => Err(NativeError::UntrustedParent),
+            None => Err(NativeError::Unsupported),
+        }
     }
 
     pub(super) fn create_directory_in(
@@ -2049,7 +2077,13 @@ mod sys {
 
         // Read access gives `FILE_LIST_DIRECTORY`, write access gives `FILE_ADD_FILE`, so a child can be listed and
         // created through this handle without ever naming it again.
-        let access = FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+        // The created handle keeps `READ_CONTROL` so the descriptor it actually received can be judged before the
+        // caller ever uses it.
+        let access = FILE_READ_DATA
+            | FILE_WRITE_DATA
+            | FILE_READ_ATTRIBUTES
+            | SYNCHRONIZE
+            | READ_CONTROL_ACCESS;
         let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
         let options = FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
 
@@ -2088,7 +2122,11 @@ mod sys {
         // SAFETY: `out` is a valid handle returned by this successful `NtCreateFile`, is unowned, and is moved exactly
         // once into an `OwnedHandle` that becomes its only owner.
         let handle = unsafe { OwnedHandle::from_raw_handle(out) };
-        Ok(DirHandle { handle })
+        let created = DirHandle { handle };
+        // The descriptor the new entry actually received is judged before it can be used, so a descendant that inherited
+        // a foreign write grant is never handed on as if it were private.
+        created_security_authority(&created)?;
+        Ok(created)
     }
 
     /// Verifies a directory handle this process just created and takes ownership of it.
@@ -2177,8 +2215,12 @@ mod sys {
             } else {
                 FILE_NON_DIRECTORY_FILE
             };
-        let access =
-            FILE_READ_ATTRIBUTES | SYNCHRONIZE | if want_read { FILE_READ_DATA } else { 0 };
+        // `READ_CONTROL` is requested with every open because a directory handle is also the authority this boundary
+        // judges: listing rights alone cannot read the descriptor that decides whether a create is permitted.
+        let access = FILE_READ_ATTRIBUTES
+            | SYNCHRONIZE
+            | READ_CONTROL_ACCESS
+            | if want_read { FILE_READ_DATA } else { 0 };
         // A handle used to read a body denies write and delete sharing for as long as it is
         // open, so no other opener can modify the object under this handle: that is what makes
         // the read atomic on this host rather than merely sampled. Directory handles keep full
@@ -3897,9 +3939,14 @@ mod windows_confinement_proofs {
     #[test]
     fn r96_windows_a_private_parent_permits_the_create() {
         let base = scratch("r96-private");
+        make_private(&base);
         let (_root, directory) = held(&base);
-        create_directory_in(&directory, "created").expect("a private parent permits the create");
+        let created = create_directory_in(&directory, "created")
+            .expect("a private parent permits the create");
         assert!(base.join("created").is_dir(), "the directory really exists");
+        // The handle is returned only after its own descriptor was judged, so holding it is evidence the descendant is
+        // private rather than merely present.
+        drop(created);
         assert!(
             super::sys::token_authority().is_some(),
             "this process states its own token authority"
@@ -3912,6 +3959,7 @@ mod windows_confinement_proofs {
     #[test]
     fn r96_windows_a_foreign_write_grant_on_the_parent_is_refused() {
         let base = scratch("r96-foreign");
+        make_private(&base);
         icacls(&base, &["/grant", "*S-1-1-0:(W)"]);
         let (_root, directory) = held(&base);
         assert_eq!(
@@ -3932,6 +3980,7 @@ mod windows_confinement_proofs {
     #[test]
     fn r96_windows_an_inherited_foreign_write_grant_is_refused() {
         let base = scratch("r96-inherit");
+        make_private(&base);
         icacls(&base, &["/grant", "*S-1-1-0:(OI)(CI)(W)"]);
         let (_root, directory) = held(&base);
         assert_eq!(
@@ -3945,6 +3994,22 @@ mod windows_confinement_proofs {
         );
         println!("r96_windows_parent inherited_foreign_write=refused created=false");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Makes one directory genuinely private to this process before it is judged, so the positive case is a built fact
+    /// rather than a hope about the inherited profile.
+    fn make_private(directory: &std::path::Path) {
+        let user = std::env::var("USERNAME").expect("this host names its user");
+        icacls(
+            directory,
+            &[
+                "/inheritance:r",
+                "/grant:r",
+                &format!("{user}:(OI)(CI)F"),
+                "/grant:r",
+                "*S-1-5-18:(OI)(CI)F",
+            ],
+        );
     }
 
     /// Applies one ACL fixture to a directory through the host's own tool, so the test builds the exact state it judges.
