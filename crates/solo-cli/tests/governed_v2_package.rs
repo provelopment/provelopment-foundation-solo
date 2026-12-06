@@ -3601,6 +3601,1637 @@ fn r60_01_two_obligations_over_one_source_are_not_a_duplicate_coordinate() {
         panic!("two typed obligations over one identical source must not be a duplicate: {refusal}")
     });
     let assets = candidate.acquisition().assets();
+    println!(
+        "r60_01 obligations={} entries={} payloads={}",
+        assets.len(),
+        candidate.package().entry_count(),
+        candidate.package().payload_count()
+    );
+    assert_eq!(assets.len(), 2, "one obligation per authored role");
+    assert!(
+        assets.iter().all(|asset| asset.local_index() == Some(0)),
+        "each role declares its first position"
+    );
+    assert!(
+        assets
+            .iter()
+            .all(|asset| asset.reference() == "favicon.png"),
+        "both name the one identical source"
+    );
+    assert_eq!(
+        assets[0].sha256(),
+        assets[1].sha256(),
+        "the same bytes back both declarations"
+    );
+    assert_ne!(
+        assets[0].role(),
+        assets[1].role(),
+        "the role identity distinguishes the two positions"
+    );
+    assert!(
+        assets[0].declaring_owner().is_some(),
+        "the declaring owner is recorded"
+    );
+    assert_eq!(
+        candidate.package().payload_count(),
+        1,
+        "one source, one retained payload"
+    );
+}
+
+/// `r60_02` — a Platform artwork whose stamps alone move is refused by the comparison.
+#[test]
+fn r60_02_platform_stamp_only_change_is_refused() {
+    let text = manifest(&properties(&[
+        public_platform("logo", HOME_ID),
+        public_entity("favicon", "favicon.png"),
+    ]));
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let run = |tag: &str, probe: ProbeV1| {
+        let entity = Root::new(tag, &[("favicon.png", &png())]);
+        entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+        let platform_root = PlatformRoot::new(tag);
+        let held = entity.capability();
+        unify_candidate_over_ports_v1(
+            &snapshot,
+            &owner,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &held,
+            &ProbedPlatformPortV1 {
+                inner: &platform_root.capability(),
+                root: &platform_root,
+                probe,
+                fired: std::cell::Cell::new(false),
+            },
+            Path::new(BIN),
+        )
+    };
+    run("r60-stable", ProbeV1::Nothing).expect("the undisturbed fixture must unify");
+    let refusal = run("r60-touch", ProbeV1::TouchPlatformSource)
+        .expect_err("a Platform artwork whose stamps alone moved is refused");
+    println!("r60_02 stamp-only change -> {refusal}");
+    assert_eq!(
+        format!("{refusal}"),
+        format!("assets-refused: PlatformRead(\"platform-changed: {HOME_ID}\")"),
+        "the refusal is the exact artwork comparison cause"
+    );
+}
+
+/// The same candidate with **two disjoint Facets**, each declaring its own copy of the same graphic.
+fn two_facet_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
+    \"canonical\": \"https://secondary.example.org\", \"landing\": \"home-secondary\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/secondary/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// Two disjoint Facets, the second bound to its own origin under the non-root base `/s`.
+///
+/// A manifest that reused one Site identifier and one Page identifier across disjoint Facets was refused by the
+/// accepted address ledger at integration, so this fixture keeps distinct identifiers while still exercising the
+/// base-prefixed namespace coordinate, per-Site labels and two independent origins.
+fn two_facet_base_manifest(graphics: &str) -> String {
+    two_facet_base_manifest_at(
+        graphics,
+        "https://example.org",
+        "https://secondary.example.org/s",
+    )
+}
+
+/// The same two disjoint Facets, with both canonical bases supplied by the caller.
+///
+/// Addressing variety must run the production path rather than a parser test, so the bases are parameters: a manifest
+/// that states a non-HTTPS scheme, a non-default port, an IPv6 literal or a prefixed base goes through exactly the same
+/// snapshot, candidate, projection, store and reload as the accepted fixtures.
+fn two_facet_base_manifest_at(graphics: &str, root_base: &str, prefixed_base: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"{root_base}\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
+    \"canonical\": \"{prefixed_base}\", \"landing\": \"home-secondary\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/secondary/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// `r61_01` — two disjoint qualified owners declaring one source are two typed obligations, one payload.
+#[test]
+fn r61_01_disjoint_qualified_owners_share_one_source() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r61-disjoint", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("disjoint");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| {
+        panic!("two disjoint owners over one source must not be a duplicate: {refusal}")
+    });
+    let assets = candidate.acquisition().assets();
+    let owners: Vec<&str> = assets
+        .iter()
+        .map(|asset| asset.declaring_owner().unwrap_or("<unrecorded>"))
+        .collect();
+    println!(
+        "r61_01 obligations={} owners={owners:?} indices={:?} entries={} payloads={}",
+        assets.len(),
+        assets
+            .iter()
+            .map(|asset| asset.local_index())
+            .collect::<Vec<_>>(),
+        candidate.package().entry_count(),
+        candidate.package().payload_count()
+    );
+    assert_eq!(assets.len(), 2, "one obligation per declaring facet");
+    assert_ne!(owners[0], owners[1], "the two owners are disjoint");
+    assert!(
+        owners
+            .iter()
+            .all(|owner| owner.starts_with("level=") && owner.contains(";locale=")),
+        "the owner is a structured coordinate, not a debug rendering: {owners:?}"
+    );
+    assert!(
+        assets.iter().all(|asset| asset.local_index() == Some(0)),
+        "each facet declares its first position"
+    );
+    assert_eq!(
+        assets[0].sha256(),
+        assets[1].sha256(),
+        "one checked source backs both declarations"
+    );
+    assert_eq!(
+        candidate.package().payload_count(),
+        1,
+        "one source, one shared payload"
+    );
+    // Delivery is planned for the targeted owner, which selects one of the two declarations over the shared source.
+    assert_eq!(
+        candidate.package().entry_count(),
+        1,
+        "the targeted owner selects one declaration over the shared source"
+    );
+}
+
+/// `r62_01` — the same disjoint-owner fixture, read through both Page projections and their allocations.
+///
+/// This extends `r61_01`: that case proves the acquisition holds two typed obligations over one checked source, and
+/// this one proves both qualified Pages are separately approved, each association is the one ordered obligation for its
+/// own owner, and both Pages hold **the same retained allocation** rather than two equal copies.
+#[test]
+fn r62_01_both_disjoint_projections_share_one_allocation() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r62-facets", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("disjoint-r62");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both disjoint Pages must be approved: {refusal}"));
+    let projections = candidate.projections();
+    assert_eq!(projections.len(), 2, "one projection per qualified Page");
+    let mut owners: Vec<String> = Vec::new();
+    let mut approved_media: Vec<&solo_adapters::ProjectedMediaV1> = Vec::new();
+    for projection in projections {
+        owners.push(projection.owner().canonical_text());
+        let (package, media, index) = projection
+            .approved()
+            .unwrap_or_else(|| panic!("{} must be approved", projection.owner().canonical_text()));
+        println!(
+            "r62_01 {} payloads={} media={} associations={} reference={}",
+            projection.owner().canonical_text(),
+            package.delivery().payloads().len(),
+            media.len(),
+            index.associations().len(),
+            index.associations()[0].reference()
+        );
+        assert_eq!(
+            package.delivery().payloads().len(),
+            1,
+            "each Page selects one declaration over the shared source"
+        );
+        assert_eq!(index.associations().len(), 1, "one ordered association");
+        assert_eq!(
+            index.associations()[0].entry_position(),
+            0,
+            "the authored position is preserved in the ordered association"
+        );
+        assert!(
+            index.associations()[0].reference().ends_with("favicon.png"),
+            "the ordered association names the checked source"
+        );
+        approved_media.push(&media[0]);
+    }
+    assert_ne!(owners[0], owners[1], "the two Pages are disjoint owners");
+    assert!(
+        owners
+            .iter()
+            .all(|owner| owner.starts_with("level=") && owner.contains(";locale=")),
+        "the canonical text carries the level and the full locale: {owners:?}"
+    );
+    assert!(
+        approved_media[0].shares_allocation_with(approved_media[1]),
+        "both Pages hold one retained allocation, not two equal copies"
+    );
+}
+
+/// `r63_01` — the disjoint-owner fixture carried through **actual Page rendering**.
+///
+/// Extends `r61_01`/`r62_01`: the same two disjoint Facets, now rendered as two real Pages. Each Page's governed media
+/// must carry its own exact qualified provenance — the declaring owner that authored the source and the effective
+/// owner the delivery was planned for — and the renderer must accept each Page through that provenance while the two
+/// Pages keep sharing one retained allocation.
+#[test]
+fn r63_01_both_disjoint_pages_render_with_exact_provenance() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r63-facets", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("disjoint-r63");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both disjoint Pages must unify: {refusal}"));
+
+    // Each approved projection carries its own qualified provenance on the media itself.
+    let mut provenance: Vec<(String, String, String)> = Vec::new();
+    for projection in candidate.projections() {
+        let effective = projection.owner().canonical_text();
+        let (_, media, index) = projection
+            .approved()
+            .unwrap_or_else(|| panic!("{effective} must be approved"));
+        let association = &index.associations()[0];
+        println!(
+            "r63_01 effective={effective} declaring={:?} association_effective={} association_declaring={:?}",
+            media[0].declaring_owner(),
+            association.effective_owner(),
+            association.declaring_owner()
+        );
+        assert_eq!(
+            media[0].effective_owner(),
+            effective,
+            "the media names the owner the delivery was planned for"
+        );
+        assert_eq!(
+            association.effective_owner(),
+            effective,
+            "the ordered association names the same effective owner"
+        );
+        let declaring = media[0]
+            .declaring_owner()
+            .expect("each facet declares its own source")
+            .to_owned();
+        assert_eq!(
+            Some(declaring.as_str()),
+            association.declaring_owner(),
+            "the association repeats the media's declaring owner"
+        );
+        assert!(
+            declaring.starts_with("level=") && declaring.contains(";locale="),
+            "the declaring owner is the complete canonical text: {declaring}"
+        );
+        assert_eq!(
+            media[0].origin_local_index(),
+            Some(0),
+            "the authored position is the declaring facet's first"
+        );
+        provenance.push((
+            effective,
+            declaring,
+            index.records()[0].output_sha256().to_owned(),
+        ));
+    }
+    assert_eq!(provenance.len(), 2, "one qualified Page per facet");
+    // The expected owner texts are written out here, independently of the serializer: every declared field of both
+    // owners must survive exactly, including the level and the full locale.
+    let mut expected: Vec<&str> = vec![
+        "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001",
+        "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001",
+    ];
+    let mut observed: Vec<&str> = provenance
+        .iter()
+        .map(|(effective, _, _)| effective.as_str())
+        .collect();
+    expected.sort_unstable();
+    observed.sort_unstable();
+    assert_eq!(
+        observed, expected,
+        "each owner's canonical text is exactly the hand-written expectation"
+    );
+    assert_ne!(
+        provenance[0].0, provenance[1].0,
+        "the two Pages are distinct effective owners"
+    );
+    assert_eq!(
+        provenance[0].2, provenance[1].2,
+        "both Pages render one retained output identity"
+    );
+
+    // Both Pages actually render, each emitting the reserved media path derived from that one output identity.
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/en-001/home-secondary",
+    ));
+    let mut rendered: Vec<String> = Vec::new();
+    let expected_labels = [
+        ("Corporate", "Home"),
+        ("Corporate Secondary", "Home Secondary"),
+    ];
+    for (resolution, (expected_site, expected_page)) in
+        [&primary, &secondary].into_iter().zip(expected_labels)
+    {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        println!(
+            "r63_01 rendered={} records={} media={}",
+            page.facts().owner().canonical_text(),
+            page.delivery_records().len(),
+            page.media().len()
+        );
+        assert_eq!(page.delivery_records().len(), 1, "one retained record");
+        assert!(page.html().contains("/_solo/media/sha256/"));
+        assert_eq!(
+            page.candidate_digest(),
+            Some(candidate.candidate_digest()),
+            "the rendered identity is bound to this exact candidate"
+        );
+        // The qualified label lookup is Facet-qualified, so each Page reads its own Facet's labels.
+        assert_eq!(page.facts().site_label(), expected_site);
+        assert_eq!(page.facts().page_label(), expected_page);
+        let rendered_declaring = page.media()[0]
+            .declaring_owner()
+            .expect("the rendered Page keeps the declaring provenance");
+        assert!(
+            rendered_declaring.starts_with("level=") && rendered_declaring.contains(";locale="),
+            "the rendered media names the complete declaring owner: {rendered_declaring}"
+        );
+        assert!(
+            page.media()[0].effective_owner().starts_with("level="),
+            "the rendered media names the complete effective owner"
+        );
+        rendered.push(page.html().to_owned());
+    }
+    assert_eq!(rendered.len(), 2, "two rendered Pages");
+    assert_ne!(rendered[0], rendered[1], "each Page renders its own body");
+}
+
+/// `r66_01` — a Site bound under a non-root base renders into its own namespace.
+///
+/// Both Pages select one shared source under distinct origins, and the second Site is bound under `/s`, so its media
+/// path, canonical URL, labels and qualified owner are all its own.
+#[test]
+fn r66_01_base_qualified_site_renders_its_own_namespace() {
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r66-base", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe root Site body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe based Site body.\n",
+    );
+    let platform_root = PlatformRoot::new("base-r66");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("both base-qualified Pages must unify: {refusal}"));
+    assert_eq!(candidate.projection_count(), 2);
+
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/s/en-001/home-secondary",
+    ));
+    let expected = [
+        (
+            "Corporate",
+            "Home",
+            "https://example.org/en-001/home",
+            "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001",
+        ),
+        (
+            "Corporate Secondary",
+            "Home Secondary",
+            "https://secondary.example.org/s/en-001/home-secondary",
+            "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001",
+        ),
+    ];
+    let mut html: Vec<String> = Vec::new();
+    for (resolution, (site, page_label, canonical, expected_owner)) in
+        [&primary, &secondary].into_iter().zip(expected)
+    {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("{canonical} must render: {refusal:?}"));
+        println!(
+            "r66_01 url={} site={} page={} owner={}",
+            page.facts().canonical_url(),
+            page.facts().site_label(),
+            page.facts().page_label(),
+            page.facts().owner().canonical_text()
+        );
+        assert_eq!(page.facts().site_label(), site);
+        assert_eq!(page.facts().page_label(), page_label);
+        assert_eq!(page.facts().canonical_url(), canonical);
+        assert_eq!(page.facts().owner().canonical_text(), expected_owner);
+        assert_eq!(page.delivery_records().len(), 1);
+        assert_eq!(
+            page.delivery_records()[0].content_key(),
+            page.media()[0].content_key(),
+            "the retained record agrees with the shared payload"
+        );
+        assert_eq!(
+            page.delivery_records()[0].output_bytes(),
+            u64::try_from(page.media()[0].bytes().len()).expect("a byte length")
+        );
+        html.push(page.html().to_owned());
+    }
+    assert!(
+        html[0].contains("/_solo/media/sha256/") && !html[0].contains("/s/_solo/media"),
+        "the root Site emits its own base"
+    );
+    assert!(
+        html[1].contains("/s/_solo/media/sha256/"),
+        "the non-root Site emits its base-prefixed media path"
+    );
+}
+
+/// `r66_02` — the logo's alternative text is the validated Site label, not the Page or SEO title.
+#[test]
+fn r66_02_logo_alternative_text_is_the_site_label() {
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_entity("logo", "logo.png"),
+    ]);
+    let text = two_facet_manifest(&graphics);
+    let entity = Root::new("r66-logo", &[("favicon.png", &png()), ("logo.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe shared body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("logo-r66");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the logo fixture must unify: {refusal}"));
+    let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let primary = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    let secondary = resolved.resolve(&TrustedRequestV1::get(
+        "secondary.example.org",
+        443,
+        "/en-001/home-secondary",
+    ));
+    for (resolution, site) in [&primary, &secondary]
+        .into_iter()
+        .zip(["Corporate", "Corporate Secondary"])
+    {
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), resolution)
+            .unwrap_or_else(|refusal| panic!("the Page must render: {refusal:?}"));
+        assert!(
+            page.html().contains("<img src=\"https://")
+                && page.html().contains("/_solo/media/sha256/"),
+            "the logo is emitted"
+        );
+        let alt = format!("alt=\"{site}\"");
+        println!(
+            "r66_02 site={site} alt_present={}",
+            page.html().contains(&alt)
+        );
+        assert!(
+            page.html().contains(&alt),
+            "the logo alternative text is the validated Site label: {site}"
+        );
+        assert!(
+            !page.html().contains("alt=\"Home\""),
+            "the alternative text is not the Page title"
+        );
+    }
+}
+
+/// `r71_01` — the artefact is built from the candidate itself and survives losing every authored source.
+///
+/// Two disjoint Sites, the second under the non-root base `/s`: both required Pages render through the production
+/// renderer, the artefact carries the candidate's own identity, exactly one shared payload backs both Sites, and after
+/// the candidate is dropped and the authored body and graphics are deleted the stored artefact reloads byte for byte
+/// against an inventory digest held outside the store.
+#[test]
+fn r71_01_candidate_derived_artefact_reloads_after_authored_sources_are_deleted() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r71-artefact", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r71-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the two-Site candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the candidate must produce an artefact: {refusal}"));
+    println!(
+        "r71_01 pages={} payloads={} required={:?}",
+        artefact.pages().len(),
+        artefact.media().len(),
+        artefact.required_owners()
+    );
+
+    // The artefact carries the candidate's own identity and revision, and the approved Sites, not a count.
+    assert_eq!(artefact.candidate_digest(), candidate.candidate_digest());
+    assert_eq!(artefact.manifest_sha256(), snapshot.source_digest());
+    assert_eq!(artefact.pages().len(), 2, "both required Pages rendered");
+    assert_eq!(artefact.required_owners().len(), 2);
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert!(
+        urls.iter()
+            .any(|url| url == "https://example.org/en-001/home"),
+        "the root Site Page is required: {urls:?}"
+    );
+    assert!(
+        urls.iter()
+            .any(|url| url == "https://secondary.example.org/s/en-001/home-secondary"),
+        "the non-root Site Page keeps its own base: {urls:?}"
+    );
+    assert_eq!(
+        artefact.media().len(),
+        1,
+        "one authored favicon is one shared payload for both Sites"
+    );
+
+    // Everything a reload must reproduce is captured outside the store first.
+    let expected_inventory = artefact.inventory_sha256();
+    let expectations: Vec<(String, Vec<u8>)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.html().to_vec()))
+        .collect();
+    let payload_expectation: Vec<u8> = artefact.media()[0].bytes().to_vec();
+    let identity = candidate.candidate_digest().to_owned();
+    let expected_pin = (
+        candidate.platform_pin().library_version().to_owned(),
+        candidate.platform_pin().catalogue_sha256().to_owned(),
+    );
+
+    let store_root = private_store_root("solo-r71");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+
+    // The authored sources are gone: no body, no Entity graphic, no Platform source.
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.candidate_digest(), identity);
+    assert_eq!(
+        reloaded.pin_library(),
+        expected_pin.0,
+        "the artefact keeps the exact checked library version the digest was framed with"
+    );
+    assert_eq!(
+        reloaded.pin_catalogue(),
+        expected_pin.1,
+        "and the exact checked catalogue digest"
+    );
+    assert_eq!(
+        reloaded.inventory_sha256(),
+        expected_inventory,
+        "the reloaded inventory is the expected one"
+    );
+    for (url, html) in &expectations {
+        let page = reloaded
+            .page(url)
+            .unwrap_or_else(|| panic!("the required Page {url} is in the artefact"));
+        assert_eq!(page.html(), html.as_slice(), "exact Page bytes for {url}");
+    }
+    let key = reloaded.media()[0].content_key().to_owned();
+    assert_eq!(
+        reloaded
+            .media_for(&key)
+            .expect("the shared payload reloads")
+            .bytes(),
+        payload_expectation.as_slice()
+    );
+    // A self-consistent edit is refused because the expectation is held outside the store.
+    let other = PublicationArtefactV1::load_expected(&store_root, "not-the-inventory-digest")
+        .expect_err("a foreign expectation is refused");
+    assert_eq!(other.detail(), "expected-inventory-digest");
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r84_01` — a non-HTTPS qualified candidate with governed media is projected, stored and reloaded exactly.
+///
+/// Both Sites state `http` on a non-default port, so no assertion here can pass by assuming HTTPS: the canonical Page
+/// URLs, each payload's emitted media URL and the payload bytes are derived from the manifest text and the reserved media
+/// namespace, asserted on the projection, and asserted again after a reload whose authored sources are gone.
+#[test]
+fn r84_01_a_non_https_candidate_projects_stores_and_reloads_exact_addresses() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    const ROOT_BASE: &str = "http://example.org:8080";
+    const PREFIXED_BASE: &str = "http://secondary.example.org:8080/s";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest_at(&graphics, ROOT_BASE, PREFIXED_BASE);
+    let entity = Root::new("r84-artefact", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r84-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the non-HTTPS candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the non-HTTPS candidate must project: {refusal}"));
+
+    let expected_root = format!("{ROOT_BASE}/en-001/home");
+    let expected_prefixed = format!("{PREFIXED_BASE}/en-001/home-secondary");
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r84_01 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(
+        urls.contains(&expected_root),
+        "the root Site keeps its own scheme and port: {urls:?}"
+    );
+    assert!(
+        urls.contains(&expected_prefixed),
+        "the prefixed Site keeps its base, scheme and port: {urls:?}"
+    );
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+    let key = artefact.media()[0].content_key().to_owned();
+    assert_eq!(
+        artefact.media()[0].bytes(),
+        png().as_slice(),
+        "the payload is exactly the authored bytes"
+    );
+    // Each Page emits the same payload under its **own** origin and base, derived here independently.
+    for (url, base) in [
+        (&expected_root, ROOT_BASE),
+        (&expected_prefixed, PREFIXED_BASE),
+    ] {
+        let page = artefact.page(url).expect("the projected Page");
+        let expected_media = format!("{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        let record = page
+            .records()
+            .iter()
+            .find(|record| record.content_key() == key)
+            .unwrap_or_else(|| panic!("the payload is referenced by {url}"));
+        assert_eq!(
+            record.emitted_path(),
+            expected_media,
+            "the emitted media URL keeps the authored origin for {url}"
+        );
+        assert!(
+            page.html()
+                .windows(expected_media.len())
+                .any(|window| window == expected_media.as_bytes()),
+            "the Page bytes reference that exact URL for {url}"
+        );
+    }
+    assert_eq!(
+        artefact.page(&expected_prefixed).expect("Page").site_base(),
+        Some("/s"),
+        "the validated prefix is carried directly, not inferred"
+    );
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r84");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    let reloaded_urls: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert_eq!(reloaded_urls.len(), 2);
+    assert!(reloaded_urls.contains(&expected_root));
+    assert!(reloaded_urls.contains(&expected_prefixed));
+    let page = reloaded
+        .page(&expected_prefixed)
+        .expect("the prefixed Page");
+    assert_eq!(page.site_base(), Some("/s"));
+    let record = page
+        .records()
+        .iter()
+        .find(|record| record.content_key() == key)
+        .expect("the media record reloads");
+    assert_eq!(
+        record.emitted_path(),
+        format!("{PREFIXED_BASE}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}")
+    );
+    assert_eq!(
+        reloaded.media_for(&key).expect("the payload").bytes(),
+        png().as_slice(),
+        "the reloaded payload is exactly the authored bytes"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r72_01` — a required Page the renderer refuses stops the whole artefact before anything is stored.
+///
+/// The graphics of the nonpreferred Site approve and the preferred Page renders; the nonpreferred Page's body is JSON,
+/// which the accepted Markdown profile refuses. The artefact is refused outright, naming that exact qualified owner and
+/// the renderer's own cause, instead of omitting the unsupported required output.
+#[test]
+fn r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_artefact() {
+    use solo_adapters::publication_artefact::from_candidate;
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r72-refusal", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe preferred body.\n");
+    entity.write("pages/home-secondary.en-001.md", b"{\"a\": 1}\n");
+    let platform_root = PlatformRoot::new("r72-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the graphics and the preferred body still unify: {refusal}"));
+
+    let refusal = from_candidate(&candidate, &snapshot)
+        .expect_err("a required Page that cannot render refuses the whole artefact");
+    println!("r72_01 refusal -> {refusal}");
+    assert_eq!(refusal.token(), "incomplete");
+    assert!(
+        refusal.detail().starts_with("render:"),
+        "the cause is the renderer's own refusal: {}",
+        refusal.detail()
+    );
+    assert!(
+        refusal.detail().contains("page=home-secondary"),
+        "the exact nonpreferred qualified owner is named: {}",
+        refusal.detail()
+    );
+}
+
+/// `r74_01` — a mixed Entity and Platform publication survives deleting **both** authored source kinds.
+///
+/// The Entity root, the Platform root and the store root are all label-isolated, so nothing here can disturb a sibling
+/// case. Everything a reload must reproduce is captured from the actual candidate and renderer before the handles are
+/// released, and every exact emitted URL of a shared payload is looked up afterwards.
+#[test]
+fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r74-mixed-entity", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r74-mixed-artifact");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot).unwrap_or_else(|refusal| {
+        panic!("the mixed candidate must produce an artefact: {refusal}")
+    });
+    println!(
+        "r74_01 pages={} payloads={} bases={:?}",
+        artefact.pages().len(),
+        artefact.media().len(),
+        artefact
+            .pages()
+            .iter()
+            .map(|page| page.site_base().map(str::to_owned))
+            .collect::<Vec<Option<String>>>()
+    );
+    assert_eq!(artefact.pages().len(), 2, "both required Pages rendered");
+    assert_eq!(
+        artefact.media().len(),
+        2,
+        "the authored Entity graphic and the Platform graphic are distinct payloads"
+    );
+    assert_eq!(
+        artefact.pin_catalogue(),
+        candidate.platform_pin().catalogue_sha256(),
+        "the artefact keeps the candidate's own checked catalogue pin"
+    );
+
+    // Independently expected qualified addresses: one origin-root Site and one base Site, each with its own media URL.
+    let mut expected_records: Vec<(String, Vec<String>, Vec<u8>)> = Vec::new();
+    for item in artefact.media() {
+        let key = item.content_key().to_owned();
+        let urls: Vec<String> = artefact
+            .emitted_urls(&key)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert!(
+            !urls.is_empty(),
+            "a delivered payload is emitted at a URL: {key}"
+        );
+        for url in &urls {
+            assert!(
+                url == &format!("https://example.org/_solo/media/{key}")
+                    || url == &format!("https://secondary.example.org/s/_solo/media/{key}"),
+                "the emitted URL is the exact qualified Site address: {url}"
+            );
+        }
+        expected_records.push((key, urls, item.bytes().to_vec()));
+    }
+    let expected_inventory = artefact.inventory_sha256();
+    let pages: Vec<(String, Vec<u8>)> = artefact
+        .pages()
+        .iter()
+        .map(|page| (page.canonical_url().to_owned(), page.html().to_vec()))
+        .collect();
+    let expected_pin_library = artefact.pin_library().to_owned();
+
+    let store_root = private_store_root("solo-r74");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+
+    // Both authored source kinds are gone: the Entity bodies, the Entity graphic and the Platform source.
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+    platform_root.remove_source(HOME_ID);
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.pin_library(), expected_pin_library);
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    for (url, html) in &pages {
+        let page = reloaded
+            .page(url)
+            .unwrap_or_else(|| panic!("the required Page {url} is in the artefact"));
+        assert_eq!(page.html(), html.as_slice(), "exact Page bytes for {url}");
+    }
+    for (key, urls, bytes) in &expected_records {
+        assert_eq!(
+            reloaded
+                .media_for(key)
+                .expect("the payload reloads")
+                .bytes(),
+            bytes.as_slice(),
+            "exact payload bytes for {key}"
+        );
+        for url in urls {
+            assert_eq!(
+                reloaded
+                    .payload_at_url(url)
+                    .unwrap_or_else(|| panic!("the exact URL {url} resolves"))
+                    .bytes(),
+                bytes.as_slice(),
+                "the exact emitted URL resolves to its retained payload: {url}"
+            );
+        }
+    }
+    assert!(
+        reloaded
+            .payload_at_url("https://example.org/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
+            .is_none(),
+        "a foreign path resolves to nothing"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r86_01` — an IPv6 literal origin and an IDNA-canonicalised Site base project, store and reload exactly.
+///
+/// Neither assertion here can pass by assuming a default: the root Site states a bracketed IPv6 literal on a
+/// non-default port, and the prefixed Site states a U-label authority that the one addressing authority canonicalises to
+/// its A-label form. The exact canonical URLs, the exact carried origins, the exact base, each payload's emitted URL
+/// under its own origin and base, and the reload after the authored sources are deleted are all asserted against values
+/// written out in this test, not read back out of the artefact.
+#[test]
+fn r86_01_ipv6_and_idna_origins_project_store_and_reload_exactly() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    const AUT_ORIGIN: &str = "http://[2001:db8::1]:8080";
+    const AUT_ORIGIN_B: &str = "https://xn--bcher-kva.example";
+    const AUT_BASE_B: &str = "/s";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = two_facet_base_manifest_at(&graphics, AUT_ORIGIN, "https://bücher.example/s");
+    let entity = Root::new("r86-diverse", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r86-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the diverse-address candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the diverse-address candidate must project: {refusal}"));
+
+    let expected_root = format!("{AUT_ORIGIN}/en-001/home");
+    let expected_prefixed = format!("{AUT_ORIGIN_B}{AUT_BASE_B}/en-001/home-secondary");
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r86_01 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(
+        urls.contains(&expected_root),
+        "the IPv6 literal origin keeps its brackets and port: {urls:?}"
+    );
+    assert!(
+        urls.contains(&expected_prefixed),
+        "the U-label authority canonicalises to its A-label: {urls:?}"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, Some("")),
+        (&expected_prefixed, AUT_ORIGIN_B, Some(AUT_BASE_B)),
+    ] {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(page.origin(), Some(origin), "the carried origin for {url}");
+        assert_eq!(page.site_base(), base, "the carried base for {url}");
+    }
+    // The closed visibility token is what is persisted, never a Debug rendering of the state.
+    let inventory = artefact.inventory();
+    assert_eq!(
+        inventory
+            .lines()
+            .filter(|line| line.starts_with("page\t") && line.contains("\tpublic\t"))
+            .count(),
+        2,
+        "both Pages persist the closed public token"
+    );
+    assert!(
+        !inventory.contains("Public"),
+        "no Debug spelling of the visibility is persisted: {inventory}"
+    );
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+    let key = artefact.media()[0].content_key().to_owned();
+    assert_eq!(
+        artefact.media()[0].bytes(),
+        png().as_slice(),
+        "the payload is exactly the authored bytes"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, ""),
+        (&expected_prefixed, AUT_ORIGIN_B, AUT_BASE_B),
+    ] {
+        let expected_media = format!("{origin}{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        let page = artefact.page(url).expect("the projected Page");
+        let record = page
+            .records()
+            .iter()
+            .find(|record| record.content_key() == key)
+            .unwrap_or_else(|| panic!("the payload is referenced by {url}"));
+        assert_eq!(
+            record.emitted_path(),
+            expected_media,
+            "the emitted media URL keeps the authored origin for {url}"
+        );
+        assert!(
+            page.html()
+                .windows(expected_media.len())
+                .any(|window| window == expected_media.as_bytes()),
+            "the Page bytes reference that exact URL for {url}"
+        );
+    }
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r86-ipv6");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/home-secondary.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    let reloaded_urls: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    assert!(reloaded_urls.contains(&expected_root), "{reloaded_urls:?}");
+    assert!(
+        reloaded_urls.contains(&expected_prefixed),
+        "{reloaded_urls:?}"
+    );
+    for (url, origin, base) in [
+        (&expected_root, AUT_ORIGIN, ""),
+        (&expected_prefixed, AUT_ORIGIN_B, AUT_BASE_B),
+    ] {
+        let page = reloaded.page(url).expect("the reloaded Page");
+        assert_eq!(page.origin(), Some(origin), "the reloaded origin for {url}");
+        assert_eq!(page.site_base(), Some(base), "the reloaded base for {url}");
+        let expected_media = format!("{origin}{base}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+        assert_eq!(
+            reloaded
+                .payload_at_url(&expected_media)
+                .unwrap_or_else(|| panic!("the exact URL {expected_media} resolves"))
+                .bytes(),
+            png().as_slice(),
+            "the reloaded payload answers its exact emitted URL for {url}"
+        );
+        assert_eq!(
+            reloaded.emitted_urls(&key).len(),
+            2,
+            "one payload is retained at both Sites' exact URLs"
+        );
+    }
+    assert!(
+        reloaded
+            .payload_at_url("https://xn--bcher-kva.example/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
+            .is_none(),
+        "a foreign path resolves to nothing"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// One Facet whose two Sites reuse the **same** Page identifier and the **same** local route, on one origin under two
+/// disjoint bases.
+///
+/// This is the N135_11 shape: two Sites answer `https://example.org/a/en-001/home` and
+/// `https://example.org/b/en-001/home`, so the repeated local Page id is not a collision — the base prefix is part of the
+/// address coordinate. Both representations stay separate sealed owners with separate body locators.
+fn repeated_local_id_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org/a\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"main\", \"siteId\": \"services\",\n\
+    \"canonical\": \"https://example.org/b\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [\n\
+          {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+            \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }} ] }},\n\
+          {{ \"id\": \"services\", \"label\": \"Services\", \"defaultLocale\": \"en-001\",\n\
+            \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/services-home.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// Rewrites one tab-separated field of the first stored `page` record in `pristine` and re-signs the inventory.
+///
+/// `pristine` is the inventory text exactly as it was stored, so two successive tampers stay independent of each other
+/// instead of compounding. The digest of the tampered body is returned, so the caller can hold that exact value as its
+/// trust anchor and thereby prove a refusal came from the address check rather than from the digest comparison.
+fn rewrite_page_field(
+    store_root: &std::path::Path,
+    pristine: &str,
+    field: usize,
+    value: &str,
+) -> String {
+    use solo_adapters::publication_artefact::{INVENTORY_FILE_V1, publication_artefact_sha256_v1};
+    let (body, _) = pristine
+        .rsplit_once("inventory-sha256\t")
+        .expect("the inventory names its own digest");
+    let mut rewritten = String::new();
+    let mut replaced = false;
+    for line in body.lines() {
+        if !replaced && line.starts_with("page\t") {
+            let mut fields: Vec<&str> = line.split('\t').collect();
+            fields[field] = value;
+            rewritten.push_str(&fields.join("\t"));
+            replaced = true;
+        } else {
+            rewritten.push_str(line);
+        }
+        rewritten.push('\n');
+    }
+    assert!(
+        replaced,
+        "the store must carry a page record to tamper with"
+    );
+    let digest = publication_artefact_sha256_v1(rewritten.as_bytes());
+    std::fs::write(
+        store_root.join(INVENTORY_FILE_V1),
+        format!("{rewritten}inventory-sha256\t{digest}\n"),
+    )
+    .expect("the tampered inventory is written");
+    digest
+}
+
+/// `r86_02` — two Sites reusing one local Page id under disjoint bases of one origin, projected and reloaded exactly.
+///
+/// The two representations share an Entity, a Facet, a local Page id and a local route string; only the Site base differs,
+/// so the exact address coordinate — not the local identifiers — is what makes them distinct owners. After the authored
+/// sources are deleted the artefact reloads, and two tampered stores are each refused by their own exact reason: a
+/// lookalike persisted origin and a persisted base that is a string neighbour of the real one.
+#[test]
+fn r86_02_repeated_local_ids_under_disjoint_bases_project_store_and_reload() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = repeated_local_id_manifest(&graphics);
+    let entity = Root::new("r86-repeated", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe corporate body.\n");
+    entity.write(
+        "pages/services-home.en-001.md",
+        b"# Home\n\nThe services body.\n",
+    );
+    let platform_root = PlatformRoot::new("r86-repeated-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the repeated-id candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the repeated-id candidate must project: {refusal}"));
+
+    let expected_a = "https://example.org/a/en-001/home";
+    let expected_b = "https://example.org/b/en-001/home";
+    let urls: Vec<String> = artefact
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r86_02 urls={urls:?}");
+    assert_eq!(urls.len(), 2, "both required Pages project: {urls:?}");
+    assert!(urls.iter().any(|url| url == expected_a), "{urls:?}");
+    assert!(urls.iter().any(|url| url == expected_b), "{urls:?}");
+    let owners: Vec<&str> = artefact.pages().iter().map(|page| page.owner()).collect();
+    assert_ne!(
+        owners[0], owners[1],
+        "the owners differ by Site: {owners:?}"
+    );
+    for (url, base) in [(expected_a, Some("/a")), (expected_b, Some("/b"))] {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(page.origin(), Some("https://example.org"));
+        assert_eq!(page.site_base(), base);
+    }
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r86-repeated");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("pages/services-home.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    assert!(reloaded.page(expected_a).is_some(), "the /a Page reloads");
+    assert!(reloaded.page(expected_b).is_some(), "the /b Page reloads");
+    assert_eq!(
+        reloaded.page(expected_b).expect("Page").site_base(),
+        Some("/b")
+    );
+
+    // Negative one: a persisted origin that merely starts with the real one is refused, not accepted by prefix.
+    let pristine = std::fs::read_to_string(
+        store_root.join(solo_adapters::publication_artefact::INVENTORY_FILE_V1),
+    )
+    .expect("the stored inventory is readable");
+    let lookalike = rewrite_page_field(
+        &store_root,
+        &pristine,
+        4,
+        "https://example.org.attacker.test",
+    );
+    let refusal = PublicationArtefactV1::load_expected(&store_root, &lookalike)
+        .expect_err("a lookalike persisted origin is refused");
+    assert_eq!(
+        refusal.kind(),
+        solo_adapters::publication_artefact::PublicationArtefactRefusalKindV1::MalformedInventory
+    );
+    assert!(
+        refusal.detail().starts_with("origin:"),
+        "the refusal names the origin: {refusal}"
+    );
+
+    // Negative two: a persisted base that is a string neighbour of the Page's real base is refused. It is applied to the
+    // pristine inventory, so the two negatives stay independent of one another.
+    let neighbour = rewrite_page_field(&store_root, &pristine, 5, "/ab");
+    let refusal = PublicationArtefactV1::load_expected(&store_root, &neighbour)
+        .expect_err("a neighbouring persisted base is refused");
+    assert_eq!(
+        refusal.kind(),
+        solo_adapters::publication_artefact::PublicationArtefactRefusalKindV1::MalformedInventory
+    );
+    assert!(
+        refusal.detail().starts_with("site-base-coordinate:"),
+        "the refusal names the base coordinate: {refusal}"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r88_01` — mixed Entity and Platform payloads are independently verified, and survive deleting **every** source kind
+/// the fixture owns, including the disposable copy of the installed catalogue.
+///
+/// Every expectation here is derived independently of the artefact: the payload count is recomputed from the emitted
+/// records, each MIME/length/digest is recomputed from the bytes, and each payload must be the candidate's own one shared
+/// allocation. The deletion at the end is real — the scratch catalogue copy must exist before it and be gone afterwards —
+/// so the reload cannot be passing because a source survived.
+#[test]
+fn r88_01_mixed_payloads_are_independently_verified_and_survive_catalogue_deletion() {
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, from_candidate, publication_artefact_sha256_v1,
+    };
+
+    let graphics = properties(&[
+        public_entity("favicon", "favicon.png"),
+        public_platform("logo", HOME_ID),
+    ]);
+    let text = two_facet_base_manifest(&graphics);
+    let entity = Root::new("r88-mixed-entity", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe second body.\n",
+    );
+    let platform_root = PlatformRoot::new("r88-mixed-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the mixed candidate must unify: {refusal}"));
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the mixed candidate must project: {refusal}"));
+
+    // An independently derived payload count: the number of **distinct content keys** the emitted records name, counted
+    // from the records rather than read back from the payload table.
+    let mut emitted_keys: Vec<String> = Vec::new();
+    for page in artefact.pages() {
+        for record in page.records() {
+            let key = record.content_key().to_owned();
+            if !emitted_keys.iter().any(|seen| seen == &key) {
+                emitted_keys.push(key);
+            }
+        }
+    }
+    assert_eq!(
+        artefact.media().len(),
+        emitted_keys.len(),
+        "the payload table holds exactly the payloads the records deliver"
+    );
+    assert_eq!(
+        artefact.media().len(),
+        2,
+        "both authored graphics are delivered as distinct payloads"
+    );
+
+    // Per payload: the candidate's own one shared allocation, and a MIME, length and digest recomputed from the bytes.
+    struct ExpectedPayload {
+        key: String,
+        mime: String,
+        length: u64,
+        digest: String,
+        bytes: Vec<u8>,
+        urls: Vec<String>,
+    }
+    let mut expected: Vec<ExpectedPayload> = Vec::new();
+    let mut delivered_bytes = 0_u64;
+    for item in artefact.media() {
+        let key = item.content_key().to_owned();
+        let bytes = item.bytes().to_vec();
+        let allocation = candidate
+            .shared_allocation(&key)
+            .unwrap_or_else(|| panic!("the candidate retains one shared allocation for {key}"));
+        assert_eq!(
+            allocation.as_ref(),
+            bytes.as_slice(),
+            "the artefact carries the candidate's own retained bytes for {key}"
+        );
+        let digest = publication_artefact_sha256_v1(&bytes);
+        assert_eq!(
+            item.output_sha256(),
+            digest,
+            "the stored digest is sha256 of the stored bytes for {key}"
+        );
+        let length = u64::try_from(bytes.len()).expect("a payload length is representable");
+        assert_eq!(
+            item.output_bytes(),
+            length,
+            "the stored length is the byte length for {key}"
+        );
+        // The two authored formats are carried per payload, so the MIME is checked against what the source encoded rather
+        // than against one assumed value: the Entity favicon is the PNG this fixture authored, and the Platform logo is
+        // the catalogue's own SVG.
+        if bytes == png() {
+            assert_eq!(
+                item.mime(),
+                "image/png",
+                "the authored PNG carries its own MIME for {key}"
+            );
+        } else {
+            assert_eq!(
+                item.mime(),
+                "image/svg+xml",
+                "the Platform logo carries its own MIME for {key}"
+            );
+        }
+        delivered_bytes += length;
+        let urls: Vec<String> = artefact
+            .emitted_urls(&key)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert!(
+            !urls.is_empty(),
+            "a delivered payload is emitted at some URL: {key}"
+        );
+        expected.push(ExpectedPayload {
+            key,
+            mime: item.mime().to_owned(),
+            length,
+            digest,
+            bytes,
+            urls,
+        });
+    }
+    assert!(
+        delivered_bytes <= candidate.shared_payload_bytes(),
+        "the candidate retains at least the bytes it delivers"
+    );
+    // Every emitted URL is referenced by the rendered HTML of some Page, before the reload.
+    for payload in &expected {
+        for url in &payload.urls {
+            assert!(
+                artefact
+                    .pages()
+                    .iter()
+                    .any(|page| String::from_utf8_lossy(page.html()).contains(url.as_str())),
+                "the rendered HTML references {url} for {}",
+                payload.key
+            );
+        }
+    }
+
+    // Independent keys: a content key must name the sha256 of the bytes it addresses and the authored extension, so a key
+    // that drifted from its payload is visible here without trusting the key table it came from.
+    for payload in &expected {
+        assert!(
+            payload.key.contains(&payload.digest),
+            "the content key states the digest of its own bytes: {}",
+            payload.key
+        );
+        let extension = if payload.mime == "image/png" {
+            ".png"
+        } else {
+            ".svg"
+        };
+        assert!(
+            payload.key.ends_with(extension),
+            "the content key carries the authored extension {extension}: {}",
+            payload.key
+        );
+    }
+
+    // Exact pins, each re-derived from what the fixture itself holds: the manifest digest is the checked snapshot's own,
+    // the catalogue pin is the sha256 of the installed catalogue bytes this candidate was framed against, and the
+    // library pin is the version that catalogue declares. None of the three is read back from the artefact's own field.
+    assert_eq!(
+        artefact.manifest_sha256(),
+        snapshot.source_digest(),
+        "the artefact is bound to the exact checked manifest revision"
+    );
+    assert_eq!(
+        artefact.candidate_digest(),
+        candidate.candidate_digest(),
+        "the artefact is bound to the exact candidate identity"
+    );
+    let installed_catalogue_digest = sha256_media_worker_bytes_v1(&catalogue.bytes).to_hex();
+    assert_eq!(
+        installed_catalogue_digest, CATALOGUE_SHA256,
+        "the installed catalogue is the approved revision"
+    );
+    assert_eq!(
+        artefact.pin_catalogue(),
+        installed_catalogue_digest,
+        "the catalogue pin is the exact revision the fixture framed against"
+    );
+    assert_eq!(
+        artefact.pin_library(),
+        VERSION,
+        "the library pin is the version the catalogue declares"
+    );
+    assert_eq!(
+        candidate.platform_pin().catalogue_sha256(),
+        installed_catalogue_digest,
+        "the candidate's own pin names the same catalogue revision"
+    );
+
+    // Retained acquisition and revision binding: the Platform root's disposable copy is byte-identical to the installed
+    // catalogue and names the pinned revision, so the reload below cannot be passing because that copy survived.
+    let scratch_copy = platform_root
+        .platform
+        .join("assets")
+        .join("catalogue-1.0.0.json");
+    let scratch_bytes = fs::read(&scratch_copy).expect("the disposable catalogue copy is readable");
+    assert_eq!(
+        sha256_media_worker_bytes_v1(&scratch_bytes).to_hex(),
+        artefact.pin_catalogue(),
+        "the scratch copy is the pinned catalogue revision"
+    );
+    assert_eq!(
+        scratch_bytes, catalogue.bytes,
+        "the scratch copy is byte-identical to the installed catalogue"
+    );
+
+    // Ordered associations and source metadata: exactly two acquired assets, each naming its own declaring owner, from
+    // distinct namespaces, with real geometry — and the authored PNG's own IHDR states the geometry it must carry.
+    let assets = candidate.acquisition().assets();
     assert!(
         assets.len() >= 2,
         "both graphics are acquired, once per Facet that declares them"
