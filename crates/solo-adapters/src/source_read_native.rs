@@ -1841,6 +1841,35 @@ mod sys {
     }
 
     /// The identity this process presents, read from its own token. Nothing is assumed about the account name.
+    impl TokenAuthority {
+        /// The token user's SID rendered as text, for diagnostics only.
+        pub(super) fn user_text(&self) -> String {
+            let sid: *mut c_void = self.user.as_ptr().cast_mut().cast();
+            sid_text(sid)
+        }
+
+        /// How this boundary classifies one rendered trustee: only the principals whose authority is this process's own.
+        pub(super) fn classify(&self, trustee: &str) -> &'static str {
+            let same = |sid: &Vec<u8>| {
+                let pointer: *mut c_void = sid.as_ptr().cast_mut().cast();
+                sid_text(pointer) == trustee
+            };
+            if trustee == self.user_text() {
+                "token-user"
+            } else if same(&self.system) {
+                "local-system"
+            } else if same(&self.administrators) {
+                "administrators"
+            } else if same(&self.creator_owner) {
+                "creator-owner"
+            } else if self.owner_rights.as_ref().is_some_and(same) {
+                "owner-rights"
+            } else {
+                "foreign"
+            }
+        }
+    }
+
     pub(super) fn token_authority() -> Option<TokenAuthority> {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::Security::{
@@ -2030,25 +2059,155 @@ mod sys {
         let handle = parent.handle.as_raw_handle();
         match descriptor_is_private(handle, &authority, false) {
             Some(true) => {}
-            Some(false) => return Err(NativeError::UntrustedParent),
+            Some(false) => return Err(refuse("parent-object", handle)),
             // An unreadable authority is neither agreement nor a policy decision about the object.
-            None => return Err(NativeError::Unsupported),
+            None => return Err(refuse("parent-unreadable", handle)),
         }
         match descriptor_is_private(handle, &authority, true) {
             Some(true) => Ok(()),
-            Some(false) => Err(NativeError::UntrustedParent),
-            None => Err(NativeError::Unsupported),
+            Some(false) => Err(refuse("parent-inherited", handle)),
+            None => Err(refuse("parent-inherited-unreadable", handle)),
+        }
+    }
+
+    /// A refusal that prints its own cause first, so "this parent belongs to someone else", "it would hand my children to
+    /// someone else" and "I could not read it at all" are never confused for one another.
+    fn refuse(cause: &str, handle: HANDLE) -> NativeError {
+        authority_dump(cause, handle);
+        if cause.ends_with("unreadable") {
+            NativeError::Unsupported
+        } else {
+            NativeError::UntrustedParent
         }
     }
 
     /// Judges the descriptor a **created** entry actually received, before the caller is handed it.
     pub(super) fn created_security_authority(created: &DirHandle) -> Result<(), NativeError> {
         let authority = token_authority().ok_or(NativeError::Unsupported)?;
-        match descriptor_is_private(created.handle.as_raw_handle(), &authority, false) {
+        let handle = created.handle.as_raw_handle();
+        match descriptor_is_private(handle, &authority, false) {
             Some(true) => Ok(()),
-            Some(false) => Err(NativeError::UntrustedParent),
-            None => Err(NativeError::Unsupported),
+            Some(false) => Err(refuse("created-object", handle)),
+            None => Err(refuse("created-unreadable", handle)),
         }
+    }
+
+    /// Renders one SID as text, so a refusal names the principal it refused instead of hiding it behind a code.
+    pub(super) fn sid_text(sid: *mut c_void) -> String {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+
+        if sid.is_null() {
+            return "none".to_owned();
+        }
+        let mut text: *mut u16 = ptr::null_mut();
+        // SAFETY: `sid` is a live SID inside a descriptor this call owns and `text` receives an allocation released
+        // below.
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 || text.is_null() {
+            return "unrenderable".to_owned();
+        }
+        let mut length = 0usize;
+        // SAFETY: a converted string is NUL-terminated, so this walk stops at its own terminator.
+        while unsafe { *text.add(length) } != 0 {
+            length += 1;
+        }
+        // SAFETY: `length` stops at the terminator of the allocation made above.
+        let rendered =
+            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+        // SAFETY: allocated by `ConvertSidToStringSidW` and released exactly once.
+        unsafe { LocalFree(text.cast()) };
+        rendered
+    }
+
+    /// Prints the exact authority of one held object: its owner against the token user, then every ACE with its type,
+    /// flags, mask, trustee and this boundary's classification of that trustee.
+    ///
+    /// Diagnostic output, not a decision: the decision stays `descriptor_is_private`. It exists because a refusal is
+    /// only worth acting on when it names its cause.
+    pub(super) fn authority_dump(label: &str, handle: HANDLE) {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::{
+            ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+            DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, OWNER_SECURITY_INFORMATION, PSID,
+        };
+
+        let Some(authority) = token_authority() else {
+            println!("r98_authority {label} token=unavailable");
+            return;
+        };
+        let mut owner: PSID = ptr::null_mut();
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let mut descriptor: PSID = ptr::null_mut();
+        // SAFETY: `handle` is the live held handle being judged and every out-parameter is the documented shape.
+        let status = unsafe {
+            GetSecurityInfo(
+                handle,
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                ptr::from_mut(&mut descriptor),
+            )
+        };
+        println!(
+            "r98_authority {label} status={status} owner={} user={} owner_is_user={} dacl_present={}",
+            sid_text(owner),
+            authority.user_text(),
+            !owner.is_null() && sid_is(owner, &authority.user),
+            !dacl.is_null()
+        );
+        if status != 0 || descriptor.is_null() || dacl.is_null() {
+            if !descriptor.is_null() {
+                // SAFETY: allocated by the successful `GetSecurityInfo` above and released exactly once.
+                unsafe { LocalFree(descriptor.cast()) };
+            }
+            return;
+        }
+        let mut acl: ACL_SIZE_INFORMATION = zeroed();
+        // SAFETY: `dacl` is an ACL inside the live descriptor and `acl` is the shape `AclSizeInformation` fills.
+        let sized = unsafe {
+            GetAclInformation(
+                dacl,
+                ptr::from_mut(&mut acl).cast(),
+                u32::try_from(std::mem::size_of::<ACL_SIZE_INFORMATION>()).unwrap_or(0),
+                AclSizeInformation,
+            )
+        };
+        if sized != 0 {
+            for index in 0..acl.AceCount {
+                let mut ace: *mut c_void = ptr::null_mut();
+                // SAFETY: the index is inside the ACL's own count and `ace` is a writable out-parameter.
+                if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
+                    println!("r98_authority {label} ace={index} unreadable");
+                    continue;
+                }
+                // SAFETY: every ACE begins with the documented header.
+                let header = unsafe { *ace.cast::<ACE_HEADER>() };
+                let readable = matches!(i32::from(header.AceType), 0 | 1);
+                let (mask, trustee) = if readable {
+                    // SAFETY: both types carry the mask after the header and the SID at its documented offset.
+                    let mask = unsafe { *ace.cast::<ACCESS_ALLOWED_ACE>() }.Mask;
+                    let sid: *mut c_void = unsafe { ace.cast::<u8>().add(ACE_SID_OFFSET).cast() };
+                    (mask, sid_text(sid))
+                } else {
+                    (0, "n/a".to_owned())
+                };
+                let size = usize::from(header.AceSize);
+                println!(
+                    "r98_authority {label} ace={index} type={} flags=0x{:02x} size={} aligned={} mask=0x{mask:08x} trustee={trustee} class={}",
+                    header.AceType,
+                    header.AceFlags,
+                    size,
+                    size % 4 == 0,
+                    authority.classify(&trustee)
+                );
+            }
+        }
+        // SAFETY: allocated by the successful `GetSecurityInfo` above and released exactly once.
+        unsafe { LocalFree(descriptor.cast()) };
     }
 
     pub(super) fn create_directory_in(
@@ -3994,7 +4153,9 @@ mod windows_confinement_proofs {
     fn r96_windows_an_inherited_foreign_write_grant_is_refused() {
         let base = scratch("r96-inherit");
         make_private(&base);
-        icacls(&base, &["/grant", "*S-1-1-0:(OI)(CI)(W)"]);
+        // `(IO)` makes the grant inherit-only: it applies to nothing on this directory and everything created inside
+        // it, which is exactly the case the inherited half of the audit exists for.
+        icacls(&base, &["/grant", "*S-1-1-0:(OI)(CI)(IO)(W)"]);
         let (_root, directory) = held(&base);
         assert_eq!(
             create_directory_in(&directory, "refused")
@@ -4016,6 +4177,10 @@ mod windows_confinement_proofs {
         icacls(
             directory,
             &[
+                // The owner must be this process's own token user, so it is set explicitly rather than inherited: the
+                // audit requires that equality and the fixture has to build the state it judges.
+                "/setowner",
+                &user,
                 "/inheritance:r",
                 "/grant:r",
                 &format!("{user}:(OI)(CI)F"),
