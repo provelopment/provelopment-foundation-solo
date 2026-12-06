@@ -5854,6 +5854,16 @@ fn r91_01_a_unicode_sensitive_route_and_its_public_alias_publish_one_canonical_p
     entity.write("pages/home.en-001.md", b"# Cafe\n\nThe unicode body.\n");
     let platform_root = PlatformRoot::new("r91-unicode-platform");
     let catalogue = Catalogue::load();
+    // The integration authority is the only place that can accept an authored route literal. If it refuses this one, the
+    // refusal is recorded with its own token rather than replaced by an invented expectation, and nothing below is
+    // reached: a route the validator does not accept is not a milestone.
+    if let Err(refusal) = solo_adapters::SiteManifestSourceV2::adopt(text.as_bytes())
+        .and_then(|source| source.integrate())
+    {
+        panic!(
+            "r91_01 the Unicode case-sensitive route is not accepted by the integration authority: {refusal}"
+        );
+    }
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
 
