@@ -757,11 +757,68 @@ fn is_canonical_mime_v1(text: &str) -> bool {
     parameters.is_none_or(|tail| !tail.trim().is_empty())
 }
 
+/// Whether one text is exactly the canonical form of a qualified representation owner.
+///
+/// The form is the one the domain's own renderer produces — `level=<0..4>` followed by `entity`, `facet`, `site`, `page`
+/// and `locale` in that order, with `-` for an absent level — and the level must agree with which levels are present. That
+/// agreement is the invariant the owner constructors enforce ("a Facet without an Entity, a Site without a Facet, a Page
+/// without a Site or a locale without a Page cannot be expressed"), so an inventory cannot claim a shape the domain could
+/// never have produced. Nothing here re-derives an identity: it judges the stored spelling against that one form.
+fn is_canonical_qualified_owner_v1(text: &str) -> bool {
+    if !is_frameable_v1(text) {
+        return false;
+    }
+    let mut fields = text.split(';');
+    let Some(level) = fields
+        .next()
+        .and_then(|first| first.strip_prefix("level="))
+        .and_then(|level| level.parse::<u8>().ok())
+        .filter(|level| *level <= 4)
+    else {
+        return false;
+    };
+    let mut levels: Vec<&str> = Vec::with_capacity(5);
+    for name in ["entity", "facet", "site", "page", "locale"] {
+        let Some(field) = fields.next() else {
+            return false;
+        };
+        let Some(value) = field
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('='))
+        else {
+            return false;
+        };
+        // An identifier is never empty and never carries the field's own delimiter; `-` is the absence marker only.
+        if value.is_empty() || value.contains('=') || value.contains(',') {
+            return false;
+        }
+        levels.push(value);
+    }
+    // No further field: a seventh segment is not part of this form.
+    if fields.next().is_some() {
+        return false;
+    }
+    // The Entity is the one level that always exists.
+    if levels[0] == "-" {
+        return false;
+    }
+    // Every further level is present exactly when the owner stands at or below it.
+    for (position, value) in levels.iter().enumerate().skip(1) {
+        let present = *value != "-";
+        if present != (usize::from(level) >= position) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Validates the artefact's four identity fields and its required owner list **as stored text**.
 ///
 /// Each of these is written into one delimited inventory line, so each must be framable: a value carrying a tab or a line
-/// break would reload as a different line, and the store would then hold an artefact that does not describe itself. This
-/// runs before a single file is created and before a single byte is transferred, in the same three places as
+/// break would reload as a different line, and the store would then hold an artefact that does not describe itself. Beyond
+/// framing, each field is judged by its own contract: the three digests are 64 lower-case hexadecimal characters, the
+/// library pin is the approved version spelling, and every required owner is a canonical qualified owner. This runs before
+/// a single file is created and before a single byte is transferred, in the same three places as
 /// [`validate_declared_v1`], so the identity is judged identically on write and on read.
 fn validate_identity_v1(
     candidate_digest: &str,
@@ -771,21 +828,30 @@ fn validate_identity_v1(
     required_owners: &[String],
 ) -> Result<(), PublicationArtefactRefusalV1> {
     use PublicationArtefactRefusalKindV1 as Kind;
+    // A digest spelling that is not 64 lower-case hexadecimal characters cannot be the sha256 of anything, so it is
+    // refused on its own account rather than allowed to sit in the inventory as free text.
     for (field, value) in [
         ("candidate", candidate_digest),
         ("manifest", manifest_sha256),
-        ("pin-library", pin_library),
         ("pin-catalogue", pin_catalogue),
     ] {
-        if !is_frameable_v1(value) {
+        if !is_lower_hex_digest_v1(value) {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::MalformedInventory,
                 format!("identity:{field}"),
             ));
         }
     }
+    // The library pin is a version, not a digest: it is carried exactly as approved, bounded and framable, and never
+    // interpreted here.
+    if !is_frameable_v1(pin_library) || pin_library.len() > 128 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            "identity:pin-library",
+        ));
+    }
     for owner in required_owners {
-        if !is_frameable_v1(owner) {
+        if !is_canonical_qualified_owner_v1(owner) {
             return Err(PublicationArtefactRefusalV1::of(
                 Kind::MalformedInventory,
                 format!("identity:required:{owner}"),
@@ -2082,6 +2148,11 @@ fn artefact_request_for_claim_v1(
 mod artefact_tests {
     use super::*;
 
+    /// Two well-formed digests, so a fixture is a valid contract fact rather than a spelling the contract refuses.
+    const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    const DIGEST_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
     const OWNER: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
 
     const OWNER_B: &str = "level=4;entity=acme;facet=secondary;site=corporate-secondary;page=home-secondary;locale=en-001";
@@ -2136,10 +2207,10 @@ mod artefact_tests {
             )],
         )];
         PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             pages,
             media,
@@ -2208,8 +2279,8 @@ mod artefact_tests {
         artefact.store(&root).expect("store");
         let inventory = std::fs::read_to_string(root.join(INVENTORY_FILE_V1)).expect("inventory");
         let doubled = inventory.replace(
-            "candidate\tcandidate-digest\n",
-            "candidate\tcandidate-digest\ncandidate\tcandidate-digest\n",
+            "candidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "candidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
         );
         std::fs::write(root.join(INVENTORY_FILE_V1), &doubled).expect("rewrite");
         let refusal =
@@ -2319,10 +2390,10 @@ mod artefact_tests {
 
         // Graphic approval alone is not a published Page: a required Page that did not render refuses the artefact.
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[
                 String::from(OWNER),
                 String::from(
@@ -2337,10 +2408,10 @@ mod artefact_tests {
 
         // The inventory is an exact set, not a count: a rendered Page nobody required is refused too.
         let extra = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[],
             artefact.pages().to_vec(),
             artefact.media().to_vec(),
@@ -2355,10 +2426,10 @@ mod artefact_tests {
 
         // A payload nobody delivers is not part of the publication.
         let orphan = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             artefact.pages().to_vec(),
             vec![ArtefactMediaV1::new(
@@ -2424,10 +2495,10 @@ mod artefact_tests {
         bytes: &[u8],
     ) -> Result<PublicationArtefactV1, PublicationArtefactRefusalV1> {
         PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![page_at(url, site_base, key, emitted, bytes)],
             vec![payload(key, bytes)],
@@ -2534,10 +2605,10 @@ mod artefact_tests {
         let wrong_a = format!("https://example.org/wrong/_solo/media/{KEY_A}");
         let wrong_b = format!("https://example.org/wrong/_solo/media/{KEY_B}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -2566,10 +2637,10 @@ mod artefact_tests {
         let bytes = [8u8, 8];
         let url = format!("https://example.org/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![
                 page_at("https://example.org/en-001/home", "", KEY_A, &url, &bytes),
@@ -2592,10 +2663,10 @@ mod artefact_tests {
         let root_url = format!("https://example.org/_solo/media/{KEY_A}");
         let base_url = format!("https://secondary.example.org/s/_solo/media/{KEY_A}");
         let artefact = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER), String::from(OWNER_B)],
             vec![
                 page_at(
@@ -2742,7 +2813,7 @@ mod artefact_tests {
     fn a_declared_count_beyond_the_bound_is_refused_before_any_transfer() {
         let root = bounded_fixture("r78-count");
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\tabc\nmanifest\tabc\npin\ta\tb\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
         );
         for index in 0..=MAX_REQUIRED_OWNERS_V1 {
             body.push_str(&format!("required\towner-{index}\n"));
@@ -2763,7 +2834,7 @@ mod artefact_tests {
     #[test]
     fn a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred() {
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\tabc\nmanifest\tabc\npin\ta\tb\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
         );
         let mut total = 0_u64;
         let mut index = 0_usize;
@@ -3032,10 +3103,10 @@ mod artefact_tests {
         let bytes = [3u8, 3];
         let emitted = format!("https://example.org/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::unaddressed(
                 OWNER,
@@ -3065,10 +3136,10 @@ mod artefact_tests {
         let bytes = [6u8, 6];
         let emitted = format!("https://example.org/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3093,10 +3164,10 @@ mod artefact_tests {
 
         let at_neighbour = format!("https://example.org/s/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3126,10 +3197,10 @@ mod artefact_tests {
         let bytes = [5u8];
         let emitted = format!("https://example.org/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3223,7 +3294,9 @@ mod artefact_tests {
             .rsplit_once("inventory-sha256\t")
             .expect("digest field");
         // A self-consistent edit: the store's own trailing digest is recomputed over the edited body.
-        let edited = body.replace("candidate-digest", "candidate-digest-edited");
+        // The edit stays inside the identity contract: a different, still well-formed digest in a payload field, so the
+        // store remains a store the loader could accept if the payload it names were there.
+        let edited = body.replace(DIGEST_B, &"c".repeat(64));
         write_bounded_inventory(&root, &edited);
         std::fs::remove_file(root.join(MEDIA_DIRECTORY_V1).join(media_file_v1(0, KEY_A)))
             .expect("remove the payload");
@@ -3615,10 +3688,10 @@ mod artefact_tests {
         let bytes = [2u8, 2];
         let emitted = format!("https://example.org/_solo/media/{KEY_A}");
         let refusal = PublicationArtefactV1::assemble(
-            "candidate-digest",
-            "manifest-digest",
+            DIGEST_A,
+            DIGEST_B,
             "1.0.0",
-            "catalogue-digest",
+            DIGEST_A,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3723,5 +3796,75 @@ mod artefact_tests {
             DirNameBudgetV1::MAX_ENTRIES_V1,
             "the listing stops exactly at the whole-list bound"
         );
+    }
+
+    /// The production inventory bound at its **actual** value: one byte over the real limit, with the cap untouched and
+    /// no transform spent on producing the overrun.
+    #[test]
+    fn r99_the_production_inventory_limit_is_refused_at_its_actual_value() {
+        let root = store_root("r99-inventory-limit");
+        std::fs::create_dir_all(&root).expect("root");
+        let oversize = usize::try_from(MAX_INVENTORY_BYTES_V1).expect("a bounded limit") + 1;
+        std::fs::write(root.join(INVENTORY_FILE_V1), vec![b'a'; oversize]).expect("inventory");
+        let refusal = PublicationArtefactV1::load(&root)
+            .expect_err("the production bound refuses the inventory");
+        assert!(
+            refusal.detail().starts_with("facts:inventory.txt"),
+            "the bounded transfer is the refusal: {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Writes one stored inventory exactly as composed, with a correct trailer, and returns the root and the digest of the
+    /// body the loader compares an expectation against. **No payload is written**: a declaration refusal that arrives
+    /// here has arrived before any payload was enumerated or transferred.
+    fn crafted_declaration(name: &str, body: &str) -> (std::path::PathBuf, String) {
+        let root = store_root(name);
+        std::fs::create_dir_all(&root).expect("root");
+        let digest = publication_artefact_sha256_v1(body.as_bytes());
+        let mut text = body.to_owned();
+        text.push_str(&format!("{INVENTORY_DIGEST_FIELD_V1}\t{digest}\n"));
+        std::fs::write(root.join(INVENTORY_FILE_V1), text).expect("inventory");
+        (root, digest)
+    }
+
+    /// A body whose identity is a valid contract fact and whose one record carries an upper-case digest: a declaration
+    /// that is malformed on its own account, in a store that holds no payload at all.
+    fn malformed_record_body() -> String {
+        format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\tlib-1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{}\nmedia\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            DIGEST_B.to_uppercase()
+        )
+    }
+
+    #[test]
+    fn r99_a_malformed_declaration_is_refused_before_the_payload_is_transferred() {
+        let (root, _) = crafted_declaration("r99-malformed-declaration", &malformed_record_body());
+        let refusal = PublicationArtefactV1::load(&root).expect_err("the declaration is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert!(
+            refusal.detail().starts_with("sha256/"),
+            "the refusal names the malformed record, not a payload: {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn r99_an_expected_digest_is_decided_before_a_malformed_record() {
+        let (root, body_digest) = crafted_declaration("r99-precedence", &malformed_record_body());
+        let wrong = "0".repeat(64);
+        let refused = PublicationArtefactV1::load_expected(&root, &wrong)
+            .expect_err("a store that is not the expected one is refused");
+        assert_eq!(refused.detail(), "expected-inventory-digest", "{refused}");
+        let refused = PublicationArtefactV1::load_expected(&root, &body_digest)
+            .expect_err("the same store, now expected, reaches its malformed record");
+        assert!(
+            refused.detail().starts_with("sha256/"),
+            "with the expectation satisfied the declaration itself refuses: {refused}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
