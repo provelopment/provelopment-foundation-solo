@@ -1097,6 +1097,59 @@ where
         platform: platform_sources,
         window,
     } = opened;
+
+    // 0. Agreement with the closing authority, decided before any asset is settled, any catalogue is transferred and
+    //    anything is inspected. The opened candidate carries a root, a pin and a revision, and each of those is a claim
+    //    about **this** source: a closure over a source that does not own the root, does not demand that pin, or is not
+    //    that revision is refused here rather than silently closing an acquisition that belonged to other bytes.
+    //
+    //    The root comes first: whether this source even has the owner is asked before anything else, so a foreign
+    //    Site is never described as a revision problem.
+    let Some(entry) = snapshot.ledger().for_owner(&target) else {
+        return Err(GovernedV2PackageRefusalV1::Visibility(format!(
+            "opened-root-mismatch: {} is not an owner of the closing source",
+            target.canonical_text()
+        )));
+    };
+    // Then the pin: the closing source's approved parsed catalogue must demand exactly the identifiers the pin was
+    // opened under, so a candidate cannot be closed under a different approved library. The comparison is over the
+    // sorted identifier sets: an acquisition is bound to **which** approved identifiers it holds, not to the order a
+    // later source happens to declare them in.
+    let closing_inventory =
+        inventory_v1(snapshot).map_err(GovernedV2PackageRefusalV1::Candidate)?;
+    let mut closing_pin: Vec<String> = closing_inventory.platform_references().to_vec();
+    closing_pin.sort_unstable();
+    let mut opened_pin: Vec<String> = platform_evidence.clone();
+    opened_pin.sort_unstable();
+    if closing_pin != opened_pin {
+        return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+            "opened-pin-mismatch: opened={opened_pin:?} closing={closing_pin:?}"
+        )));
+    }
+    // Then the revision, carried from the open and compared before the second observation reads anything.
+    if manifest_sha256 != snapshot.source_digest() {
+        return Err(GovernedV2PackageRefusalV1::Binding(format!(
+            "opened-revision-mismatch: opened={manifest_sha256} closing={}",
+            snapshot.source_digest()
+        )));
+    }
+    // And the display intent the root carries here must be the intent the open settled on, so a root that changed
+    // visibility between the passes is refused instead of being closed under the earlier intent.
+    if !matches!(
+        (entry.effective(), eligibility),
+        (
+            solo_domain::RepresentationVisibilityV1::Public,
+            PrepublicationDisplayEligibilityV1::Public
+        ) | (
+            solo_domain::RepresentationVisibilityV1::Unlisted,
+            PrepublicationDisplayEligibilityV1::Unlisted
+        )
+    ) {
+        return Err(GovernedV2PackageRefusalV1::Visibility(format!(
+            "opened-visibility-mismatch: {}",
+            target.canonical_text()
+        )));
+    }
     settle_asset_observation_v1(&window, &plan, entity_root)?;
 
     // 6. The second complete observation of the pinned Platform library, compared with the first field by field:

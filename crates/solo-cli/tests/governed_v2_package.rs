@@ -5894,9 +5894,9 @@ fn r91_01_a_unicode_route_projects_stores_and_reloads_exactly() {
         .representation()
         .map(|representation| representation.canonical_url().to_owned())
         .unwrap_or_else(|| panic!("the resolved route names a representation"));
-    assert!(
-        canonical_url.starts_with("https://example.org/en-001/caf"),
-        "the canonical URL is Site-qualified and keeps the page segment: {canonical_url}"
+    assert_eq!(
+        canonical_url, "https://example.org/en-001/caf%C3%A9",
+        "the canonical URL is the exact percent-encoded spelling"
     );
     assert_ne!(
         canonical_url,
@@ -6087,11 +6087,17 @@ fn r91_03_an_alias_request_names_the_canonical_target_and_publishes_one_page() {
         "r91_03 canonical={canonical_url} alias={ALIAS} code={} target={alias_target}",
         alias.code()
     );
-    assert!(
-        alias.code() < 400,
-        "the alias is answered: {}",
-        alias.code()
+    assert_eq!(
+        alias.code(),
+        308,
+        "a public alias is a permanent redirect, never a serve"
     );
+    if let Some(location) = alias.location() {
+        assert_eq!(
+            location, canonical_url,
+            "the Location is the exact canonical URL"
+        );
+    }
     assert_eq!(
         alias_target, canonical_url,
         "the alias request names the canonical target"
@@ -6153,4 +6159,151 @@ fn r91_03_an_alias_request_names_the_canonical_target_and_publishes_one_page() {
     );
     println!("r91_03 one_publisher=true reload=true");
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r93_01` — a closure must agree with the source, the root and the pin the acquisition was opened under.
+///
+/// Each refusal is discriminated by a closing source that differs in **one** authority: a source that does not own the
+/// opened root at all, one that demands a different approved library, and one that is merely a different revision. The
+/// fourth case closes the very same source and must succeed, so the three refusals are shown to be caused by the
+/// mismatched authority and not by the acquisition itself. Every refusal is decided before an asset is settled, a
+/// catalogue is transferred or anything is inspected.
+#[test]
+fn r93_01_the_closing_snapshot_must_agree_with_the_opened_authority() {
+    use solo_adapters::{close_candidate_graphics_v1, open_candidate_graphics_v1};
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = manifest(&graphics);
+    let opening = snapshot(&text);
+    let owner = target_of(&opening);
+    let catalogue = Catalogue::load();
+    let platform_root = PlatformRoot::new("r93-authority-platform");
+    let entity = Root::new(
+        "r93-authority",
+        &[("favicon.png", &png()), ("bg.png", &png())],
+    );
+    let capability = entity.capability();
+    let platform_capability = platform_root.capability();
+
+    let opened = open_candidate_graphics_v1(
+        &opening,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+
+    // 1. A foreign root: the closing source's Site is a different Site, so this source never had this owner.
+    let foreign = snapshot(&text.replace("\"main\"", "\"aux\""));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &foreign,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a source that does not own the opened root cannot close it"));
+    let foreign_token = format!("{refusal:?}");
+    println!("r93_01 foreign root -> {foreign_token}");
+    assert!(
+        foreign_token.contains("opened-root-mismatch"),
+        "the root is refused as a root, before anything else: {foreign_token}"
+    );
+
+    // 2. A different approved library: same root, same revision shape, but the closing source demands another pin.
+    let repinned = snapshot(&manifest(&properties(&[public_entity(
+        "background",
+        "bg.png",
+    )])));
+    let opened = open_candidate_graphics_v1(
+        &opening,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &repinned,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a different approved pin cannot close the acquisition"));
+    let pin_token = refusal;
+    println!("r93_01 repinned -> {pin_token}");
+    assert!(
+        pin_token.contains("opened-pin-mismatch") && pin_token.contains("favicon"),
+        "the mismatch names both pins: {pin_token}"
+    );
+
+    // 3. A different revision of the same source: same root, same pin, other bytes.
+    let revised = snapshot(&text.replacen("\"label\": \"Home\"", "\"label\": \"Start\"", 1));
+    let opened = open_candidate_graphics_v1(
+        &opening,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let refusal = close_candidate_graphics_v1(
+        opened,
+        &revised,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+        Path::new(BIN),
+    )
+    .err()
+    .map(|refusal| format!("{refusal:?}"))
+    .unwrap_or_else(|| panic!("a different revision cannot close the acquisition"));
+    let revision_token = refusal;
+    println!("r93_01 revised -> {revision_token}");
+    assert!(
+        revision_token.contains("opened-revision-mismatch"),
+        "the revision is refused as a revision: {revision_token}"
+    );
+    assert!(
+        revision_token.contains(&opening.source_digest()),
+        "the refusal names the revision the acquisition was opened under"
+    );
+    assert!(
+        revision_token.contains(&revised.source_digest()),
+        "the refusal names the revision it was offered"
+    );
+
+    // 4. Absence evidence: the very same source closes, and the acquisition it produces carries evidence.
+    let opened = open_candidate_graphics_v1(
+        &opening,
+        &owner,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+    )
+    .unwrap_or_else(|refusal| panic!("the opening must acquire: {refusal:?}"));
+    let assets = close_candidate_graphics_v1(
+        opened,
+        &opening,
+        catalogue.request(),
+        &capability,
+        &platform_capability,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the agreeing source must close: {refusal:?}"));
+    println!(
+        "r93_01 agreeing close evidence={} owners={}",
+        assets.evidence().len(),
+        assets.owners().len()
+    );
+    assert!(!assets.evidence().is_empty(), "the close measured assets");
+    assert_eq!(assets.owners().len(), 1, "one representation is projected");
 }

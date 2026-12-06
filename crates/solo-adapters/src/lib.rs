@@ -115,8 +115,8 @@ pub use solo_domain::{SourceCandidateKind, SourceCandidatePathV1};
 pub use governed_graphic_delivery::{
     ApprovedV2PackageV1, CandidateAssetsV1, GovernedGraphicDeliveryV1, GovernedGraphicPayloadV1,
     GovernedV2PackageRefusalV1, UnifiedCandidateRefusalV1, UnifiedCandidateV1,
-    acquire_candidate_assets_v1, graphic_obligation_plan_v1, open_asset_observation_v1,
-    open_candidate_graphics_v1, prepare_governed_graphic_package_v1,
+    acquire_candidate_assets_v1, close_candidate_graphics_v1, graphic_obligation_plan_v1,
+    open_asset_observation_v1, open_candidate_graphics_v1, prepare_governed_graphic_package_v1,
     prepare_v2_graphic_package_from_held_roots_v1, prepare_v2_graphic_package_from_roots_v1,
     settle_asset_observation_v1, unify_candidate_over_ports_v1, unify_candidate_v1,
     v2_graphic_cascade_input_v1, verify_inspection_against_observation_v1,
