@@ -143,7 +143,7 @@ impl PlatformAssetLibraryReadPortV1 for FakePort {
                     identity: PhysicalIdentityV1::new(7, 0, 0),
                     length: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
                     links: self.catalogue_links,
-                    fingerprint: 0,
+                    fingerprint: solo_application::fingerprint_of(bytes),
                     changed_nanos: (0, 0),
                 }
             }
@@ -174,7 +174,7 @@ impl PlatformAssetLibraryReadPortV1 for FakePort {
                     identity: *identity,
                     length,
                     links: *links,
-                    fingerprint: 0,
+                    fingerprint: solo_application::fingerprint_of(bytes),
                     changed_nanos: (0, 0),
                 }
             }

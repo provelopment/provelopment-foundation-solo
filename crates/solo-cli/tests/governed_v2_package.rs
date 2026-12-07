@@ -7028,7 +7028,10 @@ fn r108_02_whole_candidate_refuses_a_substituted_root() {
         platform.catalogues(),
         platform.sources()
     );
-    assert!(text.contains("root-changed"), "{text}");
+    assert!(
+        text.contains("root-substituted"),
+        "the acquisition root is compared with the retained root: {text}"
+    );
     assert_eq!(
         platform.catalogues(),
         2,
