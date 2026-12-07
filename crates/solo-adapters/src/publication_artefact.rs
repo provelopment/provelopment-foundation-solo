@@ -810,21 +810,6 @@ fn is_canonical_representation_owner_v1(text: &str) -> bool {
         == text
 }
 
-/// The digest a content key embeds, when it names one in the canonical `sha256/<64 lower-case hex>` form.
-///
-/// A content key addresses its own bytes, so the digest it carries is part of the identity and not decoration.
-fn content_key_digest_v1(key: &str) -> Option<&str> {
-    let rest = key.strip_prefix("sha256/")?;
-    let digest = rest.get(..64)?;
-    if !is_lower_hex_digest_v1(digest) {
-        return None;
-    }
-    match rest.get(64..) {
-        Some(tail) if tail.is_empty() || tail.starts_with('.') => Some(digest),
-        _ => None,
-    }
-}
-
 /// The extension a content key carries, if any.
 fn content_key_extension_v1(key: &str) -> Option<&str> {
     key.strip_prefix("sha256/")?
