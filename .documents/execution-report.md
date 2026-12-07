@@ -1,46 +1,51 @@
 # Execution report
 
-**Work item:** R107 — Foundation content acquisition first: validated catalogue facts, retained body/graphic root, and the delivered extension taken from the one delivery authority.
+**Work item:** R108 — one exact single-link catalogue authority, retained-root acquisition identity, and whole-candidate lifecycle evidence.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=2ab4c51f8a4a1c56ac9e3843dd388bbe1b1ad0b4 (accepted, run 47813225502)
-revision=1cb0fc6 (solo-wo-118-avif-v4-r01)
-hosted_green=47824230113 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+start_revision=1cb0fc624838c5a88b20aadc7d79bbf5cceb2140 (accepted, run 47824230113)
+revision=0b2cf71 (solo-wo-118-avif-v4-r01)
+hosted_green=47833065413 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+superseded_red=47828881152, 47831016037 (both at intermediate heads, both fixed in-run)
 advisory=serde_json 1.0.157 preserved; cargo-deny gate unchanged
 merge=false
 ```
 
-## 1. Transferred catalogue facts are validated, including the no-reference path
+## 1. One exact single-link catalogue authority
 
-`transfer_catalogue_once_v1` previously accepted whatever facts a port reported. It now validates them: the reported length must be the length of the bytes that actually arrived, it must lie inside the catalogue bound the transfer asked for, and the object must be carried by at least one directory entry. Each refusal names its cause — `catalogue-facts-disagree: reported-length=… transferred=… bound=…`, `catalogue-has-no-directory-entry: links=…` — and the rule is applied unconditionally, so a candidate that declares no Platform reference is judged exactly as one that does: the catalogue is what proves the pin either way.
+The rule for a transferred catalogue now lives in exactly one place, `solo_application::approve_transferred_catalogue_v1`: the transfer is non-empty; the length the port reported is the length of the bytes that actually arrived; it lies inside `MAX_PLATFORM_CATALOGUE_BYTES_V1`; the object is carried by **exactly one** directory entry; and the reported fingerprint is the fingerprint of **these** bytes (`fingerprint_of`). Both the Platform library read and the acquisition's catalogue transfer call it instead of keeping private copies — the adapter's earlier `links == 0` rule from R107 is gone. A candidate that declares no Platform reference is judged by the same authority.
 
-Evidence (`r107_transferred_catalogue_facts_are_validated`): honest facts accepted and carried through unchanged; short length, empty object, unlinked object and past-bound length each refused with their own cause. `r107_a_no_reference_candidate_still_transfers_and_validates_the_catalogue`: one catalogue transfer, **zero** Platform source reads, bytes preserved.
+Evidence: `r107_transferred_catalogue_facts_are_validated` (honest accepted; short length, empty object, `links = 0`, `links = 2`, wrong fingerprint and past-bound length each refused, causes `catalogue-not-singly-linked` / `catalogue-facts-disagree`). The synthetic Platform fixtures in `solo-application/tests/platform_asset_read.rs` and `platform_graphic_baseline.rs` now report the fingerprint of the bytes they hand over, so the authority is exercised honestly rather than bypassed.
 
-## 2. The settled body is bound to the retained root
+## 2. Retained-root acquisition identity
 
-`unify_candidate_over_ports_v1` agreed the Entity body root and the Entity graphic root **before** any transfer, then discarded that identity and re-read the live root after settling. It now retains the agreed root from the opening, binds the settled body to that retained value, and compares the closing evidence against it: a tree replaced during acquisition is refused as `entity-root-changed-during-acquisition: opened=… closing=…` instead of being bound to whichever object happens to be there. The pre-existing `root-disagreement` refusal for a body/graphic port disagreement is unchanged, so the distinct-root case is still refused before the acquisition opens, and the R57 two-pass mechanism is untouched — no extra live transfer was added, one comparison was.
+`OpenedCandidateGraphicsV1::entity_root()` exposes the root the opening recorded **before any transfer**. `unify_candidate_over_ports_v1` now proves the chain instead of assuming it: the retained opened root must equal the root both Entity ports agreed; the settled body acquisition's own root must equal that retained root; either disagreement refuses `root-substituted` with the two identities named; and the package root is bound to the **retained** identity, never to a fresh live reading. The closing live comparison (`root-changed`) is kept as a change detector only. No live transfer was added — the two-pass mechanism is untouched.
 
-## 3. Delivered extension from the one delivery authority
+## 3. Whole-candidate lifecycle evidence
 
-`GraphicImageFormatV3::canonical_extension` is now public and `delivered_extension_v1(mime)` derives the delivered spelling from that same enumeration and its canonical MIME authority — the authority that already covers PNG, JPEG, WebP, GIF, SVG and AVIF. The publication artefact's delivered-extension rule now reads only that: `.jpeg` (an authored source alternative) and a parameter tail such as `;charset=utf-8` are refused, while the delivered `svg` and `jpg` spellings are accepted because the authority covers them. **The narrower `GraphicImageFormatV1::canonical_extension` added in R106 is retired**, and authored source extension acceptance is untouched — it is judged where sources are read, not here.
+Five tests in `governed_v2_package` drive the **actual complete path**, `unify_candidate_over_ports_v1`, with counting ports; none is a transfer-helper-only test:
 
-Evidence (`r107_the_delivered_extension_comes_from_the_delivery_authority`): the six canonical pairs; `image/jpeg;charset=utf-8 → None`; `.jpeg` and parameter-tail keys refused with the key named; `.jpg` and `.svg` controls pass the extension rule and refuse only at the missing payload. The mixed SVG delivery is proven hosted by `r88_01` inside the green run above.
+| test | scenario | asserted |
+|---|---|---|
+| `r108_01` | body and graphic ports over two physical roots | `root-disagreement`, 0 catalogue transfers, 0 source reads |
+| `r108_02` | body port reports another object after the settle | `root-substituted` (`settled-body-root-is-not-the-retained-root`), exactly 2 catalogue transfers |
+| `r108_03` | Platform library that cannot state its root | `platform-root-identity-unprovable` |
+| `r108_04` | stable candidate with **no** Platform reference | **2** catalogue transfers, **0** Platform source reads, both pages projected |
+| `r108_05` | closing transfer reports a changed catalogue | `catalogue-not-singly-linked` from the shared authority, 2 transfers, 0 source reads |
 
-## 4. Windows owner containment
+## 4. Verification executed
 
-The owner SID is now proved to lie **inside** the self-relative descriptor — four-byte aligned, within the extent `GetSecurityDescriptorLength` reports, with its own length fitting — by the same bounded copy the ACL walk uses, before `EqualSid` is asked about it. An owner pointer outside the descriptor is a malformed read (`None`), never agreement. The extent is computed once and shared with `judge_aces_within`, keeping the R106 descriptor-extent rule and the R104/R106 SID bounds, `EqualSid` identity, privileged exclusion, Linux parent trust and exclusive relative handles unchanged.
+Local: `cargo fmt --all --check` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0; architecture boundary fixtures **35** pass; `solo-application` `platform_asset_read` (11) and `platform_graphic_baseline` (1) pass; adapters lib **166** pass with only the five documented `snapshot_proofs` reflink cases failing on this filesystem; three `r107_*` tests pass.
 
-## 5. Verification executed
+Hosted at `0b2cf71`: **run `47833065413` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success.** Two intermediate heads were red and are recorded rather than hidden: `47828881152` (`99ed61b`) failed on the retained-root refusal cause, the projection count, and the synthetic ports that reported a zero fingerprint; `47831016037` (`2093ad3`) failed only the projection count. Each cause was corrected, not suppressed.
 
-Local: `cargo fmt --all --check` clean; workspace `clippy -D warnings` exit 0; **Windows-target** `clippy -D warnings` exit 0; architecture boundary fixtures **35** pass; **166** adapters lib tests pass with only the five documented `snapshot_proofs` reflink cases failing on this filesystem (green hosted); **3** domain lib tests; three new `r107_*` tests pass. One architecture violation was found and fixed during the run: a test double used `unimplemented!`, which the boundary contract refuses as `MacroUnsupported`; it is now a plain call.
+## 5. Explicit remaining limitations
 
-Hosted at `1cb0fc6`: **run `47824230113` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success**, including the governed V2 package suite, the mixed SVG delivery and `cargo deny`, with `serde_json` 1.0.157 still locked.
+1. **Windows:** no new work landed beyond R107's descriptor-extent owner containment. Bounded ACL containment beyond the SID/owner bounds, secure descendant authority with actual created-file positives, scoped anchor `READ_CONTROL`, and refusal-residue checks remain open.
+2. **Acquisition:** same-root inter-pass catalogue **same-byte replacement / removal** and the opening-side exact `catalogue-unavailable` counter evidence are not added; only the closing-transfer change is covered (`r108_05`).
+3. **Representation and media** obligations of the canonical priorities were **not advanced** this round.
+4. The five `r108_*` and the accepted `r5x`/`r9x` whole-path tests require the verified fixture filesystem (`SOLO_TEST_SOURCE_FS_ROOT`) and therefore run hosted only; locally they refuse loudly, exactly as accepted `r55_01` does.
+5. Local-only limitations unchanged: `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
 
-## 6. Explicit remaining limitations
-
-1. **Not advanced this run:** same-root inter-pass catalogue same-byte replacement / change / removal, the exact catalogue-unavailable cause and Platform counters on failure, missing Platform root and closing-model mismatch negatives, and the "two catalogue reads" count at the whole-candidate level. The mechanism and the new validations are in place; these are the next production steps, and the two-transfer/two-pass count is asserted only at the transfer boundary here, not end-to-end.
-2. Route/media residuals (WIP line 11) and the remaining active list (line 12) are untouched.
-3. Local-only limitations unchanged: `snapshot_proofs` reflink cases and the hosted-only `governed_v2_package`/`cargo deny` gates.
-
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `1cb0fc6` is verified, not accepted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `0b2cf71` is verified, not accepted.
