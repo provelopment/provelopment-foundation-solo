@@ -1,53 +1,46 @@
 # Execution report
 
-**Work item:** R106 — inventory identity corrections (shared key-digest authority, profile order), Windows SID lower-bound/alignment and descriptor-extent bounding; delivered-extension narrowing attempted and withdrawn on hosted evidence.
+**Work item:** R107 — Foundation content acquisition first: validated catalogue facts, retained body/graphic root, and the delivered extension taken from the one delivery authority.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=2fbc98e91419be2602475d4152b5125c0b000c1c (accepted, run 47805830815)
-inventory_identity_and_windows=02637c9
-extension_withdrawn_and_macro_removed=2ab4c51
-branch_head=2ab4c51 (solo-wo-118-avif-v4-r01)
-hosted_red=47812091160 (extension narrowing + layout macro)
-hosted_green=47813225502 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+start_revision=2ab4c51f8a4a1c56ac9e3843dd388bbe1b1ad0b4 (accepted, run 47813225502)
+revision=1cb0fc6 (solo-wo-118-avif-v4-r01)
+hosted_green=47824230113 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
 advisory=serde_json 1.0.157 preserved; cargo-deny gate unchanged
 merge=false
 ```
 
-## 1. One key-digest authority (`02637c9`)
+## 1. Transferred catalogue facts are validated, including the no-reference path
 
-The content-key embedded digest equality moved out of the loader's record arm into `validate_declared_v1` — the validator that **assembly, store and load all call** — so no path can write or read a store another path would refuse, and there is no duplicate parse. Expected-digest precedence is untouched: the expected inventory digest is still decided before the declaration is judged.
+`transfer_catalogue_once_v1` previously accepted whatever facts a port reported. It now validates them: the reported length must be the length of the bytes that actually arrived, it must lie inside the catalogue bound the transfer asked for, and the object must be carried by at least one directory entry. Each refusal names its cause — `catalogue-facts-disagree: reported-length=… transferred=… bound=…`, `catalogue-has-no-directory-entry: links=…` — and the rule is applied unconditionally, so a candidate that declares no Platform reference is judged exactly as one that does: the catalogue is what proves the pin either way.
 
-Isolated negatives with controls:
+Evidence (`r107_transferred_catalogue_facts_are_validated`): honest facts accepted and carried through unchanged; short length, empty object, unlinked object and past-bound length each refused with their own cause. `r107_a_no_reference_candidate_still_transfers_and_validates_the_catalogue`: one catalogue transfer, **zero** Platform source reads, bytes preserved.
 
-- `r106_assembly_refuses_a_key_that_embeds_another_digest` — assembly refuses a key naming other bytes (`CorruptRecord`, detail is the key); the honest key for the same payload assembles.
-- `r105_a_key_that_embeds_another_digest_is_refused` — loader path, with the honest key as the control that passes the key rule and refuses later for the missing payload.
-- `r106_a_profile_that_does_not_lead_is_refused` — the profile now leads the inventory; a late profile is a late header, and a second profile keeps its own `duplicate-profile` cause.
-- `r105_a_record_for_an_earlier_page_is_refused` and `r105_an_interleaved_page_and_record_store_is_not_refused_by_ordering` — the interleaved serializer order stays exactly as accepted.
+## 2. The settled body is bound to the retained root
 
-## 2. Windows bounds (`02637c9`)
+`unify_candidate_over_ports_v1` agreed the Entity body root and the Entity graphic root **before** any transfer, then discarded that identity and re-read the live root after settling. It now retains the agreed root from the opening, binds the settled body to that retained value, and compares the closing evidence against it: a tree replaced during acquisition is refused as `entity-root-changed-during-acquisition: opened=… closing=…` instead of being bound to whichever object happens to be there. The pre-existing `root-disagreement` refusal for a body/graphic port disagreement is unchanged, so the distinct-root case is still refused before the acquisition opens, and the R57 two-pass mechanism is untouched — no extra live transfer was added, one comparison was.
 
-- `Sid::copy_within` now proves the **lower bound** it is given, the four-byte alignment Windows requires, and the end, before the SID header is read.
-- The token path supplies that lower bound from the bytes `GetTokenInformation` actually filled, keeping the returned-length checks and the aligned storage.
-- `judge_aces_within` bounds the walked ACL by the **self-relative descriptor extent** (`GetSecurityDescriptorLength`): an ACL whose reported end runs past the descriptor is unreadable, never agreement; `r106_an_acl_beyond_the_descriptor_extent_is_never_walked` pins both directions.
-- Preserved: the corrected `ACE_SID_OFFSET + 1` count, aligned `u32` SID storage, `EqualSid`, no raw dumps, scoped `READ_CONTROL`, parent authority before a persistent create, the R98 policy and the corrected synthetic selectors.
+## 3. Delivered extension from the one delivery authority
 
-## 3. Delivered extension — attempted, withdrawn on evidence
+`GraphicImageFormatV3::canonical_extension` is now public and `delivered_extension_v1(mime)` derives the delivered spelling from that same enumeration and its canonical MIME authority — the authority that already covers PNG, JPEG, WebP, GIF, SVG and AVIF. The publication artefact's delivered-extension rule now reads only that: `.jpeg` (an authored source alternative) and a parameter tail such as `;charset=utf-8` are refused, while the delivered `svg` and `jpg` spellings are accepted because the authority covers them. **The narrower `GraphicImageFormatV1::canonical_extension` added in R106 is retired**, and authored source extension acceptance is untouched — it is judged where sources are read, not here.
 
-`GraphicImageFormatV1::canonical_extension()` was exposed and the delivered key was required to state that one spelling (`jpeg` refused for `jpg`, parameter tails refused). **Hosted run `47812091160` refused two governed reloads** — `r74_01` and `r88_01` — with `corrupt-record: sha256/ce9ea48a….svg`: production delivers **SVG** media keys, which `GraphicImageFormatV1` (png, jpeg, webp) does not cover. The narrowing was withdrawn rather than patched blind (`2ab4c51`); the accepted rule (exact canonical MIME, accepted extension of that format) is restored, and `canonical_extension` remains exposed for the next attempt, which must take its authority from the delivery layer — `GraphicImageFormatV3::canonical_extension` in `graphic_delivery_preparation.rs`, currently private.
+Evidence (`r107_the_delivered_extension_comes_from_the_delivery_authority`): the six canonical pairs; `image/jpeg;charset=utf-8 → None`; `.jpeg` and parameter-tail keys refused with the key named; `.jpg` and `.svg` controls pass the extension rule and refuse only at the missing payload. The mixed SVG delivery is proven hosted by `r88_01` inside the green run above.
 
-The same run also refused `std::mem::offset_of!` in the token path as `MacroUnsupported` under the architecture boundary contract. That macro is gone; the SID lower bound is the filled buffer itself. `cargo test -p solo-cli --test check_architecture_fixtures` now passes **35** tests locally.
+## 4. Windows owner containment
 
-## 4. Verification executed
+The owner SID is now proved to lie **inside** the self-relative descriptor — four-byte aligned, within the extent `GetSecurityDescriptorLength` reports, with its own length fitting — by the same bounded copy the ACL walk uses, before `EqualSid` is asked about it. An owner pointer outside the descriptor is a malformed read (`None`), never agreement. The extent is computed once and shared with `judge_aces_within`, keeping the R106 descriptor-extent rule and the R104/R106 SID bounds, `EqualSid` identity, privileged exclusion, Linux parent trust and exclusive relative handles unchanged.
 
-Local per increment: `cargo fmt --all --check`; workspace `clippy -D warnings` exit 0; **Windows-target** `clippy -D warnings` exit 0; Windows all-target `cargo check` clean; **56 → 55** artefact tests as the withdrawn negative was removed; **164** adapters lib tests with only the five documented `snapshot_proofs` reflink cases failing (filesystem-limited, green hosted); **3** domain lib tests; architecture fixtures **35** pass.
+## 5. Verification executed
 
-Hosted at the pushed head `2ab4c51`: **run `47813225502` — `verify (ubuntu-24.04)=success`, `verify (windows-2025)=success`, `avif-reference-oracle=success`**, with the unchanged `cargo-deny` gate and `serde_json` 1.0.157 still locked.
+Local: `cargo fmt --all --check` clean; workspace `clippy -D warnings` exit 0; **Windows-target** `clippy -D warnings` exit 0; architecture boundary fixtures **35** pass; **166** adapters lib tests pass with only the five documented `snapshot_proofs` reflink cases failing on this filesystem (green hosted); **3** domain lib tests; three new `r107_*` tests pass. One architecture violation was found and fixed during the run: a test double used `unimplemented!`, which the boundary contract refuses as `MacroUnsupported`; it is now a plain call.
 
-## 5. Explicit unmet criteria
+Hosted at `1cb0fc6`: **run `47824230113` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success**, including the governed V2 package suite, the mixed SVG delivery and `cargo deny`, with `serde_json` 1.0.157 still locked.
 
-1. **Canonical delivered extension/MIME** is not landed (see §3). It needs `GraphicImageFormatV3`'s canonical extension made public and reused, so SVG, AVIF and GIF delivered keys are covered with one authority.
-2. **Content-acquisition residuals** (WIP line 10: transferred catalogue fact length/link/fingerprint bounds, retained body/graphic root identity, inter-pass same-root catalogue replacement/change/removal, closing pin/model comparisons, exact catalogue-unavailable cause and counters) did **not** advance in this run. No transfer, provider, credential or allowance exists.
-3. Route/media residuals (WIP line 11) and the remaining active list (line 12) are untouched.
+## 6. Explicit remaining limitations
 
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `2ab4c51` is verified, not accepted.
+1. **Not advanced this run:** same-root inter-pass catalogue same-byte replacement / change / removal, the exact catalogue-unavailable cause and Platform counters on failure, missing Platform root and closing-model mismatch negatives, and the "two catalogue reads" count at the whole-candidate level. The mechanism and the new validations are in place; these are the next production steps, and the two-transfer/two-pass count is asserted only at the transfer boundary here, not end-to-end.
+2. Route/media residuals (WIP line 11) and the remaining active list (line 12) are untouched.
+3. Local-only limitations unchanged: `snapshot_proofs` reflink cases and the hosted-only `governed_v2_package`/`cargo deny` gates.
+
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `1cb0fc6` is verified, not accepted.
