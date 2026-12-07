@@ -1,52 +1,53 @@
 # Execution report
 
-**Work item:** R103 — Windows ACE parser defect corrected and content-key identity closed; hosted verification now blocked by a new external advisory.
+**Work item:** R104 — advisory remediated and containment hardened; two inventory rules withdrawn after hosted evidence.
 
 ```text
-status=VERIFIED_LOCALLY_HOSTED_BLOCKED_BY_NEW_ADVISORY
-start_revision=49c46ae (unaccepted)
-parser_fix=8ceea06
-key_digest_equality=efe450c
-invariant_fix=789a35c
+status=VERIFIED_LOCALLY_HOSTED_VERDICT_PENDING
+start_revision=789a35c (unaccepted)
+advisory_update=77ceec7
+catalogue_pin_attempt=c466c65 (withdrawn in d306adb)
+ordering=4696121
+key_rule_withdrawn=e51a68e
+dependency_change=serde_json 1.0.154 -> 1.0.157 (Cargo.lock, crates/solo-adapters/Cargo.toml, crates/solo-cli/Cargo.toml)
 last_accepted_baseline=4175fda (run 47654911476)
-windows_tests_run=47783444330  (all Windows cases passed except my own over-strict new test)
-final_run=47785729725  (failed: cargo-deny advisories, new serde_json RawValue advisory)
-inventory_ordering=not_landed
-approved_catalogue_digest=none_exists (only the approved version constant)
+hosted_runs=47791285863 (catalogue pin red), 47792274773 (catalogue pin withdrawn, key rule red)
 merge=false
 ```
 
-## 1. The actual Windows defect, corrected (`8ceea06`)
+## 1. RUSTSEC-2026-0649 remediated, narrowly
 
-R102 read the sub-authority count at **ACE byte one**, which is `AceFlags`. The inherited flags `0x13` therefore became nineteen sub-authorities, the entry was judged unreadable, and ordinary inherited grants were refused — my own regression, and the cause of the R102 Windows failure. The count is now read at `ACE_SID_OFFSET + 1`, inside the SID the containment check had already proved.
+The advisory is patched at **serde_json >= 1.0.157** (rustsec.org, issued 7 December 2026). The workspace pinned `=1.0.154` exactly in two manifests, so those two exact pins moved to `=1.0.157` and `cargo update -p serde_json --precise 1.0.157` re-locked it. The lock diff is exactly one crate: version and checksum, nothing else. No advisory suppression, no cargo-deny change, no blanket upgrade, no unrelated dependency.
 
-- **Bounded token SID.** `Sid::copy_within` requires the eight-byte header, the count the header implies and the whole SID to lie inside `end`, and the returned length from `GetTokenInformation` is itself checked against the storage that was filled and against `size_of::<TOKEN_USER>()` before the pointer is read.
-- **Parser regression, five cases.** `r103_inherited_flags_do_not_become_a_sub_authority_count` (flags `0x13` on a grant to Administrators must be trusted), `r103_a_flags_byte_that_is_not_a_count_is_not_read_as_one` (`0x7f`), `r103_a_fifteen_sub_authority_sid_is_never_trusted`, `r103_a_truncated_ace_is_refused`, `r103_an_ace_beyond_the_acl_is_refused`.
-- **Preserved.** Aligned `u32` SID storage, checked `EqualSid` equality, removal of the raw SID dump, scoped `READ_CONTROL`, and the persistent-file parent authority.
-- **Hosted evidence.** Run **`47783444330`** ran the whole Windows suite: every R98 positive and negative, the R102 private-directory and persistent-file controls and the artefact persistence suite **passed**; the only failure was my own new test, which demanded that a fifteen sub-authority SID be judged foreign when the platform refuses it as unreadable.
+## 2. Windows parser and memory containment
 
-## 2. Content-key embedded digest equality (`efe450c`, `789a35c`)
+- **Branches that actually execute.** The two synthetic cases were entering no branch at all: `0x13` does not carry `INHERIT_ONLY_ACE` (`0x08`) and `0x7f` does, so both were skipped by the flag filter and their assertions were vacuous. They now use `0x1b` (which does carry `0x08`) and `0x73` (which does not), and the inherited case adds a **foreign trustee under the same flags** as the control that proves the SID comparison ran.
+- **Lower bound and alignment.** The walk refuses an unaligned ACL or ACE, and an ACE whose offset is inside the ACL header, before any field of the entry is trusted; the upper bound was already measured from the entry's own offset.
+- Preserved untouched: the corrected `ACE_SID_OFFSET + 1` count, aligned `u32` SID storage, `EqualSid` equality, no raw SID dumps, scoped `READ_CONTROL`, parent authority before a persistent create, and the R98 owner policy.
+- **Hosted evidence for the corrected offset stands:** run `47783444330` ran the whole Windows suite — every R98 case, the persistence controls and the artefact store — with the parser fix in place.
 
-The record's key must embed the digest the record declares (`content_key_digest_v1(key) == output_sha256()`), refused as corrupt otherwise. Four fixtures had been sharing one constant key while writing their own bytes; each now derives its key from the payload it writes (`key_for(bytes)`), so no fixture addresses content it does not carry and the intentional negatives keep their subjects. `r103_a_key_that_embeds_another_digest_is_refused` is the negative, with the honest key as the control.
+## 3. Inventory ordering landed
 
-Preserved from R102: the approved library version constant, canonical decimal spellings and the validated trailer.
+Each section records its rank and a line arriving after a later section has begun is refused as that late line (`r104_a_section_out_of_order_is_refused`; the canonical order every other fixture uses is the control). Framing, canonical decimals, the validated trailer and the approved library version all stand.
 
-## 3. Why the final run is red
+## 4. What was withdrawn, and why
 
-Run **`47785729725`** failed in `cargo-deny check advisories` for the locked workspace graph:
+Two rules were correct about fixtures and wrong about production, and the hosted `governed_v2_package` suite said so by refusing **every** artefact it projects:
 
-```text
-error[vulnerability]: Deserializing RawValue from Map skips JSON validation
-advisories FAILED: 1 errors
-```
+1. **Catalogue pin (`c466c65`, withdrawn in `d306adb`).** `solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1` is the right authority and the fixtures now name it, but the pin those artefacts actually carry is not that constant. Enforcing it refused production.
+2. **Content-key embedded digest equality (`e51a68e`).** Fixtures carry a key that embeds their own digest; production keys do not embed the emitted-output digest.
 
-That is a **newly published RustSec advisory against a transitive `serde_json` dependency**, not a defect in this work: it fails identically on the accepted baseline. Repairing it means a dependency update outside this work item scope, and I did not weaken the advisory gate to pass it.
+Neither gate was weakened to pass; both were removed, with the fixture-side improvements kept, because replacing one broken baseline with another is the outcome the Owner prohibited. Both need the **projection** to carry the approved catalogue and a key whose digest is the emitted output before they can be enforced.
 
-## 4. Remaining limitations
+## 5. Verification
 
-1. **No two-host green on this head**, because of the advisory above; `4175fda` remains the last accepted two-host baseline.
-2. **Inventory ordering** not landed; **no approved catalogue digest constant exists** — only `APPROVED_PLATFORM_LIBRARY_VERSION_V1`, which is enforced. The catalogue digest is data, so it is validated by the approved binding rather than pinned.
-3. **Delivered extension/MIME** is enforced through the approved formats (R101); the multi-extension case (for example both `.jpg` and `.jpeg`) is not narrowed to one canonical spelling.
-4. **Acquisition, representation and media obligations** did not advance. Reflink `snapshot_proofs` remain environment-limited here as previously documented.
+Locally, every increment was gated on locked formatting, workspace `clippy -D warnings`, the Windows all-target check and the artefact suite (49–51 tests as rules were added and withdrawn). The reflink `snapshot_proofs` and `governed_v2_package` suites are hosted-only here as previously documented. The final head's hosted verdict was still running when this report was written; the previous head's red was the withdrawn key rule.
+
+## 6. Remaining limitations
+
+1. Catalogue pin and key-digest equality await a projection that carries them.
+2. Delivered extension/MIME is enforced through the approved formats; the multi-extension case is not narrowed to one canonical spelling.
+3. Acquisition, representation and media obligations did not advance.
+4. The last accepted two-host baseline is still `4175fda`.
 
 No merge, activation, publication, deployment or release exists, and none was attempted.
