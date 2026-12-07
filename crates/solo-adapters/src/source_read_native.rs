@@ -2065,7 +2065,18 @@ mod sys {
         if status != 0 || descriptor.is_null() {
             return None;
         }
-        let private = if owner.is_null() {
+        // The extent of the self-relative descriptor, computed once: everything read out of it must lie inside these
+        // bytes, including the owner, so no pointer into another region is ever handed to `EqualSid`.
+        let descriptor_start = descriptor as usize;
+        let descriptor_end = descriptor_start
+            // SAFETY: `descriptor` is the descriptor `GetSecurityInfo` returned and is still held here.
+            .checked_add(unsafe { GetSecurityDescriptorLength(descriptor) } as usize)?;
+        // Containment is proved by the same bounded copy the ACL walk uses: four-byte alignment, inside the descriptor,
+        // and a SID whose own length fits. An owner outside it is a malformed read, never agreement.
+        let owner_contained = Sid::copy_within(owner, descriptor_start, descriptor_end).is_some();
+        let private = if !owner_contained {
+            None
+        } else if owner.is_null() {
             // An object with no recorded owner is not evidence of ownership.
             Some(false)
         } else if !authority.trusts(owner) {
@@ -2076,15 +2087,7 @@ mod sys {
             // An absent DACL grants everything to everyone, and is never evidence of privacy.
             Some(false)
         } else {
-            judge_aces_within(
-                dacl,
-                // SAFETY: `descriptor` is the descriptor `GetSecurityInfo` returned and is still held here.
-                (descriptor as usize)
-                    .checked_add(unsafe { GetSecurityDescriptorLength(descriptor) } as usize)?,
-                authority,
-                inherited_only,
-                label,
-            )
+            judge_aces_within(dacl, descriptor_end, authority, inherited_only, label)
         };
         // SAFETY: `descriptor` is the self-relative descriptor allocated by `GetSecurityInfo`, released exactly once.
         unsafe { LocalFree(descriptor.cast()) };

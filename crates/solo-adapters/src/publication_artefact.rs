@@ -845,23 +845,13 @@ fn content_key_extension_v1(key: &str) -> Option<&str> {
 /// one of those formats must carry that format's own extension, and an approved graphic extension cannot be declared under
 /// a different MIME. Payloads outside the graphic formats keep only the canonical-MIME grammar.
 fn extension_matches_mime_v1(key: &str, mime: &str) -> bool {
-    use solo_application::GraphicImageFormatV1 as Format;
-    // The MIME must be exactly a canonical type, so a parameter tail such as `;charset=utf-8` is not a delivered type at
-    // all. The extension is the one the format declares for authored sources, which is what the delivery layer writes;
-    // narrowing it to a single canonical spelling needs the delivery authority, which lives in the application layer.
-    let extension = content_key_extension_v1(key);
-    let borrowed = Format::ALL.iter().find(|format| {
-        format
-            .accepted_extensions()
-            .contains(&extension.unwrap_or_default())
-    });
-    match Format::ALL
-        .iter()
-        .find(|format| format.canonical_mime() == mime)
-    {
-        Some(format) => extension.is_some_and(|ext| format.accepted_extensions().contains(&ext)),
-        None => borrowed.is_none(),
-    }
+    // One authority decides both halves: the delivered extension is the canonical spelling the delivery authority names
+    // for that exact canonical MIME, so a source alternative such as `.jpeg` and a parameter tail such as
+    // `;charset=utf-8` are both refused, while a delivered SVG key is accepted because that same authority covers it.
+    let Some(extension) = content_key_extension_v1(key) else {
+        return false;
+    };
+    solo_application::delivered_extension_v1(mime) == Some(extension)
 }
 
 /// Whether one field is a decimal number spelled the way the serializer writes it: digits only, no padding, no surplus
@@ -4264,6 +4254,53 @@ mod artefact_tests {
         let honest = key_for(&payload);
         build(&honest).expect("the honest key assembles");
         println!("r106_shared_key_rule assembly=refused control=assembled");
+    }
+
+    /// The delivered extension is decided by the one delivery authority, so every format a delivered artefact can carry
+    /// is covered: `jpg` for JPEG, `svg` for the mixed SVG delivery, `png` and `webp` for theirs. A source alternative
+    /// (`jpeg`) and a parameter tail are refused, each naming the key it refused.
+    #[test]
+    fn r107_the_delivered_extension_comes_from_the_delivery_authority() {
+        use solo_application::delivered_extension_v1 as delivered;
+        assert_eq!(delivered("image/jpeg"), Some("jpg"));
+        assert_eq!(delivered("image/svg+xml"), Some("svg"));
+        assert_eq!(delivered("image/png"), Some("png"));
+        assert_eq!(delivered("image/webp"), Some("webp"));
+        assert_eq!(delivered("image/gif"), Some("gif"));
+        assert_eq!(delivered("image/avif"), Some("avif"));
+        assert_eq!(delivered("image/jpeg;charset=utf-8"), None);
+        let digest = "d".repeat(64);
+        let body = |extension: &str, mime: &str| {
+            format!(
+                "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{digest}\nmanifest\t{digest}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{digest}\t16\nrecord\t0\tsha256/{digest}.{extension}\t/en-001/media/a.{extension}\t{mime}\t9\t{digest}\nmedia\tsha256/{digest}.{extension}\t{mime}\t9\t{digest}\n"
+            )
+        };
+        for (extension, mime) in [("jpeg", "image/jpeg"), ("jpg", "image/jpeg;charset=utf-8")] {
+            let (root, _) = crafted_declaration("r107-extension", &body(extension, mime));
+            let refusal = PublicationArtefactV1::load(&root)
+                .expect_err("a non-canonical delivered spelling is refused");
+            assert_eq!(
+                refusal.kind(),
+                PublicationArtefactRefusalKindV1::CorruptRecord,
+                "{extension} {mime}: {refusal}"
+            );
+            assert_eq!(refusal.detail(), format!("sha256/{digest}.{extension}"));
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        // The controls: the canonical jpg and the delivered svg spelling both pass the extension rule, so the refusal
+        // above is about the extension and not about the rest of the declaration.
+        for (extension, mime) in [("jpg", "image/jpeg"), ("svg", "image/svg+xml")] {
+            let (root, _) = crafted_declaration("r107-extension-control", &body(extension, mime));
+            let control = PublicationArtefactV1::load(&root)
+                .expect_err("the payload is absent, so this refuses at the payload stage");
+            assert_ne!(
+                control.detail(),
+                format!("sha256/{digest}.{extension}"),
+                "the canonical {extension} spelling passes the delivered-extension rule: {control}"
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        println!("r107_extension jpg,svg=canonical jpeg,parameter-tail=refused");
     }
 
     /// The profile leads the inventory: a profile line after another section is a late header, not an override.

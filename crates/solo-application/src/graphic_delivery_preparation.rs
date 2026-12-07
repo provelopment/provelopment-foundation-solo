@@ -1156,7 +1156,7 @@ fn materialise_output(
 }
 
 /// The canonical extension of one accepted format. A closed set, never authored text.
-const fn canonical_extension(format: GraphicImageFormatV3) -> &'static str {
+pub const fn canonical_extension(format: GraphicImageFormatV3) -> &'static str {
     match format {
         GraphicImageFormatV3::Png => "png",
         GraphicImageFormatV3::Jpeg => "jpg",
@@ -1165,6 +1165,20 @@ const fn canonical_extension(format: GraphicImageFormatV3) -> &'static str {
         GraphicImageFormatV3::Svg => "svg",
         GraphicImageFormatV3::Avif => "avif",
     }
+}
+
+/// The one extension a **delivered** key states for a canonical MIME type.
+///
+/// This is the delivery authority itself, not a second mapping: the format enumeration and each format's canonical MIME
+/// come from `GraphicImageFormatV3`, which covers every format a delivered artefact can carry - including SVG and GIF -
+/// so a narrower set cannot silently refuse a delivered key. Authored source extensions are a different question, judged
+/// where sources are read, and are not narrowed here.
+#[must_use]
+pub fn delivered_extension_v1(mime: &str) -> Option<&'static str> {
+    GraphicImageFormatV3::ALL
+        .iter()
+        .find(|format| format.canonical_mime() == mime)
+        .map(|format| canonical_extension(*format))
 }
 
 /// Derives and validates the deterministic content-addressed key.

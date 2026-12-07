@@ -76,8 +76,8 @@ pub use graphic_delivery_preparation::{
     GraphicPackageRefusalV1, GraphicPackageRequestV1, MAX_PACKAGE_CONTENT_KEY_BYTES_V1,
     MAX_PACKAGE_ENTRIES_V1, MAX_PACKAGE_TOTAL_BYTES_V1, PACKAGE_KEY_PREFIX_V1,
     PrepublicationDisplayEligibilityV1, PublicGraphicPackageEntryV1, PublicGraphicPackageV1,
-    inspect_checked_mixed_graphic_candidate_v1, materialise_mixed_graphic_package_v1,
-    prepare_mixed_graphic_package_v1,
+    delivered_extension_v1, inspect_checked_mixed_graphic_candidate_v1,
+    materialise_mixed_graphic_package_v1, prepare_mixed_graphic_package_v1,
 };
 pub use graphic_image_inspection::{
     AvifEvidenceV4, AvifPlaneEvidenceV4, GRAPHIC_IMAGE_INSPECTION_V4_GRANTS_PUBLICATION_AUTHORITY,

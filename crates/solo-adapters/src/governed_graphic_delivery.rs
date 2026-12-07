@@ -1835,14 +1835,33 @@ where
             links,
             fingerprint,
             changed_nanos,
-        } => Ok(TransferredCatalogueV1 {
-            bytes,
-            identity,
-            length,
-            links,
-            fingerprint,
-            changed_nanos,
-        }),
+        } => {
+            // The facts the port reports about the object it read are part of the transferred catalogue, so they are
+            // validated here rather than trusted: the reported length must be the length of the bytes that actually
+            // arrived, it must sit inside the bound this transfer asked for, and the object must be referenced by at
+            // least one directory entry. A candidate that declares no Platform reference is judged by this same rule,
+            // because the catalogue is what proves the pin either way.
+            let arrived = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            let bound = solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1;
+            if length == 0 || length != arrived || length > bound {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                    "catalogue-facts-disagree: reported-length={length} transferred={arrived} bound={bound}"
+                )));
+            }
+            if links == 0 {
+                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
+                    "catalogue-has-no-directory-entry: links={links}"
+                )));
+            }
+            Ok(TransferredCatalogueV1 {
+                bytes,
+                identity,
+                length,
+                links,
+                fingerprint,
+                changed_nanos,
+            })
+        }
         solo_application::PlatformCatalogueSourceV1::Refused(refusal) => Err(
             GovernedV2PackageRefusalV1::PlatformRead(format!("catalogue-unavailable: {refusal:?}")),
         ),
@@ -2763,18 +2782,18 @@ where
     // The Entity body port and the Entity graphic port are two readings of one root, and they must agree about which
     // physical object that is. A candidate assembled from one tree and measured against another is exactly the
     // substitution the closure exists to refuse, so a disagreement is refused before the acquisition opens at all.
-    match (
+    let agreed_root = match (
         solo_application::SourceReadPort::root_evidence(entity),
         solo_application::GraphicAssetReadPort::root_evidence(entity),
     ) {
-        (Some(body), Some(graphics)) if body == graphics => {}
+        (Some(body), Some(graphics)) if body == graphics => body,
         (body, graphics) => {
             return Err(UnifiedCandidateRefusalV1::new(
                 "root-disagreement",
                 format!("entity-root-port-disagreement: body={body:?} graphics={graphics:?}"),
             ));
         }
-    }
+    };
     let opened = open_candidate_graphics_v1(snapshot, target, platform, entity, platform_root)
         .map_err(|refusal| {
             UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}"))
@@ -2807,7 +2826,20 @@ where
     // Every representation of this candidate is projected from the bytes the acquisition already holds: no
     // second inspection, no second worker run, no source reopened by path. The projections are immutable, so
     // rendering a second representation re-selects nothing and re-acquires nothing.
-    let root = solo_application::SourceReadPort::root_evidence(entity);
+    // The settled body is bound to the root the opening agreed and retained, not to a fresh live reading: a tree
+    // replaced while the candidate was settled is refused instead of being bound to whichever object is there now.
+    match solo_application::SourceReadPort::root_evidence(entity) {
+        Some(closing) if closing == agreed_root => {}
+        closing => {
+            return Err(UnifiedCandidateRefusalV1::new(
+                "root-changed",
+                format!(
+                    "entity-root-changed-during-acquisition: opened={agreed_root:?} closing={closing:?}"
+                ),
+            ));
+        }
+    }
+    let root = Some(agreed_root);
     // The one route ledger this candidate's own source integrated, used to refuse a delivery path the owning Site
     // already claims. It is a pure derivation from the snapshot: it reads nothing and grants nothing.
     let resolver = crate::RequestResolverV1::new(snapshot)
@@ -3144,4 +3176,136 @@ pub fn prepare_v2_graphic_package_from_held_roots_v1(
         executable,
     )
     .map(|approved| approved.with_entity_root(evidence))
+}
+
+#[cfg(test)]
+mod acquisition_fact_tests {
+    use std::cell::Cell;
+
+    use super::{GovernedV2PackageRefusalV1, transfer_catalogue_once_v1};
+
+    /// A port that reports one catalogue and counts every read, so both the validated facts and the read counts are
+    /// observable without a snapshot, a transfer or a filesystem.
+    struct CountingCataloguePort {
+        bytes: Vec<u8>,
+        reported_length: u64,
+        links: u64,
+        catalogue_reads: Cell<usize>,
+        source_reads: Cell<usize>,
+    }
+
+    impl CountingCataloguePort {
+        fn honest(bytes: Vec<u8>) -> Self {
+            let reported_length = u64::try_from(bytes.len()).expect("small catalogue");
+            Self {
+                bytes,
+                reported_length,
+                links: 1,
+                catalogue_reads: Cell::new(0),
+                source_reads: Cell::new(0),
+            }
+        }
+    }
+
+    impl solo_application::PlatformAssetLibraryReadPortV1 for CountingCataloguePort {
+        fn read_catalogue(&self, _max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+            self.catalogue_reads.set(self.catalogue_reads.get() + 1);
+            solo_application::PlatformCatalogueSourceV1::Present {
+                bytes: self.bytes.clone(),
+                identity: solo_application::PhysicalIdentityV1::new(1, 2, 0),
+                length: self.reported_length,
+                links: self.links,
+                fingerprint: 0,
+                changed_nanos: (0, 0),
+            }
+        }
+
+        fn read_platform_source(
+            &self,
+            _asset_id: &str,
+            _max_bytes: u64,
+        ) -> solo_application::PlatformAssetSourceV1 {
+            // A plain call rather than a macro, so the boundary contract can inspect this file: this double reads no
+            // Platform source, and the read counter above is what proves it.
+            self.source_reads.set(self.source_reads.get() + 1);
+            std::process::abort()
+        }
+    }
+
+    fn cause(refusal: &GovernedV2PackageRefusalV1) -> String {
+        format!("{refusal:?}")
+    }
+
+    /// The facts a catalogue transfer reports are validated: a length that is not the length of the bytes that arrived,
+    /// an empty object, and an object with no directory entry are each refused with their own cause, and the honest
+    /// facts are accepted and carry through unchanged.
+    #[test]
+    fn r107_transferred_catalogue_facts_are_validated() {
+        let honest = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        let transferred = transfer_catalogue_once_v1(&honest).expect("honest facts are accepted");
+        assert_eq!(transferred.length, honest.reported_length);
+        assert_eq!(transferred.links, 1);
+        assert_eq!(honest.catalogue_reads.get(), 1);
+        assert_eq!(honest.source_reads.get(), 0);
+
+        let mut short = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        short.reported_length = 3;
+        let refusal = transfer_catalogue_once_v1(&short).expect_err("a short length is refused");
+        assert!(
+            cause(&refusal).contains("catalogue-facts-disagree"),
+            "{refusal:?}"
+        );
+
+        let mut empty = CountingCataloguePort::honest(Vec::new());
+        empty.reported_length = 0;
+        let refusal =
+            transfer_catalogue_once_v1(&empty).expect_err("an empty catalogue is refused");
+        assert!(
+            cause(&refusal).contains("catalogue-facts-disagree"),
+            "{refusal:?}"
+        );
+
+        let mut unlinked = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        unlinked.links = 0;
+        let refusal =
+            transfer_catalogue_once_v1(&unlinked).expect_err("an unlinked object is refused");
+        assert!(
+            cause(&refusal).contains("catalogue-has-no-directory-entry"),
+            "{refusal:?}"
+        );
+
+        let mut oversized = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        oversized.reported_length = solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1 + 1;
+        let refusal =
+            transfer_catalogue_once_v1(&oversized).expect_err("a length past the bound is refused");
+        assert!(
+            cause(&refusal).contains("catalogue-facts-disagree"),
+            "{refusal:?}"
+        );
+        println!(
+            "r107_catalogue_facts honest=accepted short,empty,unlinked,oversized=refused reads={} sources={}",
+            honest.catalogue_reads.get(),
+            honest.source_reads.get()
+        );
+    }
+
+    /// A candidate that declares no Platform reference is not a special case: the catalogue is still transferred once
+    /// and still validated by the same rule, and no Platform source body is read for it.
+    #[test]
+    fn r107_a_no_reference_candidate_still_transfers_and_validates_the_catalogue() {
+        let port = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        let transferred = transfer_catalogue_once_v1(&port).expect("the catalogue is transferred");
+        assert_eq!(transferred.bytes, b"approved catalogue bytes");
+        assert_eq!(port.catalogue_reads.get(), 1, "one transfer per open");
+        assert_eq!(
+            port.source_reads.get(),
+            0,
+            "no Platform source body is read"
+        );
+        println!(
+            "r107_no_reference catalogue_reads={} source_reads={}",
+            port.catalogue_reads.get(),
+            port.source_reads.get()
+        );
+    }
 }

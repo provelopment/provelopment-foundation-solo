@@ -134,20 +134,6 @@ impl GraphicImageFormatV1 {
         }
     }
 
-    /// The one extension a delivered key states for this format.
-    ///
-    /// Authored sources may name any accepted extension — `jpg` and `jpeg` are both the JPEG format — but a delivered key
-    /// carries one spelling, and this is it. A delivered key with a second spelling is not canonical, and is refused
-    /// rather than normalised.
-    #[must_use]
-    pub const fn canonical_extension(self) -> &'static str {
-        match self {
-            Self::Png => "png",
-            Self::Jpeg => "jpg",
-            Self::WebP => "webp",
-        }
-    }
-
     /// The fixed worker argument token naming this format.
     ///
     /// A closed token, never free text, so no caller can ask the worker for a format that is not
