@@ -1,60 +1,53 @@
 # Execution report
 
-**Work item:** R105 — restore canonical inventory roundtrip and verified identity; correct the ordering regression, restore both withdrawn identity validators, settle the Windows bounds and keep the advisory remediation.
+**Work item:** R106 — inventory identity corrections (shared key-digest authority, profile order), Windows SID lower-bound/alignment and descriptor-extent bounding; delivered-extension narrowing attempted and withdrawn on hosted evidence.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=7665a4515f051e44aa6f6ba7ec765c10b66ffa57 (unaccepted)
-ordering_fix=3e1cfc2
-identity_and_windows=2fbc98e
-branch_head=2fbc98e (solo-wo-118-avif-v4-r01)
-hosted_run=47805830815 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
-advisory=serde_json 1.0.157 (RUSTSEC-2026-0649 patch) preserved, cargo-deny gate unchanged
-last_accepted_baseline=4175fda72a4e0e2bb36a9d066e3a119ce58b20a0 (R104, run 47654911476)
+start_revision=2fbc98e91419be2602475d4152b5125c0b000c1c (accepted, run 47805830815)
+inventory_identity_and_windows=02637c9
+extension_withdrawn_and_macro_removed=2ab4c51
+branch_head=2ab4c51 (solo-wo-118-avif-v4-r01)
+hosted_red=47812091160 (extension narrowing + layout macro)
+hosted_green=47813225502 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+advisory=serde_json 1.0.157 preserved; cargo-deny gate unchanged
 merge=false
 ```
 
-## 1. The ordering regression, corrected (`3e1cfc2`)
+## 1. One key-digest authority (`02637c9`)
 
-R104's ordering rule was a **flat ranking**: Page five, record six. The canonical serializer interleaves — each Page is written, then **its own** records, then the next Page, and media last — so the second Page of any multi-Page artefact arrived as a "late line" and was refused. That is exactly the failure that refused six governed reloads.
+The content-key embedded digest equality moved out of the loader's record arm into `validate_declared_v1` — the validator that **assembly, store and load all call** — so no path can write or read a store another path would refuse, and there is no duplicate parse. Expected-digest precedence is untouched: the expected inventory digest is still decided before the declaration is judged.
 
-The rule is now structural and matches the serializer:
+Isolated negatives with controls:
 
-- Pages repeat, and a Page may follow the previous Page's records; a Page may not appear before the header is complete, nor after media began.
-- A record must belong to the Page **immediately** before it; a record naming an earlier Page is refused, as is any record after media.
-- Media closes the inventory and may repeat.
+- `r106_assembly_refuses_a_key_that_embeds_another_digest` — assembly refuses a key naming other bytes (`CorruptRecord`, detail is the key); the honest key for the same payload assembles.
+- `r105_a_key_that_embeds_another_digest_is_refused` — loader path, with the honest key as the control that passes the key rule and refuses later for the missing payload.
+- `r106_a_profile_that_does_not_lead_is_refused` — the profile now leads the inventory; a late profile is a late header, and a second profile keeps its own `duplicate-profile` cause.
+- `r105_a_record_for_an_earlier_page_is_refused` and `r105_an_interleaved_page_and_record_store_is_not_refused_by_ordering` — the interleaved serializer order stays exactly as accepted.
 
-Three tests pin it: a Page before the header is complete, a record naming an earlier Page, and a two-Page interleaved store that must reach the payload stage rather than the ordering refusal. The aggregate-bound fixture was reordered to a canonical body so its own bound stays the fact under test.
+## 2. Windows bounds (`02637c9`)
 
-## 2. Both identity validators restored (`2fbc98e`)
+- `Sid::copy_within` now proves the **lower bound** it is given, the four-byte alignment Windows requires, and the end, before the SID header is read.
+- The token path supplies that lower bound from the bytes `GetTokenInformation` actually filled, keeping the returned-length checks and the aligned storage.
+- `judge_aces_within` bounds the walked ACL by the **self-relative descriptor extent** (`GetSecurityDescriptorLength`): an ACL whose reported end runs past the descriptor is unreadable, never agreement; `r106_an_acl_beyond_the_descriptor_extent_is_never_walked` pins both directions.
+- Preserved: the corrected `ACE_SID_OFFSET + 1` count, aligned `u32` SID storage, `EqualSid`, no raw dumps, scoped `READ_CONTROL`, parent authority before a persistent create, the R98 policy and the corrected synthetic selectors.
 
-Their withdrawal in R104 was a **misdiagnosis**: the governed failures were the ordering regression refusing the serializer's own output, not identity. Restored, unchanged in substance:
+## 3. Delivered extension — attempted, withdrawn on evidence
 
-- **Catalogue pin** compared with `solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1` — the same authority `approved_platform_graphic_binding_v1` uses, so no second authority exists.
-- **Content-key embedded digest equality**: the digest a record's key embeds must equal the digest that record declares.
+`GraphicImageFormatV1::canonical_extension()` was exposed and the delivered key was required to state that one spelling (`jpeg` refused for `jpg`, parameter tails refused). **Hosted run `47812091160` refused two governed reloads** — `r74_01` and `r88_01` — with `corrupt-record: sha256/ce9ea48a….svg`: production delivers **SVG** media keys, which `GraphicImageFormatV1` (png, jpeg, webp) does not cover. The narrowing was withdrawn rather than patched blind (`2ab4c51`); the accepted rule (exact canonical MIME, accepted extension of that format) is restored, and `canonical_extension` remains exposed for the next attempt, which must take its authority from the delivery layer — `GraphicImageFormatV3::canonical_extension` in `graphic_delivery_preparation.rs`, currently private.
 
-Each has a discriminating test: `r105_a_catalogue_digest_outside_the_approved_one_is_refused` refuses a wrong catalogue while the approved pin assembles; `r105_a_key_that_embeds_another_digest_is_refused` refuses a key naming other bytes and, as the control, shows the honest key passing that rule and being refused later for the missing payload. Fixtures already carried the approved catalogue and per-payload keys.
+The same run also refused `std::mem::offset_of!` in the token path as `MacroUnsupported` under the architecture boundary contract. That macro is gone; the SID lower bound is the filled buffer itself. `cargo test -p solo-cli --test check_architecture_fixtures` now passes **35** tests locally.
 
-## 3. Windows bounds and clippy (`2fbc98e`)
+## 4. Verification executed
 
-- ACL and entry alignment, the lower bound and the remaining extent from the ACE's own offset are decided **before** the typed `ACE_HEADER` is read; only then is any field trusted, and the declared size is bounded by that remaining extent.
-- `% 4` comparisons became `is_multiple_of(4)`, so the **Windows-target clippy gate** passes: `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` exit 0.
-- Preserved untouched: the `ACE_SID_OFFSET + 1` sub-authority count, aligned `u32` SID storage, `EqualSid` identity, no raw SID dumps, scoped `READ_CONTROL`, parent authority before a persistent create, the R98 policy, and the corrected synthetic selectors (`0x1b` carries `INHERIT_ONLY_ACE`, `0x73` does not).
+Local per increment: `cargo fmt --all --check`; workspace `clippy -D warnings` exit 0; **Windows-target** `clippy -D warnings` exit 0; Windows all-target `cargo check` clean; **56 → 55** artefact tests as the withdrawn negative was removed; **164** adapters lib tests with only the five documented `snapshot_proofs` reflink cases failing (filesystem-limited, green hosted); **3** domain lib tests; architecture fixtures **35** pass.
 
-## 4. Verification actually executed
+Hosted at the pushed head `2ab4c51`: **run `47813225502` — `verify (ubuntu-24.04)=success`, `verify (windows-2025)=success`, `avif-reference-oracle=success`**, with the unchanged `cargo-deny` gate and `serde_json` 1.0.157 still locked.
 
-Local, per increment: `cargo fmt --all --check`; workspace `clippy -D warnings` exit 0; Windows-target `clippy -D warnings` exit 0; Windows all-target `cargo check` clean; **53** artefact tests and **161** adapters lib tests pass. The only local failures are the five documented `snapshot_proofs` reflink cases, which need a reflink-capable filesystem and pass on the hosted runners.
+## 5. Explicit unmet criteria
 
-Hosted, normal locked two-host verification at the pushed head `2fbc98e`: **run `47805830815` — `verify (ubuntu-24.04)=success`, `verify (windows-2025)=success`, `avif-reference-oracle=success`**, with the unchanged `cargo-deny` advisory gate included (and `serde_json` 1.0.157 still the locked patched release).
+1. **Canonical delivered extension/MIME** is not landed (see §3). It needs `GraphicImageFormatV3`'s canonical extension made public and reused, so SVG, AVIF and GIF delivered keys are covered with one authority.
+2. **Content-acquisition residuals** (WIP line 10: transferred catalogue fact length/link/fingerprint bounds, retained body/graphic root identity, inter-pass same-root catalogue replacement/change/removal, closing pin/model comparisons, exact catalogue-unavailable cause and counters) did **not** advance in this run. No transfer, provider, credential or allowance exists.
+3. Route/media residuals (WIP line 11) and the remaining active list (line 12) are untouched.
 
-## 5. Not done in this run — explicit unmet criteria
-
-1. **Canonical delivered extension/MIME narrowing** did not land. `extension_matches_mime_v1` still accepts every *accepted* extension of a format (e.g. `.jpg` and `.jpeg`) and rejects parameter tails only by exact-MIME equality. Narrowing it to one canonical delivered spelling needs the format's canonical extension exposed by the application layer rather than duplicated in the adapter; changing it blind would have risked fixture-wide churn and a red head.
-2. **Content-acquisition residuals** (WIP line 10: confined authored content, Platform catalogue facts, candidate identity — root/fingerprint bindings, distinct body/graphic roots, catalogue replacement/removal, counters) did not advance. Nothing in this run touched acquisition, and no new transfer, provider, credential or allowance exists.
-3. The **last accepted baseline is still `4175fda`**; `2fbc98e` is verified, not accepted.
-
-## 6. Scope correction honoured
-
-The unrelated tenth diagnostic acquisition preflight, cTrader/cBot/OAuth/tick-reference/allowance/callback-port/external-digest material is **outside Foundation Solo**: it was not executed and is not incorporated. The previous report's blocker text about it has been removed, which is the stale status block this replacement drops.
-
-No merge, activation, publication, deployment, release, credential, provider contact or allowance change exists, and none was attempted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `2ab4c51` is verified, not accepted.
