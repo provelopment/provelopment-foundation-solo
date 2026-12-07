@@ -165,7 +165,7 @@ pub use platform_asset_read::{
     PlatformAssetReadRefusalKindV1, PlatformAssetReadRefusalV1, PlatformAssetRefV1,
     PlatformAssetSourceEvidenceV1, PlatformAssetSourceSetV1, PlatformAssetSourceV1,
     PlatformCatalogueSourceV1, PlatformLibraryReadOutcomeV1, PlatformRootProvenanceV1,
-    PlatformRootSelectionV1, read_pinned_platform_sources_v1,
+    PlatformRootSelectionV1, approve_transferred_catalogue_v1, read_pinned_platform_sources_v1,
 };
 
 pub use platform_graphic_baseline::{

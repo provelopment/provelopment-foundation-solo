@@ -693,29 +693,25 @@ pub fn read_pinned_platform_sources_v1<P: PlatformAssetLibraryReadPortV1 + ?Size
         }
     }
 
-    let (catalogue_bytes, _catalogue_identity) =
-        match port.read_catalogue(MAX_PLATFORM_CATALOGUE_BYTES_V1) {
-            PlatformCatalogueSourceV1::Present {
-                bytes,
-                identity,
-                length,
-                links,
-                ..
-            } => {
-                let transferred = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-                if transferred != length {
-                    return refused(Kind::ChangedDuringRead);
-                }
-                if length > MAX_PLATFORM_CATALOGUE_BYTES_V1 {
-                    return refused(Kind::CatalogueOversize);
-                }
-                if links != 1 {
-                    return refused(Kind::IdentityCollision);
-                }
-                (bytes, identity)
+    let (catalogue_bytes, _catalogue_identity) = match port
+        .read_catalogue(MAX_PLATFORM_CATALOGUE_BYTES_V1)
+    {
+        PlatformCatalogueSourceV1::Present {
+            bytes,
+            identity,
+            length,
+            links,
+            fingerprint,
+            ..
+        } => {
+            if let Err(kind) = approve_transferred_catalogue_v1(&bytes, length, links, fingerprint)
+            {
+                return refused(kind);
             }
-            PlatformCatalogueSourceV1::Refused(kind) => return refused(kind),
-        };
+            (bytes, identity)
+        }
+        PlatformCatalogueSourceV1::Refused(kind) => return refused(kind),
+    };
 
     // The pin is computed from the transferred bytes, here, independently of the model.
     if sha256_media_worker_bytes_v1(&catalogue_bytes).to_hex()
@@ -730,6 +726,44 @@ pub fn read_pinned_platform_sources_v1<P: PlatformAssetLibraryReadPortV1 + ?Size
         return refused(Kind::CatalogueModelMismatch);
     }
     read_requested_sources(catalogue, &catalogue_bytes, requests, port)
+}
+
+/// Approves one transferred catalogue against the facts it must satisfy.
+///
+/// This is the one single-link catalogue authority. The length the port reported is the length that actually arrived and
+/// sits inside the catalogue bound, the object it read is carried by exactly one directory entry, and the fingerprint it
+/// reported is the fingerprint of these exact bytes. Every caller applies it - including a candidate that declares no
+/// Platform reference, because the catalogue is what proves the pin either way.
+///
+/// # Errors
+///
+/// The closed refusal kind of the first fact that disagreed.
+pub fn approve_transferred_catalogue_v1(
+    bytes: &[u8],
+    length: u64,
+    links: u64,
+    fingerprint: u64,
+) -> Result<(), PlatformAssetReadRefusalKindV1> {
+    use PlatformAssetReadRefusalKindV1 as Kind;
+
+    let transferred = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if transferred == 0 {
+        // An empty transfer is not a catalogue at all, whatever it reports.
+        return Err(Kind::ChangedDuringRead);
+    }
+    if transferred != length {
+        return Err(Kind::ChangedDuringRead);
+    }
+    if length > MAX_PLATFORM_CATALOGUE_BYTES_V1 {
+        return Err(Kind::CatalogueOversize);
+    }
+    if links != 1 {
+        return Err(Kind::IdentityCollision);
+    }
+    if fingerprint != crate::source_read::fingerprint_of(bytes) {
+        return Err(Kind::ChangedDuringRead);
+    }
+    Ok(())
 }
 
 /// Reads every requested source against the already-approved catalogue.

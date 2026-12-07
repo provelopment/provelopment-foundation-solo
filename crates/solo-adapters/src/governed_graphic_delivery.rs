@@ -991,6 +991,15 @@ struct OpenedPlatformPinV1 {
 }
 
 impl OpenedCandidateGraphicsV1 {
+    /// The physical Entity root this opening retained, recorded before any transfer.
+    ///
+    /// It is the identity the closure must be proved against: the settled body is bound to this value, not to whatever a
+    /// later live reading happens to report.
+    #[must_use]
+    pub const fn entity_root(&self) -> solo_application::PhysicalIdentityV1 {
+        self.entity_root
+    }
+
     /// Every authored obligation of this candidate, in plan order.
     #[must_use]
     pub const fn plan(&self) -> &solo_application::MixedGraphicPlanV1 {
@@ -1836,21 +1845,24 @@ where
             fingerprint,
             changed_nanos,
         } => {
-            // The facts the port reports about the object it read are part of the transferred catalogue, so they are
-            // validated here rather than trusted: the reported length must be the length of the bytes that actually
-            // arrived, it must sit inside the bound this transfer asked for, and the object must be referenced by at
-            // least one directory entry. A candidate that declares no Platform reference is judged by this same rule,
-            // because the catalogue is what proves the pin either way.
-            let arrived = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            let bound = solo_application::MAX_PLATFORM_CATALOGUE_BYTES_V1;
-            if length == 0 || length != arrived || length > bound {
+            // The facts the port reports about the object it read are part of the transferred catalogue, and are judged
+            // by the one exact single-link catalogue authority rather than by a rule written here. A candidate that
+            // declares no Platform reference is judged by exactly the same authority.
+            if let Err(kind) = solo_application::approve_transferred_catalogue_v1(
+                &bytes,
+                length,
+                links,
+                fingerprint,
+            ) {
+                let cause = match kind {
+                    solo_application::PlatformAssetReadRefusalKindV1::IdentityCollision => {
+                        "catalogue-not-singly-linked"
+                    }
+                    _ => "catalogue-facts-disagree",
+                };
                 return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-                    "catalogue-facts-disagree: reported-length={length} transferred={arrived} bound={bound}"
-                )));
-            }
-            if links == 0 {
-                return Err(GovernedV2PackageRefusalV1::PlatformRead(format!(
-                    "catalogue-has-no-directory-entry: links={links}"
+                    "{cause}: kind={kind:?} reported-length={length} transferred={} links={links}",
+                    bytes.len()
                 )));
             }
             Ok(TransferredCatalogueV1 {
@@ -2798,6 +2810,17 @@ where
         .map_err(|refusal| {
             UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}"))
         })?;
+    // The root the opening actually retained is compared with the root both ports agreed before it. Two live readings
+    // that agree prove only that the tree is the same now; they do not prove the acquisition kept the object it opened.
+    let retained_root = opened.entity_root();
+    if retained_root != agreed_root {
+        return Err(UnifiedCandidateRefusalV1::new(
+            "root-substituted",
+            format!(
+                "opened-root-is-not-the-agreed-root: agreed={agreed_root:?} opened={retained_root:?}"
+            ),
+        ));
+    }
     let bodies_first = crate::entity_acquisition::observe_whole_entity_v1(snapshot, entity)
         .map_err(|refusal| {
             UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string())
@@ -2820,6 +2843,19 @@ where
     )
     .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
     acquisition = acquisition.bind_assets(assets.evidence().to_vec());
+    // The settled body states which object it read. It must be the object the opening retained, or the candidate would
+    // be sealed over a body tree that never was the tree its graphics were opened over.
+    match acquisition.root() {
+        Some(settled) if settled == retained_root => {}
+        settled => {
+            return Err(UnifiedCandidateRefusalV1::new(
+                "root-substituted",
+                format!(
+                    "settled-body-root-is-not-the-retained-root: retained={retained_root:?} settled={settled:?}"
+                ),
+            ));
+        }
+    }
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;
@@ -2839,7 +2875,7 @@ where
             ));
         }
     }
-    let root = Some(agreed_root);
+    let root = Some(retained_root);
     // The one route ledger this candidate's own source integrated, used to refuse a delivery path the owning Site
     // already claims. It is a pure derivation from the snapshot: it reads nothing and grants nothing.
     let resolver = crate::RequestResolverV1::new(snapshot)
@@ -3189,6 +3225,7 @@ mod acquisition_fact_tests {
     struct CountingCataloguePort {
         bytes: Vec<u8>,
         reported_length: u64,
+        reported_fingerprint: u64,
         links: u64,
         catalogue_reads: Cell<usize>,
         source_reads: Cell<usize>,
@@ -3198,6 +3235,7 @@ mod acquisition_fact_tests {
         fn honest(bytes: Vec<u8>) -> Self {
             let reported_length = u64::try_from(bytes.len()).expect("small catalogue");
             Self {
+                reported_fingerprint: solo_application::fingerprint_of(&bytes),
                 bytes,
                 reported_length,
                 links: 1,
@@ -3215,7 +3253,9 @@ mod acquisition_fact_tests {
                 identity: solo_application::PhysicalIdentityV1::new(1, 2, 0),
                 length: self.reported_length,
                 links: self.links,
-                fingerprint: 0,
+                // The fingerprint of exactly these bytes, as the real port reports it, so the authority's fingerprint
+                // rule is satisfied by an honest transfer and violated only where a test says so.
+                fingerprint: self.reported_fingerprint,
                 changed_nanos: (0, 0),
             }
         }
@@ -3256,8 +3296,7 @@ mod acquisition_fact_tests {
             "{refusal:?}"
         );
 
-        let mut empty = CountingCataloguePort::honest(Vec::new());
-        empty.reported_length = 0;
+        let empty = CountingCataloguePort::honest(Vec::new());
         let refusal =
             transfer_catalogue_once_v1(&empty).expect_err("an empty catalogue is refused");
         assert!(
@@ -3265,12 +3304,25 @@ mod acquisition_fact_tests {
             "{refusal:?}"
         );
 
-        let mut unlinked = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
-        unlinked.links = 0;
+        // The exact single-link authority refuses an object with no directory entry and one with two.
+        for links in [0_u64, 2_u64] {
+            let mut linked = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+            linked.links = links;
+            let refusal =
+                transfer_catalogue_once_v1(&linked).expect_err("a non-single link is refused");
+            assert!(
+                cause(&refusal).contains("catalogue-not-singly-linked"),
+                "{links}: {refusal:?}"
+            );
+        }
+
+        // The fingerprint is validated against the actual bytes rather than trusted.
+        let mut misprinted = CountingCataloguePort::honest(b"approved catalogue bytes".to_vec());
+        misprinted.reported_fingerprint ^= 0xffff;
         let refusal =
-            transfer_catalogue_once_v1(&unlinked).expect_err("an unlinked object is refused");
+            transfer_catalogue_once_v1(&misprinted).expect_err("a wrong fingerprint is refused");
         assert!(
-            cause(&refusal).contains("catalogue-has-no-directory-entry"),
+            cause(&refusal).contains("catalogue-facts-disagree"),
             "{refusal:?}"
         );
 

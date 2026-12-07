@@ -6776,3 +6776,378 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for AnonymousPlatformPortV
         self.0.read_platform_source(asset_id, max_bytes)
     }
 }
+
+/// A Platform port that forwards every read, counts both kinds of transfer, and can report a second catalogue with facts
+/// that no longer match what it first transferred.
+struct R108PlatformPortV1<'a> {
+    inner: &'a PlatformRootCapabilityV1,
+    catalogues: std::cell::Cell<usize>,
+    sources: std::cell::Cell<usize>,
+    second_links: Option<u64>,
+}
+
+impl<'a> R108PlatformPortV1<'a> {
+    fn new(inner: &'a PlatformRootCapabilityV1) -> Self {
+        Self {
+            inner,
+            catalogues: std::cell::Cell::new(0),
+            sources: std::cell::Cell::new(0),
+            second_links: None,
+        }
+    }
+
+    fn catalogues(&self) -> usize {
+        self.catalogues.get()
+    }
+
+    fn sources(&self) -> usize {
+        self.sources.get()
+    }
+}
+
+impl solo_application::PlatformAssetLibraryReadPortV1 for R108PlatformPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::PlatformAssetLibraryReadPortV1::root_evidence(self.inner)
+    }
+
+    fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
+        self.catalogues.set(self.catalogues.get() + 1);
+        let answer = self.inner.read_catalogue(max_bytes);
+        match (&answer, self.second_links) {
+            (
+                solo_application::PlatformCatalogueSourceV1::Present {
+                    bytes,
+                    identity,
+                    length,
+                    fingerprint,
+                    changed_nanos,
+                    ..
+                },
+                Some(links),
+            ) if self.catalogues.get() == 2 => {
+                // The closing transfer of the same object reports different facts: the catalogue it returns is not the
+                // catalogue the opening approved.
+                solo_application::PlatformCatalogueSourceV1::Present {
+                    bytes: bytes.clone(),
+                    identity: *identity,
+                    length: *length,
+                    links,
+                    fingerprint: *fingerprint,
+                    changed_nanos: *changed_nanos,
+                }
+            }
+            _ => answer,
+        }
+    }
+
+    fn read_platform_source(
+        &self,
+        asset_id: &str,
+        max_bytes: u64,
+    ) -> solo_application::PlatformAssetSourceV1 {
+        self.sources.set(self.sources.get() + 1);
+        self.inner.read_platform_source(asset_id, max_bytes)
+    }
+}
+
+/// The Entity body port and the Entity graphic port as one port over **two different physical roots**.
+struct R108SplitRootPortV1<'a> {
+    body: &'a ContentRootCapability,
+    graphics: &'a ContentRootCapability,
+}
+
+impl solo_application::SourceReadPort for R108SplitRootPortV1<'_> {
+    fn probe_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateProbeV1 {
+        self.body.probe_candidate(member, locator)
+    }
+
+    fn read_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateBodyV1 {
+        self.body.read_candidate(member, locator)
+    }
+
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.body.root_evidence()
+    }
+}
+
+impl solo_application::GraphicAssetReadPort for R108SplitRootPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::GraphicAssetReadPort::root_evidence(self.graphics)
+    }
+
+    fn read_entity_asset(
+        &self,
+        reference: &solo_application::preflight_domain::AssetReferenceV1,
+        max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        self.graphics.read_entity_asset(reference, max_bytes)
+    }
+}
+
+/// One Entity root whose **body** port reports a different object the second time it is asked, after the acquisition has
+/// already opened and settled over the first.
+struct R108ShiftingRootPortV1<'a> {
+    inner: &'a ContentRootCapability,
+    other: solo_application::PhysicalIdentityV1,
+    asked: std::cell::Cell<usize>,
+}
+
+impl solo_application::SourceReadPort for R108ShiftingRootPortV1<'_> {
+    fn probe_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateProbeV1 {
+        self.inner.probe_candidate(member, locator)
+    }
+
+    fn read_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateBodyV1 {
+        self.inner.read_candidate(member, locator)
+    }
+
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        let asked = self.asked.get();
+        self.asked.set(asked + 1);
+        if asked == 0 {
+            self.inner.root_evidence()
+        } else {
+            Some(self.other)
+        }
+    }
+}
+
+impl solo_application::GraphicAssetReadPort for R108ShiftingRootPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+    }
+
+    fn read_entity_asset(
+        &self,
+        reference: &solo_application::preflight_domain::AssetReferenceV1,
+        max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        self.inner.read_entity_asset(reference, max_bytes)
+    }
+}
+
+fn r108_manifest() -> String {
+    two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+}
+
+fn r108_entity(name: &str) -> Root {
+    let entity = Root::new(name, &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nA body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nAnother body.\n");
+    entity
+}
+
+/// `r108_01` — a body port and a graphic port over different physical roots are refused before the acquisition opens, so
+/// no catalogue is transferred for a candidate whose two halves are not one tree.
+#[test]
+fn r108_01_whole_candidate_refuses_distinct_physical_roots() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r108-split-a");
+    let other = r108_entity("r108-split-b");
+    let body = entity.capability();
+    let graphics = other.capability();
+    let home = PlatformRoot::new("r108-split-home");
+    let home_capability = home.capability();
+    let platform = R108PlatformPortV1::new(&home_capability);
+    let port = R108SplitRootPortV1 {
+        body: &body,
+        graphics: &graphics,
+    };
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &port,
+        &platform,
+        Path::new(BIN),
+    )
+    .expect_err("two physical roots cannot close one candidate");
+    let text = format!("{refusal}");
+    println!(
+        "r108_01 distinct roots -> {text} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    assert!(text.contains("root-disagreement"), "{text}");
+    assert_eq!(platform.catalogues(), 0, "refused before any transfer");
+    assert_eq!(platform.sources(), 0, "and before any source read");
+}
+
+/// `r108_02` — initial and final live root equality does not prove retained acquisition identity: a body port that
+/// reports another object after the settle is refused, and the counters show exactly the two transfers the two-pass
+/// mechanism performs, so no extra live transfer was added.
+#[test]
+fn r108_02_whole_candidate_refuses_a_substituted_root() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r108-shift");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r108-shift-home");
+    let home_capability = home.capability();
+    let platform = R108PlatformPortV1::new(&home_capability);
+    let port = R108ShiftingRootPortV1 {
+        inner: &capability,
+        other: solo_application::PhysicalIdentityV1::new(u64::MAX, u64::MAX - 1, 0),
+        asked: std::cell::Cell::new(0),
+    };
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &port,
+        &platform,
+        Path::new(BIN),
+    )
+    .expect_err("a root that changes during acquisition is refused");
+    let text = format!("{refusal}");
+    println!(
+        "r108_02 substituted root -> {text} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    assert!(text.contains("root-changed"), "{text}");
+    assert_eq!(
+        platform.catalogues(),
+        2,
+        "the opening transfer and the closing comparison, and nothing more"
+    );
+    assert_eq!(platform.sources(), 0, "no Platform source is read");
+}
+
+/// `r108_03` — a Platform library that cannot state its root is refused at the opening, named exactly, before any read.
+#[test]
+fn r108_03_whole_candidate_refuses_a_missing_platform_root() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r108-anonymous");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r108-anonymous-home");
+    let home_capability = home.capability();
+    let anonymous = AnonymousPlatformPortV1(&home_capability);
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &anonymous,
+        Path::new(BIN),
+    )
+    .expect_err("a Platform root that states nothing cannot be opened");
+    let text = format!("{refusal}");
+    println!("r108_03 missing platform root -> {text}");
+    assert!(
+        text.contains("platform-root-identity-unprovable"),
+        "the missing identity is named at the opening: {text}"
+    );
+}
+
+/// `r108_04` — a stable candidate that declares **no Platform reference** still transfers the catalogue twice, once at the
+/// opening and once at the closing comparison, and reads **no** Platform source body. Both counts are taken through the
+/// actual complete acquisition path, not at one transfer helper.
+#[test]
+fn r108_04_no_reference_candidate_transfers_two_catalogues_and_no_platform_source() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r108-noref");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r108-noref-home");
+    let home_capability = home.capability();
+    let platform = R108PlatformPortV1::new(&home_capability);
+    let unified = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &platform,
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("a stable candidate must unify: {refusal}"));
+    println!(
+        "r108_04 no reference catalogues={} sources={} owners={}",
+        platform.catalogues(),
+        platform.sources(),
+        unified.projections().len()
+    );
+    assert_eq!(
+        platform.catalogues(),
+        2,
+        "the opening transfer and the closing comparison"
+    );
+    assert_eq!(
+        platform.sources(),
+        0,
+        "a candidate with no Platform reference reads no Platform source"
+    );
+    assert_eq!(
+        unified.projections().len(),
+        1,
+        "one representation is projected"
+    );
+}
+
+/// `r108_05` — the closing transfer reports a catalogue that is not the catalogue the opening approved: the same
+/// single-link authority refuses it, with the cause named and no Platform source read.
+#[test]
+fn r108_05_whole_candidate_refuses_a_changed_closing_catalogue() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r108-closing");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r108-closing-home");
+    let home_capability = home.capability();
+    let mut platform = R108PlatformPortV1::new(&home_capability);
+    platform.second_links = Some(2);
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &platform,
+        Path::new(BIN),
+    )
+    .expect_err("a changed closing catalogue is refused");
+    let text = format!("{refusal}");
+    println!(
+        "r108_05 changed closing catalogue -> {text} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    assert!(
+        text.contains("catalogue-not-singly-linked"),
+        "the single-link authority names the changed fact: {text}"
+    );
+    assert_eq!(platform.catalogues(), 2);
+    assert_eq!(platform.sources(), 0);
+}
