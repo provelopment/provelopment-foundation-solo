@@ -7112,8 +7112,8 @@ fn r108_04_no_reference_candidate_transfers_two_catalogues_and_no_platform_sourc
     );
     assert_eq!(
         unified.projections().len(),
-        1,
-        "one representation is projected"
+        2,
+        "both pages of the candidate are projected"
     );
 }
 
