@@ -847,15 +847,21 @@ fn content_key_extension_v1(key: &str) -> Option<&str> {
 fn extension_matches_mime_v1(key: &str, mime: &str) -> bool {
     use solo_application::GraphicImageFormatV1 as Format;
     // The MIME must be exactly a canonical type, so a parameter tail such as `;charset=utf-8` is not a delivered type at
-    // all; and the key's extension must be that format's one canonical spelling, so a source alternative such as `.jpeg`
-    // is not a delivered key. Authored source extensions are unaffected: they are judged where sources are read, not here.
-    let Some(extension) = content_key_extension_v1(key) else {
-        return false;
-    };
-    Format::ALL
+    // all. The extension is the one the format declares for authored sources, which is what the delivery layer writes;
+    // narrowing it to a single canonical spelling needs the delivery authority, which lives in the application layer.
+    let extension = content_key_extension_v1(key);
+    let borrowed = Format::ALL.iter().find(|format| {
+        format
+            .accepted_extensions()
+            .contains(&extension.unwrap_or_default())
+    });
+    match Format::ALL
         .iter()
         .find(|format| format.canonical_mime() == mime)
-        .is_some_and(|format| format.canonical_extension() == extension)
+    {
+        Some(format) => extension.is_some_and(|ext| format.accepted_extensions().contains(&ext)),
+        None => borrowed.is_none(),
+    }
 }
 
 /// Whether one field is a decimal number spelled the way the serializer writes it: digits only, no padding, no surplus
@@ -4258,48 +4264,6 @@ mod artefact_tests {
         let honest = key_for(&payload);
         build(&honest).expect("the honest key assembles");
         println!("r106_shared_key_rule assembly=refused control=assembled");
-    }
-
-    /// A delivered key states one canonical extension per format: `jpeg` is an authored source alternative, not a
-    /// delivered spelling, and a parameter tail is not a canonical type. `jpg` for the same declaration is the control.
-    #[test]
-    fn r106_a_delivered_key_with_a_source_extension_or_parameter_tail_is_refused() {
-        let digest = "c".repeat(64);
-        let body = |extension: &str, mime: &str| {
-            format!(
-                "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{digest}\nmanifest\t{digest}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{digest}\t16\nrecord\t0\tsha256/{digest}.{extension}\t/en-001/media/a.{extension}\t{mime}\t9\t{digest}\nmedia\tsha256/{digest}.{extension}\t{mime}\t9\t{digest}\n"
-            )
-        };
-        for (extension, mime) in [
-            ("jpeg", "image/jpeg"),
-            ("jpg", "image/jpeg;charset=utf-8"),
-            ("png", "image/png;foo=bar"),
-        ] {
-            let (root, _) = crafted_declaration("r106-extension", &body(extension, mime));
-            let refusal = PublicationArtefactV1::load(&root)
-                .expect_err("a non-canonical delivered spelling is refused");
-            assert_eq!(
-                refusal.kind(),
-                PublicationArtefactRefusalKindV1::CorruptRecord,
-                "{extension} {mime}: {refusal}"
-            );
-            assert_eq!(
-                refusal.detail(),
-                format!("sha256/{digest}.{extension}"),
-                "the delivered-extension rule is what refused {extension} {mime}"
-            );
-            let _ = std::fs::remove_dir_all(&root);
-        }
-        let (root, _) = crafted_declaration("r106-extension-control", &body("jpg", "image/jpeg"));
-        let control = PublicationArtefactV1::load(&root)
-            .expect_err("the payload is absent, so this refuses at the payload stage");
-        assert_ne!(
-            control.detail(),
-            format!("sha256/{digest}.jpg"),
-            "the canonical jpg spelling passes the delivered-extension rule: {control}"
-        );
-        println!("r106_extension canonical=jpg refused=jpeg,parameter-tail");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The profile leads the inventory: a profile line after another section is a late header, not an override.

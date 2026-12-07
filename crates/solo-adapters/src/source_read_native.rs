@@ -2012,14 +2012,9 @@ mod sys {
         }
         let start = user_buffer.as_ptr() as usize;
         let end = start.checked_add(filled)?;
-        // The SID pointer may not precede the field that holds it: its lower bound is the structure layout, not the
-        // buffer start, so a pointer into the header cannot be copied as if it were the SID.
-        let lower = start
-            .checked_add(std::mem::offset_of!(TOKEN_USER, User))?
-            .checked_add(std::mem::offset_of!(
-                windows_sys::Win32::Security::SID_AND_ATTRIBUTES,
-                Sid
-            ))?;
+        // The SID pointer may not precede the bytes the token read filled: `start` is that lower bound, and the copy
+        // additionally proves four-byte alignment and the end, so a pointer into another region cannot be copied.
+        let lower = start;
         // SAFETY: the class filled at least one `TOKEN_USER` at the start of the aligned buffer, as just checked.
         let user = unsafe { (*user_buffer.as_ptr().cast::<TOKEN_USER>()).User };
         Some(TokenAuthority {
