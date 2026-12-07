@@ -1602,7 +1602,9 @@ impl PublicationArtefactV1 {
                     }
                 }
                 Some("page") if fields.len() == 9 => {
-                    if stage > 5 {
+                    // Pages repeat, and each is followed by its own records: a page may follow the previous page's
+                    // records. It may not appear before the header is complete, nor after the media section began.
+                    if stage < 4 || stage == 7 {
                         return Err(malformed(line));
                     }
                     stage = 5;
@@ -1631,7 +1633,10 @@ impl PublicationArtefactV1 {
                     });
                 }
                 Some("record") if fields.len() == 7 => {
-                    if stage > 6 {
+                    // A record belongs to the page that immediately precedes it: the canonical serializer writes each
+                    // page's records directly after it, so a record naming an earlier page is a late line, and no
+                    // record may follow the media section.
+                    if stage < 5 || stage == 7 {
                         return Err(malformed(line));
                     }
                     stage = 6;
@@ -1643,6 +1648,9 @@ impl PublicationArtefactV1 {
                         return Err(malformed(line));
                     }
                     let index: usize = fields[1].parse().map_err(|_| malformed(line))?;
+                    if Some(index) != pages.len().checked_sub(1) {
+                        return Err(malformed(line));
+                    }
                     let page = pages.get_mut(index).ok_or_else(|| malformed(line))?;
                     page.records.push(ArtefactRecordV1::new(
                         fields[2],
@@ -1653,7 +1661,8 @@ impl PublicationArtefactV1 {
                     ));
                 }
                 Some("media") if fields.len() == 5 => {
-                    if stage > 7 {
+                    // Media is written after the last page's records: it may repeat, but it may not precede a record.
+                    if stage < 6 {
                         return Err(malformed(line));
                     }
                     stage = 7;
@@ -2964,7 +2973,7 @@ mod artefact_tests {
     #[test]
     fn a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred() {
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tkey-0\t/en-001/media/a.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
         );
         let mut total = 0_u64;
         let mut index = 0_usize;
@@ -4107,9 +4116,9 @@ mod artefact_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A section that arrives after a later section has begun is a framing error: `page` is written before `pin` here, so
-    /// the `pin` line arrives late and is refused as the late line itself. The canonical order every other fixture uses is
-    /// the standing control that ordering is not refused on its own.
+    /// A line that arrives before the header is complete is refused as that line: here a `page` is written before `pin`.
+    /// The canonical interleaved order every other fixture uses is the standing control that ordering is not refused on
+    /// its own.
     #[test]
     fn r104_a_section_out_of_order_is_refused() {
         let body = format!(
@@ -4123,10 +4132,57 @@ mod artefact_tests {
             PublicationArtefactRefusalKindV1::MalformedInventory
         );
         assert!(
-            refusal.detail().starts_with("pin"),
-            "the refusal names the line that arrived late: {refusal}"
+            refusal.detail().starts_with("page"),
+            "the refusal names the line that arrived early: {refusal}"
         );
         println!("r104_order page_before_pin=refused");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A record that names a Page other than the one immediately before it is a late line: the canonical serializer writes
+    /// each Page's records directly after it, so a record for an earlier Page cannot appear later.
+    #[test]
+    fn r105_a_record_for_an_earlier_page_is_refused() {
+        let body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{DIGEST_A}\nmanifest\t{DIGEST_B}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{DIGEST_B}\t16\npage\t1\t{OWNER}\thttps://example.org/en-002/home\thttps://example.org\t/en-002\tpublic\t{DIGEST_B}\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{DIGEST_B}\n"
+        );
+        let (root, _) = crafted_declaration("r105-late-record", &body);
+        let refusal = PublicationArtefactV1::load(&root).expect_err("a late record is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory
+        );
+        assert!(
+            refusal.detail().starts_with("record"),
+            "the refusal names the late record: {refusal}"
+        );
+        println!("r105_order record_for_earlier_page=refused");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The canonical serializer interleaves each Page with its own records and writes media last. A store built that way
+    /// must pass the ordering rule and reach the payload stage: under a flat section ranking the second Page was refused as
+    /// a late line, which is exactly the regression that failed six governed reloads. Single-Page stores are the standing
+    /// control, and every store test in this suite reloads one.
+    #[test]
+    fn r105_an_interleaved_page_and_record_store_is_not_refused_by_ordering() {
+        let payload = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{payload}\nmanifest\t{payload}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{payload}\t16\nrecord\t0\tsha256/{payload}.png\t/en-001/media/a.png\timage/png\t9\t{payload}\npage\t1\t{OWNER}\thttps://example.org/en-001/about\thttps://example.org\t/en-001\tpublic\t{payload}\t16\nrecord\t1\tsha256/{payload}.png\t/en-001/media/b.png\timage/png\t9\t{payload}\nmedia\tsha256/{payload}.png\timage/png\t9\t{payload}\nmedia\tsha256/{payload}.png\timage/png\t9\t{payload}\n"
+        );
+        let (root, _) = crafted_declaration("r105-interleaved", &body);
+        let refusal = PublicationArtefactV1::load(&root).expect_err(
+            "these payloads do not exist, so the refusal must arrive at the payload stage",
+        );
+        assert_ne!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory,
+            "the canonical interleaved order is accepted by the ordering rule: {refusal}"
+        );
+        println!(
+            "r105_interleaved pages=2 ordering=accepted detail={}",
+            refusal.detail()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
