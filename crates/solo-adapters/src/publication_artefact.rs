@@ -1573,6 +1573,9 @@ impl PublicationArtefactV1 {
         // Parsing is bounded as it happens: a store cannot buy unbounded work by declaring more than the limits allow.
         let mut record_total = 0_usize;
         let mut saw_profile = false;
+        // The canonical serializer writes its sections once, in one order. A line that moves a section backwards is a
+        // framing error rather than a second declaration, so the order is checked with the sections themselves.
+        let mut stage = 0_u8;
         for line in body.lines() {
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.first().copied() {
@@ -1590,22 +1593,38 @@ impl PublicationArtefactV1 {
                     saw_profile = true;
                 }
                 Some("candidate") if fields.len() == 2 => {
+                    if stage > 1 {
+                        return Err(malformed(line));
+                    }
+                    stage = 1;
                     if candidate_digest.replace(fields[1].to_owned()).is_some() {
                         return Err(malformed("duplicate-candidate"));
                     }
                 }
                 Some("manifest") if fields.len() == 2 => {
+                    if stage > 2 {
+                        return Err(malformed(line));
+                    }
+                    stage = 2;
                     if manifest.replace(fields[1].to_owned()).is_some() {
                         return Err(malformed("duplicate-manifest"));
                     }
                 }
                 Some("required") if fields.len() == 2 => {
+                    if stage > 4 {
+                        return Err(malformed(line));
+                    }
+                    stage = 4;
                     if required_owners.len() >= MAX_REQUIRED_OWNERS_V1 {
                         return Err(malformed("too-many-required-owners"));
                     }
                     required_owners.push(fields[1].to_owned());
                 }
                 Some("pin") if fields.len() == 3 => {
+                    if stage > 3 {
+                        return Err(malformed(line));
+                    }
+                    stage = 3;
                     if pin_library.replace(fields[1].to_owned()).is_some()
                         || pin_catalogue.replace(fields[2].to_owned()).is_some()
                     {
@@ -1613,6 +1632,10 @@ impl PublicationArtefactV1 {
                     }
                 }
                 Some("page") if fields.len() == 9 => {
+                    if stage > 5 {
+                        return Err(malformed(line));
+                    }
+                    stage = 5;
                     if !is_canonical_decimal_v1(fields[1]) || !is_canonical_decimal_v1(fields[8]) {
                         return Err(malformed(line));
                     }
@@ -1638,6 +1661,10 @@ impl PublicationArtefactV1 {
                     });
                 }
                 Some("record") if fields.len() == 7 => {
+                    if stage > 6 {
+                        return Err(malformed(line));
+                    }
+                    stage = 6;
                     if record_total >= MAX_RECORDS_V1 {
                         return Err(malformed("too-many-records"));
                     }
@@ -1656,6 +1683,10 @@ impl PublicationArtefactV1 {
                     ));
                 }
                 Some("media") if fields.len() == 5 => {
+                    if stage > 7 {
+                        return Err(malformed(line));
+                    }
+                    stage = 7;
                     if media_meta.len() >= MAX_MEDIA_V1 {
                         return Err(malformed("too-many-media"));
                     }
@@ -4175,5 +4206,28 @@ mod artefact_tests {
         .expect_err("a catalogue this product did not approve is refused");
         assert_eq!(refusal.detail(), "identity:pin-catalogue", "{refusal}");
         println!("r104_pin catalogue=unapproved refused");
+    }
+
+    /// A section that arrives after a later section has begun is a framing error: `page` is written before `pin` here, so
+    /// the `pin` line arrives late and is refused as the late line itself. The canonical order every other fixture uses is
+    /// the standing control that ordering is not refused on its own.
+    #[test]
+    fn r104_a_section_out_of_order_is_refused() {
+        let body = format!(
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{DIGEST_A}\nmanifest\t{DIGEST_B}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{DIGEST_B}\t16\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\n"
+        );
+        let (root, _) = crafted_declaration("r104-order", &body);
+        let refusal =
+            PublicationArtefactV1::load(&root).expect_err("an out-of-order section is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory
+        );
+        assert!(
+            refusal.detail().starts_with("pin"),
+            "the refusal names the line that arrived late: {refusal}"
+        );
+        println!("r104_order page_before_pin=refused");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
