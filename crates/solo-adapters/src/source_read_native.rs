@@ -2104,7 +2104,20 @@ mod sys {
             if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
                 return None;
             }
-            // SAFETY: every ACE begins with the documented header.
+            // Containment and alignment are settled before the typed header is read: the ACL and the entry it yields are
+            // both four-byte aligned, the entry lies inside the ACL, and it cannot overlap the ACL's own header. Only then
+            // is a field of the entry trusted.
+            let base = dacl as usize;
+            let entry = ace as usize;
+            if !base.is_multiple_of(4) || !entry.is_multiple_of(4) {
+                return None;
+            }
+            let offset = entry.checked_sub(base)?;
+            let remaining = (acl.AclBytesInUse as usize).checked_sub(offset)?;
+            if offset < 8 || remaining < std::mem::size_of::<ACE_HEADER>() {
+                return None;
+            }
+            // SAFETY: every ACE begins with the documented header, and the entry is inside the ACL with room for it.
             let header = unsafe { *ace.cast::<ACE_HEADER>() };
             let inherit_only = header.AceFlags & INHERIT_ONLY_ACE != 0;
             // The object is judged by the ACEs that apply to it; its descendants by the ACEs that apply only to them. A
@@ -2123,23 +2136,10 @@ mod sys {
                 1 | 2 | 3 | 0x11 | 0x12 | 0x13 => continue,
                 _ => return None,
             }
-            // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a
-            // SID, must be four-byte aligned, and it must lie **entirely** inside the ACL it was read from, measured from
-            // the ACE's own offset rather than assumed. The lower bound and the alignment are decided before any field of
-            // the entry is trusted: the ACL and the entry are both four-byte aligned, and no entry can overlap the ACL's
-            // own header.
+            // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a SID,
+            // must be four-byte aligned, and must lie entirely inside the ACL measured from its own offset.
             let size = usize::from(header.AceSize);
-            let base = dacl as usize;
-            let entry = ace as usize;
-            if base % 4 != 0 || entry % 4 != 0 {
-                return None;
-            }
-            let offset = entry.checked_sub(base)?;
-            if offset < 8
-                || size < ACE_MIN_BYTES
-                || size % 4 != 0
-                || offset.checked_add(size)? > acl.AclBytesInUse as usize
-            {
+            if size < ACE_MIN_BYTES || !size.is_multiple_of(4) || size > remaining {
                 return None;
             }
             // SAFETY: an `ACCESS_ALLOWED_ACE` starts with the header just read and carries its SID inside the ACE.

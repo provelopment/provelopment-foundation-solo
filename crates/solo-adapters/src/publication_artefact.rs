@@ -810,6 +810,20 @@ fn is_canonical_representation_owner_v1(text: &str) -> bool {
         == text
 }
 
+/// The digest a content key embeds, when it names one in the canonical `sha256/<64 lower-case hex>` form with nothing
+/// after it but an extension.
+fn content_key_digest_v1(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix("sha256/")?;
+    let digest = rest.get(..64)?;
+    if !is_lower_hex_digest_v1(digest) {
+        return None;
+    }
+    match rest.get(64..) {
+        Some(tail) if tail.is_empty() || tail.starts_with('.') => Some(digest),
+        _ => None,
+    }
+}
+
 /// The extension a content key carries, if any.
 fn content_key_extension_v1(key: &str) -> Option<&str> {
     key.strip_prefix("sha256/")?
@@ -903,6 +917,14 @@ fn validate_identity_v1(
         return Err(PublicationArtefactRefusalV1::of(
             Kind::MalformedInventory,
             "identity:pin",
+        ));
+    }
+    // The catalogue the pin names is the one this product approved, taken from the same authority the approved Platform
+    // binding uses: no second authority is created here.
+    if pin_catalogue != solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            "identity:pin-catalogue",
         ));
     }
     // Structural validity is not approval: the library version must be the one this product approves.
@@ -1652,6 +1674,14 @@ impl PublicationArtefactV1 {
                         return Err(malformed(line));
                     }
                     let page = pages.get_mut(index).ok_or_else(|| malformed(line))?;
+                    // The key addresses the bytes it names: the digest it embeds must be the digest the record declares,
+                    // so a key that addresses other content can never stand in for this record's payload.
+                    if content_key_digest_v1(fields[2]) != Some(fields[6]) {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::CorruptRecord,
+                            fields[2],
+                        ));
+                    }
                     page.records.push(ArtefactRecordV1::new(
                         fields[2],
                         fields[3],
@@ -2973,7 +3003,7 @@ mod artefact_tests {
     #[test]
     fn a_declared_total_beyond_the_bound_is_refused_before_any_payload_is_transferred() {
         let mut body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tkey-0\t/en-001/media/a.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png\t/en-001/media/a.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
         );
         let mut total = 0_u64;
         let mut index = 0_usize;
@@ -4116,7 +4146,77 @@ mod artefact_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A line that arrives before the header is complete is refused as that line: here a `page` is written before `pin`.
+    /// A pin naming a catalogue other than the one this product approved is refused, while the approved catalogue is the
+    /// standing control that still assembles.
+    #[test]
+    fn r105_a_catalogue_digest_outside_the_approved_one_is_refused() {
+        let bytes = [4u8, 4];
+        let key = key_for(&bytes);
+        let page = page_for(
+            OWNER,
+            "https://example.org/en-001/home",
+            "/en-001",
+            &key,
+            &format!("https://example.org/_solo/media/{key}"),
+            &bytes,
+        );
+        let refusal = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            DIGEST_B,
+            solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
+            DIGEST_A,
+            &[String::from(OWNER)],
+            vec![page],
+            vec![ArtefactMediaV1::new(
+                &key,
+                "image/png",
+                std::sync::Arc::<[u8]>::from(bytes.to_vec()),
+            )],
+        )
+        .expect_err("a catalogue this product did not approve is refused");
+        assert_eq!(refusal.detail(), "identity:pin-catalogue", "{refusal}");
+        println!("r105_pin catalogue=unapproved refused");
+    }
+
+    /// A record whose key embeds a digest other than the one it declares addresses other bytes and is refused. The honest
+    /// key for the same declaration is the control: with it the refusal moves on to the missing payload, so the key is
+    /// what refused.
+    #[test]
+    fn r105_a_key_that_embeds_another_digest_is_refused() {
+        let honest = "b".repeat(64);
+        let other = "a".repeat(64);
+        let body = |key_digest: &str| {
+            format!(
+                "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{honest}\nmanifest\t{honest}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{honest}\t16\nrecord\t0\tsha256/{key_digest}.png\t/en-001/media/a.png\timage/png\t9\t{honest}\nmedia\tsha256/{honest}.png\timage/png\t9\t{honest}\n"
+            )
+        };
+        let (root, _) = crafted_declaration("r105-key-digest", &body(&other));
+        let refusal = PublicationArtefactV1::load(&root)
+            .expect_err("a key that addresses other bytes is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert!(
+            refusal.detail().starts_with(&format!("sha256/{other}")),
+            "the refusal names the offending key: {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+
+        let (root, _) = crafted_declaration("r105-key-digest-control", &body(&honest));
+        let control = PublicationArtefactV1::load(&root)
+            .expect_err("the payload is absent, so this refuses at the payload stage");
+        assert!(
+            !control.detail().contains(&other),
+            "the honest key passes the key rule, so the refusal names something else: {control}"
+        );
+        println!(
+            "r105_key_digest mutated=refused control=past-the-key-rule kind={}",
+            control.token()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The canonical interleaved order every other fixture uses is the standing control that ordering is not refused on
     /// its own.
     #[test]
