@@ -624,6 +624,15 @@ fn validate_declared_v1(
                     record.content_key(),
                 ));
             }
+            // The key addresses the bytes it names: the digest it embeds must be the digest the record declares, so a key
+            // that addresses other content can never stand in for this record's payload. Judged here, in the validator
+            // that assembly, store and load all call, so no path can write or read a store the others would refuse.
+            if content_key_digest_v1(record.content_key()) != Some(record.output_sha256()) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.content_key(),
+                ));
+            }
             // Framing and the MIME grammar are decided here too: a key or emitted path that cannot be written into one
             // inventory line, or a MIME that is not a canonical type, is corrupt before any payload is transferred.
             if !is_frameable_v1(record.content_key())
@@ -635,8 +644,7 @@ fn validate_declared_v1(
                     record.content_key(),
                 ));
             }
-            // The key addresses the bytes it names: the digest it embeds must be the digest the record declares, so a
-            // And its permitted extension is bound to the canonical delivered MIME through the approved formats.
+            // Its permitted extension is bound to the canonical delivered MIME through the approved formats.
             if !extension_matches_mime_v1(record.content_key(), record.mime()) {
                 return Err(PublicationArtefactRefusalV1::of(
                     Kind::CorruptRecord,
@@ -838,19 +846,16 @@ fn content_key_extension_v1(key: &str) -> Option<&str> {
 /// a different MIME. Payloads outside the graphic formats keep only the canonical-MIME grammar.
 fn extension_matches_mime_v1(key: &str, mime: &str) -> bool {
     use solo_application::GraphicImageFormatV1 as Format;
-    let extension = content_key_extension_v1(key);
-    let borrowed = Format::ALL.iter().find(|format| {
-        format
-            .accepted_extensions()
-            .contains(&extension.unwrap_or_default())
-    });
-    match Format::ALL
+    // The MIME must be exactly a canonical type, so a parameter tail such as `;charset=utf-8` is not a delivered type at
+    // all; and the key's extension must be that format's one canonical spelling, so a source alternative such as `.jpeg`
+    // is not a delivered key. Authored source extensions are unaffected: they are judged where sources are read, not here.
+    let Some(extension) = content_key_extension_v1(key) else {
+        return false;
+    };
+    Format::ALL
         .iter()
         .find(|format| format.canonical_mime() == mime)
-    {
-        Some(format) => extension.is_some_and(|ext| format.accepted_extensions().contains(&ext)),
-        None => borrowed.is_none(),
-    }
+        .is_some_and(|format| format.canonical_extension() == extension)
 }
 
 /// Whether one field is a decimal number spelled the way the serializer writes it: digits only, no padding, no surplus
@@ -1578,9 +1583,13 @@ impl PublicationArtefactV1 {
                             fields[1],
                         ));
                     }
-                    // Exactly one profile line: a second one is a malformed store, not a later override.
+                    // The profile leads the inventory, and there is exactly one: a profile after any other section, or a
+                    // second profile, is a late header rather than a later override.
                     if saw_profile {
                         return Err(malformed("duplicate-profile"));
+                    }
+                    if stage != 0 {
+                        return Err(malformed(line));
                     }
                     saw_profile = true;
                 }
@@ -1674,14 +1683,6 @@ impl PublicationArtefactV1 {
                         return Err(malformed(line));
                     }
                     let page = pages.get_mut(index).ok_or_else(|| malformed(line))?;
-                    // The key addresses the bytes it names: the digest it embeds must be the digest the record declares,
-                    // so a key that addresses other content can never stand in for this record's payload.
-                    if content_key_digest_v1(fields[2]) != Some(fields[6]) {
-                        return Err(PublicationArtefactRefusalV1::of(
-                            Kind::CorruptRecord,
-                            fields[2],
-                        ));
-                    }
                     page.records.push(ArtefactRecordV1::new(
                         fields[2],
                         fields[3],
@@ -4218,6 +4219,110 @@ mod artefact_tests {
     }
 
     /// The canonical interleaved order every other fixture uses is the standing control that ordering is not refused on
+    /// The key-digest rule lives in the shared declaration validator, so assembly refuses a key that addresses other bytes
+    /// before anything is written. The honest key for the same payload is the control that assembles.
+    #[test]
+    fn r106_assembly_refuses_a_key_that_embeds_another_digest() {
+        let payload = [7u8, 7, 7];
+        let other = [8u8, 8];
+        let wrong = key_for(&other);
+        let build = |key: &str| {
+            let page = page_for(
+                OWNER,
+                "https://example.org/en-001/home",
+                "/en-001",
+                key,
+                &format!("https://example.org/en-001/_solo/media/{key}"),
+                &payload,
+            );
+            PublicationArtefactV1::assemble(
+                DIGEST_A,
+                DIGEST_B,
+                solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
+                APPROVED_CATALOGUE,
+                &[String::from(OWNER)],
+                vec![page],
+                vec![ArtefactMediaV1::new(
+                    key,
+                    "image/png",
+                    std::sync::Arc::<[u8]>::from(payload.to_vec()),
+                )],
+            )
+        };
+        let refusal = build(&wrong).expect_err("assembly refuses a key for other bytes");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(refusal.detail(), wrong, "{refusal}");
+        let honest = key_for(&payload);
+        build(&honest).expect("the honest key assembles");
+        println!("r106_shared_key_rule assembly=refused control=assembled");
+    }
+
+    /// A delivered key states one canonical extension per format: `jpeg` is an authored source alternative, not a
+    /// delivered spelling, and a parameter tail is not a canonical type. `jpg` for the same declaration is the control.
+    #[test]
+    fn r106_a_delivered_key_with_a_source_extension_or_parameter_tail_is_refused() {
+        let digest = "c".repeat(64);
+        let body = |extension: &str, mime: &str| {
+            format!(
+                "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{digest}\nmanifest\t{digest}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{digest}\t16\nrecord\t0\tsha256/{digest}.{extension}\t/en-001/media/a.{extension}\t{mime}\t9\t{digest}\nmedia\tsha256/{digest}.{extension}\t{mime}\t9\t{digest}\n"
+            )
+        };
+        for (extension, mime) in [
+            ("jpeg", "image/jpeg"),
+            ("jpg", "image/jpeg;charset=utf-8"),
+            ("png", "image/png;foo=bar"),
+        ] {
+            let (root, _) = crafted_declaration("r106-extension", &body(extension, mime));
+            let refusal = PublicationArtefactV1::load(&root)
+                .expect_err("a non-canonical delivered spelling is refused");
+            assert_eq!(
+                refusal.kind(),
+                PublicationArtefactRefusalKindV1::CorruptRecord,
+                "{extension} {mime}: {refusal}"
+            );
+            assert_eq!(
+                refusal.detail(),
+                format!("sha256/{digest}.{extension}"),
+                "the delivered-extension rule is what refused {extension} {mime}"
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        let (root, _) = crafted_declaration("r106-extension-control", &body("jpg", "image/jpeg"));
+        let control = PublicationArtefactV1::load(&root)
+            .expect_err("the payload is absent, so this refuses at the payload stage");
+        assert_ne!(
+            control.detail(),
+            format!("sha256/{digest}.jpg"),
+            "the canonical jpg spelling passes the delivered-extension rule: {control}"
+        );
+        println!("r106_extension canonical=jpg refused=jpeg,parameter-tail");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The profile leads the inventory: a profile line after another section is a late header, not an override.
+    #[test]
+    fn r106_a_profile_that_does_not_lead_is_refused() {
+        let body = format!(
+            "candidate\t{DIGEST_A}\nprofile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\nmanifest\t{DIGEST_B}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\n"
+        );
+        let (root, _) = crafted_declaration("r106-profile-late", &body);
+        let refusal =
+            PublicationArtefactV1::load(&root).expect_err("a late profile line is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::MalformedInventory
+        );
+        assert!(
+            refusal.detail().starts_with("profile"),
+            "the refusal names the late profile: {refusal}"
+        );
+        println!("r106_header profile_late=refused");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// its own.
     #[test]
     fn r104_a_section_out_of_order_is_refused() {

@@ -1827,11 +1827,19 @@ mod sys {
             Some(Self { words, length })
         }
 
-        /// Copies one SID out of a pointer only if the **whole** SID lies inside the caller's buffer, ending at `end`.
-        pub(super) fn copy_within(sid: *const c_void, end: usize) -> Option<Self> {
+        /// Copies one SID out of a pointer only if it lies **inside** the caller's buffer, from `lower` to `end`.
+        ///
+        /// `lower` is the first byte the SID may occupy — the position of the field that holds it inside the structure
+        /// read — so a pointer before it is as impossible as one past the end, and the four-byte alignment Windows
+        /// requires is proved before the header is read.
+        pub(super) fn copy_within(sid: *const c_void, lower: usize, end: usize) -> Option<Self> {
             use windows_sys::Win32::Security::{GetLengthSid, IsValidSid};
             let start = sid as usize;
-            if start == 0 || start.checked_add(8)? > end {
+            if start == 0
+                || !start.is_multiple_of(4)
+                || start < lower
+                || start.checked_add(8)? > end
+            {
                 return None;
             }
             // SAFETY: the eight-byte SID header lies inside the caller's buffer, as just proven.
@@ -2004,10 +2012,18 @@ mod sys {
         }
         let start = user_buffer.as_ptr() as usize;
         let end = start.checked_add(filled)?;
+        // The SID pointer may not precede the field that holds it: its lower bound is the structure layout, not the
+        // buffer start, so a pointer into the header cannot be copied as if it were the SID.
+        let lower = start
+            .checked_add(std::mem::offset_of!(TOKEN_USER, User))?
+            .checked_add(std::mem::offset_of!(
+                windows_sys::Win32::Security::SID_AND_ATTRIBUTES,
+                Sid
+            ))?;
         // SAFETY: the class filled at least one `TOKEN_USER` at the start of the aligned buffer, as just checked.
         let user = unsafe { (*user_buffer.as_ptr().cast::<TOKEN_USER>()).User };
         Some(TokenAuthority {
-            user: Sid::copy_within(user.Sid.cast(), end)?,
+            user: Sid::copy_within(user.Sid.cast(), lower, end)?,
             system: well_known_sid(LOCAL_SYSTEM, 64)?,
             administrators: well_known_sid(BUILTIN_ADMINISTRATORS, 128)?,
             creator_owner: well_known_sid(CREATOR_OWNER, 64)?,
@@ -2030,7 +2046,8 @@ mod sys {
         use windows_sys::Win32::Foundation::LocalFree;
         use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
         use windows_sys::Win32::Security::{
-            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSID,
+            DACL_SECURITY_INFORMATION, GetSecurityDescriptorLength, OWNER_SECURITY_INFORMATION,
+            PSID,
         };
 
         let mut owner: PSID = ptr::null_mut();
@@ -2064,7 +2081,15 @@ mod sys {
             // An absent DACL grants everything to everyone, and is never evidence of privacy.
             Some(false)
         } else {
-            judge_aces(dacl, authority, inherited_only, label)
+            judge_aces_within(
+                dacl,
+                // SAFETY: `descriptor` is the descriptor `GetSecurityInfo` returned and is still held here.
+                (descriptor as usize)
+                    .checked_add(unsafe { GetSecurityDescriptorLength(descriptor) } as usize)?,
+                authority,
+                inherited_only,
+                label,
+            )
         };
         // SAFETY: `descriptor` is the self-relative descriptor allocated by `GetSecurityInfo`, released exactly once.
         unsafe { LocalFree(descriptor.cast()) };
@@ -2074,8 +2099,22 @@ mod sys {
     /// Judges one ACL's own ACEs: the ones that apply to the object, or the inherit-only ones that apply to its children.
     ///
     /// `None` means the ACL could not be read, which is never treated as agreement.
+    /// Judges one ACL's own ACEs, unbounded by a descriptor extent: the entry point a synthetic ACL uses.
+    #[cfg(test)]
     pub(super) fn judge_aces(
         dacl: *const windows_sys::Win32::Security::ACL,
+        authority: &TokenAuthority,
+        inherited_only: bool,
+        label: &str,
+    ) -> Option<bool> {
+        judge_aces_within(dacl, usize::MAX, authority, inherited_only, label)
+    }
+
+    /// The same judgement bounded by the self-relative descriptor it was read from: the ACL and every ACE inside it must
+    /// lie within the bytes `GetSecurityInfo` actually returned, so a truncated or spoofed extent cannot be walked.
+    pub(super) fn judge_aces_within(
+        dacl: *const windows_sys::Win32::Security::ACL,
+        descriptor_end: usize,
         authority: &TokenAuthority,
         inherited_only: bool,
         label: &str,
@@ -2096,6 +2135,11 @@ mod sys {
             )
         };
         if sized == 0 {
+            return None;
+        }
+        // The ACL is inside the descriptor that carries it: its own end may not exceed that extent.
+        let acl_end = (dacl as usize).checked_add(acl.AclBytesInUse as usize)?;
+        if acl_end > descriptor_end {
             return None;
         }
         for index in 0..acl.AceCount {
@@ -4282,6 +4326,36 @@ mod windows_confinement_proofs {
             std::ptr::copy_nonoverlapping(sid.as_ptr(), bytes.add(16), sid.len());
         }
         words
+    }
+
+    /// The descriptor's own extent bounds the ACL that is walked: an ACL whose reported end runs past the descriptor it
+    /// was read from is unreadable rather than trusted, while the same ACL inside its extent is judged normally.
+    #[test]
+    fn r106_an_acl_beyond_the_descriptor_extent_is_never_walked() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(26, 128)
+            .expect("administrators")
+            .to_bytes();
+        let acl = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
+        let base = acl.as_ptr() as usize;
+        let extent = base + acl.len() * 4 + 8;
+        assert_eq!(
+            sys::judge_aces_within(acl.as_ptr().cast(), extent, &authority, true, "r106-extent"),
+            Some(true),
+            "an ACL inside its descriptor is judged"
+        );
+        assert_eq!(
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base + 8,
+                &authority,
+                true,
+                "r106-extent-short"
+            ),
+            None,
+            "an ACL that claims to run past the descriptor is unreadable, never agreement"
+        );
+        println!("r106_extent inside=judged outside=refused");
     }
 
     /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant
