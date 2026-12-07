@@ -2125,10 +2125,18 @@ mod sys {
             }
             // A malformed ACE is never treated as agreement: its declared size must hold the header, the mask and a
             // SID, must be four-byte aligned, and it must lie **entirely** inside the ACL it was read from, measured from
-            // the ACE's own offset rather than assumed.
+            // the ACE's own offset rather than assumed. The lower bound and the alignment are decided before any field of
+            // the entry is trusted: the ACL and the entry are both four-byte aligned, and no entry can overlap the ACL's
+            // own header.
             let size = usize::from(header.AceSize);
-            let offset = (ace as usize).checked_sub(dacl as usize)?;
-            if size < ACE_MIN_BYTES
+            let base = dacl as usize;
+            let entry = ace as usize;
+            if base % 4 != 0 || entry % 4 != 0 {
+                return None;
+            }
+            let offset = entry.checked_sub(base)?;
+            if offset < 8
+                || size < ACE_MIN_BYTES
                 || size % 4 != 0
                 || offset.checked_add(size)? > acl.AclBytesInUse as usize
             {
@@ -4276,34 +4284,55 @@ mod windows_confinement_proofs {
         words
     }
 
-    /// The inherited flags `0x13` are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary
-    /// inherited grant unreadable, and this is the regression that pins the byte the count is actually read from.
+    /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant
+    /// unreadable, and this is the regression that pins the byte the count is actually read from. `0x1b` is
+    /// `0x10 | 0x08 | 0x02 | 0x01`, so it does carry `INHERIT_ONLY_ACE` and the intended branch executes.
     #[test]
     fn r103_inherited_flags_do_not_become_a_sub_authority_count() {
         let authority = sys::token_authority().expect("the token authority is readable");
         let sid = sys::well_known_sid(26, 128)
             .expect("administrators")
             .to_bytes();
-        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &sid, None);
+        let acl = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
         assert_eq!(
             sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-flags"),
             Some(true),
             "an inherited grant to administrators is not a foreign grant"
         );
-        println!("r103_parser flags=0x13 subs={} verdict=trusted", sid[1]);
+        // A foreign trustee under the very same flags must be refused: had the branch been skipped, the walk would have
+        // answered `Some(true)` and this assertion would fail.
+        let mut foreign = vec![1u8, 2];
+        foreign.extend_from_slice(&[0, 0, 0, 0, 0, 5]);
+        foreign.extend_from_slice(&32u32.to_le_bytes());
+        foreign.extend_from_slice(&999u32.to_le_bytes());
+        let foreign = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &foreign, None);
+        assert_eq!(
+            sys::judge_aces(
+                foreign.as_ptr().cast(),
+                &authority,
+                true,
+                "r103-flags-foreign"
+            ),
+            Some(false),
+            "the same flags with a foreign trustee must be refused"
+        );
+        println!(
+            "r103_parser flags=0x1b subs={} verdict=trusted control=refused",
+            sid[1]
+        );
     }
 
-    /// A flags byte that could not possibly be a count (`0x7f`, 127) is still read as flags, so the SID's own count is
-    /// what decides.
+    /// A flags byte that could not possibly be a count (`0x73`, 115) is still read as flags, so the SID's own count is
+    /// what decides. `0x73` does not carry `INHERIT_ONLY_ACE`, so the object half is the branch judged here.
     #[test]
     fn r103_a_flags_byte_that_is_not_a_count_is_not_read_as_one() {
         let authority = sys::token_authority().expect("the token authority is readable");
         let sid = sys::well_known_sid(22, 128)
             .expect("local system")
             .to_bytes();
-        let acl = synthetic_acl(0x7f, sys::WRITE_AUTHORITY, &sid, None);
+        let acl = synthetic_acl(0x73, sys::WRITE_AUTHORITY, &sid, None);
         assert_eq!(
-            sys::judge_aces(acl.as_ptr().cast(), &authority, false, "r103-flags-7f"),
+            sys::judge_aces(acl.as_ptr().cast(), &authority, false, "r103-flags-73"),
             Some(true),
             "Local System is a principal this boundary trusts"
         );
@@ -4319,7 +4348,7 @@ mod windows_confinement_proofs {
         for sub in 1u32..=15 {
             sid.extend_from_slice(&sub.to_le_bytes());
         }
-        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &sid, None);
+        let acl = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
         let verdict = sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-subs-15");
         assert_ne!(
             verdict,

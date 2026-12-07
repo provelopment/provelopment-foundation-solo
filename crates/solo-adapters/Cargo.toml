@@ -11,7 +11,7 @@ publish.workspace = true
 solo-application = { workspace = true }
 solo-domain = { workspace = true }
 serde = "=1.0.229"
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 
 # The single approved offline still-image codec (`SOLO-WO-097 R01`, Architecture §6A).
 #
