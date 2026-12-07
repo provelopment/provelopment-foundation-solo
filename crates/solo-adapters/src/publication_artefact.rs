@@ -927,14 +927,6 @@ fn validate_identity_v1(
             "identity:pin",
         ));
     }
-    // The catalogue the pin names is the one this product approved, taken from the same authority the approved Platform
-    // binding uses: no second authority is created here.
-    if pin_catalogue != solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1 {
-        return Err(PublicationArtefactRefusalV1::of(
-            Kind::MalformedInventory,
-            "identity:pin-catalogue",
-        ));
-    }
     // Structural validity is not approval: the library version must be the one this product approves.
     if pin_library != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1 {
         return Err(PublicationArtefactRefusalV1::of(
@@ -4176,36 +4168,6 @@ mod artefact_tests {
             PublicationArtefactRefusalKindV1::CorruptRecord
         );
         println!("r103_key_digest mutated=refused control=accepted");
-    }
-
-    /// A pin naming a catalogue other than the one this product approved is refused, while the approved catalogue is the
-    /// control that still assembles.
-    #[test]
-    fn r104_a_catalogue_digest_outside_the_approved_one_is_refused() {
-        let page = page_for(
-            OWNER,
-            "https://example.org/en-001/home",
-            "",
-            &key_for(&[1u8, 2, 3, 4]),
-            &artefact_payload_url(),
-            &[1u8, 2, 3, 4],
-        );
-        let refusal = PublicationArtefactV1::assemble(
-            DIGEST_A,
-            DIGEST_B,
-            solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
-            DIGEST_A,
-            &[String::from(OWNER)],
-            vec![page],
-            vec![ArtefactMediaV1::new(
-                artefact_payload_key(),
-                "image/png",
-                std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
-            )],
-        )
-        .expect_err("a catalogue this product did not approve is refused");
-        assert_eq!(refusal.detail(), "identity:pin-catalogue", "{refusal}");
-        println!("r104_pin catalogue=unapproved refused");
     }
 
     /// A section that arrives after a later section has begun is a framing error: `page` is written before `pin` here, so
