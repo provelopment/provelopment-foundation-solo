@@ -1766,7 +1766,7 @@ mod sys {
     ///
     /// They are named individually rather than taken from `FILE_GENERIC_WRITE`, which also carries read and synchronise
     /// bits that say nothing about write authority.
-    const WRITE_AUTHORITY: u32 = 0x0000_0002   // FILE_WRITE_DATA / FILE_ADD_FILE
+    pub(super) const WRITE_AUTHORITY: u32 = 0x0000_0002   // FILE_WRITE_DATA / FILE_ADD_FILE
         | 0x0000_0004                        // FILE_APPEND_DATA / FILE_ADD_SUBDIRECTORY
         | 0x0000_0010                        // FILE_WRITE_EA
         | 0x0000_0040                        // FILE_DELETE_CHILD
@@ -1825,6 +1825,54 @@ mod sys {
                 ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length)
             };
             Some(Self { words, length })
+        }
+
+        /// Copies one SID out of a pointer only if the **whole** SID lies inside the caller's buffer, ending at `end`.
+        pub(super) fn copy_within(sid: *const c_void, end: usize) -> Option<Self> {
+            use windows_sys::Win32::Security::{GetLengthSid, IsValidSid};
+            let start = sid as usize;
+            if start == 0 || start.checked_add(8)? > end {
+                return None;
+            }
+            // SAFETY: the eight-byte SID header lies inside the caller's buffer, as just proven.
+            let count = unsafe { *sid.cast::<u8>().add(1) };
+            if count > 15 {
+                return None;
+            }
+            let declared = 8 + usize::from(count) * 4;
+            if start.checked_add(declared)? > end {
+                return None;
+            }
+            // SAFETY: the whole SID, as its own count declares it, lies inside the caller's buffer.
+            if unsafe { IsValidSid(sid.cast_mut()) } == 0 {
+                return None;
+            }
+            // SAFETY: `IsValidSid` accepted this SID, so it has the length Windows reports for it.
+            let length = usize::try_from(unsafe { GetLengthSid(sid.cast_mut()) }).ok()?;
+            if length != declared || start.checked_add(length)? > end {
+                return None;
+            }
+            let mut words = vec![0u32; length.div_ceil(4)];
+            // SAFETY: `words` owns at least `length` bytes and `sid` is valid for exactly `length` bytes.
+            unsafe {
+                ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length)
+            };
+            Some(Self { words, length })
+        }
+
+        /// The SID's own bytes, exactly its length, for callers that must place it inside another structure.
+        #[cfg(test)]
+        pub(super) fn to_bytes(&self) -> Vec<u8> {
+            let mut bytes = vec![0u8; self.length];
+            // SAFETY: `words` owns at least `length` bytes and `bytes` is exactly `length` bytes long.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    self.words.as_ptr().cast::<u8>(),
+                    bytes.as_mut_ptr(),
+                    self.length,
+                )
+            };
+            bytes
         }
 
         /// The aligned pointer of this SID, valid for `length` bytes.
@@ -1947,10 +1995,19 @@ mod sys {
         if user_ok == 0 {
             return None;
         }
-        // SAFETY: `TokenUser` fills a `TOKEN_USER` at the start of the aligned buffer, and its `Sid` points inside it.
+        // The returned length is evidence rather than a formality: the class must fit the storage that was filled and be
+        // at least one `TOKEN_USER`, and the SID it names must lie **inside** those bytes before the pointer is used.
+        let capacity = user_buffer.len().saturating_mul(8);
+        let filled = usize::try_from(needed).ok()?;
+        if filled > capacity || filled < std::mem::size_of::<TOKEN_USER>() {
+            return None;
+        }
+        let start = user_buffer.as_ptr() as usize;
+        let end = start.checked_add(filled)?;
+        // SAFETY: the class filled at least one `TOKEN_USER` at the start of the aligned buffer, as just checked.
         let user = unsafe { (*user_buffer.as_ptr().cast::<TOKEN_USER>()).User };
         Some(TokenAuthority {
-            user: Sid::copy_from(user.Sid.cast())?,
+            user: Sid::copy_within(user.Sid.cast(), end)?,
             system: well_known_sid(LOCAL_SYSTEM, 64)?,
             administrators: well_known_sid(BUILTIN_ADMINISTRATORS, 128)?,
             creator_owner: well_known_sid(CREATOR_OWNER, 64)?,
@@ -2082,11 +2139,13 @@ mod sys {
             if allowed.Mask & WRITE_AUTHORITY == 0 {
                 continue;
             }
-            // The ACE's own SID begins at the documented offset and its length comes from its own sub-authority count.
-            // Both are checked against the entry before the pointer is used, and Windows' own validation must accept the
-            // SID, so a crafted ACE cannot make this walk read past itself.
-            // SAFETY: the ACE header was read at this address, so this byte is inside the ACE.
-            let sub_authorities = usize::from(unsafe { *ace.cast::<u8>().add(1) });
+            // The SID's own sub-authority count is the second byte **of the SID**, at `ACE_SID_OFFSET + 1`. The second
+            // byte of the ACE is `AceFlags`, which carries inheritance flags such as `0x13`; reading it as a count made
+            // ordinary inherited grants unreadable. The count and the length it implies are checked against the entry
+            // before the pointer is used, and Windows' own validation must accept the SID.
+            // SAFETY: `ACE_SID_OFFSET` is inside the ACE, which the containment check above proved is at least
+            // `ACE_MIN_BYTES` long.
+            let sub_authorities = usize::from(unsafe { *ace.cast::<u8>().add(ACE_SID_OFFSET + 1) });
             if sub_authorities > 15 {
                 return None;
             }
@@ -4191,5 +4250,108 @@ mod windows_confinement_proofs {
         );
         println!("r102_persistent parent=foreign create=refused residue=none");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// One synthetic `ACCESS_ALLOWED_ACE` inside a synthetic ACL, so the walk can be handed flag and count combinations
+    /// no real directory would produce. `declared_size` overrides the ACE's own size field.
+    fn synthetic_acl(flags: u8, mask: u32, sid: &[u8], declared_size: Option<u16>) -> Vec<u32> {
+        let ace_len = 8 + sid.len();
+        let size = declared_size.unwrap_or(u16::try_from(ace_len).expect("small ace"));
+        let total = 8 + ace_len;
+        let mut words = vec![0u32; total.div_ceil(4)];
+        // SAFETY: `words` owns at least `total` bytes and every write below is inside them.
+        unsafe {
+            let bytes = words.as_mut_ptr().cast::<u8>();
+            // ACL header: revision 2, total size, one ACE.
+            *bytes = 2;
+            *(bytes.add(2).cast::<u16>()) = u16::try_from(total).expect("small acl");
+            *(bytes.add(4).cast::<u16>()) = 1;
+            // ACE at offset eight: type 0, the flags under test, the declared size, the mask, then the SID.
+            *bytes.add(8) = 0;
+            *bytes.add(9) = flags;
+            *(bytes.add(10).cast::<u16>()) = size;
+            *(bytes.add(12).cast::<u32>()) = mask;
+            std::ptr::copy_nonoverlapping(sid.as_ptr(), bytes.add(16), sid.len());
+        }
+        words
+    }
+
+    /// The inherited flags `0x13` are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary
+    /// inherited grant unreadable, and this is the regression that pins the byte the count is actually read from.
+    #[test]
+    fn r103_inherited_flags_do_not_become_a_sub_authority_count() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(26, 128)
+            .expect("administrators")
+            .to_bytes();
+        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &sid, None);
+        assert_eq!(
+            sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-flags"),
+            Some(true),
+            "an inherited grant to administrators is not a foreign grant"
+        );
+        println!("r103_parser flags=0x13 subs={} verdict=trusted", sid[1]);
+    }
+
+    /// A flags byte that could not possibly be a count (`0x7f`, 127) is still read as flags, so the SID's own count is
+    /// what decides.
+    #[test]
+    fn r103_a_flags_byte_that_is_not_a_count_is_not_read_as_one() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(22, 128)
+            .expect("local system")
+            .to_bytes();
+        let acl = synthetic_acl(0x7f, sys::WRITE_AUTHORITY, &sid, None);
+        assert_eq!(
+            sys::judge_aces(acl.as_ptr().cast(), &authority, false, "r103-flags-7f"),
+            Some(true),
+            "Local System is a principal this boundary trusts"
+        );
+    }
+
+    /// Fifteen sub-authorities is the Windows maximum, and such a SID is **foreign** rather than unreadable: the walk
+    /// refuses the grant instead of failing to read the entry.
+    #[test]
+    fn r103_a_fifteen_sub_authority_sid_is_foreign_not_unreadable() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let mut sid = vec![1u8, 15];
+        sid.extend_from_slice(&[0, 0, 0, 0, 0, 5]);
+        for sub in 1u32..=15 {
+            sid.extend_from_slice(&sub.to_le_bytes());
+        }
+        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &sid, None);
+        assert_eq!(
+            sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-subs-15"),
+            Some(false),
+            "a foreign grant is refused, not treated as an unreadable ACL"
+        );
+    }
+
+    /// An ACE whose declared size cannot hold the SID its own count implies is a malformed entry, never agreement.
+    #[test]
+    fn r103_a_truncated_ace_is_refused() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(22, 128)
+            .expect("local system")
+            .to_bytes();
+        let acl = synthetic_acl(0x02, sys::WRITE_AUTHORITY, &sid, Some(12));
+        assert_eq!(
+            sys::judge_aces(acl.as_ptr().cast(), &authority, false, "r103-truncated"),
+            None
+        );
+    }
+
+    /// An ACE that claims to extend past the ACL it was read from is refused rather than walked past.
+    #[test]
+    fn r103_an_ace_beyond_the_acl_is_refused() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(22, 128)
+            .expect("local system")
+            .to_bytes();
+        let acl = synthetic_acl(0x02, sys::WRITE_AUTHORITY, &sid, Some(4000));
+        assert_eq!(
+            sys::judge_aces(acl.as_ptr().cast(), &authority, false, "r103-out-of-bounds"),
+            None
+        );
     }
 }
