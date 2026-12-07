@@ -635,6 +635,14 @@ fn validate_declared_v1(
                     record.content_key(),
                 ));
             }
+            // The key addresses the bytes it names: the digest it embeds must be the digest the record declares, so a
+            // key that addresses other content can never stand in for this record's payload.
+            if content_key_digest_v1(record.content_key()) != Some(record.output_sha256()) {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.content_key(),
+                ));
+            }
             // And its permitted extension is bound to the canonical delivered MIME through the approved formats.
             if !extension_matches_mime_v1(record.content_key(), record.mime()) {
                 return Err(PublicationArtefactRefusalV1::of(
@@ -807,6 +815,21 @@ fn is_canonical_representation_owner_v1(text: &str) -> bool {
     solo_domain::QualifiedOwnerV1::representation(entity, facet, site, page, locale)
         .canonical_text()
         == text
+}
+
+/// The digest a content key embeds, when it names one in the canonical `sha256/<64 lower-case hex>` form.
+///
+/// A content key addresses its own bytes, so the digest it carries is part of the identity and not decoration.
+fn content_key_digest_v1(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix("sha256/")?;
+    let digest = rest.get(..64)?;
+    if !is_lower_hex_digest_v1(digest) {
+        return None;
+    }
+    match rest.get(64..) {
+        Some(tail) if tail.is_empty() || tail.starts_with('.') => Some(digest),
+        _ => None,
+    }
 }
 
 /// The extension a content key carries, if any.
@@ -2263,6 +2286,12 @@ mod artefact_tests {
         )
     }
 
+    /// The exact content key of one payload: that payload's own digest, in the form the content-key authority
+    /// requires. A test that writes its own bytes writes its own key, so no fixture addresses other content.
+    fn key_for(bytes: &[u8]) -> String {
+        format!("sha256/{}.png", publication_artefact_sha256_v1(bytes))
+    }
+
     /// The exact content key of the artefact fixture's four-byte payload: the digest of the bytes it addresses, in the
     /// form the content-key authority requires. A valid fixture never spells a key that addresses other bytes.
     fn artefact_payload_key() -> String {
@@ -2618,8 +2647,9 @@ mod artefact_tests {
     #[test]
     fn a_record_in_another_reserved_namespace_is_refused() {
         let bytes = [1u8, 2, 3];
-        let wrong = format!("https://example.org/other/media/{KEY_A}");
-        let refusal = assemble_one("https://example.org/en-001/home", "", KEY_A, &wrong, &bytes)
+        let key = key_for(&bytes);
+        let wrong = format!("https://example.org/other/media/{key}");
+        let refusal = assemble_one("https://example.org/en-001/home", "", &key, &wrong, &bytes)
             .expect_err("another namespace is refused");
         assert_eq!(
             refusal.kind(),
@@ -2632,11 +2662,12 @@ mod artefact_tests {
     #[test]
     fn a_wrong_base_and_a_lookalike_origin_are_refused() {
         let bytes = [7u8, 7];
-        let wrong_base = format!("https://secondary.example.org/_solo/media/{KEY_A}");
+        let key = key_for(&bytes);
+        let wrong_base = format!("https://secondary.example.org/_solo/media/{key}");
         let refusal = assemble_one(
             "https://secondary.example.org/s/en-001/home",
             "/s",
-            KEY_A,
+            &key,
             &wrong_base,
             &bytes,
         )
@@ -2646,21 +2677,21 @@ mod artefact_tests {
             PublicationArtefactRefusalKindV1::CorruptRecord
         );
 
-        let at_base = format!("https://secondary.example.org/s/_solo/media/{KEY_A}");
+        let at_base = format!("https://secondary.example.org/s/_solo/media/{key}");
         assemble_one(
             "https://secondary.example.org/s/en-001/home",
             "/s",
-            KEY_A,
+            &key,
             &at_base,
             &bytes,
         )
         .expect("the exact base still assembles");
 
-        let lookalike = format!("https://example.org.attacker.test/_solo/media/{KEY_A}");
+        let lookalike = format!("https://example.org.attacker.test/_solo/media/{key}");
         let refusal = assemble_one(
             "https://example.org/en-001/home",
             "",
-            KEY_A,
+            &key,
             &lookalike,
             &bytes,
         )
@@ -2746,8 +2777,9 @@ mod artefact_tests {
     #[test]
     fn a_shared_payload_resolves_at_every_exact_url_it_is_emitted_at() {
         let bytes = [5u8, 5, 5];
-        let root_url = format!("https://example.org/_solo/media/{KEY_A}");
-        let base_url = format!("https://secondary.example.org/s/_solo/media/{KEY_A}");
+        let key = key_for(&bytes);
+        let root_url = format!("https://example.org/_solo/media/{key}");
+        let base_url = format!("https://secondary.example.org/s/_solo/media/{key}");
         let artefact = PublicationArtefactV1::assemble(
             DIGEST_A,
             DIGEST_B,
@@ -2758,7 +2790,7 @@ mod artefact_tests {
                 page_at(
                     "https://example.org/en-001/home",
                     "",
-                    KEY_A,
+                    &key,
                     &root_url,
                     &bytes,
                 ),
@@ -2766,16 +2798,16 @@ mod artefact_tests {
                     OWNER_B,
                     "https://secondary.example.org/s/en-001/home-secondary",
                     "/s",
-                    KEY_A,
+                    &key,
                     &base_url,
                     &bytes,
                 ),
             ],
-            vec![payload(KEY_A, &bytes)],
+            vec![payload(&key, &bytes)],
         )
         .expect("one payload, two Sites");
         assert_eq!(
-            artefact.emitted_urls(KEY_A),
+            artefact.emitted_urls(&key),
             vec![root_url.as_str(), base_url.as_str()],
             "both exact URLs are retained, in Page order"
         );
@@ -3712,7 +3744,8 @@ mod artefact_tests {
     #[test]
     fn a_non_canonical_canonical_path_is_refused() {
         let bytes = [4u8, 4];
-        let emitted = format!("https://example.org/_solo/media/{KEY_A}");
+        let key = key_for(&bytes);
+        let emitted = format!("https://example.org/_solo/media/{key}");
         for (url, expected) in [
             (
                 "https://example.org/en-001/../home",
@@ -3738,7 +3771,7 @@ mod artefact_tests {
             ("https://example.org/en-001/home#top", "path-noncanonical:"),
             ("https://example.org/en-001//home", "path-segment:"),
         ] {
-            let refusal = assemble_one(url, "", KEY_A, &emitted, &bytes)
+            let refusal = assemble_one(url, "", &key, &emitted, &bytes)
                 .expect_err("a non-canonical canonical path is refused");
             assert_eq!(
                 refusal.kind(),
@@ -3755,7 +3788,7 @@ mod artefact_tests {
         let unicode = assemble_one(
             "https://example.org/en-001/caf%C3%A9",
             "",
-            KEY_A,
+            &key,
             &emitted,
             &bytes,
         )
@@ -4060,5 +4093,46 @@ mod artefact_tests {
             refusal.detail()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A key that embeds another digest addresses other bytes: the record declares one payload and its key names a
+    /// different one. The honest key for the same bytes is the control.
+    #[test]
+    fn r103_a_key_that_embeds_another_digest_is_refused() {
+        let bytes = [9u8, 9, 9];
+        let honest = key_for(&bytes);
+        let mut wrong = honest.clone().into_bytes();
+        // One hex digit changed keeps the key well formed and its digest someone else's.
+        let at = wrong
+            .iter()
+            .position(|byte| *byte == b'/')
+            .expect("a prefix")
+            + 1;
+        wrong[at] = if wrong[at] == b'a' { b'b' } else { b'a' };
+        let wrong = String::from_utf8(wrong).expect("the key stays ascii");
+        assert!(honest != wrong, "the mutated key differs");
+
+        assemble_one(
+            "https://example.org/en-001/home",
+            "",
+            &honest,
+            &format!("https://example.org/_solo/media/{honest}"),
+            &bytes,
+        )
+        .expect("the key that addresses these bytes is accepted");
+
+        let refusal = assemble_one(
+            "https://example.org/en-001/home",
+            "",
+            &wrong,
+            &format!("https://example.org/_solo/media/{wrong}"),
+            &bytes,
+        )
+        .expect_err("a key that addresses other bytes is refused");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        println!("r103_key_digest mutated=refused control=accepted");
     }
 }
