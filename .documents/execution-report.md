@@ -1,98 +1,60 @@
 # Execution report
 
-**Work item:** R105 run — **offline tenth diagnostic acquisition preflight and independent reference feasibility investigation**.
-
-**Outcome of this run:** the assigned task **cannot start** in this repository. It is a preflight blocker, not a technical failure. Nothing was installed, contacted, executed or acquired; no allowance was consumed or released.
+**Work item:** R105 — restore canonical inventory roundtrip and verified identity; correct the ordering regression, restore both withdrawn identity validators, settle the Windows bounds and keep the advisory remediation.
 
 ```text
-status=BLOCKED_BEFORE_PREFLIGHT (nothing acquired, nothing contacted, no credentials used)
-repository=provelopment/provelopment-foundation-solo
-canonical_main=9cde0f46481e24941c7653fb199279e6deabdb8e (2026-12-07 fetch)
-canonical_main_requested_digest=1e7c8a4c74ca9f46b37c68120a88e376903491fbcbd6e9dbadb3dbcb2c35412a -> DOES NOT RESOLVE
-accepted_baseline_requested_digest=76589ae44273b40a225203d57c50e10b4e57343a3e13322c6051a2bfd525c2bb -> DOES NOT RESOLVE
-accepted_baseline_per_wip=4175fda72a4e0e2bb36a9d066e3a119ce58b20a0 (run 47654911476) -> resolves
-wip_start=7665a4515f051e44aa6f6ba7ec765c10b66ffa57 -> equals technical branch head
-allowances=9 consumed, 0 successful samples, 10th not consumed and not released
-acquisition_artifacts_found=0 of 9
-cargo_deny=not installed in this environment (hosted gate only)
-self_accepted=false
-```
-
-## 1. Synchronisation and revision identity
-
-Origin was fetched and main synchronised, including retirements, onto a clean tree. `origin/main` is `9cde0f4` (`Record R104 advisory remediation and actual ordering regression; restore identity in R105`).
-
-The two 64-character identifiers in the Owner prompt are **not Git object ids in this repository**. Neither `git cat-file -t` nor `rev-parse <id>^{commit}` resolves them, and a scan of the last 25 commits' commit-object digests matched neither. This repository's object ids are the 40-hex form, as `4175fda`, `7665a45` and `9cde0f4` demonstrate. Verified resolvable: the WIP's accepted baseline `4175fda` and the WIP's start revision `7665a45`.
-
-## 2. The current canonical WIP assigns no acquisition work
-
-`.documents/plan/wip-plan.md` at `9cde0f4` is **R105 "restore canonical inventory roundtrip and verified identity"**: inventory header/profile order, the two withdrawn identity validators, Windows `manual_is_multiple_of`, ACL bounds before the typed header read, bounded `Sid::copy_within`, and then *bounded acquisition residuals* in the sense of catalogue/root/pin comparison work inside `publication_artefact` and the Platform catalogue path.
-
-It contains no diagnostic acquisition runner, no allowance ledger, no callback port, no cBot, no OAuth flow and no reference-data track. "Follow every requirement in the current WIP" and "execute the newly assigned tenth diagnostic acquisition preflight" are therefore not satisfiable together from canonical main.
-
-## 3. The acquisition track is absent from the workspace, not merely from the docs
-
-Searched and found nothing:
-
-- `git grep -ilE "ctrader|cbot|openapi"` over the whole tree at `9cde0f4`: no match.
-- `grep -rliE "ctrader|cbot"` over the working tree excluding `.git`: no match.
-- `.documents/**` for `cTrader`, `cBot`, `allowance`, `callback port`: no match.
-- Filesystem scan of the checkout (depth 3, including dot-directories) for `attempt|allowance|cbot|ctrader|tick-ref|reference-data`: no match.
-- Sibling workspace roots examined: `00.foundation-agency`, `00.foundation-template`, `00.foundation-uno`, `01.web-1`, `02.modules`, `scripts`, and `01.my-1` (a Next.js site project with no trading, cBot or tick code).
-
-Consequently there is **no record of the nine prior attempts, their artifact hashes, the callback port, the private terminal contract or the independent-acquisition deadline supervision** anywhere I can read. I did not invent them: fabricating a tenth-attempt directory, an allowance entry or a "recorded hash" set would corrupt the evidence chain the Owner is gating on.
-
-
-```text
-status=VERIFIED_LOCALLY_HOSTED_VERDICT_PENDING
-start_revision=789a35c (unaccepted)
-advisory_update=77ceec7
-catalogue_pin_attempt=c466c65 (withdrawn in d306adb)
-ordering=4696121
-key_rule_withdrawn=e51a68e
-dependency_change=serde_json 1.0.154 -> 1.0.157 (Cargo.lock, crates/solo-adapters/Cargo.toml, crates/solo-cli/Cargo.toml)
-last_accepted_baseline=4175fda (run 47654911476)
-hosted_runs=47791285863 (catalogue pin red), 47792274773 (catalogue pin withdrawn, key rule red)
+status=TWO_HOST_GREEN
+start_revision=7665a4515f051e44aa6f6ba7ec765c10b66ffa57 (unaccepted)
+ordering_fix=3e1cfc2
+identity_and_windows=2fbc98e
+branch_head=2fbc98e (solo-wo-118-avif-v4-r01)
+hosted_run=47805830815 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+advisory=serde_json 1.0.157 (RUSTSEC-2026-0649 patch) preserved, cargo-deny gate unchanged
+last_accepted_baseline=4175fda72a4e0e2bb36a9d066e3a119ce58b20a0 (R104, run 47654911476)
 merge=false
 ```
 
-## 4. Verification actually executed (offline, locked, no installs)
+## 1. The ordering regression, corrected (`3e1cfc2`)
 
-On the technical branch at `7665a45` (= the WIP's start revision):
+R104's ordering rule was a **flat ranking**: Page five, record six. The canonical serializer interleaves — each Page is written, then **its own** records, then the next Page, and media last — so the second Page of any multi-Page artefact arrived as a "late line" and was refused. That is exactly the failure that refused six governed reloads.
 
-| Check | Command | Result |
-| --- | --- | --- |
-| Tree state | `git status --short` | clean |
-| Locked resolution | `cargo metadata --locked --offline` | exit 0 |
-| Advisory pin | `grep 1.0.157 Cargo.lock` | 1 occurrence (serde_json 1.0.157, R104 remediation intact) |
-| Artefact regressions | `cargo test --locked --offline -p solo-adapters --lib artefact` | **49 passed, 0 failed** |
-| Domain regressions | `cargo test --locked --offline -p solo-domain --lib` | **3 passed, 0 failed** |
-| Formatting | `cargo fmt --all --check` | exit 0 |
+The rule is now structural and matches the serializer:
 
-On canonical main `9cde0f4`, the same artefact filter selects **0 tests** and the lock still carries serde_json 1.0.154: main holds the accepted baseline code and documentation only.
+- Pages repeat, and a Page may follow the previous Page's records; a Page may not appear before the header is complete, nor after media began.
+- A record must belong to the Page **immediately** before it; a record naming an earlier Page is refused, as is any record after media.
+- Media closes the inventory and may repeat.
 
-Toolchain: `rustc 1.99.1`, `cargo 1.99.1`; installed targets `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`. `cargo deny` is **not installed here** — the advisory gate runs only in the hosted workflow, and installing it is prohibited by this prompt.
+Three tests pin it: a Page before the header is complete, a record naming an earlier Page, and a two-Page interleaved store that must reach the payload stage rather than the ordering refusal. The aggregate-bound fixture was reordered to a canonical body so its own bound stays the fact under test.
 
-Not verifiable offline, and therefore asserted of nothing: the callback port (its recorded value is not in the repository), the private terminal contract, the independent acquisition deadline supervisor, and the nine artifact hashes.
+## 2. Both identity validators restored (`2fbc98e`)
 
-## 5. Reference feasibility — analysis only, no source contacted
+Their withdrawal in R104 was a **misdiagnosis**: the governed failures were the ordering regression refusing the serializer's own output, not identity. Restored, unchanged in substance:
 
-Requirements the comparison must satisfy, stated independently of any implementation:
+- **Catalogue pin** compared with `solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1` — the same authority `approved_platform_graphic_binding_v1` uses, so no second authority exists.
+- **Content-key embedded digest equality**: the digest a record's key embeds must equal the digest that record declares.
 
-1. **Snapshot pairing.** A cBot `Tick` event delivers `Bid` and `Ask` **at one instant, in one event**, with one timestamp. A historical series obtained per side delivers BID rows and ASK rows **independently**, each with its own timestamp. These are not the same object: a paired snapshot has one time and two prices; two side rows have two times and one price each. Any comparison that assumes the second can be reconstructed into the first introduces an unproven pairing rule.
-2. **Timestamp precision.** Millisecond integers are the expected resolution; any sub-millisecond ordering is lost. Multiplicity at the same millisecond must therefore be preserved as an ordered sequence, never collapsed by a set or a map keyed on the timestamp.
-3. **Same-millisecond multiplicities.** Identical `(side, timestamp)` rows are legitimate and must survive as n rows in arrival order; de-duplication is data loss and must be a declared, tested refusal instead.
-4. **Reference independence.** A reference is independent only if its transport, credential path and request shape differ from the acquisition under test, and if the comparison cannot be satisfied by the same aggregation the acquisition used. Two pulls of the same endpoint are not independent; a cBot-side capture and a server-side historical pull are independent **only** if their semantic difference is declared.
-5. **Equivalent historical feed semantics.** A server-side historical tick pull is a different product from live streaming: it may be server-aggregated, may omit snapshots with one side unchanged, and may not guarantee that both sides share a row. Unless the recorded sources establish otherwise, a historical pull **cannot** be declared semantically equivalent to a live paired capture, and a mismatch between them is then uninformative rather than a finding.
+Each has a discriminating test: `r105_a_catalogue_digest_outside_the_approved_one_is_refused` refuses a wrong catalogue while the approved pin assembles; `r105_a_key_that_embeds_another_digest_is_refused` refuses a key naming other bytes and, as the control, shows the honest key passing that rule and being refused later for the missing payload. Fixtures already carried the approved catalogue and per-payload keys.
 
-Provisional conclusion: with no recorded sources available, the only defensible design is a **paired, single-timestamp capture emitted by the cBot itself**, with reference data obtained by an independent route, comparison keyed on `(symbol, side, millisecond, ordinal)`, multiplicities preserved, and every non-equivalence between the two feeds recorded as a limitation of the comparison rather than a pass. This must be re-derived against the real recorded sources before any allowance is spent.
+## 3. Windows bounds and clippy (`2fbc98e`)
 
-## 6. Blockers, and what is needed to proceed
+- ACL and entry alignment, the lower bound and the remaining extent from the ACE's own offset are decided **before** the typed `ACE_HEADER` is read; only then is any field trusted, and the declared size is bounded by that remaining extent.
+- `% 4` comparisons became `is_multiple_of(4)`, so the **Windows-target clippy gate** passes: `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` exit 0.
+- Preserved untouched: the `ACE_SID_OFFSET + 1` sub-authority count, aligned `u32` SID storage, `EqualSid` identity, no raw SID dumps, scoped `READ_CONTROL`, parent authority before a persistent create, the R98 policy, and the corrected synthetic selectors (`0x1b` carries `INHERIT_ONLY_ACE`, `0x73` does not).
 
-1. **Which repository?** If the acquisition track lives in another repository that I was not given, its fetch/checkout instruction is required.
-2. **Digest meaning.** `1e7c8a4c…` and `76589ae4…` must be identified (documentation bundle digest? baseline manifest? another repository's object id?) or replaced with resolvable revisions.
-3. **WIP conflict.** Either the acquisition preflight is added to the canonical wip-plan and the R105 inventory work is sequenced behind it, or this run is confirmed as out-of-band and the R105 WIP stands.
-4. **Recorded sources.** The architecture at `9cde0f4` contains no cTrader, cBot, OAuth or tick-data references, so "the sources recorded in the architecture" cannot be used.
-5. **Attempt ledger.** The nine attempts, their artifact paths and hashes, the callback port and the deadline-supervision contract must be supplied before a tenth directory can be prepared without inventing evidence.
+## 4. Verification actually executed
 
-**STOP.** No credentials were requested or used, no provider was contacted, no cBot was executed, no reference data was retrieved, no OAuth was initiated, no dependency was installed, no implementation file was modified, and no tenth allowance was consumed or released. This report is not self-accepted; MCA readiness review and explicit Owner release are required.
+Local, per increment: `cargo fmt --all --check`; workspace `clippy -D warnings` exit 0; Windows-target `clippy -D warnings` exit 0; Windows all-target `cargo check` clean; **53** artefact tests and **161** adapters lib tests pass. The only local failures are the five documented `snapshot_proofs` reflink cases, which need a reflink-capable filesystem and pass on the hosted runners.
+
+Hosted, normal locked two-host verification at the pushed head `2fbc98e`: **run `47805830815` — `verify (ubuntu-24.04)=success`, `verify (windows-2025)=success`, `avif-reference-oracle=success`**, with the unchanged `cargo-deny` advisory gate included (and `serde_json` 1.0.157 still the locked patched release).
+
+## 5. Not done in this run — explicit unmet criteria
+
+1. **Canonical delivered extension/MIME narrowing** did not land. `extension_matches_mime_v1` still accepts every *accepted* extension of a format (e.g. `.jpg` and `.jpeg`) and rejects parameter tails only by exact-MIME equality. Narrowing it to one canonical delivered spelling needs the format's canonical extension exposed by the application layer rather than duplicated in the adapter; changing it blind would have risked fixture-wide churn and a red head.
+2. **Content-acquisition residuals** (WIP line 10: confined authored content, Platform catalogue facts, candidate identity — root/fingerprint bindings, distinct body/graphic roots, catalogue replacement/removal, counters) did not advance. Nothing in this run touched acquisition, and no new transfer, provider, credential or allowance exists.
+3. The **last accepted baseline is still `4175fda`**; `2fbc98e` is verified, not accepted.
+
+## 6. Scope correction honoured
+
+The unrelated tenth diagnostic acquisition preflight, cTrader/cBot/OAuth/tick-reference/allowance/callback-port/external-digest material is **outside Foundation Solo**: it was not executed and is not incorporated. The previous report's blocker text about it has been removed, which is the stale status block this replacement drops.
+
+No merge, activation, publication, deployment, release, credential, provider contact or allowance change exists, and none was attempted.
