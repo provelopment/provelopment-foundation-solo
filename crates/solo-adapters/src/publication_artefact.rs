@@ -4107,9 +4107,6 @@ mod artefact_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A key that embeds another digest addresses other bytes: the record declares one payload and its key names a
-    /// different one. The honest key for the same bytes is the control.
-
     /// A section that arrives after a later section has begun is a framing error: `page` is written before `pin` here, so
     /// the `pin` line arrives late and is refused as the late line itself. The canonical order every other fixture uses is
     /// the standing control that ordering is not refused on its own.
