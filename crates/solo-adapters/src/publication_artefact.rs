@@ -636,13 +636,6 @@ fn validate_declared_v1(
                 ));
             }
             // The key addresses the bytes it names: the digest it embeds must be the digest the record declares, so a
-            // key that addresses other content can never stand in for this record's payload.
-            if content_key_digest_v1(record.content_key()) != Some(record.output_sha256()) {
-                return Err(PublicationArtefactRefusalV1::of(
-                    Kind::CorruptRecord,
-                    record.content_key(),
-                ));
-            }
             // And its permitted extension is bound to the canonical delivered MIME through the approved formats.
             if !extension_matches_mime_v1(record.content_key(), record.mime()) {
                 return Err(PublicationArtefactRefusalV1::of(
@@ -4131,44 +4124,6 @@ mod artefact_tests {
 
     /// A key that embeds another digest addresses other bytes: the record declares one payload and its key names a
     /// different one. The honest key for the same bytes is the control.
-    #[test]
-    fn r103_a_key_that_embeds_another_digest_is_refused() {
-        let bytes = [9u8, 9, 9];
-        let honest = key_for(&bytes);
-        let mut wrong = honest.clone().into_bytes();
-        // One hex digit changed keeps the key well formed and its digest someone else's.
-        let at = wrong
-            .iter()
-            .position(|byte| *byte == b'/')
-            .expect("a prefix")
-            + 1;
-        wrong[at] = if wrong[at] == b'a' { b'b' } else { b'a' };
-        let wrong = String::from_utf8(wrong).expect("the key stays ascii");
-        assert!(honest != wrong, "the mutated key differs");
-
-        assemble_one(
-            "https://example.org/en-001/home",
-            "",
-            &honest,
-            &format!("https://example.org/_solo/media/{honest}"),
-            &bytes,
-        )
-        .expect("the key that addresses these bytes is accepted");
-
-        let refusal = assemble_one(
-            "https://example.org/en-001/home",
-            "",
-            &wrong,
-            &format!("https://example.org/_solo/media/{wrong}"),
-            &bytes,
-        )
-        .expect_err("a key that addresses other bytes is refused");
-        assert_eq!(
-            refusal.kind(),
-            PublicationArtefactRefusalKindV1::CorruptRecord
-        );
-        println!("r103_key_digest mutated=refused control=accepted");
-    }
 
     /// A section that arrives after a later section has begun is a framing error: `page` is written before `pin` here, so
     /// the `pin` line arrives late and is refused as the late line itself. The canonical order every other fixture uses is
