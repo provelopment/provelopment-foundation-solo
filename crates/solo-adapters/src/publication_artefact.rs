@@ -927,6 +927,14 @@ fn validate_identity_v1(
             "identity:pin",
         ));
     }
+    // The catalogue the pin names is the one this product approved, taken from the same authority the approved Platform
+    // binding uses: no second authority is created here.
+    if pin_catalogue != solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1 {
+        return Err(PublicationArtefactRefusalV1::of(
+            Kind::MalformedInventory,
+            "identity:pin-catalogue",
+        ));
+    }
     // Structural validity is not approval: the library version must be the one this product approves.
     if pin_library != solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1 {
         return Err(PublicationArtefactRefusalV1::of(
@@ -2286,6 +2294,9 @@ mod artefact_tests {
         )
     }
 
+    /// The catalogue digest this product approved, from the same authority the approved Platform binding uses.
+    const APPROVED_CATALOGUE: &str = solo_application::APPROVED_PLATFORM_CATALOGUE_SHA256_V1;
+
     /// The exact content key of one payload: that payload's own digest, in the form the content-key authority
     /// requires. A test that writes its own bytes writes its own key, so no fixture addresses other content.
     fn key_for(bytes: &[u8]) -> String {
@@ -2331,7 +2342,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             pages,
             media,
@@ -2510,7 +2521,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[
                 String::from(OWNER),
                 String::from(
@@ -2528,7 +2539,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[],
             artefact.pages().to_vec(),
             artefact.media().to_vec(),
@@ -2546,7 +2557,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             artefact.pages().to_vec(),
             vec![ArtefactMediaV1::new(
@@ -2613,7 +2624,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![page_at(url, site_base, key, emitted, bytes)],
             vec![payload(key, bytes)],
@@ -2725,7 +2736,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -2757,7 +2768,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![
                 page_at("https://example.org/en-001/home", "", KEY_A, &url, &bytes),
@@ -2784,7 +2795,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER), String::from(OWNER_B)],
             vec![
                 page_at(
@@ -3224,7 +3235,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::unaddressed(
                 OWNER,
@@ -3257,7 +3268,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3285,7 +3296,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3318,7 +3329,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3810,7 +3821,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "1.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![ArtefactPageV1::addressed(
                 OWNER,
@@ -3951,7 +3962,7 @@ mod artefact_tests {
     /// that is malformed on its own account, in a store that holds no payload at all.
     fn malformed_record_body() -> String {
         format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{}\nmedia\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nmanifest\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t0\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t16\nrecord\t0\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\t/en-001/media/a.png\timage/png\t9\t{}\nmedia\tsha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png\timage/png\t9\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
             DIGEST_B.to_uppercase()
         )
     }
@@ -4031,7 +4042,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             "2.0.0",
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![page],
             vec![ArtefactMediaV1::new(
@@ -4060,7 +4071,7 @@ mod artefact_tests {
             DIGEST_A,
             DIGEST_B,
             solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
-            DIGEST_A,
+            APPROVED_CATALOGUE,
             &[String::from(OWNER)],
             vec![page],
             vec![ArtefactMediaV1::new(
@@ -4080,7 +4091,7 @@ mod artefact_tests {
     #[test]
     fn r102_a_padded_decimal_index_is_refused() {
         let body = format!(
-            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{DIGEST_A}\nmanifest\t{DIGEST_B}\npin\t1.0.0\t{DIGEST_A}\nrequired\t{OWNER}\npage\t00\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{DIGEST_B}\t16\n"
+            "profile\t{PUBLICATION_ARTEFACT_PROFILE_V1}\ncandidate\t{DIGEST_A}\nmanifest\t{DIGEST_B}\npin\t1.0.0\t{APPROVED_CATALOGUE}\nrequired\t{OWNER}\npage\t00\t{OWNER}\thttps://example.org/en-001/home\thttps://example.org\t/en-001\tpublic\t{DIGEST_B}\t16\n"
         );
         let (root, _) = crafted_declaration("r102-padded-index", &body);
         let refusal = PublicationArtefactV1::load(&root).expect_err("a padded index is refused");
@@ -4134,5 +4145,35 @@ mod artefact_tests {
             PublicationArtefactRefusalKindV1::CorruptRecord
         );
         println!("r103_key_digest mutated=refused control=accepted");
+    }
+
+    /// A pin naming a catalogue other than the one this product approved is refused, while the approved catalogue is the
+    /// control that still assembles.
+    #[test]
+    fn r104_a_catalogue_digest_outside_the_approved_one_is_refused() {
+        let page = page_for(
+            OWNER,
+            "https://example.org/en-001/home",
+            "",
+            &key_for(&[1u8, 2, 3, 4]),
+            &artefact_payload_url(),
+            &[1u8, 2, 3, 4],
+        );
+        let refusal = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            DIGEST_B,
+            solo_application::APPROVED_PLATFORM_LIBRARY_VERSION_V1,
+            DIGEST_A,
+            &[String::from(OWNER)],
+            vec![page],
+            vec![ArtefactMediaV1::new(
+                artefact_payload_key(),
+                "image/png",
+                std::sync::Arc::<[u8]>::from(vec![1u8, 2, 3, 4]),
+            )],
+        )
+        .expect_err("a catalogue this product did not approve is refused");
+        assert_eq!(refusal.detail(), "identity:pin-catalogue", "{refusal}");
+        println!("r104_pin catalogue=unapproved refused");
     }
 }
