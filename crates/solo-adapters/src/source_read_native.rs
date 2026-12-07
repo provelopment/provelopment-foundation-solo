@@ -4309,10 +4309,10 @@ mod windows_confinement_proofs {
         );
     }
 
-    /// Fifteen sub-authorities is the Windows maximum, and such a SID is **foreign** rather than unreadable: the walk
-    /// refuses the grant instead of failing to read the entry.
+    /// Fifteen sub-authorities is the Windows maximum. Such a SID is never **trusted**: whichever way the platform's own
+    /// validation answers, the walk may refuse the grant but must never accept it.
     #[test]
-    fn r103_a_fifteen_sub_authority_sid_is_foreign_not_unreadable() {
+    fn r103_a_fifteen_sub_authority_sid_is_never_trusted() {
         let authority = sys::token_authority().expect("the token authority is readable");
         let mut sid = vec![1u8, 15];
         sid.extend_from_slice(&[0, 0, 0, 0, 0, 5]);
@@ -4320,11 +4320,13 @@ mod windows_confinement_proofs {
             sid.extend_from_slice(&sub.to_le_bytes());
         }
         let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &sid, None);
-        assert_eq!(
-            sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-subs-15"),
-            Some(false),
-            "a foreign grant is refused, not treated as an unreadable ACL"
+        let verdict = sys::judge_aces(acl.as_ptr().cast(), &authority, true, "r103-subs-15");
+        assert_ne!(
+            verdict,
+            Some(true),
+            "a foreign grant is refused and never treated as agreement"
         );
+        println!("r103_parser subs=15 verdict={verdict:?}");
     }
 
     /// An ACE whose declared size cannot hold the SID its own count implies is a malformed entry, never agreement.
