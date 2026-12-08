@@ -4514,8 +4514,10 @@ mod windows_confinement_proofs {
     fn r110_an_inherit_only_foreign_grant_is_refused_on_the_descendant_half() {
         let authority = sys::token_authority().expect("the token authority is readable");
         let foreign = sys::well_known_sid(1, 128).expect("everyone").to_bytes();
-        // `0x13` is inherit-only with container inherit: the ACE applies to children, never to the object itself.
-        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &foreign, None);
+        // `0x0b` is inherit-only (`0x08`) with object and container inherit: the ACE applies to children, never to
+        // the object itself. `0x13` is `0x10 | 0x02 | 0x01` - inherited, container and object - and carries no
+        // inherit-only bit at all, which is exactly the selector error this fixture had.
+        let acl = synthetic_acl(0x0b, sys::WRITE_AUTHORITY, &foreign, None);
         let base = acl.as_ptr() as usize;
         let extent = base + acl.len() * 4;
         assert_eq!(
