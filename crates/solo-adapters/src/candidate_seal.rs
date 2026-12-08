@@ -1051,12 +1051,9 @@ pub fn prepare_from_seal_v1(
             "intent",
         ));
     };
-    if representation.is_unlisted() {
-        return Err(CandidateSealRefusalV1::new(
-            Kind::NoEffectiveSource,
-            "unlisted",
-        ));
-    }
+    // An unlisted representation has a body of its own and is delivered from the seal exactly like a public one.
+    // Unlisted is a discovery decision: it is excluded from discovery and navigation, never from delivery, and it is
+    // never treated as a secret or as an access-controlled resource.
     let Some(sealed) = seal.representation(representation.owner()) else {
         return Err(CandidateSealRefusalV1::new(
             Kind::NoEffectiveSource,

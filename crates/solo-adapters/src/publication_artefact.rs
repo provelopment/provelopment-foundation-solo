@@ -1204,6 +1204,20 @@ impl PublicationArtefactV1 {
     }
 
     /// One Page by its canonical URL.
+    /// The Pages that participate in **public discovery**: this artefact's own required delivery inventory, viewed
+    /// through the visibility each Page's own revision proved and persisted.
+    ///
+    /// This is a view and nothing more. It neither filters the required delivery inventory nor grants serving
+    /// authority, and an unlisted Page remains directly deliverable at its own canonical URL through [`Self::page`].
+    /// Unlisted is a discovery decision, not privacy and not an access control.
+    #[must_use]
+    pub fn public_discovery(&self) -> Vec<&ArtefactPageV1> {
+        self.pages
+            .iter()
+            .filter(|page| page.visibility() == Some(RepresentationVisibilityV1::Public))
+            .collect()
+    }
+
     #[must_use]
     pub fn page(&self, canonical_url: &str) -> Option<&ArtefactPageV1> {
         self.pages
