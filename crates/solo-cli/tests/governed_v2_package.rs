@@ -1678,6 +1678,77 @@ fn r47_02_each_representation_selects_its_own_scope() {
         png().as_slice()
     );
 
+    // The named attribute, exactly as a browser reads it: the whole element, not a substring match on the address.
+    let favicon_element = format!("<link rel=\"icon\" type=\"image/png\" href=\"{url}\">");
+    for (label, page) in [
+        ("public Home", home_artefact),
+        ("unlisted Guide", guide_artefact),
+    ] {
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        assert!(
+            html.contains(&favicon_element),
+            "the {label} emits its own exact favicon element: {favicon_element}"
+        );
+    }
+
+    // Ordered authored provenance of the delivered payload, read back from the record rather than assumed: which role
+    // asked for it, whether it came from a legacy envelope value or a named slot, the namespace and reference it named,
+    // its position among its owner's authored values, and — kept apart, because they are different facts — the owner
+    // that declared it and the owner it is delivered for.
+    let record = &home_page.delivery_records()[0];
+    assert_eq!(record.mime(), "image/png");
+    assert_eq!(
+        record.output_bytes(),
+        png().len() as u64,
+        "the retained output length is the authored payload's own"
+    );
+    assert_eq!(
+        record.output_sha256(),
+        sha256_media_worker_bytes_v1(&png()).to_hex(),
+        "the retained output digest is the authored payload's own"
+    );
+    assert_eq!(record.sources().len(), 1);
+    let source = &record.sources()[0];
+    assert!(
+        source.role().name().contains("favicon"),
+        "the delivered payload answers the favicon role, not the banner, logo or background: {}",
+        source.role().name()
+    );
+    assert_eq!(
+        source.slot(),
+        None,
+        "a legacy envelope value names no slot; its identity is the role alone"
+    );
+    assert_eq!(source.namespace().as_str(), "entity");
+    assert!(
+        source.reference().ends_with("favicon.png"),
+        "the authored reference is retained: {}",
+        source.reference()
+    );
+    assert_eq!(source.origin_local_index(), Some(0));
+    assert_eq!(source.effective_owner(), target.canonical_text());
+    assert!(
+        source.declaring_owner().is_some(),
+        "the authored declaring owner is retained"
+    );
+    let guide_record = &unlisted_page.delivery_records()[0];
+    assert_eq!(
+        guide_record.sources()[0].effective_owner(),
+        guide_owner.canonical_text(),
+        "one payload, two effective owners: the owner that receives it is not the owner that declared it"
+    );
+    assert_eq!(
+        guide_record.content_key(),
+        record.content_key(),
+        "the two owners receive one payload, not two copies"
+    );
+
+    // The private source stays private: what is published names no authored directory.
+    assert!(
+        !artefact.inventory().contains("assets/"),
+        "the inventory publishes no authored asset directory"
+    );
+
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",

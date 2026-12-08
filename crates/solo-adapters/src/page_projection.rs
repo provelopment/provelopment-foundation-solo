@@ -1123,6 +1123,21 @@ impl DeliverySourceV1 {
     pub const fn origin_local_index(&self) -> Option<usize> {
         self.origin_local_index
     }
+
+    /// The qualified owner that authored this source, as its complete canonical text.
+    ///
+    /// Retained rather than recomputed: a source inherited from an ancestor is declared by that ancestor, not by the
+    /// Page that delivers it, and the two owners are different facts.
+    #[must_use]
+    pub fn declaring_owner(&self) -> Option<&str> {
+        self.declaring_owner.as_deref()
+    }
+
+    /// The qualified owner this source is delivered for: the owner of the record that serves it.
+    #[must_use]
+    pub fn effective_owner(&self) -> &str {
+        &self.effective_owner
+    }
 }
 
 impl DeliveryRecordV1 {
