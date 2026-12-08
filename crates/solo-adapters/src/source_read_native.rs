@@ -1956,10 +1956,17 @@ mod sys {
         let mut size = u32::try_from(words.len() * 4).ok()?;
         // SAFETY: `words` owns `size` bytes and is four-byte aligned; the domain SID argument is the documented "none"
         // form for the built-in SIDs used here.
+        let capacity = u32::try_from(words.len() * 4).ok()?;
         let ok = unsafe {
             CreateWellKnownSid(kind, ptr::null_mut(), words.as_mut_ptr().cast(), &mut size)
         };
         if ok == 0 {
+            return None;
+        }
+        // The reported size is the size the API actually used, so it is bounded by the buffer that exists before the
+        // SID's own header is read: a size below the documented header, or above the capacity, would make the copy read
+        // past what the call was given, and is refused rather than truncated.
+        if size < 8 || size > capacity {
             return None;
         }
         Sid::copy_from(words.as_ptr().cast())
@@ -4427,11 +4434,40 @@ mod windows_confinement_proofs {
         let sid = sys::well_known_sid(26, 128)
             .expect("administrators")
             .to_bytes();
+        // The control first: the same ACL, unmutated, inside its actual allocated extent is judged normally.
+        let valid = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
+        let valid_base = valid.as_ptr() as usize;
+        let valid_extent = valid_base + valid.len() * 4;
+        assert_eq!(
+            sys::judge_aces_within(
+                valid.as_ptr().cast(),
+                valid_base,
+                valid_extent,
+                &authority,
+                true,
+                "r110-declared-control"
+            ),
+            Some(true),
+            "the unmutated ACL is still judged"
+        );
         let mut acl = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
         let base = acl.as_ptr() as usize;
-        let extent = base + acl.len() * 4 + 8;
-        // The declared size is the second 16-bit word of the ACL header.
-        acl[1] = 0x7fff;
+        // The actual allocated extent of this buffer, not an invented one.
+        let extent = base + acl.len() * 4;
+        // `AclSize` is the 16-bit field at byte offset **2**, the high half of `acl[0]` on a little-endian host.
+        // `acl[1]` is `AceCount` and `Sbz2`, which is a different field entirely.
+        let before_aces = u16::from_le_bytes([acl[0].to_le_bytes()[0], acl[0].to_le_bytes()[1]]);
+        acl[0] = (acl[0] & 0x0000_ffff) | (0x7fff_u32 << 16);
+        // SAFETY: `acl` owns at least four bytes and byte offset two is inside them.
+        let declared = unsafe { *(acl.as_ptr().cast::<u8>().add(2).cast::<u16>()) };
+        assert_eq!(declared, 0x7fff, "the mutated field is AclSize");
+        // SAFETY: byte offset four is inside the same allocation and holds `AceCount`.
+        let aces = unsafe { *(acl.as_ptr().cast::<u8>().add(4).cast::<u16>()) };
+        assert_eq!(aces, 1, "the entry count is untouched by this mutation");
+        assert_eq!(
+            before_aces, 2,
+            "the revision is the low half of the same word"
+        );
         assert_eq!(
             sys::judge_aces_within(
                 acl.as_ptr().cast(),
@@ -4445,6 +4481,83 @@ mod windows_confinement_proofs {
             "an ACL whose own header declares more than the descriptor carries is never walked"
         );
         println!("r109_declared_size larger-than-descriptor=refused");
+    }
+
+    /// A well-known SID is copied within the buffer the call was given: the size the API reports is bounded by that
+    /// capacity before the SID's own header is read, so a buffer too small for the SID yields no SID at all rather than a
+    /// truncated one.
+    #[test]
+    fn r110_a_well_known_sid_is_copied_within_its_own_buffer() {
+        let full = sys::well_known_sid(26, 128).expect("administrators");
+        let bytes = full.to_bytes();
+        assert!(!bytes.is_empty(), "the SID has bytes");
+        assert!(
+            bytes.len() <= 128,
+            "the copied SID fits the buffer it was given: {} bytes",
+            bytes.len()
+        );
+        // A buffer smaller than the SID cannot hold it, so the call reports failure and no SID is produced.
+        assert!(
+            sys::well_known_sid(26, 8).is_none(),
+            "an undersized buffer yields no SID rather than a truncated one"
+        );
+        println!(
+            "r110_well_known_sid full={} bytes undersized=refused",
+            bytes.len()
+        );
+    }
+
+    /// An inherit-only grant of write authority to a **foreign** principal is exactly what a create would hand to the
+    /// descendant it produces, so it is refused on the descendant half of the descriptor — and the same ACE is ignored,
+    /// not refused, when the object's own half is judged, because it does not apply to the object.
+    #[test]
+    fn r110_an_inherit_only_foreign_grant_is_refused_on_the_descendant_half() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let foreign = sys::well_known_sid(1, 128).expect("everyone").to_bytes();
+        // `0x13` is inherit-only with container inherit: the ACE applies to children, never to the object itself.
+        let acl = synthetic_acl(0x13, sys::WRITE_AUTHORITY, &foreign, None);
+        let base = acl.as_ptr() as usize;
+        let extent = base + acl.len() * 4;
+        assert_eq!(
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base,
+                extent,
+                &authority,
+                true,
+                "r110-inherit-only"
+            ),
+            Some(false),
+            "a descendant would inherit write authority for a foreign principal"
+        );
+        assert_eq!(
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base,
+                extent,
+                &authority,
+                false,
+                "r110-object-half"
+            ),
+            Some(true),
+            "the same ACE does not apply to the object itself"
+        );
+        // The control: the same grant without inherit-only does apply to the object, and is refused there.
+        let direct = synthetic_acl(0x03, sys::WRITE_AUTHORITY, &foreign, None);
+        let direct_base = direct.as_ptr() as usize;
+        assert_eq!(
+            sys::judge_aces_within(
+                direct.as_ptr().cast(),
+                direct_base,
+                direct_base + direct.len() * 4,
+                &authority,
+                false,
+                "r110-direct"
+            ),
+            Some(false),
+            "a direct foreign write grant is refused on the object half"
+        );
+        println!("r110_inherit_only descendant=refused object-half=ignored direct-control=refused");
     }
 
     /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant

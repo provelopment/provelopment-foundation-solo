@@ -6832,12 +6832,17 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for R108PlatformPortV1<'_>
         {
             match mutation {
                 R109CatalogueMutation::IdenticalBytes => {
+                    // The same bytes are written to a **new object** and then renamed over the old one, so the
+                    // replacement carries a different physical identity. An in-place rewrite would keep the identity
+                    // and prove nothing about a same-byte replacement.
                     let bytes = std::fs::read(path).expect("the catalogue is present");
-                    std::fs::write(path, &bytes).expect("the catalogue is rewritten in place");
+                    let replacement = path.with_extension("replacement");
+                    std::fs::write(&replacement, &bytes).expect("the replacement is written");
+                    std::fs::rename(&replacement, path).expect("the replacement is renamed over");
                     assert_eq!(
-                        std::fs::read(path).expect("the rewritten catalogue is readable"),
+                        std::fs::read(path).expect("the replacement is readable"),
                         bytes,
-                        "the rewrite kept identical bytes"
+                        "the replacement holds identical bytes"
                     );
                 }
                 R109CatalogueMutation::ChangedContent => {
@@ -7128,12 +7133,17 @@ fn r108_04_no_reference_candidate_transfers_two_catalogues_and_no_platform_sourc
     let home = PlatformRoot::new("r108-noref-home");
     let home_capability = home.capability();
     let platform = R108PlatformPortV1::new(&home_capability);
+    // The acquisition is measured **through the port it reads**, not by observing the root a second time.
+    let port = R110CountingEntityPortV1 {
+        inner: &capability,
+        bodies: std::cell::RefCell::new(Vec::new()),
+    };
     let unified = unify_candidate_over_ports_v1(
         &site,
         &owner,
         GraphicPackageLimitsV1::hard(),
         catalogue.request(),
-        &capability,
+        &port,
         &platform,
         Path::new(BIN),
     )
@@ -7167,12 +7177,31 @@ fn r108_04_no_reference_candidate_transfers_two_catalogues_and_no_platform_sourc
             projection.refusal_code()
         );
     }
-    // The bodies this candidate acquired, counted independently of the acquisition itself.
-    let declared = observe_whole_entity_v1(&site, &capability)
-        .expect("one complete body observation states the declared set")
-        .len();
-    println!("r108_04 declared_body_members={declared}");
-    assert!(declared > 0, "the manifest declares body members");
+    // Every body transfer the acquisition actually performed: two complete passes over a non-empty declared set, each
+    // locator read exactly twice, and no further live read of the same root by this test.
+    let bodies = port.bodies.borrow().clone();
+    let mut seen: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for locator in &bodies {
+        *seen.entry(locator.as_str()).or_insert(0) += 1;
+    }
+    println!(
+        "r108_04 body_transfers={} distinct={} passes=2",
+        bodies.len(),
+        seen.len()
+    );
+    assert!(
+        !bodies.is_empty(),
+        "the acquisition read the declared bodies"
+    );
+    assert_eq!(
+        bodies.len(),
+        seen.len() * 2,
+        "two complete passes over the same declared set: {bodies:?}"
+    );
+    assert!(
+        seen.values().all(|count| *count == 2),
+        "each locator is read exactly once per pass: {seen:?}"
+    );
 }
 
 /// `r108_05` — the closing transfer reports a catalogue that is not the catalogue the opening approved: the same
@@ -7341,4 +7370,157 @@ fn r109_03_whole_candidate_refuses_changed_catalogue_content() {
     assert!(text.to_lowercase().contains("catalogue"), "{text}");
     assert_eq!(platform.catalogues(), 2, "opening and closing transfer");
     assert_eq!(platform.sources(), 0, "no Platform source is read");
+}
+
+/// An Entity port that counts every body transfer the acquisition actually performs, so the two-pass mechanism is
+/// measured on the acquisition itself rather than by a second, separate observation.
+struct R110CountingEntityPortV1<'a> {
+    inner: &'a ContentRootCapability,
+    bodies: std::cell::RefCell<Vec<String>>,
+}
+
+impl solo_application::SourceReadPort for R110CountingEntityPortV1<'_> {
+    fn probe_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateProbeV1 {
+        self.inner.probe_candidate(member, locator)
+    }
+
+    fn read_candidate(
+        &self,
+        member: solo_adapters::SourceCandidateKind,
+        locator: &solo_adapters::SourceCandidatePathV1,
+    ) -> solo_application::CandidateBodyV1 {
+        self.bodies.borrow_mut().push(locator.as_str().to_owned());
+        self.inner.read_candidate(member, locator)
+    }
+
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        self.inner.root_evidence()
+    }
+}
+
+impl solo_application::GraphicAssetReadPort for R110CountingEntityPortV1<'_> {
+    fn root_evidence(&self) -> Option<solo_application::PhysicalIdentityV1> {
+        solo_application::GraphicAssetReadPort::root_evidence(self.inner)
+    }
+
+    fn read_entity_asset(
+        &self,
+        reference: &solo_application::preflight_domain::AssetReferenceV1,
+        max_bytes: u64,
+    ) -> solo_application::EntityAssetSourceV1 {
+        self.inner.read_entity_asset(reference, max_bytes)
+    }
+}
+
+/// `r110_01` — a **case-sensitive** route projects, stores and reloads its exact authored spelling, and no other case of
+/// the same path is ever published.
+///
+/// The canonical URL comes from the resolver, which is the only authority on what a request names; the artefact must
+/// publish that exact spelling, store it, and reload it unchanged after every authored source is deleted. A differently
+/// cased spelling is not the route before the store and is not a Page in the reloaded artefact either, so the case rule is
+/// carried by the stored evidence rather than re-derived from the sources it no longer has.
+#[test]
+fn r110_01_a_sensitive_route_projects_stores_and_reloads_exactly() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
+
+    const PATH: &str = "/en-001/Contact";
+    const OTHER: &str = "https://example.org/en-001/contact";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = sensitive_route_manifest(&graphics);
+    let source = SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the sensitive manifest must parse: {error}"));
+    let snapshot = source
+        .integrate()
+        .unwrap_or_else(|error| panic!("the sensitive manifest must integrate: {error}"));
+    let owner = target_of(&snapshot);
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+    let resolved = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(PATH),
+    ));
+    assert_eq!(resolved.code(), 200, "the authored spelling resolves");
+    let canonical_url = resolved
+        .representation()
+        .map(|representation| representation.canonical_url().to_owned())
+        .unwrap_or_else(|| panic!("the resolved route names a representation"));
+    assert_eq!(
+        canonical_url, "https://example.org/en-001/Contact",
+        "the canonical URL keeps the authored case exactly"
+    );
+
+    let entity = Root::new("r110-sensitive", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Contact\n\nThe contact body.\n");
+    let platform_root = PlatformRoot::new("r110-sensitive-platform");
+    let catalogue = Catalogue::load();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the sensitive candidate must unify: {refusal}"));
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the sensitive candidate must project: {refusal}"));
+    assert_eq!(artefact.pages().len(), 1, "one publisher for one Page");
+    let page = artefact
+        .page(&canonical_url)
+        .unwrap_or_else(|| panic!("the resolver-named Page is published: {canonical_url}"));
+    let body_reference = page
+        .records()
+        .iter()
+        .map(|record| record.content_key().to_owned())
+        .collect::<Vec<String>>();
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r110-sensitive");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove("pages/home.en-001.md");
+    entity.remove("assets/favicon.png");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    let reloaded_urls: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    println!("r110_01 canonical={canonical_url} reloaded={reloaded_urls:?}");
+    assert_eq!(
+        reloaded_urls,
+        vec![canonical_url.clone()],
+        "the stored artefact publishes exactly the authored spelling"
+    );
+    assert!(
+        reloaded.page(&canonical_url).is_some(),
+        "the sensitive Page reloads"
+    );
+    assert!(
+        reloaded.page(OTHER).is_none(),
+        "no other case of the same path is published"
+    );
+    let reloaded_page = reloaded.page(&canonical_url).expect("the reloaded Page");
+    let reloaded_keys = reloaded_page
+        .records()
+        .iter()
+        .map(|record| record.content_key().to_owned())
+        .collect::<Vec<String>>();
+    assert_eq!(
+        reloaded_keys, body_reference,
+        "the reloaded Page references the same payload it was projected with"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
 }
