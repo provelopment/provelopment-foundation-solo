@@ -1806,30 +1806,6 @@ mod sys {
     }
 
     impl Sid {
-        /// Copies one SID out of a pointer only after the operating system has validated it.
-        pub(super) fn copy_from(sid: *const c_void) -> Option<Self> {
-            use windows_sys::Win32::Security::{GetLengthSid, IsValidSid};
-            if sid.is_null() {
-                return None;
-            }
-            // SAFETY: `IsValidSid` inspects only the SID's own revision and sub-authority count.
-            if unsafe { IsValidSid(sid.cast_mut()) } == 0 {
-                return None;
-            }
-            // SAFETY: a SID `IsValidSid` accepted has the length `GetLengthSid` reports for it.
-            let length = usize::try_from(unsafe { GetLengthSid(sid.cast_mut()) }).ok()?;
-            // The header is eight bytes and Windows bounds a SID at fifteen sub-authorities.
-            if !(8..=8 + 15 * 4).contains(&length) {
-                return None;
-            }
-            let mut words = vec![0u32; length.div_ceil(4)];
-            // SAFETY: `words` owns at least `length` bytes and `sid` is valid for exactly `length` bytes.
-            unsafe {
-                ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length)
-            };
-            Some(Self { words, length })
-        }
-
         /// Copies one SID out of a pointer only if it lies **inside** the caller's buffer, from `lower` to `end`.
         ///
         /// `lower` is the first byte the SID may occupy — the position of the field that holds it inside the structure
@@ -1969,7 +1945,12 @@ mod sys {
         if size < 8 || size > capacity {
             return None;
         }
-        Sid::copy_from(words.as_ptr().cast())
+        // The bounded copy takes **absolute address boundaries**, not offsets inside the buffer: the lower bound is the
+        // first byte the SID may occupy and the upper bound is the end of the bytes the call actually reported. Both are
+        // computed from the allocation's own address, so a SID anywhere else in memory is refused.
+        let start = words.as_ptr() as usize;
+        let end = start.checked_add(usize::try_from(size).ok()?)?;
+        Sid::copy_within(words.as_ptr().cast(), start, end)
     }
 
     pub(super) fn token_authority() -> Option<TokenAuthority> {
