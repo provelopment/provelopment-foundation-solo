@@ -169,10 +169,9 @@ pub enum PageDeliveryRefusalKindV1 {
     InconsistentReadEvidence,
     /// No read evidence established a body for this representation.
     MissingSource,
-    /// Retained for callers that still match on it, and no longer produced by this boundary.
-    ///
-    /// Unlisted is a discovery decision: an unlisted representation is prepared and deliverable at its own declared
-    /// route, and what it is excluded from is discovery and navigation, never delivery.
+    /// The representation is unlisted. A bounded stage limitation of *this* preparation boundary, not the
+    /// finished delivery policy: an unlisted direct route must still be served, but without projection,
+    /// discovery or navigation.
     Unlisted,
     /// No declared member could be selected from the read evidence.
     SourceNotSelected,
@@ -542,9 +541,9 @@ pub fn prepare_provisional_page_delivery_v1(
     let ResolutionIntentV1::Serve(representation) = resolution.intent() else {
         return Err(PageDeliveryRefusalV1::new(Kind::NotServed, "intent"));
     };
-    // An unlisted representation is prepared exactly like a public one. Unlisted is a **discovery** decision, not
-    // privacy and not an access control: the representation is directly deliverable at its own declared route, and it
-    // is the discovery boundary — never this preparation — that keeps it out of navigation and discovery.
+    if representation.is_unlisted() {
+        return Err(PageDeliveryRefusalV1::new(Kind::Unlisted, "visibility"));
+    }
 
     let Some((_, declaration)) = declaration_of(snapshot, representation.owner()) else {
         return Err(PageDeliveryRefusalV1::new(Kind::ForeignOwner, "owner"));

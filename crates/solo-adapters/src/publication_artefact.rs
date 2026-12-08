@@ -1205,20 +1205,6 @@ impl PublicationArtefactV1 {
 
     /// One Page by its canonical URL.
     #[must_use]
-    /// The Pages that participate in **public discovery**: this artefact's own required delivery inventory, viewed
-    /// through the visibility each Page's own revision proved and persisted.
-    ///
-    /// This is a view and nothing more. It neither filters the required delivery inventory nor grants serving
-    /// authority, and an unlisted Page remains directly deliverable at its own canonical URL through [`Self::page`].
-    /// Unlisted is a discovery decision, not privacy and not an access control.
-    pub fn public_discovery(&self) -> Vec<&ArtefactPageV1> {
-        self.pages
-            .iter()
-            .filter(|page| page.visibility() == Some(RepresentationVisibilityV1::Public))
-            .collect()
-    }
-
-    #[must_use]
     pub fn page(&self, canonical_url: &str) -> Option<&ArtefactPageV1> {
         self.pages
             .iter()
@@ -2245,28 +2231,11 @@ pub fn from_candidate(
                         return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, key));
                     }
                 }
-                // One payload allocation, **the candidate's own retained projected buffer** — never a copy of it. Equal
-                // content keys, equal bytes and equal digests are not allocation identity, so the retained projection
-                // is asked for the buffer by content key and the buffer it hands back is the one that is stored. A
-                // candidate that cannot hand back the allocation it projected, or whose buffer no longer describes the
-                // digest and length the record states, is refused here rather than published under a fresh allocation.
-                None => {
-                    let Some(allocation) = candidate.shared_allocation(&key) else {
-                        return Err(PublicationArtefactRefusalV1::of(
-                            Kind::CorruptRecord,
-                            format!("allocation:{key}"),
-                        ));
-                    };
-                    if publication_artefact_sha256_v1(&allocation) != item.output_sha256()
-                        || u64::try_from(allocation.len()).ok() != Some(item.output_bytes())
-                    {
-                        return Err(PublicationArtefactRefusalV1::of(
-                            Kind::CorruptRecord,
-                            format!("allocation-bytes:{key}"),
-                        ));
-                    }
-                    media.push(ArtefactMediaV1::new(key, item.mime(), allocation));
-                }
+                None => media.push(ArtefactMediaV1::new(
+                    key,
+                    item.mime(),
+                    std::sync::Arc::<[u8]>::from(item.bytes().to_vec()),
+                )),
             }
         }
         pages.push(ArtefactPageV1::addressed(
