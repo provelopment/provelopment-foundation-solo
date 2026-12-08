@@ -581,16 +581,14 @@ fn n147_04_a_delivery_taken_from_a_seal_cannot_describe_anything_newer() {
             .kind(),
         CandidateSealRefusalKindV1::NoEffectiveSource
     );
-    // An unlisted representation is **not** refused here: unlisted is a discovery decision, not privacy and not an
-    // access control, so it keeps a body of its own and stays deliverable at its own declared route. What it never
-    // gains is serving authority: this boundary hands back a body and no more.
-    let unlisted = prepare_from_seal_v1(&seal, &resolver.resolve(&get("/en-001/vault")))
-        .expect("an unlisted representation still has a body to deliver");
-    assert!(!unlisted.is_serving_authorized());
-    assert!(!unlisted.is_publication_authorized());
-    assert!(!unlisted.is_rendered_response());
+    assert_eq!(
+        prepare_from_seal_v1(&seal, &resolver.resolve(&get("/en-001/vault")))
+            .expect_err("an unlisted representation is refused at this stage")
+            .kind(),
+        CandidateSealRefusalKindV1::NoEffectiveSource
+    );
 
-    println!("n147_sealed_delivery=true n147_foreign_revision=refused n147_unlisted=delivered");
+    println!("n147_sealed_delivery=true n147_foreign_revision=refused n147_unlisted=refused");
     println!("n147_evidence case=04");
 }
 

@@ -2459,13 +2459,10 @@ impl OwnerProjectionV1 {
         self.eligibility
     }
 
-    /// Whether this representation is required.
-    ///
-    /// Every sealed canonical representation is required: `unlisted` is not optional delivery, not privacy and not an
-    /// access control. Only `internal` is excluded from the required inventory.
+    /// Whether this representation is required, i.e. public.
     #[must_use]
     pub const fn is_required(&self) -> bool {
-        matches!(self.eligibility.as_bytes(), b"public" | b"unlisted")
+        matches!(self.eligibility.as_bytes(), b"public")
     }
 
     /// Whether this owner selected a package.

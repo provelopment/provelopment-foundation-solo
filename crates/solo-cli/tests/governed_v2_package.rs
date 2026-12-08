@@ -1463,7 +1463,6 @@ fn r47_01_one_candidate_renders_every_representation() {
 /// bytes, and both Pages render from the one candidate.
 #[test]
 fn r47_02_each_representation_selects_its_own_scope() {
-    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
     let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
         .replace(
             "\"route\": { \"path\": \"/en-001/guide\" },",
@@ -1527,25 +1526,17 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     assert!(home_page.html().contains("/_solo/media/"));
     assert!(home_page.html().contains(home.2.records()[0].suffix()));
-    assert_eq!(home_page.selected_locator(), "pages/home.en-001.md");
     assert_eq!(home_page.delivery_records().len(), 1);
 
-    // An unlisted representation is **directly deliverable** and keeps every eligible graphic it resolves: unlisted is
-    // a discovery decision, not privacy and not an access control. It renders its own authored body at its own declared
-    // route, selects the same inherited favicon, and gains no navigation or discovery entry.
-    let unlisted_page =
+    // An unlisted representation is selected as an empty package, and the accepted delivery boundary refuses to
+    // render it — a precise refusal, not a Page with graphics the candidate never approved.
+    let unlisted =
         project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
-            .expect("an unlisted representation is directly deliverable");
-    assert_eq!(
-        unlisted_page.delivery_records().len(),
-        1,
-        "the unlisted Page keeps the eligible inherited favicon"
-    );
+            .expect_err("an unlisted representation is not deliverable");
     assert!(
-        unlisted_page.html().contains("The guide body."),
-        "the unlisted Page renders its own authored body"
+        format!("{unlisted:?}").contains("no-effective-source"),
+        "unexpected refusal: {unlisted:?}"
     );
-    assert_eq!(unlisted_page.selected_locator(), "pages/guide.en-001.md");
 
     // Nothing is on disk any more, and the candidate still renders exactly what it rendered before.
     std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
@@ -1558,68 +1549,6 @@ fn r47_02_each_representation_selects_its_own_scope() {
         home_page.rendered_sha256()
     );
 
-    let artefact = from_candidate(&candidate, &snapshot).expect("both representations project");
-    let mut required = artefact.required_owners().to_vec();
-    required.sort();
-    let mut expected_required = vec![target.canonical_text(), guide_owner.canonical_text()];
-    expected_required.sort();
-    assert_eq!(required, expected_required);
-    const HOME_URL: &str = "https://example.org/en-001/home";
-    const GUIDE_URL: &str = "https://example.org/en-001/guide";
-    let home_artefact = artefact.page(HOME_URL).expect("the public Home is stored");
-    let guide_artefact = artefact
-        .page(GUIDE_URL)
-        .expect("the unlisted Guide is stored");
-    assert_eq!(
-        home_artefact.visibility().map(|v| v.token()),
-        Some("public")
-    );
-    assert_eq!(
-        guide_artefact.visibility().map(|v| v.token()),
-        Some("unlisted")
-    );
-    assert_eq!(home_artefact.records().len(), 1);
-    assert_eq!(guide_artefact.records().len(), 1);
-    assert_eq!(
-        home_artefact.records()[0].content_key(),
-        guide_artefact.records()[0].content_key(),
-        "one retained allocation serves both representations"
-    );
-    assert!(String::from_utf8_lossy(home_artefact.html()).contains("The home body."));
-    assert!(String::from_utf8_lossy(guide_artefact.html()).contains("The guide body."));
-    let discovery: Vec<&str> = artefact
-        .public_discovery()
-        .iter()
-        .map(|page| page.canonical_url())
-        .collect();
-    assert_eq!(
-        discovery,
-        vec![HOME_URL],
-        "public discovery is exactly the public Home"
-    );
-    let inventory = artefact.inventory_sha256();
-    let store_root = private_store_root("solo-r47-select");
-    artefact.store(&store_root).expect("the artefact stores");
-    let reloaded = PublicationArtefactV1::load_expected(&store_root, &inventory)
-        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
-    let reloaded_home = reloaded.page(HOME_URL).expect("the public Home reloads");
-    let reloaded_guide = reloaded
-        .page(GUIDE_URL)
-        .expect("the unlisted Guide reloads");
-    assert_eq!(reloaded_home.html(), home_artefact.html());
-    assert_eq!(reloaded_guide.html(), guide_artefact.html());
-    assert_eq!(reloaded_guide.records().len(), 1);
-    assert_eq!(
-        reloaded_guide.visibility().map(|v| v.token()),
-        Some("unlisted")
-    );
-    let reloaded_discovery: Vec<&str> = reloaded
-        .public_discovery()
-        .iter()
-        .map(|page| page.canonical_url())
-        .collect();
-    assert_eq!(reloaded_discovery, vec![HOME_URL]);
-    let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
         candidate.projection_count(),
@@ -7995,98 +7924,4 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
         emitted.len()
     );
     let _ = std::fs::remove_dir_all(&store_root);
-}
-
-/// `r115_03` — a required unlisted representation is *entitled* to delivery, so the artefact may only refuse it for the
-/// underlying body reason, never for its visibility.
-///
-/// The control first: the same fixture with a supported authored body publishes the unlisted Guide with its eligible
-/// graphic and keeps it out of public discovery. Then the same fixture with an unsupported selected body: the artefact
-/// refuses the whole thing, naming the qualified owner **and** the selected-body cause, so the refusal is the
-/// renderer's own rather than a visibility gate. A generic refusal naming only the owner would not distinguish the two.
-#[test]
-fn r115_03_an_unsupported_required_unlisted_representation_refuses_for_its_body() {
-    use solo_adapters::publication_artefact::from_candidate;
-
-    let unlisted_manifest = || {
-        two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
-            .replace(
-                "\"route\": { \"path\": \"/en-001/guide\" },",
-                "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
-            )
-            .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],")
-    };
-    let catalogue = Catalogue::load();
-    let platform_root = PlatformRoot::new("r115-required-unlisted-platform");
-
-    // Control: a supported selected body keeps the unlisted representation deliverable.
-    let supported = Root::new("r115-unlisted-control", &[("favicon.png", &png())]);
-    supported.write("pages/home.en-001.md", b"# Home\n\nThe public body.\n");
-    supported.write("pages/guide.en-001.md", b"# Guide\n\nThe unlisted body.\n");
-    let supported_text = unlisted_manifest();
-    let supported_snapshot = snapshot(&supported_text);
-    let supported_candidate = unify_candidate_v1(
-        &supported_snapshot,
-        &target_of(&supported_snapshot),
-        GraphicPackageLimitsV1::hard(),
-        catalogue.request(),
-        &supported.capability(),
-        &platform_root.capability(),
-        Path::new(BIN),
-    )
-    .unwrap_or_else(|refusal| panic!("the supported unlisted candidate unifies: {refusal}"));
-    let supported_artefact = from_candidate(&supported_candidate, &supported_snapshot)
-        .unwrap_or_else(|refusal| panic!("a supported unlisted body is deliverable: {refusal}"));
-    let guide_url = "https://example.org/en-001/guide";
-    let guide = supported_artefact
-        .page(guide_url)
-        .expect("the supported unlisted Guide is published");
-    assert_eq!(guide.records().len(), 1);
-    assert_eq!(guide.visibility().map(|v| v.token()), Some("unlisted"));
-    assert_eq!(
-        supported_artefact.public_discovery().len(),
-        1,
-        "the unlisted Guide is delivered and not discovered"
-    );
-
-    // The unsupported selected body: the same representation, refused for its body and by name.
-    let unsupported = Root::new("r115-unlisted-unsupported", &[("favicon.png", &png())]);
-    unsupported.write("pages/home.en-001.md", b"# Home\n\nThe public body.\n");
-    unsupported.write("pages/guide.en-001.md", b"{\"a\": 1}\n");
-    let refused_text = unlisted_manifest();
-    let refused_snapshot = snapshot(&refused_text);
-    let guide_owner = second_page_owner(&refused_snapshot);
-    let refused_candidate = unify_candidate_v1(
-        &refused_snapshot,
-        &target_of(&refused_snapshot),
-        GraphicPackageLimitsV1::hard(),
-        catalogue.request(),
-        &unsupported.capability(),
-        &platform_root.capability(),
-        Path::new(BIN),
-    )
-    .unwrap_or_else(|refusal| panic!("the unsupported candidate still unifies: {refusal}"));
-    let refusal = from_candidate(&refused_candidate, &refused_snapshot)
-        .expect_err("an unsupported selected body refuses the whole artefact");
-    println!("r115_03 refusal -> {refusal}");
-    assert_eq!(refusal.token(), "incomplete");
-    let expected_prefix = format!("render:{}:", guide_owner.canonical_text());
-    assert!(
-        refusal.detail().starts_with(&expected_prefix),
-        "the refusal names the qualified owner and opens the body cause: {}",
-        refusal.detail()
-    );
-    let cause = refusal
-        .detail()
-        .strip_prefix(&expected_prefix)
-        .expect("the cause follows the owner");
-    assert!(
-        cause.contains("json") || cause.contains("body"),
-        "the cause is the selected-body refusal, not a visibility gate: {cause}"
-    );
-    assert!(
-        !cause.contains("unlisted") && !cause.contains("no-effective-source"),
-        "the retired visibility gate is not the cause: {cause}"
-    );
-    println!("r115_03 control_delivered=true unsupported_cause={cause}");
 }

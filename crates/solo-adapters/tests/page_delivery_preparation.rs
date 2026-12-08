@@ -331,11 +331,10 @@ fn n145_02_substituted_parts_are_refused() {
         PageDeliveryRefusalKindV1::NotServed
     );
 
-    // Unlisted content is **prepared and deliverable** here: unlisted is a discovery decision, not secrecy and not an
-    // access control. It keeps its own body and its own declared route; what it does not get is discovery.
+    // Unlisted content is refused at this bounded stage. The refusal is a stage limitation, not a secrecy claim.
     let vault = resolver.resolve(&get("/en-001/vault"));
     assert_eq!(vault.code(), 200);
-    let _delivered = prepare_provisional_page_delivery_v1(
+    let refused = prepare_provisional_page_delivery_v1(
         &snapshot,
         &vault,
         &evidence(
@@ -344,8 +343,8 @@ fn n145_02_substituted_parts_are_refused() {
             JSON_BODY,
         ),
     )
-    .expect("an unlisted representation still has a body to deliver");
-    println!("r115 unlisted_preparation_delivered");
+    .expect_err("an unlisted representation is refused at this stage");
+    assert_eq!(refused.kind(), PageDeliveryRefusalKindV1::Unlisted);
 
     // Read evidence that established nothing is neither absence nor a body.
     let refused = prepare_provisional_page_delivery_v1(
