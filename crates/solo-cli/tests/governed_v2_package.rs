@@ -4662,7 +4662,7 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         for url in urls {
             assert_eq!(
                 reloaded
-                    .payload_at_url(url)
+                    .payload_at_url(url.as_str())
                     .unwrap_or_else(|| panic!("the exact URL {url} resolves"))
                     .bytes(),
                 bytes.as_slice(),
@@ -7724,4 +7724,184 @@ fn r111_file_identity(path: &Path) -> Option<u64> {
         let _ = metadata;
         None
     }
+}
+
+/// `r114_01` — the repeated-ID, disjoint-base fixture carried all the way to a reloaded artefact.
+///
+/// Every expected fact here is derived from the manifest and the sources this test authors — the qualified owner
+/// coordinate, the authored locators, the bodies they carry and the one payload they share — never from the artefact
+/// under test. Competing rendered bodies are isolated before persistence and again after the artefact reloads from its
+/// own recorded digest once the authored sources are deleted, so the isolation is a property of what was persisted
+/// rather than of the projection that produced it. This is separate evidence from the accepted raw-Markdown exclusion,
+/// which proves only that the markdown source is not embedded.
+#[test]
+fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_reload() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
+    const A: &str = "https://example.org/a/en-001/home";
+    const B: &str = "https://example.org/b/en-001/home";
+    const OWNER_A: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+    const OWNER_B: &str = "level=4;entity=acme;facet=main;site=services;page=home;locale=en-001";
+    const LOCATOR_A: &str = "pages/home.en-001.md";
+    const LOCATOR_B: &str = "pages/services-home.en-001.md";
+    const BODY_A: &str = "The corporate body.";
+    const BODY_B: &str = "The services body.";
+    let cases = [
+        (A, OWNER_A, BODY_A, BODY_B, LOCATOR_A),
+        (B, OWNER_B, BODY_B, BODY_A, LOCATOR_B),
+    ];
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = repeated_local_id_manifest(&graphics);
+    let entity = Root::new("r114-repeated", &[("favicon.png", &png())]);
+    entity.write(LOCATOR_A, format!("# Home\n\n{BODY_A}\n").as_bytes());
+    entity.write(LOCATOR_B, format!("# Home\n\n{BODY_B}\n").as_bytes());
+    let platform_root = PlatformRoot::new("r114-repeated-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the repeated-id candidate must unify: {refusal}"));
+    let artefact = from_candidate(&candidate, &snapshot)
+        .unwrap_or_else(|refusal| panic!("the repeated-id candidate must project: {refusal}"));
+
+    let mut required = artefact.required_owners().to_vec();
+    required.sort();
+    let mut expected_required = vec![OWNER_A.to_owned(), OWNER_B.to_owned()];
+    expected_required.sort();
+    assert_eq!(
+        required, expected_required,
+        "exactly the two qualified owners the manifest names are required"
+    );
+    assert_eq!(
+        artefact.pages().len(),
+        2,
+        "one publisher per qualified owner"
+    );
+    for (url, expected_owner, own, foreign, locator) in cases {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(
+            page.owner(),
+            expected_owner,
+            "{url} is qualified by its own Site coordinate"
+        );
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        assert!(
+            html.contains(own),
+            "{url} renders the body authored at {locator}"
+        );
+        assert!(
+            !html.contains(foreign),
+            "{url} never renders the competing body"
+        );
+    }
+
+    assert_eq!(artefact.media().len(), 1, "one shared payload");
+    let payload_key = artefact.media()[0].content_key().to_owned();
+    let payload = &artefact.media()[0];
+    assert_eq!(
+        payload.output_sha256(),
+        sha256_media_worker_bytes_v1(payload.bytes()).to_hex(),
+        "the payload digest is recomputed from its own bytes"
+    );
+    assert_eq!(
+        payload.output_bytes(),
+        u64::try_from(payload.bytes().len()).expect("the payload length fits"),
+        "the payload length is its own bytes"
+    );
+    assert_eq!(payload.mime(), "image/png", "the authored MIME is kept");
+    let emitted: Vec<String> = artefact
+        .emitted_urls(&payload_key)
+        .iter()
+        .map(|url| (*url).to_owned())
+        .collect();
+    assert!(!emitted.is_empty(), "the payload is emitted at least once");
+    for url in &emitted {
+        assert_eq!(
+            artefact
+                .payload_at_url(url)
+                .expect("the emitted address resolves")
+                .content_key(),
+            payload_key,
+            "every emitted address is this one allocation"
+        );
+    }
+    let mut projected: Vec<(&str, Vec<u8>)> = Vec::new();
+    for (url, expected_owner, _, _, _) in cases {
+        let page = artefact.page(url).expect("the projected Page");
+        assert_eq!(page.owner(), expected_owner);
+        let record = page
+            .records()
+            .first()
+            .expect("the Page references its payload");
+        assert_eq!(
+            record.content_key(),
+            payload_key,
+            "{url} references the one allocation"
+        );
+        let file = record
+            .emitted_path()
+            .rsplit('/')
+            .next()
+            .expect("the emitted path names a file");
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        assert!(
+            html.contains(file),
+            "{url} references its own emitted payload file: {file}"
+        );
+        projected.push((url, page.html().to_vec()));
+    }
+    let expected_inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r114-repeated");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+    drop(candidate);
+    drop(snapshot);
+    entity.remove(LOCATOR_A);
+    entity.remove(LOCATOR_B);
+    entity.remove("assets/favicon.png");
+    assert!(
+        !entity.dir.join(LOCATOR_A).exists() && !entity.dir.join(LOCATOR_B).exists(),
+        "both authored locators are gone before the reload"
+    );
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    assert_eq!(reloaded.inventory_sha256(), expected_inventory);
+    for (url, html) in &projected {
+        let page = reloaded
+            .page(url)
+            .unwrap_or_else(|| panic!("{url} reloads from its own expected digest"));
+        assert_eq!(
+            page.html(),
+            html.as_slice(),
+            "{url} reloads exactly the bytes it was stored with"
+        );
+        let text = String::from_utf8_lossy(page.html()).to_string();
+        let (own, foreign) = if *url == A {
+            (BODY_A, BODY_B)
+        } else {
+            (BODY_B, BODY_A)
+        };
+        assert!(
+            text.contains(own),
+            "{url} still renders its own body after the reload"
+        );
+        assert!(
+            !text.contains(foreign),
+            "{url} never renders the competing body after the reload"
+        );
+    }
+    println!(
+        "r114_01 owners={OWNER_A}|{OWNER_B} payload={payload_key} emitted={} reload=exact",
+        emitted.len()
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
 }
