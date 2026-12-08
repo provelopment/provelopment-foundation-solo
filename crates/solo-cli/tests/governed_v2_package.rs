@@ -7536,7 +7536,7 @@ fn r111_file_identity(path: &Path) -> Option<u64> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        metadata.file_index().ok()
+        metadata.file_index()
     }
     #[cfg(not(any(unix, windows)))]
     {
