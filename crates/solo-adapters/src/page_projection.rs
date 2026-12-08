@@ -8,9 +8,9 @@
 //!   authored `properties` **inert**, so this projection exposes their count and refuses to invent values: a
 //!   property projection needs the accepted property validator to consume them, which is not wired for this schema
 //!   version. Nothing here guesses a title, a description, an image or a colour.
-//! * **visibility** is the resolver's own answer, and unlisted representations stay refused at this bounded stage.
-//!   That is a stage limitation, not a delivery policy: an unlisted direct route must still be served later, without
-//!   projection, navigation, alternates or discovery.
+//! * **visibility** is the visibility the validated ledger decided for the representation's own canonical route,
+//!   and it is propagated into the Page that renders: an unlisted representation renders at its own route with its
+//!   own eligible media and gains no navigation, alternates, discovery entry or serving authority.
 //! * **content** is the revision-bound preparation from [`crate::page_delivery_preparation`], so the bytes, the
 //!   locator and the member are the declaration's own.
 //! * **presentation** is the accepted Markdown profile from [`crate::markdown_profile`]: escaped structural HTML,
@@ -405,6 +405,27 @@ pub const MAX_DELIVERED_ASSET_BYTES_V1: u64 = 8 * 1024 * 1024;
 ///
 /// Returns a [`PageProjectionRefusalV1`] when the seal holds no such owner, the body is JSON, the Markdown profile
 /// refuses it, an asset cannot be delivered, or the ledger belongs to another revision.
+/// The visibility the validated ledger decided for this representation's own canonical route.
+///
+/// The same claim the delivery inventory addresses decides the Page's visibility, so a rendered Page and the
+/// required inventory that serves it cannot disagree about whether it is public or unlisted. Unlisted is a
+/// discovery decision: the Page keeps its route, its own body and every eligible graphic.
+fn canonical_visibility_v1(
+    ledger: &RouteClaimLedgerV1,
+    owner: &solo_domain::QualifiedOwnerV1,
+) -> RepresentationVisibilityV1 {
+    let unlisted = ledger.claims().iter().any(|claim| {
+        claim.owner() == owner
+            && claim.kind() == crate::manifest_route_ledger::RouteClaimKindV1::CanonicalRoute
+            && claim.intent().is_unlisted()
+    });
+    if unlisted {
+        RepresentationVisibilityV1::Unlisted
+    } else {
+        RepresentationVisibilityV1::Public
+    }
+}
+
 pub fn project_candidate_page_v1(
     candidate: &crate::UnifiedCandidateV1,
     snapshot: &IntegratedSiteSnapshotV1,
@@ -591,7 +612,9 @@ pub fn project_candidate_page_v1(
         page_label,
         locale: sealed.declared_locale().to_owned(),
         canonical_url: canonical_url.clone(),
-        visibility: RepresentationVisibilityV1::Public,
+        // The visibility this representation's own delivery preparation proved. A stamped constant here made every
+        // rendered Page claim `public`, so an unlisted representation's Page disagreed with the ledger that decided it.
+        visibility: canonical_visibility_v1(ledger, &owner),
         seo_title: facts_of.seo_title,
         seo_description: facts_of.seo_description,
         contact_email: facts_of.contact_email,
@@ -1799,7 +1822,8 @@ pub fn project_provisional_page_v1(
         page_label,
         locale: preparation.target().declared_locale().to_owned(),
         canonical_url: canonical_url.clone(),
-        visibility: RepresentationVisibilityV1::Public,
+        // As above: the preparation's own proved visibility, propagated into the Page rather than assumed.
+        visibility: preparation.target().visibility(),
         seo_title: facts_of.seo_title,
         seo_description: facts_of.seo_description,
         contact_email: facts_of.contact_email,

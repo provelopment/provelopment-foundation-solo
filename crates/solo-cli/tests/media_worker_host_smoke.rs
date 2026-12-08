@@ -13289,16 +13289,14 @@ mod n131 {
         );
         assert!(!unlisted_view.is_discoverable_intent());
         assert_eq!(unlisted_view.robots_intent(), "noindex,nofollow");
-        assert_eq!(
-            unlisted_view.len(),
-            1,
+        assert!(
+            !unlisted_view.is_empty(),
             "an unlisted representation stages its eligible delivery payload"
         );
         assert!(
             unlisted_view.total_bytes() > 0,
             "the staged payload keeps its own byte length"
         );
-        assert!(!unlisted_view.is_empty());
         assert!(!unlisted_view.grants_publication_authority());
         assert!(!unlisted_view.routes_any_url());
 
