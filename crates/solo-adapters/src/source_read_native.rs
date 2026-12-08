@@ -1663,7 +1663,9 @@ mod sys {
         let raw = unsafe {
             CreateFileW(
                 wide.as_ptr(),
-                FILE_READ_ATTRIBUTES | FILE_READ_DATA | SYNCHRONIZE,
+                // `READ_CONTROL` is scoped to this one anchor open: it is the only handle opened by a path, and the
+                // authority of the directory a persistent create is relative to can then be judged from that handle.
+                FILE_READ_ATTRIBUTES | FILE_READ_DATA | READ_CONTROL_ACCESS | SYNCHRONIZE,
                 SHARE_ALL,
                 ptr::null(),
                 OPEN_EXISTING,
@@ -1677,6 +1679,129 @@ mod sys {
         // SAFETY: `raw` was just returned by `CreateFileW`, is not `INVALID_HANDLE_VALUE`, is unowned, and is moved
         // exactly once into this `OwnedHandle`, which becomes its only owner and closes it on drop.
         Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
+    }
+
+    /// Opens one real directory for the persistent-create proofs, through the same anchor opener the boundary uses.
+    #[cfg(test)]
+    pub(super) fn directory_for_test(path: &Path) -> Result<DirHandle, NativeError> {
+        let handle = open_anchor_directory(path)?;
+        let (_, is_dir) = handle_facts(handle.as_raw_handle())?;
+        if !is_dir {
+            return Err(NativeError::Unsafe);
+        }
+        Ok(DirHandle { handle })
+    }
+
+    /// Gives one real directory a protected DACL: a single direct grant of full control to **its own owner**, and, when
+    /// asked, one inherit-only grant of write authority to `Everyone`.
+    ///
+    /// This is what makes the persistent-create boundary provable on a real filesystem: the directory is either private
+    /// to this process or it would hand its children to a foreign principal. The owner SID is copied out of the
+    /// descriptor Windows reports through the bounded SID mechanism, never through an unchecked pointer read.
+    #[cfg(test)]
+    pub(super) fn set_directory_authority(path: &Path, inherit_only_foreign: bool) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Security::Authorization::{
+            GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW,
+        };
+        use windows_sys::Win32::Security::{
+            ACL_REVISION, DACL_SECURITY_INFORMATION, GetLengthSid, OWNER_SECURITY_INFORMATION,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSID,
+        };
+
+        const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+        const FILE_WRITE_DATA: u32 = 0x0002;
+        const ACE_ALLOW: u8 = 0;
+        const ACE_INHERIT_ONLY: u8 = 0x0b;
+
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        wide.push(0);
+        let mut owner: PSID = ptr::null_mut();
+        let mut descriptor: PSID = ptr::null_mut();
+        // SAFETY: the name is NUL-terminated and outlives the call, and both out-parameters are writable pointers of the
+        // documented shape.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::from_mut(&mut descriptor),
+            )
+        };
+        if status != 0 || descriptor.is_null() {
+            return false;
+        }
+        let start = descriptor as usize;
+        let Some(end) = start.checked_add(unsafe {
+            windows_sys::Win32::Security::GetSecurityDescriptorLength(descriptor)
+        } as usize) else {
+            return false;
+        };
+        let Some(owner_sid) = Sid::copy_within(owner, start, end) else {
+            return false;
+        };
+        let owner_bytes = owner_sid.to_bytes();
+        if owner_bytes.len() < 8 {
+            return false;
+        }
+        // The foreign principal's SID comes through the same bounded mechanism, over the extent the call reported.
+        let Some(foreign) = well_known_sid(1, 128) else {
+            return false;
+        };
+        let foreign_bytes = foreign.to_bytes();
+
+        let ace_len = |sid: &[u8]| 8 + sid.len();
+        let total = 8
+            + ace_len(&owner_bytes)
+            + if inherit_only_foreign {
+                ace_len(&foreign_bytes)
+            } else {
+                0
+            };
+        let Ok(acl_size) = u16::try_from(total) else {
+            return false;
+        };
+        let mut words = vec![0u32; total.div_ceil(4)];
+        // SAFETY: `words` owns at least `total` bytes and every write below stays inside them.
+        unsafe {
+            let bytes = words.as_mut_ptr().cast::<u8>();
+            *bytes = ACL_REVISION as u8;
+            *(bytes.add(2).cast::<u16>()) = acl_size;
+            *(bytes.add(4).cast::<u16>()) = if inherit_only_foreign { 2 } else { 1 };
+            let mut at = 8;
+            for (sid, flags, mask) in [
+                (owner_bytes.as_slice(), 0_u8, FILE_ALL_ACCESS),
+                (foreign_bytes.as_slice(), ACE_INHERIT_ONLY, FILE_WRITE_DATA),
+            ] {
+                if at + ace_len(sid) > total {
+                    break;
+                }
+                *bytes.add(at) = ACE_ALLOW;
+                *bytes.add(at + 1) = flags;
+                *(bytes.add(at + 2).cast::<u16>()) = u16::try_from(ace_len(sid)).unwrap_or(0);
+                *(bytes.add(at + 4).cast::<u32>()) = mask;
+                std::ptr::copy_nonoverlapping(sid.as_ptr(), bytes.add(at + 8), sid.len());
+                at += ace_len(sid);
+            }
+        }
+        // SAFETY: the name is NUL-terminated, the ACL is a self-relative buffer of `acl_size` bytes that outlives the
+        // call, and a protected DACL is exactly what this proof sets.
+        let written = unsafe {
+            SetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                words.as_mut_ptr().cast(),
+                ptr::null_mut(),
+            )
+        };
+        written == 0 && unsafe { GetLengthSid(owner) } > 0
     }
 
     /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
@@ -1793,6 +1918,8 @@ mod sys {
 
     /// The right that lets this boundary read an object's own security descriptor, which is not implied by listing it.
     const READ_CONTROL_ACCESS: u32 = 0x0002_0000;
+    /// The standard right that lets a refused created entry be unlinked instead of left as residue.
+    const DELETE_ACCESS: u32 = 0x0001_0000;
 
     /// One SID held in **aligned, bounded** storage of exactly its own length.
     ///
@@ -2285,8 +2412,13 @@ mod sys {
 
     /// Judges the descriptor a **created** entry actually received, before the caller is handed it.
     pub(super) fn created_security_authority(created: &DirHandle) -> Result<(), NativeError> {
+        judge_created_handle(created.handle.as_raw_handle())
+    }
+
+    /// The same judgement for any created entry held by its own handle, with the `READ_CONTROL` access the creation
+    /// requested for exactly this purpose.
+    pub(super) fn judge_created_handle(handle: HANDLE) -> Result<(), NativeError> {
         let authority = token_authority().ok_or(NativeError::Unsupported)?;
-        let handle = created.handle.as_raw_handle();
         match descriptor_is_private(handle, &authority, false, "created-object") {
             Some(true) => Ok(()),
             Some(false) => Err(refuse("created-object")),
@@ -2402,8 +2534,21 @@ mod sys {
         // file then inherits that parent's security, which was just judged private, so nothing further is decided here —
         // and the refusal residue is empty, because the refusal happens before any entry exists.
         parent_security_authority(directory)?;
-        let handle = create_relative(directory.handle.as_raw_handle(), name, false)?;
-        Ok(std::fs::File::from(handle))
+        let handle = create_relative_detachable(directory.handle.as_raw_handle(), name)?;
+        // Inheritance is not trusted to have produced the authority this boundary requires: the descriptor the entry
+        // actually received is decided from its own handle, before a byte can be written through it.
+        let refusal = match judge_created_handle(handle.as_raw_handle()) {
+            Ok(()) => return Ok(std::fs::File::from(handle)),
+            Err(refusal) => refusal,
+        };
+        // The cleanup result is **checked**: the entry is unlinked through the handle that created it, and a host that
+        // refused the unlink is reported as its own refusal. Nothing is handed over either way.
+        let cleaned = dispose_held(handle.as_raw_handle(), false);
+        drop(handle);
+        match cleaned {
+            Ok(()) => Err(refusal),
+            Err(_) => Err(NativeError::Unsafe),
+        }
     }
 
     /// The facts of an open file, read from its own handle.
@@ -2695,6 +2840,24 @@ mod sys {
         name: &str,
         grant_delete: bool,
     ) -> Result<OwnedHandle, NativeError> {
+        create_relative_with(parent, name, grant_delete, 0)
+    }
+
+    /// The persistent-create form of `create_relative`: the same exclusive relative creation, with `DELETE` so a refused
+    /// entry can be unlinked, and no `FILE_DELETE_ON_CLOSE`, because this file is meant to outlive the handle.
+    pub(super) fn create_relative_detachable(
+        parent: HANDLE,
+        name: &str,
+    ) -> Result<OwnedHandle, NativeError> {
+        create_relative_with(parent, name, false, DELETE_ACCESS)
+    }
+
+    fn create_relative_with(
+        parent: HANDLE,
+        name: &str,
+        grant_delete: bool,
+        extra_access: u32,
+    ) -> Result<OwnedHandle, NativeError> {
         use windows_sys::Wdk::Storage::FileSystem::{
             FILE_CREATE, FILE_DELETE_ON_CLOSE,
             FILE_NON_DIRECTORY_FILE as CREATE_NON_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT,
@@ -2743,6 +2906,7 @@ mod sys {
             access |= DELETE;
             options |= FILE_DELETE_ON_CLOSE;
         }
+        access |= extra_access;
         let share = 0;
 
         let mut io_status: IO_STATUS_BLOCK = zeroed();
@@ -4541,6 +4705,118 @@ mod windows_confinement_proofs {
             "a direct foreign write grant is refused on the object half"
         );
         println!("r110_inherit_only descendant=refused object-half=ignored direct-control=refused");
+    }
+    /// `r112_01` — a **real file** is created through the boundary in a **private** directory on a real filesystem, and
+    /// the descriptor it actually received is judged before the handle is handed over: the create succeeds, the bytes
+    /// written through that judged handle are the bytes on disk, and the entry is kept.
+    ///
+    /// This is persistent-file creation evidence, not a synthetic ACL: the directory carries a protected DACL whose only
+    /// entry grants its own owner full control, and the file inherits exactly that.
+    #[test]
+    fn r112_01_a_native_private_file_is_created_judged_and_kept() {
+        let base = std::env::temp_dir().join(format!("solo-r111-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("the scratch directory is created");
+        assert!(
+            sys::set_directory_authority(&base, false),
+            "the directory is made private for this process's own owner"
+        );
+        let directory = sys::directory_for_test(&base)
+            .expect("the private directory opens through its own handle");
+        let mut file = sys::create_file_in(&directory, "probe.bin")
+            .expect("a private file is created and judged");
+        std::io::Write::write_all(&mut file, b"r111-native")
+            .expect("bytes are written through the judged handle");
+        drop(file);
+        let created = base.join("probe.bin");
+        assert_eq!(
+            std::fs::read(&created).expect("the created file is readable"),
+            b"r111-native",
+            "the bytes on disk are the bytes written through the judged handle"
+        );
+        println!("r112_01 native private file created, judged and kept");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `r112_02` — the filesystem half: a real directory whose **inherited** authority would hand write access to a
+    /// foreign principal refuses the create before the entry exists, with the sanitized cause and an empty residue.
+    #[test]
+    fn r112_02_a_native_inherit_only_foreign_parent_refuses_the_create_with_no_residue() {
+        let base = std::env::temp_dir().join(format!("solo-r111-foreign-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("the scratch directory is created");
+        assert!(
+            sys::set_directory_authority(&base, true),
+            "the directory carries an inherit-only grant of write authority to Everyone"
+        );
+        let directory =
+            sys::directory_for_test(&base).expect("the directory opens through its own handle");
+        let refusal = sys::create_file_in(&directory, "probe.bin")
+            .expect_err("a foreign descendant grant refuses the create");
+        let cause = format!("{refusal:?}");
+        assert!(
+            cause.contains("UntrustedParent"),
+            "the sanitized cause names the authority refusal: {cause}"
+        );
+        assert!(
+            !base.join("probe.bin").exists(),
+            "the refusal happened before any entry existed"
+        );
+        let names = sys::names_in(&directory).expect("the directory lists");
+        assert!(
+            !names.iter().any(|name| name == "probe.bin"),
+            "no residue is left in the directory: {names:?}"
+        );
+        println!("r112_02 native inherit-only foreign parent refused, residue empty");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `r112_03` — the cleanup of a refused entry is **checked**, not assumed: a host that refuses the unlink is reported
+    /// as its own refusal, and the entry is only gone when the host actually removed it.
+    #[test]
+    fn r112_03_a_refused_unlink_is_reported_instead_of_being_ignored() {
+        let base = std::env::temp_dir().join(format!("solo-r112-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("the scratch directory is created");
+        assert!(
+            sys::set_directory_authority(&base, false),
+            "the directory is made private"
+        );
+        let directory = sys::directory_for_test(&base).expect("the private directory opens");
+        let file = sys::create_file_in(&directory, "probe.bin").expect("a private file is created");
+        let handle = {
+            use std::os::windows::io::AsRawHandle;
+            file.as_raw_handle()
+        };
+        // The same disposition the refusal path uses, with the host asked to refuse it: the result is an error, which is
+        // exactly what the create path turns into a refusal instead of a silently ignored cleanup.
+        let refused = sys::dispose_held(handle, true);
+        assert!(
+            refused.is_err(),
+            "a refused unlink is reported: {refused:?}"
+        );
+        // The entry is looked for through the directory handle, because the created handle shares nothing at all and a
+        // path query would be refused for that reason rather than because the entry is gone.
+        let listed = sys::names_in(&directory).expect("the directory lists");
+        assert!(
+            listed.iter().any(|name| name == "probe.bin"),
+            "the entry is still there after the refused unlink: {listed:?}"
+        );
+        let cleaned = sys::dispose_held(handle, false);
+        assert!(
+            cleaned.is_ok(),
+            "the same entry is unlinked when the host allows it"
+        );
+        drop(file);
+        let listed = sys::names_in(&directory).expect("the directory lists");
+        assert!(
+            !listed.iter().any(|name| name == "probe.bin"),
+            "the checked unlink removed the entry: {listed:?}"
+        );
+        println!(
+            "r112_03 cleanup result checked: refused unlink reported, allowed unlink honoured"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant
