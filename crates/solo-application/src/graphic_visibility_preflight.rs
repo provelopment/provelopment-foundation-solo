@@ -272,7 +272,10 @@ impl GraphicVisibilityPreflightV1 {
         self.entries.len()
     }
 
-    /// Whether nothing was staged (always the case for `unlisted`).
+    /// Whether nothing was staged.
+    ///
+    /// `unlisted` stages exactly the delivery payload it is entitled to, so it is empty only when the representation
+    /// resolves no eligible graphic — never because of its visibility.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()

@@ -11688,13 +11688,25 @@ mod n130 {
                 &seam(&declarations, Some((HOME_ID, &home_digest)), eligibility),
             );
             prepared(&hidden, "N130_02 hidden");
-            assert!(
-                hidden.entries().is_empty(),
-                "{} yields nothing",
-                eligibility.as_str()
-            );
-            assert!(hidden.payload_manifest().is_empty());
-            assert_eq!(hidden.total_bytes(), 0);
+            // Delivery admits unlisted, so an unlisted representation stages its eligible payload; `internal` is the
+            // only case that yields nothing at all. Neither invents discovery, authority or routing.
+            if eligibility.admits_delivery() {
+                assert!(
+                    !hidden.entries().is_empty(),
+                    "{} stages its eligible delivery payload",
+                    eligibility.as_str()
+                );
+                assert!(!hidden.payload_manifest().is_empty());
+                assert!(hidden.total_bytes() > 0);
+            } else {
+                assert!(
+                    hidden.entries().is_empty(),
+                    "{} yields nothing",
+                    eligibility.as_str()
+                );
+                assert!(hidden.payload_manifest().is_empty());
+                assert_eq!(hidden.total_bytes(), 0);
+            }
             assert!(!hidden.discoverable(), "no discovery entry is invented");
             assert!(!hidden.publication_authority());
             assert!(!hidden.routes_any_url());
@@ -13279,10 +13291,14 @@ mod n131 {
         assert_eq!(unlisted_view.robots_intent(), "noindex,nofollow");
         assert_eq!(
             unlisted_view.len(),
-            0,
-            "an unlisted representation stages no discoverable payload"
+            1,
+            "an unlisted representation stages its eligible delivery payload"
         );
-        assert_eq!(unlisted_view.total_bytes(), 0);
+        assert!(
+            unlisted_view.total_bytes() > 0,
+            "the staged payload keeps its own byte length"
+        );
+        assert!(!unlisted_view.is_empty());
         assert!(!unlisted_view.grants_publication_authority());
         assert!(!unlisted_view.routes_any_url());
 

@@ -1511,8 +1511,8 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(guide.0.visibility(), "unlisted");
     assert_eq!(
         guide.2.records().len(),
-        0,
-        "an unlisted Page selects no public entry"
+        1,
+        "an unlisted Page delivers its eligible inherited favicon and still selects no public entry"
     );
     assert_eq!(home.0.platform_evidence(), guide.0.platform_evidence());
 
