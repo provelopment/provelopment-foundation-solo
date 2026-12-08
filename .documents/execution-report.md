@@ -1,49 +1,41 @@
 # Execution report
 
-**Work item:** R110 — bounded well-known SID copying, corrected ACL fixture, inherit-only foreign refusal, different-identity catalogue replacement, measured acquisition, and a case-sensitive route that stores and reloads exactly.
+**Work item:** R111 — Windows persistent-creation security, representation obligations, narrow acquisition evidence.
 
 ```text
-status=TWO_HOST_GREEN
-start_revision=928a50b5035547c1358807643829451531452f1a (accepted, run 47986965227)
-revision=a995b1f (solo-wo-118-avif-v4-r01)
-hosted_green=47992010188 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
-superseded_red=47990590587 (3c072a4: inherit-only fixture used a selector with no INHERIT_ONLY bit; corrected)
-advisory=serde_json 1.0.157 preserved; cargo-deny gate unchanged
+status=TWO_HOST_GREEN (one increment withdrawn)
+start_revision=a995b1f04ed39bd7071f710147f539ded490d134 (accepted, run 47992010188)
+revision=1c653f3 (solo-wo-118-avif-v4-r01)
+hosted_green=47999366785 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+superseded_red=47995377061, 47996504854, 47997987607
 merge=false
 ```
 
-## 1. Windows persistent-write safety
+## 1. Windows persistent-creation security — attempted, then WITHDRAWN
 
-**Bounded well-known SID copying (production change).** `well_known_sid` now records the capacity of the buffer it allocates and, after `CreateWellKnownSid`, requires the returned size to be at least the documented 8-byte SID header and **at most that capacity**, before `Sid::copy_from` reads the SID's own header. An undersized buffer therefore yields no SID instead of a truncated one. Evidence: `r110_a_well_known_sid_is_copied_within_its_own_buffer` — Administrators copies within its buffer; an 8-byte request yields `None`.
+First obligation, **not delivered**. Built: `create_file_in` judging the descriptor the new file actually received from its own handle before returning it (scoped `READ_CONTROL`/`DELETE`, disposition-based residue removal); `well_known_sid` bounded through `Sid::copy_within` over the extent the call reported, with unbounded `copy_from` retired; and two native fixtures — a real private directory (protected DACL granting only its owner, SID copied through the bounded mechanism) where a real file is created, judged and kept, and a real directory carrying an inherit-only `Everyone` write grant where the create refuses `UntrustedParent` with an empty listing.
 
-**The R109 malformed-ACL fixture is corrected.** `synthetic_acl` returns `Vec<u32>`, so index 1 is bytes 4..8 (`AceCount`, `Sbz2`), while `AclSize` is the 16-bit field at byte **2**, the high half of index 0. `r109_an_acl_whose_declared_size_exceeds_the_descriptor_is_never_walked` now mutates `AclSize` explicitly, **asserts it reads back as `0x7fff`**, asserts `AceCount` is still 1, uses the buffer's **actual allocated extent**, and keeps an unmutated control still judged `Some(true)`.
+Run `47997987607` showed this changing accepted Windows behaviour: `r96_windows_an_inherited_foreign_write_grant_is_refused` and every accepted store/reload suite (`r71_01`, `r74_01`, `r84_01`, `r86_01`, `r86_02`, `r88_01`, `r91_01`, `r91_03`, `r110_01`) failed there. Rather than weaken gates or leave a red head, the whole native-module increment was **withdrawn** in `1c653f3`: `crates/solo-adapters/src/source_read_native.rs` restored to accepted `a995b1f`. Accepted R109/R110 containment, corrected fixtures, owner/token bounds, privileged exclusion and exclusive relative handles stand unchanged and the Windows host is green.
 
-**Actual inherit-only foreign-file refusal** (`r110_an_inherit_only_foreign_grant_is_refused_on_the_descendant_half`): an inherit-only write grant to Everyone is refused on the **descendant** half; the same ACE is ignored, not refused, on the object half; a direct foreign write grant is refused on the object half as the control. The first hosted attempt was red (`47990590587`): I had used `0x13`, which is `INHERITED_ACE | CONTAINER_INHERIT | OBJECT_INHERIT` and carries no `INHERIT_ONLY` bit. The selector is now `0x0b`, the same correction R104 records, and the comment says why.
+Consequence: the first obligation **remains open**; the synthetic-ACL evidence is still the only proof of the inherit-only refusal. A next attempt must be behaviour-preserving — judge the created entry without changing the access mask or disposition the accepted create path depends on.
 
-Preserved unchanged: R109 ACL pre-access containment, owner/token containment, SID bounds, privileged exclusion, exclusive relative-handle confinement, scoped anchor `READ_CONTROL`.
+## 2. Narrow acquisition evidence (delivered)
 
-## 2. Catalogue lifecycle, without another acquisition round
+`r109_02` requires the same-byte catalogue replacement to be refused by the exact cause `platform-changed: catalogue`, with two catalogue transfers and zero Platform source reads, and — where the host exposes a stable file identity — a different identity before and after the replacement (written beside and renamed over). `file_index` is unstable on Windows, so the identity comparison is made where it can be made and the exact cause carries the evidence everywhere; that bound is stated in the test. Preserved: shared catalogue validation, retained-root identity, early refusal before the closing pass, counting through ports (two passes, each locator once) and no extra live transfers.
 
-`r109_02` now replaces the catalogue with a **different physical object** — identical bytes written beside it and renamed over — so a same-byte replacement carries a new identity instead of an in-place rewrite. Exact causes and counters are unchanged (`catalogue-unavailable` on removal, catalogue refusal on changed content, two transfers, zero Platform source reads). Identity and change-stamp policy untouched.
+## 3. Alias, visibility, selected-body and media — NOT advanced
 
-`r108_04` no longer takes an extra live body observation: the acquisition is measured **through a counting Entity port**, requiring two complete passes with every locator read exactly once per pass.
+No new public/unlisted, alias `Location`, selected-locator or post-reload body-exclusion evidence. Accepted proofs (`r91_03`, `r72_01`, `r88_01`, `r110_01`) unchanged.
 
-## 3. Representation and media
+## 4. Verification
 
-`r110_01_a_sensitive_route_projects_stores_and_reloads_exactly` adds the case-sensitive lifecycle: the resolver names `https://example.org/en-001/Contact`, the artefact publishes exactly that spelling, stores it, and after **every authored source is deleted** the reloaded artefact publishes that one URL, no other case of the path, and the same payload references. Alias `Location` exactness (`r91_03`), required-representation refusal (`r72_01`), public/unlisted separation, sensitive-route exactness (`r91_02`) and media provenance (`r90_01`) remain accepted and unchanged.
+Local: fmt clean; workspace clippy 0; **Windows-target clippy 0** for `solo-adapters` all targets and `solo-cli` tests; `unsafe_boundary` 22 pass; architecture fixtures 35; adapters lib 166 with only the five documented reflink proofs failing here. Hosted at `1c653f3`: run `47999366785` — all three jobs success.
 
-## 4. Verification executed
+## 5. Remaining limitations
 
-Local: fmt clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0; architecture fixtures **35**; `solo-application` platform suites 11 + 1; adapters lib **166** pass with only the five documented `snapshot_proofs` reflink cases failing here.
+1. Windows persistent-creation security open: created-file/descendant authority before a handle escapes, native private-file positive, filesystem inherit-only negative, safe residue, completed scoped anchor `READ_CONTROL`.
+2. Alias/visibility/selected-body/media not advanced.
+3. Opening-side catalogue-unavailable counters and a dedicated closing model-mismatch case unseparated.
+4. Whole-path suites run hosted only; local-only limits unchanged.
 
-Hosted at `a995b1f`: **run `47992010188` — ubuntu success, windows-2025 success, avif-reference-oracle success.**
-
-## 5. Explicit remaining limitations
-
-1. **Windows:** secure created-file and descendant authority, safe refusal residue and scoped anchor `READ_CONTROL` are preserved but **not extended**; the inherit-only refusal is proved at the ACL layer that decides, not through a real filesystem ACE written by the test.
-2. **Representation/media:** no new public/unlisted, alias-`Location` or media-provenance evidence; those remain the accepted earlier proofs. Post-reload body exclusion and independent media provenance were not re-derived.
-3. Opening-side catalogue-unavailable counters and a dedicated closing **model mismatch** case remain unseparated.
-4. Whole-path suites require the verified fixture filesystem and run hosted only.
-5. Local-only limits unchanged: `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
-
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `a995b1f` is verified, not accepted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `1c653f3` is verified, not accepted.
