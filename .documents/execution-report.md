@@ -1,56 +1,54 @@
 # Execution report
 
-**Work item:** R112 — the demonstrated Windows cause, secure persistent creation, and representation evidence.
+**Work item:** R113 — representation, visibility and media delivery.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=1c653f387f38281d1dd4a4bb0d6b2f32ac0f59c0 (accepted, run 47999366785)
-revision=5236404 (solo-wo-118-avif-v4-r01)
-hosted_green=48026326632 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
-narrow_increment_alone=d5bee4f run 48024893654 success (verified before persistent creation changed)
-superseded_red=48025646460 (unsafe-boundary rationale count only; no behavioural failure; fixed in 5236404)
+start_revision=52364042ffc7cb9a3ccb23742d6975ddfa723091 (accepted, run 48026326632)
+revision=12333fc (solo-wo-118-avif-v4-r01)
+hosted_green=48031461116 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
 merge=false
 ```
 
-## 1. The demonstrated cause, corrected and independently verified
+## 1. Mandatory exact alias `Location` (delivered)
 
-The withdrawn implementation passed `Sid::copy_within(words.as_ptr().cast(), 0, size)`. That function reads its bounds as **absolute addresses**: the lower bound became address zero and the upper bound became a length, so the SID's own address was always above the end and the copy returned `None`. Every well-known SID therefore failed, token authority was built without its privileged and trusted principals, and each descriptor was judged foreign **before any file was created**. The access mask was not the cause, as the Owner's evidence established.
+`r113_01` decides the alias case at the resolver, with no candidate and no worker, and asserts the `Location` as a **mandatory exact value**: a public alias answer is a `308` whose `Location` is the canonical URL exactly and never an echo of the alias. This is stronger than the accepted `r91_03`, which checks the same value only if a `Location` happens to be present.
 
-The bounds are now the allocation's own address and that address plus the size `CreateWellKnownSid` actually reported, the returned-size and capacity checks are unchanged, and the unbounded `Sid::copy_from` is retired.
+The same test authors an alias on an **unlisted** representation and requires the integrator to refuse it, naming the separation it broke: `unlisted-aliases at entity.facets[0].sites[0].pages[1].representations[0].route.aliases`. Aliases therefore belong to public discovery only.
 
-Verified **alone, first**: `d5bee4f` carried only this change and run `48024893654` was **green on both hosts**, exercising the existing well-known SID, token-authority, synthetic-ACL and native controls before persistent creation was touched.
+## 2. Locale negatives (delivered)
 
-## 2. Secure Windows persistent creation (delivered)
+`r113_02` changes only the representation it targets — its own locale and the route segment that carries it — so the integrator is asked about that representation rather than about the Site default. Two distinct refusals, each naming the exact field:
 
-- **Created-file authority before a writable handle escapes.** `create_file_in` judges the descriptor the new entry actually received, from its own handle, and only then returns it. Inheritance is not trusted to have produced the required authority.
-- **Checked cleanup.** A refused entry is unlinked through the handle that created it and the result is **checked**: a refused unlink is surfaced as its own refusal (`NativeError::Unsafe`), never ignored, and no handle is handed over either way.
-- **Staging preserved.** The persistent form is a separate entry point (`create_relative_detachable`) differing from `create_relative` only by one right, `DELETE`, applied through the shared creation body. Staging keeps its exact mask and `FILE_DELETE_ON_CLOSE` behaviour, which is why the accepted staging and store suites are unaffected.
-- **Scoped anchor `READ_CONTROL`.** The one handle opened by a path now carries `READ_CONTROL`, so the authority of the directory a create is relative to can be judged from it.
+- `en-01` (not a language tag) → `locale-not-yet-validated at ...representations[0].locale`
+- canonical `en-001` whose route carries `en-002` → `locale-path-mismatch at ...representations[0].route.path`
 
-Native evidence on a real filesystem, not synthetic ACLs:
+## 3. Unlisted direct delivery (delivered)
 
-- `r112_01` — a real directory made private by a protected DACL granting only its own owner (owner SID copied through the bounded mechanism) accepts a real file; the bytes written through the judged handle are the bytes on disk and the entry is kept.
-- `r112_02` — a real directory carrying an inherit-only grant of write authority to `Everyone` refuses the create with `UntrustedParent` **before** any entry exists, and the directory listing is empty afterwards.
-- `r112_03` — the cleanup result is checked: a refused unlink is reported and the entry stays; an allowed unlink removes it. Both are observed through the directory handle, because the created handle shares nothing at all and a path query would be refused for that reason.
+The delivery half of `r113_02` integrates a manifest whose second representation is unlisted with no entry paths, then resolves both routes: the public Page and the unlisted Page are each served with `200` at their own authored address, so an unlisted representation is **delivered but not advertised**. Discovery separation for aliases is covered by section 1; the accepted selection separation (`r47_02`) is unchanged.
 
-Preserved: exclusive relative creation, owner/token bounds, accepted ACL containment and corrected fixtures, privileged exclusions, and the now-accepted same-byte catalogue replacement refusal (`r109_02`), not repeated.
+## 4. Media provenance — NOT advanced
 
-## 3. Representation (advanced)
+No new independently established media provenance was added this round: authored role, slot, namespace, reference, declaring/effective owner, local ordering, source/output facts, SVG geometry, owner-to-Site emitted addressing, candidate-to-artefact allocation identity and each Page's own HTML references remain as the accepted `r90_01`, `r88_01` and `r86_02` establish them. I chose not to weaken or duplicate accepted proofs, and the remaining additions need fixtures I could not validate outside the hosted host in this round.
 
-`r110_01` now also proves **post-reload body exclusion**: after the authored sources are deleted and the artefact reloads, the whole store is walked, every stored file is read, and no byte sequence in it reproduces the authored markdown body. The number of files actually examined is reported, so the check cannot pass vacuously.
+Likewise the own/foreign body separation **after reload** was not added: `r86_02` still proves it before persistence only, and the post-reload half needs the hosted-only whole-path fixtures. `r110_01`'s accepted raw-Markdown exclusion is untouched — it is not a substitute for competing rendered-body isolation, and that distinction is recorded here rather than papered over.
 
-## 4. Verification executed
+## 5. Preserved
 
-Local: fmt clean; workspace clippy 0; **Windows-target** clippy 0 for `solo-adapters` all targets **and** `solo-cli` tests; `unsafe_boundary` 22 pass; architecture fixtures 35; adapters lib 166 with only the five documented `snapshot_proofs` reflink cases failing on this host; whole-path suites remain hosted-only (`r110_01` refuses locally at candidate unification for the known fixture-filesystem reason, before any assertion of this round runs).
+R112's native security mechanisms are untouched by this round: bounded SID copying over the allocation's own address bounds, created-file descriptor judgement before a writable handle escapes, checked same-handle cleanup, scoped anchor `READ_CONTROL`, unchanged staging behaviour. The accepted sensitive-route publication lifecycle remains, and no native parser, persistence or acquisition recovery round was undertaken.
 
-Hosted at `5236404`: run `48026326632` — **all three jobs success**, including every accepted Windows suite alongside the three new native proofs.
+## 6. Verification executed
 
-## 5. Explicit remaining limitations
+Local: `fmt` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0 for `solo-adapters` all targets and for `solo-cli` tests; both new suites pass locally because they need no worker (`r113_01`, `r113_02`); `unsafe_boundary` passes; the whole-path suites remain hosted-only.
 
-1. The created-descriptor refusal is defence in depth: it is exercised by the checked-cleanup proof (`r112_03`) rather than by a native fixture that forces a foreign descriptor onto a child of a private parent, which inheritance does not make reachable.
-2. Alias/visibility residuals remain: an invalid-locale negative, repeated-ID selected locators, public/unlisted discovery and alias separation beyond `r47_02`, and the unsupported required-unlisted exact refusal.
-3. Opening-side `catalogue-unavailable` counters and a dedicated closing model-mismatch case remain unseparated.
-4. SAFETY rationales were added to every unsafe block in the native module, including pre-existing blocks that previously relied on a nearby note; the gate requires one per block and the additions are rationale text only.
+Hosted at `12333fc`: run `48031461116` — **all three jobs success**.
+
+## 7. Explicit remaining limitations
+
+1. Media provenance and per-Page HTML reference evidence: not advanced (section 4).
+2. Own/foreign rendered-body isolation after reload: not added; only the pre-persistence half is proven.
+3. The exact unsupported **required**-unlisted refusal and public-only **discovery** beyond alias separation are not yet pinned by a dedicated test.
+4. Opening-side `catalogue-unavailable` counters and the dedicated closing model-mismatch case remain unseparated.
 5. Local-only limits unchanged: the five `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
 
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `5236404` is verified, not accepted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `12333fc` is verified, not accepted.
