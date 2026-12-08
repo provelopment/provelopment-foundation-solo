@@ -13329,7 +13329,7 @@ mod n131 {
         assert!(refusal.package_refusal().is_none());
 
         println!(
-            "n131_evidence case=05 unlisted_entries={} unlisted_discoverable=false \
+            "n131_evidence case=05 unlisted_delivery_payloads={} unlisted_discoverable=false \
              robots=noindex,nofollow sibling_public_not_selected=true late_source_refusal=whole \
              zero_partial=true legacy_parity=true public_entries={} output_sha={} \
              favicon_output_sha={} publication=false route=false",
