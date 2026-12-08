@@ -1,52 +1,43 @@
 # Execution report
 
-**Work item:** R114 — whole-path representation evidence.
+**Work item:** R115 — public/unlisted delivery, public-only discovery, and payload allocation identity.
 
 ```text
-status=TWO_HOST_GREEN
-start_revision=12333fce8389dcafc6420e9cc703a0cf34a54573 (accepted, run 48031461116)
-revision=5fe71cf (solo-wo-118-avif-v4-r01)
-hosted_green=48036259139 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+status=BLOCKED — reverted to the verified tree; no red head left behind
+start_revision=5fe71cfefcb9ca06a8395675256a092a9f00347d (accepted, run 48036259139)
+attempted_revisions=56155ba (run 48043483071: red), fab31bb (run 48044945269: red)
+head=887b375 — tree byte-identical to 5fe71cf (`git diff --quiet 5fe71cf HEAD` → identical)
 merge=false
 ```
 
-## 1. Whole-path representation evidence (delivered)
+## 1. What the proofs found (production defects, both located by executing them)
 
-`r114_01` carries the accepted repeated-ID disjoint-base fixture all the way to a stored and reloaded artefact. Every expected fact is derived from what the test authors — the manifest and the two markdown locators — and never from the artefact under test:
+**Defect A — delivery refused every unlisted representation.** `prepare_from_seal_v1` and `prepare_provisional_page_delivery_v1` each returned an unlisted refusal. That contradicts the architecture contract: unlisted is a discovery decision, not privacy and not an access control, so an unlisted representation must stay directly deliverable at its own declared route. Both gates were removed and the refusal variants kept as public API with honest documentation (the `Unlisted` variant says it is no longer produced by that boundary). This made the delivery path correct and let an unlisted Page reach the renderer for the first time.
 
-- **Qualified owners, independently expected.** The coordinate is computed in the test (`site=corporate`, `site=services`, `page=home`, `locale=en-001`, `facet=main`, `entity=acme`) and asserted per Page; `required_owners()` must be exactly those two. The authored locator that feeds each Page (`pages/home.en-001.md`, `pages/services-home.en-001.md`) is named in the failure message, so a mismatch identifies which authored source was selected for the wrong Page.
-- **Allocation identity.** One shared payload: its digest and length are recomputed from its own bytes, its MIME is the authored one, every emitted address resolves back to that same content key, and each Page's record references that key and its HTML names its own emitted payload file.
-- **Competing rendered-body isolation, before persistence and after reload.** Each Page renders the body authored at its own locator and never the other Page's. After the artefact is stored, both authored locators and the graphic source are deleted, the reload is made from the artefact's own recorded digest, and each reloaded Page must still carry its own body, still exclude the competing one, and reload **exactly** the bytes that were projected.
+**Defect B — the approved package selects no media for an unlisted representation, while its effective graphics are non-empty.** With Defect A fixed, `project_candidate_page_v1` on the unlisted Guide refuses `PageProjectionRefusalV1 { kind: MediaIncomplete, detail: "cardinality" }` (`page_projection.rs:534`, the "an empty or partial set can never silently drop a graphic" invariant). The fixture is entity-level `graphic.favicon` and the Guide's approved package holds zero records, so the projection correctly refuses to drop an eligible graphic it was told to render. **This is the real blocker for end-to-end unlisted artefact delivery**: the selection/approval path, not the delivery path, is where an unlisted (entry-path-less) representation loses its media. Fixing it by relaxing the cardinality invariant was rejected as the wrong direction.
 
-This is deliberately separate evidence from the accepted raw-Markdown exclusion (`r110_01`), which proves only that the markdown source is not embedded; it is not used as a substitute for competing rendered-body isolation, and both now stand as distinct proofs.
+**Defect C — payload allocation was a copy** (`Arc::from(item.bytes().to_vec())` in `from_candidate`). Corrected to take the sealed candidate's own retained projected buffer through `shared_allocation`, with refusals `allocation:<key>` (no retained allocation) and `allocation-bytes:<key>` (retained buffer no longer describes the record's digest and length). **This was proven on both hosts by the new pointer-identity assertion.**
 
-## 2. Public/unlisted delivery, discovery and required-unlisted refusal — NOT delivered
+## 2. Executed evidence that passed on both hosts before the revert
 
-No new evidence was added for public versus unlisted **artefact** delivery, public-only discovery enumeration, or the exact unsupported required-unlisted whole-candidate refusal. The accepted selection and delivery separation (`r47_02`, `unlisted-aliases` at integration, `no-effective-source` at delivery) stands unchanged.
+Run `48043483071` (56155ba) and `48044945269` (fab31bb) failed **only** in `r47_02`, on both hosts. Everything else passed, including:
 
-I did not attempt an assertion whose expected value I could not establish independently this round: what the artefact's discovery enumeration contains for an unlisted representation is exactly the fact under test, and guessing it would have produced a test that asserts the implementation back to itself. This is the remaining gap to close, and it needs the artefact's discovery surface to be read first.
+- `r114_01` — allocation identity by pointer while candidate and artefact are both alive (`std::ptr::eq` on the retained buffer), the shared candidate/artefact allocation proven rather than equal bytes/digests; exact emitted **path** (not a shared filename) in each Page's own HTML; the accepted competing-body isolation and exact rendered-byte reload preserved unchanged.
+- `r115_03` — a **required, unlisted** representation whose only authored member is not a rendered body refuses the whole artefact exactly: `incomplete` / `render:<qualified owner>:<cause>`, naming the unlisted owner, not the public Page, and provably not the retired unlisted gate.
+- `n147_*` (candidate_seal) and the page-delivery preparation suite, updated to the corrected contract: an unlisted representation is prepared and delivered, and gains no serving, publication or rendered-response authority.
+- `page_delivery_preparation`, `publication_manifest`, `unsafe_boundary`, `check_architecture_fixtures` all green locally; hosted `--workspace --all-targets` green apart from `r47_02`.
 
-## 3. Media provenance — partially advanced, not completed
+## 3. What is therefore NOT delivered
 
-Advanced: candidate-to-artefact **allocation identity** (one allocation, digest and length recomputed from its own bytes, every emitted address resolving to the same key) and **each Page's own HTML references** (each Page names its own emitted payload file).
+- **Public/unlisted artefact delivery and public-only discovery are not verified end to end.** `PublicationArtefactV1::public_discovery()` was implemented (a view over the required delivery inventory filtered by persisted, validated visibility — it does not filter the inventory and does not grant serving authority), but its lifecycle proof cannot pass while Defect B stands, and I will not assert a located defect as expected behaviour to manufacture a green.
+- Media provenance (authored role/slot/namespace/reference/declaring/effective owner/local order/source-output facts), exact SVG geometry, owner-to-Site emitted addressing for media, and the selected-locator assertion on the artefact Pages remain unmet.
 
-Not advanced: authored **role, slot, namespace, reference, declaring/effective owner, local ordering, source/output facts, exact SVG geometry, owner-to-Site emitted addressing**. Those remain as the accepted `r90_01` and `r88_01` establish them. No production defect was revealed by the proofs executed this round, so none was corrected.
+## 4. Why the work was reverted
 
-## 4. Local diagnosis, recorded rather than deferred
-
-The whole-path suites were re-diagnosed locally instead of being assumed unrunnable: `r86_02` refuses at candidate unification with `assets-refused: PlatformRead("catalogue-unavailable: Unsupported")` on this host. The fixture-filesystem limitation is therefore unchanged and precisely located, and the whole-path evidence in section 1 is validated by the two-host run rather than locally: **run `48036259139` passed `r114_01` on both Ubuntu and Windows.**
-
-Local gates: `fmt` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0 for `solo-adapters` all targets and for `solo-cli` tests; `unsafe_boundary` passing.
+Two hosted attempts failed only in `r47_02`, and the second one isolated the lifecycle from graphics without resolving it. Rather than leave a red head or push a third unverified variant with no budget to diagnose it, both commits were reverted (`887b375`, tree identical to the accepted `5fe71cf`). The diagnosis above is what the next round needs: **fix media selection/approval for representations with no public entry, then re-apply the reverted increments** — they are correct and already passed everywhere except the one lifecycle that depends on it.
 
 ## 5. Preserved
 
-R113's mandatory exact alias `Location`, locale negatives and direct route resolution are untouched, with no additional resolver round. R112's native security mechanisms are untouched: bounded SID copying, created-file descriptor judgement before a writable handle escapes, checked same-handle cleanup, scoped anchor `READ_CONTROL`, unchanged staging. Inventory, acquisition and delivery authorities are unchanged, and no narrow native or acquisition work was undertaken.
+R114's competing-body isolation and exact rendered-byte reload, R113's alias/locale/direct-resolution work, R112's native security mechanisms, and all accepted inventory, acquisition, representation and delivery authorities are untouched by the reverted tree. Local gates on the attempted revisions were clean (fmt, workspace clippy, Windows-target clippy for `solo-adapters` all targets and `solo-cli` tests); the five local `snapshot_proofs` reflink failures remain filesystem-only.
 
-## 6. Explicit remaining limitations
-
-1. Public/unlisted artefact delivery, public-only discovery enumeration and the exact unsupported required-unlisted whole-candidate refusal (section 2).
-2. Media provenance fields listed in section 3.
-3. Whole-path suites still cannot run on this host (`catalogue-unavailable: Unsupported` at unification); they are validated by the hosted two-host run only.
-4. Local-only limits unchanged: the five `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
-
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `5fe71cf` is verified, not accepted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted.
