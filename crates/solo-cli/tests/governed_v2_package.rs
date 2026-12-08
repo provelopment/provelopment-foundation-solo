@@ -7295,10 +7295,12 @@ fn r109_02_identical_bytes_are_the_same_catalogue() {
     let home = PlatformRoot::new("r109-identical-home");
     let home_capability = home.capability();
     let mut platform = R108PlatformPortV1::new(&home_capability);
+    let catalogue_path = home.platform.join("assets").join("catalogue-1.0.0.json");
     platform.mutation = Some((
-        home.platform.join("assets").join("catalogue-1.0.0.json"),
+        catalogue_path.clone(),
         R109CatalogueMutation::IdenticalBytes,
     ));
+    let identity_before = r111_file_identity(&catalogue_path);
     let outcome = unify_candidate_over_ports_v1(
         &site,
         &owner,
@@ -7308,28 +7310,25 @@ fn r109_02_identical_bytes_are_the_same_catalogue() {
         &platform,
         Path::new(BIN),
     );
-    match &outcome {
-        Ok(unified) => println!(
-            "r109_02 identical bytes -> accepted projections={} catalogues={} sources={}",
-            unified.projections().len(),
-            platform.catalogues(),
-            platform.sources()
-        ),
-        Err(refusal) => println!(
-            "r109_02 identical bytes -> {refusal} catalogues={} sources={}",
-            platform.catalogues(),
-            platform.sources()
-        ),
-    }
-    if let Err(refusal) = &outcome {
-        let text = format!("{refusal}");
-        assert!(
-            !text.contains("catalogue-facts-disagree")
-                && !text.contains("catalogue-not-singly-linked")
-                && !text.contains("catalogue-unavailable"),
-            "identical bytes are the same catalogue, not a changed one: {text}"
-        );
-    }
+    let identity_after = r111_file_identity(&catalogue_path);
+    println!(
+        "r109_02 identical bytes before={identity_before:?} after={identity_after:?} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    // The replacement is a **different physical object**: same bytes, new identity.
+    assert!(identity_before.is_some() && identity_after.is_some());
+    assert_ne!(
+        identity_before, identity_after,
+        "the same-byte replacement carries a different physical identity"
+    );
+    let refusal =
+        outcome.expect_err("a same-byte replacement is still not the catalogue that was opened");
+    let text = format!("{refusal}");
+    assert!(
+        text.contains("platform-changed: catalogue"),
+        "the identity change is refused by the exact platform cause: {text}"
+    );
     assert_eq!(platform.catalogues(), 2, "opening and closing transfer");
     assert_eq!(platform.sources(), 0, "no Platform source is read");
 }
@@ -7523,4 +7522,25 @@ fn r110_01_a_sensitive_route_projects_stores_and_reloads_exactly() {
         "the reloaded Page references the same payload it was projected with"
     );
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// The physical identity a filesystem gives one path, as the host reports it: an inode on a Unix host, a file index on a
+/// Windows host. A same-byte replacement must show a **different** value here, or it was not a replacement.
+fn r111_file_identity(path: &Path) -> Option<u64> {
+    let metadata = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(metadata.ino())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_index().ok()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = metadata;
+        None
+    }
 }
