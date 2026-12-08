@@ -2833,16 +2833,6 @@ where
         crate::entity_acquisition::settle_whole_entity_v1(bodies_first, &bodies_second).map_err(
             |refusal| UnifiedCandidateRefusalV1::new("acquisition-refused", refusal.to_string()),
         )?;
-    let assets = close_candidate_graphics_v1(
-        opened,
-        snapshot,
-        platform,
-        entity,
-        platform_root,
-        executable,
-    )
-    .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
-    acquisition = acquisition.bind_assets(assets.evidence().to_vec());
     // The settled body states which object it read. It must be the object the opening retained, or the candidate would
     // be sealed over a body tree that never was the tree its graphics were opened over.
     match acquisition.root() {
@@ -2856,6 +2846,18 @@ where
             ));
         }
     }
+    // Only a candidate whose body is the object its graphics were opened over is worth closing: the substitution is
+    // refused here, before the second asset pass, the inspection and the worker run are paid for.
+    let assets = close_candidate_graphics_v1(
+        opened,
+        snapshot,
+        platform,
+        entity,
+        platform_root,
+        executable,
+    )
+    .map_err(|refusal| UnifiedCandidateRefusalV1::new("assets-refused", format!("{refusal:?}")))?;
+    acquisition = acquisition.bind_assets(assets.evidence().to_vec());
     // The seal then reads **through the acquisition**: the whole candidate is not acquired a second time.
     let seal = crate::candidate_seal::seal_whole_candidate_v1(snapshot, &acquisition)
         .map_err(|refusal| UnifiedCandidateRefusalV1::new("seal-refused", refusal.to_string()))?;

@@ -1787,6 +1787,9 @@ mod sys {
 
     /// The smallest well-formed access-allowed ACE: the eight bytes above plus an eight-byte SID.
     const ACE_MIN_BYTES: usize = 16;
+    /// A self-relative ACL's own header: revision, size, entry count. No ACL may be shorter, and every offset inside it is
+    /// measured from after this header.
+    const ACL_HEADER_BYTES: usize = 8;
 
     /// The right that lets this boundary read an object's own security descriptor, which is not implied by listing it.
     const READ_CONTROL_ACCESS: u32 = 0x0002_0000;
@@ -2087,7 +2090,14 @@ mod sys {
             // An absent DACL grants everything to everyone, and is never evidence of privacy.
             Some(false)
         } else {
-            judge_aces_within(dacl, descriptor_end, authority, inherited_only, label)
+            judge_aces_within(
+                dacl,
+                descriptor_start,
+                descriptor_end,
+                authority,
+                inherited_only,
+                label,
+            )
         };
         // SAFETY: `descriptor` is the self-relative descriptor allocated by `GetSecurityInfo`, released exactly once.
         unsafe { LocalFree(descriptor.cast()) };
@@ -2105,13 +2115,21 @@ mod sys {
         inherited_only: bool,
         label: &str,
     ) -> Option<bool> {
-        judge_aces_within(dacl, usize::MAX, authority, inherited_only, label)
+        judge_aces_within(
+            dacl,
+            dacl as usize,
+            usize::MAX,
+            authority,
+            inherited_only,
+            label,
+        )
     }
 
     /// The same judgement bounded by the self-relative descriptor it was read from: the ACL and every ACE inside it must
     /// lie within the bytes `GetSecurityInfo` actually returned, so a truncated or spoofed extent cannot be walked.
     pub(super) fn judge_aces_within(
         dacl: *const windows_sys::Win32::Security::ACL,
+        descriptor_start: usize,
         descriptor_end: usize,
         authority: &TokenAuthority,
         inherited_only: bool,
@@ -2121,6 +2139,24 @@ mod sys {
             ACCESS_ALLOWED_ACE, ACE_HEADER, ACL_SIZE_INFORMATION, AclSizeInformation, GetAce,
             GetAclInformation,
         };
+
+        // The ACL itself is proved to be inside the descriptor that carries it - lower bound, upper bound and
+        // four-byte alignment - and its own declared size is bounded by the same extent, **before** any native call
+        // is allowed to read through the pointer. A pointer into another region, or a declared size past the
+        // descriptor, is a malformed read and never agreement.
+        let acl_base = dacl as usize;
+        if acl_base == 0
+            || !acl_base.is_multiple_of(4)
+            || acl_base < descriptor_start
+            || acl_base.checked_add(ACL_HEADER_BYTES)? > descriptor_end
+        {
+            return None;
+        }
+        // SAFETY: the pointer is non-null, aligned and inside the descriptor, with room for the documented header.
+        let declared = usize::from(unsafe { (*dacl).AclSize });
+        if declared < ACL_HEADER_BYTES || acl_base.checked_add(declared)? > descriptor_end {
+            return None;
+        }
 
         let mut acl: ACL_SIZE_INFORMATION = zeroed();
         // SAFETY: `dacl` is an ACL inside a live descriptor and `acl` is exactly the shape `AclSizeInformation` fills.
@@ -2135,8 +2171,13 @@ mod sys {
         if sized == 0 {
             return None;
         }
-        // The ACL is inside the descriptor that carries it: its own end may not exceed that extent.
-        let acl_end = (dacl as usize).checked_add(acl.AclBytesInUse as usize)?;
+        // The measured ACL size may not exceed the size the header declared, and the ACL may not end past the
+        // descriptor extent: the declared extent is the bound, not a second opinion.
+        let used = acl.AclBytesInUse as usize;
+        if used < ACL_HEADER_BYTES || used > declared {
+            return None;
+        }
+        let acl_end = acl_base.checked_add(used)?;
         if acl_end > descriptor_end {
             return None;
         }
@@ -4338,13 +4379,21 @@ mod windows_confinement_proofs {
         let base = acl.as_ptr() as usize;
         let extent = base + acl.len() * 4 + 8;
         assert_eq!(
-            sys::judge_aces_within(acl.as_ptr().cast(), extent, &authority, true, "r106-extent"),
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base,
+                extent,
+                &authority,
+                true,
+                "r106-extent"
+            ),
             Some(true),
             "an ACL inside its descriptor is judged"
         );
         assert_eq!(
             sys::judge_aces_within(
                 acl.as_ptr().cast(),
+                base,
                 base + 8,
                 &authority,
                 true,
@@ -4353,7 +4402,49 @@ mod windows_confinement_proofs {
             None,
             "an ACL that claims to run past the descriptor is unreadable, never agreement"
         );
-        println!("r106_extent inside=judged outside=refused");
+        // The lower bound and the declared extent are proved before the ACL is walked: a lower bound above the ACL, and a
+        // declared size past the descriptor, are both unreadable rather than agreement.
+        assert_eq!(
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base + 4,
+                extent,
+                &authority,
+                true,
+                "r106-lower-bound"
+            ),
+            None,
+            "an ACL below the descriptor's lower bound is never read"
+        );
+        println!("r106_extent inside=judged outside,below=refused");
+    }
+
+    /// The declared size of the ACL header is the bound: a header that declares more than the descriptor carries is
+    /// refused before the ACL is walked, and an ACL measured as larger than it declared is refused too.
+    #[test]
+    fn r109_an_acl_whose_declared_size_exceeds_the_descriptor_is_never_walked() {
+        let authority = sys::token_authority().expect("the token authority is readable");
+        let sid = sys::well_known_sid(26, 128)
+            .expect("administrators")
+            .to_bytes();
+        let mut acl = synthetic_acl(0x1b, sys::WRITE_AUTHORITY, &sid, None);
+        let base = acl.as_ptr() as usize;
+        let extent = base + acl.len() * 4 + 8;
+        // The declared size is the second 16-bit word of the ACL header.
+        acl[1] = 0x7fff;
+        assert_eq!(
+            sys::judge_aces_within(
+                acl.as_ptr().cast(),
+                base,
+                extent,
+                &authority,
+                true,
+                "r109-declared"
+            ),
+            None,
+            "an ACL whose own header declares more than the descriptor carries is never walked"
+        );
+        println!("r109_declared_size larger-than-descriptor=refused");
     }
 
     /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant

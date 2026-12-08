@@ -6784,6 +6784,18 @@ struct R108PlatformPortV1<'a> {
     catalogues: std::cell::Cell<usize>,
     sources: std::cell::Cell<usize>,
     second_links: Option<u64>,
+    mutation: Option<(PathBuf, R109CatalogueMutation)>,
+}
+
+/// A **real filesystem** mutation of the same catalogue object, applied between the opening and the closing transfer.
+#[derive(Clone, Copy)]
+enum R109CatalogueMutation {
+    /// The same object is rewritten in place with its own identical bytes.
+    IdenticalBytes,
+    /// The object is replaced with different, unapproved content.
+    ChangedContent,
+    /// The object is removed from the root.
+    Removed,
 }
 
 impl<'a> R108PlatformPortV1<'a> {
@@ -6793,6 +6805,7 @@ impl<'a> R108PlatformPortV1<'a> {
             catalogues: std::cell::Cell::new(0),
             sources: std::cell::Cell::new(0),
             second_links: None,
+            mutation: None,
         }
     }
 
@@ -6812,6 +6825,30 @@ impl solo_application::PlatformAssetLibraryReadPortV1 for R108PlatformPortV1<'_>
 
     fn read_catalogue(&self, max_bytes: u64) -> solo_application::PlatformCatalogueSourceV1 {
         self.catalogues.set(self.catalogues.get() + 1);
+        // The mutation happens on the **filesystem**, before the closing read: what the closing transfer then sees is
+        // whatever the root actually holds, not a fact the test invented and handed over.
+        if self.catalogues.get() == 2
+            && let Some((path, mutation)) = self.mutation.as_ref()
+        {
+            match mutation {
+                R109CatalogueMutation::IdenticalBytes => {
+                    let bytes = std::fs::read(path).expect("the catalogue is present");
+                    std::fs::write(path, &bytes).expect("the catalogue is rewritten in place");
+                    assert_eq!(
+                        std::fs::read(path).expect("the rewritten catalogue is readable"),
+                        bytes,
+                        "the rewrite kept identical bytes"
+                    );
+                }
+                R109CatalogueMutation::ChangedContent => {
+                    std::fs::write(path, b"{\"schemaVersion\":\"9.9.9\"}\n")
+                        .expect("the catalogue is replaced with other content");
+                }
+                R109CatalogueMutation::Removed => {
+                    std::fs::remove_file(path).expect("the catalogue is removed");
+                }
+            }
+        }
         let answer = self.inner.read_catalogue(max_bytes);
         match (&answer, self.second_links) {
             (
@@ -7032,6 +7069,13 @@ fn r108_02_whole_candidate_refuses_a_substituted_root() {
         text.contains("root-substituted"),
         "the acquisition root is compared with the retained root: {text}"
     );
+    // Discriminating: the retained root is the real object, and the settled one is exactly the substituted identity the
+    // port reported - two different physical objects, named in the same refusal.
+    assert!(text.contains("retained=PhysicalIdentityV1 {"), "{text}");
+    assert!(
+        text.contains("settled=Some(PhysicalIdentityV1 { container: 18446744073709551615"),
+        "the substituted identity is what the settle saw: {text}"
+    );
     assert_eq!(
         platform.catalogues(),
         2,
@@ -7115,6 +7159,20 @@ fn r108_04_no_reference_candidate_transfers_two_catalogues_and_no_platform_sourc
         2,
         "both pages of the candidate are projected"
     );
+    for projection in unified.projections() {
+        assert!(
+            projection.is_approved(),
+            "{} selected a package: {:?}",
+            projection.owner().canonical_text(),
+            projection.refusal_code()
+        );
+    }
+    // The bodies this candidate acquired, counted independently of the acquisition itself.
+    let declared = observe_whole_entity_v1(&site, &capability)
+        .expect("one complete body observation states the declared set")
+        .len();
+    println!("r108_04 declared_body_members={declared}");
+    assert!(declared > 0, "the manifest declares body members");
 }
 
 /// `r108_05` — the closing transfer reports a catalogue that is not the catalogue the opening approved: the same
@@ -7153,4 +7211,134 @@ fn r108_05_whole_candidate_refuses_a_changed_closing_catalogue() {
     );
     assert_eq!(platform.catalogues(), 2);
     assert_eq!(platform.sources(), 0);
+}
+
+/// `r109_01` — the catalogue is **removed from the root** between the opening and the closing transfer. The candidate is
+/// refused with the exact unavailable cause, and the counters state that exactly two transfers were attempted and no
+/// Platform source was read.
+#[test]
+fn r109_01_whole_candidate_refuses_a_catalogue_removed_between_the_passes() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r109-removed");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r109-removed-home");
+    let home_capability = home.capability();
+    let mut platform = R108PlatformPortV1::new(&home_capability);
+    platform.mutation = Some((
+        home.platform.join("assets").join("catalogue-1.0.0.json"),
+        R109CatalogueMutation::Removed,
+    ));
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &platform,
+        Path::new(BIN),
+    )
+    .expect_err("a catalogue removed from the root cannot close the candidate");
+    let text = format!("{refusal}");
+    println!(
+        "r109_01 catalogue removed -> {text} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    assert!(text.contains("catalogue-unavailable"), "{text}");
+    assert_eq!(platform.catalogues(), 2, "opening and closing transfer");
+    assert_eq!(platform.sources(), 0, "no Platform source is read");
+}
+
+/// `r109_02` — the same object is rewritten **in place with its own identical bytes**. The catalogue content is unchanged,
+/// so the shared authority accepts both transfers and the candidate is not refused for a content reason: what a stamp
+/// comparison could see is a stamp, not the identity of the catalogue.
+#[test]
+fn r109_02_identical_bytes_are_the_same_catalogue() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r109-identical");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r109-identical-home");
+    let home_capability = home.capability();
+    let mut platform = R108PlatformPortV1::new(&home_capability);
+    platform.mutation = Some((
+        home.platform.join("assets").join("catalogue-1.0.0.json"),
+        R109CatalogueMutation::IdenticalBytes,
+    ));
+    let outcome = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &platform,
+        Path::new(BIN),
+    );
+    match &outcome {
+        Ok(unified) => println!(
+            "r109_02 identical bytes -> accepted projections={} catalogues={} sources={}",
+            unified.projections().len(),
+            platform.catalogues(),
+            platform.sources()
+        ),
+        Err(refusal) => println!(
+            "r109_02 identical bytes -> {refusal} catalogues={} sources={}",
+            platform.catalogues(),
+            platform.sources()
+        ),
+    }
+    if let Err(refusal) = &outcome {
+        let text = format!("{refusal}");
+        assert!(
+            !text.contains("catalogue-facts-disagree")
+                && !text.contains("catalogue-not-singly-linked")
+                && !text.contains("catalogue-unavailable"),
+            "identical bytes are the same catalogue, not a changed one: {text}"
+        );
+    }
+    assert_eq!(platform.catalogues(), 2, "opening and closing transfer");
+    assert_eq!(platform.sources(), 0, "no Platform source is read");
+}
+
+/// `r109_03` — the object is replaced with **different content** between the passes. The closing comparison refuses it,
+/// and the counters separate a real filesystem mutation from a synthetic changed fact.
+#[test]
+fn r109_03_whole_candidate_refuses_changed_catalogue_content() {
+    let text = r108_manifest();
+    let site = snapshot(&text);
+    let owner = target_of(&site);
+    let catalogue = Catalogue::load();
+    let entity = r108_entity("r109-changed");
+    let capability = entity.capability();
+    let home = PlatformRoot::new("r109-changed-home");
+    let home_capability = home.capability();
+    let mut platform = R108PlatformPortV1::new(&home_capability);
+    platform.mutation = Some((
+        home.platform.join("assets").join("catalogue-1.0.0.json"),
+        R109CatalogueMutation::ChangedContent,
+    ));
+    let refusal = unify_candidate_over_ports_v1(
+        &site,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &capability,
+        &platform,
+        Path::new(BIN),
+    )
+    .expect_err("a catalogue replaced with other content cannot close the candidate");
+    let text = format!("{refusal}");
+    println!(
+        "r109_03 catalogue changed -> {text} catalogues={} sources={}",
+        platform.catalogues(),
+        platform.sources()
+    );
+    assert!(text.to_lowercase().contains("catalogue"), "{text}");
+    assert_eq!(platform.catalogues(), 2, "opening and closing transfer");
+    assert_eq!(platform.sources(), 0, "no Platform source is read");
 }
