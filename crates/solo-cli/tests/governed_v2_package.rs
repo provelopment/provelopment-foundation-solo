@@ -1464,8 +1464,6 @@ fn r47_01_one_candidate_renders_every_representation() {
 #[test]
 fn r47_02_each_representation_selects_its_own_scope() {
     use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
-    // The snapshot helper is shadowed by the binding below; keep a callable handle for the second fixture.
-    let build_snapshot = snapshot;
 
     let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
         .replace(
@@ -1574,33 +1572,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // representation owners are required, each keeps the exact visibility its own revision proved, each is directly
     // lookupable at its own canonical URL, and public discovery is exactly the public Home — the unlisted Guide is
     // excluded from discovery while remaining deliverable.
-    // Discovery and delivery are properties of the representations, not of the graphics. This second fixture is the
-    // same manifest with **no graphic at all**, so neither Page has media its approved package could fail to deliver and
-    // the artefact is about visibility alone. (A graphics-bearing unlisted Page cannot be projected today: its approved
-    // package selects no media while its effective graphics are non-empty, which the projection refuses as
-    // `media-incomplete:cardinality`. That defect is recorded in the report, not asserted as expected behaviour here.)
-    let plain_text = two_page_manifest(&properties(&[]))
-        .replace(
-            "\"route\": { \"path\": \"/en-001/guide\" },",
-            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
-        )
-        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],");
-    let plain_entity = Root::new("r47-select-plain", &[]);
-    plain_entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
-    plain_entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
-    let plain_snapshot = build_snapshot(&plain_text);
-    let plain_candidate = unify_candidate_v1(
-        &plain_snapshot,
-        &target,
-        GraphicPackageLimitsV1::hard(),
-        catalogue.request(),
-        &plain_entity.capability(),
-        &platform_root.capability(),
-        Path::new(BIN),
-    )
-    .unwrap_or_else(|refusal| panic!("the graphics-free candidate still unifies: {refusal}"));
-    let artefact = from_candidate(&plain_candidate, &plain_snapshot)
-        .expect("both representations, public and unlisted, project");
+    let artefact = from_candidate(&candidate, &snapshot).expect("both representations project");
     let mut required = artefact.required_owners().to_vec();
     required.sort();
     let mut expected_required = vec![target.canonical_text(), guide_owner.canonical_text()];
@@ -1629,14 +1601,15 @@ fn r47_02_each_representation_selects_its_own_scope() {
     );
     assert_eq!(home_artefact.owner(), target.canonical_text());
     assert_eq!(guide_artefact.owner(), guide_owner.canonical_text());
-    assert!(
-        String::from_utf8_lossy(home_artefact.html()).contains("The home body."),
-        "the stored Home renders the body authored at pages/home.en-001.md"
+    assert_eq!(
+        home_artefact.html(),
+        home_page.html().as_bytes(),
+        "the stored Home is the Page the renderer produced"
     );
     assert_eq!(
         home_artefact.records().len(),
-        0,
-        "this fixture authors no graphic, so the Home delivers no payload"
+        1,
+        "the Home delivers its own payload"
     );
     assert_eq!(
         guide_artefact.records().len(),
