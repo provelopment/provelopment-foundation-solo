@@ -1880,7 +1880,7 @@ jobs:
             if (([regex]::Matches($text, '^test n131::n131_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 5) { return $false }
             if (([regex]::Matches($text, 'output_sha=[0-9a-f]{64}')).Count -lt 4) { return $false }
             if (([regex]::Matches($text, 'output_sha=0{64}')).Count -gt 0) { return $false }
-            // Delivery stages an unlisted representation's eligible payload; discovery still yields no entry for it.
+            # Delivery stages an unlisted representation's eligible payload; discovery still yields no entry for it.
           if (([regex]::Matches($text, 'unlisted_delivery_payloads=[1-9][0-9]*')).Count -ne 1) { return $false }
           if (([regex]::Matches($text, 'unlisted_entry=[1-9]')).Count -gt 0) { return $false }
             if ($text.Contains('... FAILED')) { return $false }
