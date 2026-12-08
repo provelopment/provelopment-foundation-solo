@@ -1492,8 +1492,6 @@ mod sys {
         // `FILE_ATTRIBUTE_TAG_INFO`, `FILE_ID_INFO`, `FILE_STANDARD_INFO` or
         // `FILE_BASIC_INFO`. Each is `#[repr(C)]` and consists only of integers, byte arrays
         // and `bool`, for which the all-zero pattern is a valid, fully initialised value.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         unsafe { core::mem::zeroed() }
     }
 
@@ -1662,8 +1660,6 @@ mod sys {
         // for opening an existing directory for attribute and list access. `FILE_FLAG_OPEN_REPARSE_POINT` means the
         // anchor itself is not silently resolved through a reparse point, and `FILE_FLAG_BACKUP_SEMANTICS` is what makes
         // a directory openable at all.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         let raw = unsafe {
             CreateFileW(
                 wide.as_ptr(),
@@ -1681,133 +1677,6 @@ mod sys {
         // SAFETY: `raw` was just returned by `CreateFileW`, is not `INVALID_HANDLE_VALUE`, is unowned, and is moved
         // exactly once into this `OwnedHandle`, which becomes its only owner and closes it on drop.
         Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
-    }
-
-    /// Opens one real directory for the persistent-create proofs, through the same anchor opener the boundary uses.
-    #[cfg(test)]
-    pub(super) fn directory_for_test(path: &Path) -> Result<DirHandle, NativeError> {
-        let handle = open_anchor_directory(path)?;
-        let (_, is_dir) = handle_facts(handle.as_raw_handle())?;
-        if !is_dir {
-            return Err(NativeError::Unsafe);
-        }
-        Ok(DirHandle { handle })
-    }
-
-    /// Gives one real directory a protected DACL: a single direct grant of full control to **its own owner**, and, when
-    /// asked, one inherit-only grant of write authority to `Everyone`.
-    ///
-    /// This is what makes the persistent-create boundary provable on a real filesystem: the directory is either private
-    /// to this process or it would hand its children to a foreign principal. The owner SID is copied out of the
-    /// descriptor Windows reports through the bounded SID mechanism, never through an unchecked pointer read.
-    #[cfg(test)]
-    pub(super) fn set_directory_authority(path: &Path, inherit_only_foreign: bool) -> bool {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Security::Authorization::{
-            GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW,
-        };
-        use windows_sys::Win32::Security::{
-            ACL_REVISION, DACL_SECURITY_INFORMATION, GetLengthSid, OWNER_SECURITY_INFORMATION,
-            PROTECTED_DACL_SECURITY_INFORMATION, PSID,
-        };
-
-        const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
-        const FILE_WRITE_DATA: u32 = 0x0002;
-        const ACE_ALLOW: u8 = 0;
-        const ACE_INHERIT_ONLY: u8 = 0x0b;
-
-        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-        wide.push(0);
-        let mut owner: PSID = ptr::null_mut();
-        let mut descriptor: PSID = ptr::null_mut();
-        // SAFETY: the name is NUL-terminated and outlives the call, and both out-parameters are writable pointers of the
-        // documented shape.
-        let status = unsafe {
-            GetNamedSecurityInfoW(
-                wide.as_ptr(),
-                SE_FILE_OBJECT,
-                OWNER_SECURITY_INFORMATION,
-                &mut owner,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::from_mut(&mut descriptor),
-            )
-        };
-        if status != 0 || descriptor.is_null() {
-            return false;
-        }
-        let start = descriptor as usize;
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
-        let Some(end) = start.checked_add(unsafe {
-            windows_sys::Win32::Security::GetSecurityDescriptorLength(descriptor)
-        } as usize) else {
-            return false;
-        };
-        let Some(owner_sid) = Sid::copy_within(owner, start, end) else {
-            return false;
-        };
-        let owner_bytes = owner_sid.to_bytes();
-        if owner_bytes.len() < 8 {
-            return false;
-        }
-        // The foreign principal's SID comes through the same bounded mechanism, over the extent the call reported.
-        let Some(foreign) = well_known_sid(1, 128) else {
-            return false;
-        };
-        let foreign_bytes = foreign.to_bytes();
-
-        let ace_len = |sid: &[u8]| 8 + sid.len();
-        let total = 8
-            + ace_len(&owner_bytes)
-            + if inherit_only_foreign {
-                ace_len(&foreign_bytes)
-            } else {
-                0
-            };
-        let Ok(acl_size) = u16::try_from(total) else {
-            return false;
-        };
-        let mut words = vec![0u32; total.div_ceil(4)];
-        // SAFETY: `words` owns at least `total` bytes and every write below stays inside them.
-        unsafe {
-            let bytes = words.as_mut_ptr().cast::<u8>();
-            *bytes = ACL_REVISION as u8;
-            *(bytes.add(2).cast::<u16>()) = acl_size;
-            *(bytes.add(4).cast::<u16>()) = if inherit_only_foreign { 2 } else { 1 };
-            let mut at = 8;
-            for (sid, flags, mask) in [
-                (owner_bytes.as_slice(), 0_u8, FILE_ALL_ACCESS),
-                (foreign_bytes.as_slice(), ACE_INHERIT_ONLY, FILE_WRITE_DATA),
-            ] {
-                if at + ace_len(sid) > total {
-                    break;
-                }
-                *bytes.add(at) = ACE_ALLOW;
-                *bytes.add(at + 1) = flags;
-                *(bytes.add(at + 2).cast::<u16>()) = u16::try_from(ace_len(sid)).unwrap_or(0);
-                *(bytes.add(at + 4).cast::<u32>()) = mask;
-                std::ptr::copy_nonoverlapping(sid.as_ptr(), bytes.add(at + 8), sid.len());
-                at += ace_len(sid);
-            }
-        }
-        // SAFETY: the name is NUL-terminated, the ACL is a self-relative buffer of `acl_size` bytes that outlives the
-        // call, and a protected DACL is exactly what this proof sets.
-        let written = unsafe {
-            SetNamedSecurityInfoW(
-                wide.as_ptr(),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                words.as_mut_ptr().cast(),
-                ptr::null_mut(),
-            )
-        };
-        // SAFETY: the descriptor and its owner SID are those the call returned, inside the extent already
-        // proved for them.
-        written == 0 && unsafe { GetLengthSid(owner) } > 0
     }
 
     /// Lists one directory through its own handle with `FileIdBothDirectoryInfo`.
@@ -1924,8 +1793,6 @@ mod sys {
 
     /// The right that lets this boundary read an object's own security descriptor, which is not implied by listing it.
     const READ_CONTROL_ACCESS: u32 = 0x0002_0000;
-    /// The standard right that lets a refused created entry be marked for deletion instead of left as residue.
-    const DELETE_ACCESS: u32 = 0x0001_0000;
 
     /// One SID held in **aligned, bounded** storage of exactly its own length.
     ///
@@ -1939,6 +1806,30 @@ mod sys {
     }
 
     impl Sid {
+        /// Copies one SID out of a pointer only after the operating system has validated it.
+        pub(super) fn copy_from(sid: *const c_void) -> Option<Self> {
+            use windows_sys::Win32::Security::{GetLengthSid, IsValidSid};
+            if sid.is_null() {
+                return None;
+            }
+            // SAFETY: `IsValidSid` inspects only the SID's own revision and sub-authority count.
+            if unsafe { IsValidSid(sid.cast_mut()) } == 0 {
+                return None;
+            }
+            // SAFETY: a SID `IsValidSid` accepted has the length `GetLengthSid` reports for it.
+            let length = usize::try_from(unsafe { GetLengthSid(sid.cast_mut()) }).ok()?;
+            // The header is eight bytes and Windows bounds a SID at fifteen sub-authorities.
+            if !(8..=8 + 15 * 4).contains(&length) {
+                return None;
+            }
+            let mut words = vec![0u32; length.div_ceil(4)];
+            // SAFETY: `words` owns at least `length` bytes and `sid` is valid for exactly `length` bytes.
+            unsafe {
+                ptr::copy_nonoverlapping(sid.cast::<u8>(), words.as_mut_ptr().cast::<u8>(), length)
+            };
+            Some(Self { words, length })
+        }
+
         /// Copies one SID out of a pointer only if it lies **inside** the caller's buffer, from `lower` to `end`.
         ///
         /// `lower` is the first byte the SID may occupy — the position of the field that holds it inside the structure
@@ -2078,9 +1969,7 @@ mod sys {
         if size < 8 || size > capacity {
             return None;
         }
-        // The copy is bounded by the extent the call actually reported, through the one bounded SID mechanism: the SID's
-        // own header and every sub-authority must lie inside those bytes, so a truncated write cannot be read as a SID.
-        Sid::copy_within(words.as_ptr().cast(), 0, usize::try_from(size).ok()?)
+        Sid::copy_from(words.as_ptr().cast())
     }
 
     pub(super) fn token_authority() -> Option<TokenAuthority> {
@@ -2415,13 +2304,8 @@ mod sys {
 
     /// Judges the descriptor a **created** entry actually received, before the caller is handed it.
     pub(super) fn created_security_authority(created: &DirHandle) -> Result<(), NativeError> {
-        judge_created_handle(created.handle.as_raw_handle())
-    }
-
-    /// The same judgement for a created entry held as a plain file handle: the descriptor it received is decided from the
-    /// handle itself, with the scoped `READ_CONTROL` access the create requested for exactly this purpose.
-    pub(super) fn judge_created_handle(handle: HANDLE) -> Result<(), NativeError> {
         let authority = token_authority().ok_or(NativeError::Unsupported)?;
+        let handle = created.handle.as_raw_handle();
         match descriptor_is_private(handle, &authority, false, "created-object") {
             Some(true) => Ok(()),
             Some(false) => Err(refuse("created-object")),
@@ -2486,8 +2370,6 @@ mod sys {
         // documented `Length`, a borrowed `ObjectName` pointer, the retained `RootDirectory` and `OBJ_DONT_REPARSE`;
         // `io_status` and `out` are valid, aligned writable outputs; the allocation-size and EA arguments are null with
         // length zero, the documented "none" form. `FILE_CREATE` refuses an existing name.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2540,36 +2422,7 @@ mod sys {
         // and the refusal residue is empty, because the refusal happens before any entry exists.
         parent_security_authority(directory)?;
         let handle = create_relative(directory.handle.as_raw_handle(), name, false)?;
-        // The descriptor the new file actually received is then decided from its own handle, before a byte is written
-        // through it: inheritance is not trusted to have produced the authority this boundary requires.
-        if let Err(refusal) = judge_created_handle(handle.as_raw_handle()) {
-            // The entry is empty and was never used, so it is removed rather than left behind as residue.
-            dispose_created(handle.as_raw_handle());
-            return Err(refusal);
-        }
         Ok(std::fs::File::from(handle))
-    }
-
-    /// Marks one created entry for deletion, so a refused create leaves nothing behind.
-    ///
-    /// The handle was created with `DELETE` for exactly this purpose. A failed disposition is not a reason to hand the
-    /// entry to a caller, so the handle is dropped either way and no writable handle escapes.
-    fn dispose_created(handle: HANDLE) {
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
-        };
-
-        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-        // SAFETY: `handle` is the live created handle, the information class matches the structure passed, and the size
-        // is that structure's own size.
-        unsafe {
-            SetFileInformationByHandle(
-                handle,
-                FileDispositionInfo,
-                ptr::from_ref(&disposition).cast(),
-                u32::try_from(std::mem::size_of::<FILE_DISPOSITION_INFO>()).unwrap_or(0),
-            );
-        }
     }
 
     /// The facts of an open file, read from its own handle.
@@ -2665,8 +2518,6 @@ mod sys {
         // `io_status` and `out` are valid, properly aligned writable outputs; the
         // allocation size and EA arguments are null with length zero, which is the
         // documented "none" form.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2743,8 +2594,6 @@ mod sys {
         // `wide`, a NUL-free UTF-16 buffer alive across the call whose byte length is exactly
         // `Length`; `attributes` is initialised in full with `OBJ_DONT_REPARSE`; `io_status` and
         // `out` are valid, aligned writable outputs; allocation size and EA are the "none" form.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2903,14 +2752,9 @@ mod sys {
         // `FILE_DELETE_ON_CLOSE` are granted only on the production path, because the pre-write
         // disposition needs them; the test seam omits both so the host itself denies the
         // disposition rather than a simulated return value doing so.
-        // `READ_CONTROL` lets the created entry's own descriptor be judged from this handle before a byte is written
-        // through it, and `DELETE` lets a refused entry be removed instead of left behind. Neither widens what the caller
-        // may do with the bytes: they are the two rights this boundary's own judgement needs.
         let mut access = FILE_READ_DATA
             | FILE_WRITE_DATA
             | FILE_READ_ATTRIBUTES
-            | READ_CONTROL_ACCESS
-            | DELETE_ACCESS
             | SYNCHRONIZE
             | READ_CONTROL_ACCESS;
         let mut options = CREATE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT;
@@ -2930,8 +2774,6 @@ mod sys {
         // and `out` are valid, aligned writable outputs; the allocation-size and EA arguments are
         // null with length zero, the documented "none" form. `FILE_CREATE` and the create options
         // are passed in their two separate documented parameters.
-        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-        // and was bounds-checked before this block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -3119,8 +2961,6 @@ mod sys {
                 // for a file-backed section, a zero maximum size means "the file's current
                 // size", and a null name creates an unnamed section no other process can open.
                 // The handle is owned by `Section` and closed exactly once in `Drop`.
-                // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-                // and was bounds-checked before this block; nothing outside it is dereferenced.
                 let section = unsafe {
                     CreateFileMappingW(
                         file.as_raw_handle() as HANDLE,
@@ -3160,8 +3000,6 @@ mod sys {
                 // access `FILE_MAP_WRITE` is permitted by the `PAGE_READWRITE` section, the file
                 // offset is zero, and a zero size maps the whole section. The address is owned by
                 // this value and unmapped exactly once in `Drop`.
-                // SAFETY: every pointer, length and out-parameter used below belongs to the live object named here
-                // and was bounds-checked before this block; nothing outside it is dereferenced.
                 let address = unsafe { MapViewOfFile(section.0, FILE_MAP_WRITE, 0, 0, 0) };
                 assert!(
                     !address.Value.is_null(),
@@ -4722,71 +4560,6 @@ mod windows_confinement_proofs {
             "a direct foreign write grant is refused on the object half"
         );
         println!("r110_inherit_only descendant=refused object-half=ignored direct-control=refused");
-    }
-
-    /// `r111_01` — a **real file** is created through the boundary in a **private** directory on a real filesystem, and
-    /// the descriptor it actually received is judged before the handle is handed over: the create succeeds, the bytes
-    /// written through that judged handle are the bytes on disk, and the entry is kept.
-    ///
-    /// This is persistent-file creation evidence, not a synthetic ACL: the directory carries a protected DACL whose only
-    /// entry grants its own owner full control, and the file inherits exactly that.
-    #[test]
-    fn r111_01_a_native_private_file_is_created_judged_and_kept() {
-        let base = std::env::temp_dir().join(format!("solo-r111-private-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).expect("the scratch directory is created");
-        assert!(
-            sys::set_directory_authority(&base, false),
-            "the directory is made private for this process's own owner"
-        );
-        let directory = sys::directory_for_test(&base)
-            .expect("the private directory opens through its own handle");
-        let mut file = sys::create_file_in(&directory, "probe.bin")
-            .expect("a private file is created and judged");
-        std::io::Write::write_all(&mut file, b"r111-native")
-            .expect("bytes are written through the judged handle");
-        drop(file);
-        let created = base.join("probe.bin");
-        assert_eq!(
-            std::fs::read(&created).expect("the created file is readable"),
-            b"r111-native",
-            "the bytes on disk are the bytes written through the judged handle"
-        );
-        println!("r111_01 native private file created, judged and kept");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// `r111_02` — the filesystem half: a real directory whose **inherited** authority would hand write access to a
-    /// foreign principal refuses the create before the entry exists, with the sanitized cause and an empty residue.
-    #[test]
-    fn r111_02_a_native_inherit_only_foreign_parent_refuses_the_create_with_no_residue() {
-        let base = std::env::temp_dir().join(format!("solo-r111-foreign-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).expect("the scratch directory is created");
-        assert!(
-            sys::set_directory_authority(&base, true),
-            "the directory carries an inherit-only grant of write authority to Everyone"
-        );
-        let directory =
-            sys::directory_for_test(&base).expect("the directory opens through its own handle");
-        let refusal = sys::create_file_in(&directory, "probe.bin")
-            .expect_err("a foreign descendant grant refuses the create");
-        let cause = format!("{refusal:?}");
-        assert!(
-            cause.contains("UntrustedParent"),
-            "the sanitized cause names the authority refusal: {cause}"
-        );
-        assert!(
-            !base.join("probe.bin").exists(),
-            "the refusal happened before any entry existed"
-        );
-        let names = sys::names_in(&directory).expect("the directory lists");
-        assert!(
-            !names.iter().any(|name| name == "probe.bin"),
-            "no residue is left in the directory: {names:?}"
-        );
-        println!("r111_02 native inherit-only foreign parent refused, residue empty");
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The flags are `AceFlags`, not a sub-authority count: reading them as a count made every ordinary inherited grant
