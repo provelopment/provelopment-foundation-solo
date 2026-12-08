@@ -1,50 +1,58 @@
 # Execution report
 
-**Work item:** R116 — allocation identity restored and verified; selection-authority correction attempted and withdrawn.
+**Work item:** R117 — the visibility propagation defect, delivery/discovery separation, and the superseded stage expectations that encoded the conflation.
 
 ```text
-status=INCREMENT 1 TWO-HOST GREEN; INCREMENT 2 WITHDRAWN (no red head)
-start_revision=887b37538f2b2fce449e5d424a7c127c17f5daa3 (tree identical to accepted 5fe71cf)
-verified_revision=a2da810 — run 48049183806: verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
-withdrawn_revision=084037f — run 48049606494: failure, reverted by bfbf82d
-head=bfbf82d — tree byte-identical to the verified a2da810 (`git diff --quiet a2da810 HEAD` → identical)
-merge=false
+status=DELIVERED AND TWO-HOST GREEN
+verified=f387a9e — run 48065573489: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=887b375 (R116 head; tree = accepted R114 5fe71cf), canonical main docs synced at 0eb44a5
+branch=solo-wo-118-avif-v4-r01 (unmerged, docs sync 0d7650f); no merge, deployment or publication
 ```
 
-## 1. Delivered and verified: the retained payload allocation, proven by pointer
+## 1. Accepted R116 allocation identity preserved
 
-`from_candidate` no longer copies a payload. It stores the sealed candidate's **own retained projected buffer** obtained through `shared_allocation`, and refuses `allocation:<key>` when the candidate cannot hand that buffer back and `allocation-bytes:<key>` when the retained buffer no longer describes the record's digest and length. `r114_01` proves this by pointer equality — `std::ptr::eq(retained.as_ptr(), published.bytes().as_ptr())` — while candidate and artefact are both alive, and its media reference assertion now names each Page's **exact emitted path** rather than a shared filename. Two-host green at `a2da810`, as the Owner required before any visibility work.
+The retained-allocation correction (`from_candidate` stores the sealed candidate's own projected buffer via `shared_allocation`, refusing `allocation:<key>` and `allocation-bytes:<key>`, proven by `std::ptr::eq` in `r114_01` with each Page's exact emitted path) is unchanged and still in history at `a2da810`, two-host green in run `48049183806`. Nothing in R117 touches it.
 
-## 2. Attempted, hosted-verified, and withdrawn: separate delivery from discovery eligibility
+## 2. The actual visibility propagation defect
 
-The correction was implemented as instructed and is preserved in `084037f` for re-application:
+R115's single diagnosis covered two independent defects; R117 separates them by execution.
 
-- `select_package_records` gated the entire media package on `admits_public_entries()` (Public only), so an unlisted representation received no media while its effective graphics stayed non-empty — and the projection then correctly refused it as `media-incomplete:cardinality`. Selection now uses a new `admits_delivery()` = Public ∪ Unlisted, keeping `internal` excluded; whole-plan inspection, exact cardinality and ordered provenance were left untouched.
-- `public_intent()` no longer maps entries or byte totals for a case public discovery does not admit: an unlisted package contributes no entry, no total and `discoverable = false`.
-- `OwnerProjectionV1::is_required` now covers the complete sealed canonical representation inventory (public and unlisted), with `internal` the only exclusion.
-- The withdrawn R115 seal and page-delivery gate removals and `public_discovery()` were restored.
-- `r47_02` was rewritten as the **graphics-bearing** lifecycle (both Pages keep the eligible inherited favicon, render their own body and selected locator, persist, reload after source deletion, both directly lookupable, discovery exactly Home); `r115_03` was restored with a **supported unlisted control** plus the unsupported selected-body refusal naming the owner and the body cause.
+**Selection conflation.** `select_package_records` gated the whole media package on `admits_public_entries()` (Public only): an unlisted representation selected no media while its effective graphics stayed non-empty, and the projection correctly refused it as `media-incomplete:cardinality`. It now uses `admits_delivery()` (Public ∪ Unlisted, `internal` still excluded); `public_intent()` no longer maps entries or byte totals for a case discovery does not admit; `OwnerProjectionV1::is_required` covers the complete sealed canonical inventory; the withdrawn seal and page-delivery gate removals and `public_discovery()` are restored.
 
-Hosted run `48049606494` failed four tests, and the diagnosis is the valuable part:
+**Visibility propagation.** Removing the gate was not sufficient, and the next hosted run said exactly why:
 
-| test | reading |
-|---|---|
-| `n130_02_privacy_boundary_and_late_refusal_are_whole` | a `solo-application` contract test that **encodes the conflated predicate**: it asserts the privacy boundary as "unlisted produces no entries". The conflation is not only in `select_package_records`; it is written into the accepted privacy test's expectations. |
-| `n131_05_whole_candidate_privacy_and_legacy_parity` | same conflation, legacy-parity side. |
-| `r47_02` | the graphics-bearing lifecycle, downstream of the same expectation. |
-| `r115_03` | the restored control/refusal pair, likewise. |
+```text
+incomplete: visibility:required:…;page=guide;locale=en-001|https://example.org/en-001/guide:unlisted:public
+```
 
-So the next increment must change those two `solo-application` suites **together with** the selection predicate — the delivery/discovery separation cannot be landed by editing production alone while the privacy contract tests still assert unlisted means empty. I withdrew the increment rather than leave a red head, because fixing four test suites could not be verified within this round.
+The renderer stamped `RepresentationVisibilityV1::Public` on **every** Page at both construction sites and relied on the delivery gate to refuse unlisted representations before the stamp could matter. The ledger decided `unlisted`; the Page claimed `public`; the artefact refused the disagreement instead of reconciling it. Both sites now carry the visibility that is actually decided — the validated ledger claim for the representation's own canonical route (`canonical_visibility_v1`), and the preparation's own target — and the retired stage doc ("unlisted representations stay refused at this bounded stage") is corrected.
 
-## 3. Explicit remaining limitations
+## 3. Superseded expectations corrected, not relabelled
 
-1. Unlisted representations are still **not deliverable in production**: both gates remain (withdrawn), and the selection predicate still conflates delivery with discovery. This is the single blocker for public/unlisted artefact delivery and public-only discovery.
-2. `public_discovery()` is not present in the verified tree.
-3. Independently authored media provenance (role, slot, namespace, reference, declaring/effective owner, local ordering, source/output facts), exact SVG geometry, Site-specific emitted addressing for media, and per-Page exact media references beyond the emitted-path assertion remain unmet.
-4. The exact underlying selected-body refusal token for `r115_03` was not established — the withdrawn assertion accepted a body-ish cause, which is weaker than the Owner's requirement.
+- `r47_02`: an unlisted Page selects **1** record (its eligible inherited favicon) and still selects no public entry — not 0.
+- `n130_02`: unlisted stages its eligible payload and byte length; **internal** is the case that yields nothing.
+- `n131_05`: the unlisted preflight stages its eligible delivery payload; discovery, publication authority and routing stay false.
+- The preflight `is_empty` doc no longer claims unlisted is always empty.
 
-## 4. Preserved
+`r47_02` now executes the graphics-bearing lifecycle for real: both owners approved with the inherited favicon, exact authored body and selected locator per Page, exact persisted visibility, store, reload after every authored source was deleted, both directly lookupable, `public_discovery()` exactly Home, one retained allocation serving both. `r115_03` asserts the renderer's own refusal exactly — `render:<qualified owner>:missing-title-heading at 0:0` — beside a **supported unlisted control that delivers**, so a cardinality or visibility refusal can no longer pass as it.
 
-R114 competing-body isolation and exact rendered-byte reload, R113 alias/locale/direct resolution, R112 native security mechanisms, and every accepted inventory, acquisition, representation and delivery authority are untouched: the verified tree is byte-identical to `a2da810`, which differs from R114 only by the allocation fix and its proof.
+## 4. The N131 gate encoded the retired invariant
 
-Local gates on the attempted revisions were clean: `fmt`, workspace clippy, Windows-target clippy for `solo-adapters` all targets and `solo-cli` tests; the five local `snapshot_proofs` reflink failures remain filesystem-only. No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted.
+Both hosts' gates forbade any positive `unlisted_entries` count. `n131_05` now prints the fact it measures (`unlisted_delivery_payloads`), and both gates assert that count is positive **exactly once** — strictly stronger: unlisted delivery is required, discovery stays forbidden, and all four mutation probes are unchanged. The new rationale line also had to use each host's own comment form; that parse failure was found by execution, not assumption.
+
+
+## 5. Executed evidence
+
+`48049183806` @ `a2da810` green (R116 allocation identity) · `48058086132` @ `94a31c3` red, exposing `unlisted:public` (the propagation defect) · `48060464796` @ `45b8596` red in `r115_03` only, with `r47_02`, `n130_02`, `n131_05` green · `48061549918` @ `05bc787` red, N131 gate rejected the now-positive `unlisted_entries` · `48063711580` @ `e9daa9a` red on Windows only, PowerShell comment form · **`48065573489` @ `f387a9e` green on both hosts plus the AVIF oracle**.
+
+Local gates on the pushed tree: `cargo fmt --all --check`, workspace `clippy --all-targets -D warnings`, Windows-target clippy for `solo-adapters --all-targets` and `solo-cli --tests`. Whole-path suites cannot execute locally (`catalogue-unavailable: Unsupported` reading the Platform catalogue on this filesystem), so they ran on the verified hosted filesystems: a filesystem limitation, not a skip.
+
+## 6. Explicit remaining limitations
+
+1. Independently authored media provenance is unmet: per-record role, slot, namespace, reference, declaring and effective owner, local ordering, origin/operation and source-versus-output digest and length are not yet asserted.
+2. Exact SVG geometry is not asserted; the emitted-path assertion is stronger than a filename but is not yet a per-Page exact HTML attribute reference set, and the selected locator is asserted for the two-Page fixture rather than for repeated-ID owners.
+3. Owner-to-Site emitted addressing for media is asserted at Page level, not as a full owner-to-Site mapping.
+4. Unlisted alias/entry separation beyond `public_discovery()`, direct Markdown media, JSON modules, background presentation and transport remain open.
+5. Private non-root coordinate collision, the reserved grammar proof and remaining acquisition/native residuals are untouched.
+
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted.
