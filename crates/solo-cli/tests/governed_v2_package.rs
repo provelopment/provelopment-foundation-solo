@@ -6067,7 +6067,6 @@ fn r91_02_a_sensitive_route_is_exact() {
 /// Both negatives change the locale **and** the route segment that carries it, so the integrator is asked about the
 /// locale itself rather than about a route that disagrees with it. The delivery half then resolves the unlisted Page by
 /// its own route: it is served, but it is never a redirect target, because discovery is public-only.
-#[test]
 /// `r113_02` — a locale that is not a language tag and a route that disagrees with its locale are two different
 /// refusals, and an unlisted representation is still delivered directly.
 ///
