@@ -6061,6 +6061,162 @@ fn r91_02_a_sensitive_route_is_exact() {
     );
 }
 
+/// `r113_02` — a locale that is not a language tag and a locale that is a language tag spelled non-canonically are two
+/// different refusals, and an unlisted representation is still delivered directly.
+///
+/// Both negatives change the locale **and** the route segment that carries it, so the integrator is asked about the
+/// locale itself rather than about a route that disagrees with it. The delivery half then resolves the unlisted Page by
+/// its own route: it is served, but it is never a redirect target, because discovery is public-only.
+#[test]
+/// `r113_02` — a locale that is not a language tag and a route that disagrees with its locale are two different
+/// refusals, and an unlisted representation is still delivered directly.
+///
+/// Each negative changes only the representation it targets — its own locale and the route segment that carries it — so
+/// the integrator is asked about this representation rather than about the Site default. The delivery half then resolves
+/// the unlisted Page by its own route: it is served, and it is never a redirect, because discovery is public-only.
+#[test]
+fn r113_02_a_non_tag_locale_and_a_route_that_disagrees_with_it_are_refused() {
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let base = two_page_manifest(&graphics);
+    for (locale, path, field) in [
+        ("en-01", "/en-01/home", "locale"),
+        ("en-001", "/en-002/home", "route.path"),
+    ] {
+        let text = base.replace(
+            "\"locale\": \"en-001\", \"route\": { \"path\": \"/en-001/home\" }",
+            &format!("\"locale\": \"{locale}\", \"route\": {{ \"path\": \"{path}\" }}"),
+        );
+        let source = SiteManifestSourceV2::adopt(text.as_bytes())
+            .unwrap_or_else(|error| panic!("the {locale} manifest must parse: {error}"));
+        let refusal = source
+            .integrate()
+            .expect_err("a representation whose locale does not hold is refused");
+        let detail = format!("{refusal}");
+        println!("r113_02 locale={locale} path={path} refusal={detail}");
+        assert!(
+            detail.contains("locale-"),
+            "the refusal names the locale: {detail}"
+        );
+        assert!(
+            detail.contains(field),
+            "the refusal names the exact field it refused ({field}): {detail}"
+        );
+    }
+
+    // An unlisted representation is delivered directly: its own route is served, and it is never a redirect.
+    let unlisted_text = two_page_manifest(&graphics)
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
+        )
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],");
+    let unlisted_source = SiteManifestSourceV2::adopt(unlisted_text.as_bytes())
+        .unwrap_or_else(|error| panic!("the unlisted manifest must parse: {error}"));
+    let snapshot = unlisted_source
+        .integrate()
+        .unwrap_or_else(|error| panic!("the unlisted manifest must integrate: {error}"));
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+    for path in ["/en-001/home", "/en-001/guide"] {
+        let resolved = resolver.resolve(&TrustedRequestV1::get(
+            "example.org",
+            443,
+            canonical_request_target_v1(path),
+        ));
+        println!(
+            "r113_02 path={path} code={} location={:?}",
+            resolved.code(),
+            resolved.location()
+        );
+        assert_eq!(resolved.code(), 200, "{path} is served directly");
+    }
+}
+
+/// `r113_01` — an alias request **must** name its canonical target exactly, and an alias belongs to public discovery
+/// only: a representation that is not public may not be reachable through one.
+///
+/// The first half is decided by the resolver alone, with no candidate and no worker, so the `Location` is asserted as a
+/// mandatory exact value rather than as a property that would be checked if it happened to be present. The second half
+/// is a manifest that integrates a public Page and an unlisted Page which authors an alias, and the integrator must refuse
+/// it by naming the separation it broke.
+#[test]
+fn r113_01_an_alias_names_its_canonical_target_exactly_and_is_public_only() {
+    use solo_adapters::{
+        RequestResolverV1, SiteManifestSourceV2, TrustedRequestV1, canonical_request_target_v1,
+    };
+
+    const CANONICAL: &str = "/en-001/home";
+    const ALIAS: &str = "/en-001/reach-us";
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let alias_text = aliased_route_manifest(&graphics);
+    let source = SiteManifestSourceV2::adopt(alias_text.as_bytes())
+        .unwrap_or_else(|error| panic!("the aliased manifest must parse: {error}"));
+    let snapshot = source
+        .integrate()
+        .unwrap_or_else(|error| panic!("the aliased manifest must integrate: {error}"));
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+
+    let canonical = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(CANONICAL),
+    ));
+    let canonical_url = canonical
+        .representation()
+        .map(|representation| representation.canonical_url().to_owned())
+        .unwrap_or_else(|| panic!("the canonical route names a representation"));
+    assert_eq!(canonical.code(), 200, "the canonical route is served");
+
+    let alias = resolver.resolve(&TrustedRequestV1::get(
+        "example.org",
+        443,
+        canonical_request_target_v1(ALIAS),
+    ));
+    let location = alias.location().unwrap_or_else(|| {
+        panic!("an alias request must carry a Location, not merely a resolution: {alias:?}")
+    });
+    println!(
+        "r113_01 canonical={canonical_url} alias={ALIAS} status={} location={location}",
+        alias.code()
+    );
+    assert_eq!(alias.code(), 308, "an alias is a permanent redirect");
+    assert_eq!(
+        location, canonical_url,
+        "the Location is the canonical target exactly, not an approximation of it"
+    );
+    assert_ne!(
+        location, ALIAS,
+        "the Location never echoes the alias itself"
+    );
+
+    // An unlisted representation that authors an alias breaks the separation between public discovery and unlisted
+    // direct delivery, and the integrator must say so by name.
+    let unlisted_alias_text = two_page_manifest(&graphics)
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\", \"aliases\": [ { \"path\": \"/en-001/guide-alias\" } ] }, \"visibility\": \"unlisted\",",
+        )
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],");
+    let unlisted_source = SiteManifestSourceV2::adopt(unlisted_alias_text.as_bytes())
+        .unwrap_or_else(|error| panic!("the unlisted-alias manifest must parse: {error}"));
+    let refusal = unlisted_source
+        .integrate()
+        .expect_err("an unlisted representation may not author an alias");
+    let detail = format!("{refusal}");
+    println!("r113_01 unlisted-alias refusal={detail}");
+    assert!(
+        detail.contains("unlisted-aliases"),
+        "the refusal names the separation it broke: {detail}"
+    );
+
+    let _ = CANONICAL;
+}
+
 /// `r91_03` — an alias **request** names the canonical target, and the artefact still publishes one Page.
 ///
 /// The alias shares the representation's own locale segment and differs only in its page segment, which is the shape the
