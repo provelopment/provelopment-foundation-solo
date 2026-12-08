@@ -1,41 +1,37 @@
 # Execution report
 
-**Work item:** R118 — owner-to-Site emitted addressing, exact Page references and post-reload payload identity inside the verified unlisted lifecycle.
+**Work item:** R119 increment 1 — the delivered payload's authored provenance and named HTML attribute read back from the record.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=4c8936e — run 48070873031: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=f387a9e (accepted R117 tree); canonical docs synchronised from main 9639703
-branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, publication or release
+verified=ac587e2 — run 48077929085: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=4c8936e (accepted R118 tree); canonical docs synchronised from main 28fb3d6
+branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, publication or release
 ```
 
-## 1. What was accepted before, and preserved
+## 1. What the plan asked for, and what this increment answers
 
-R117's visibility propagation, delivery/discovery separation, restored gates, `public_discovery()` view and the N131 gate correction are untouched, as is R116's retained-allocation identity (`shared_allocation`, pointer-equality proof, exact emitted-path assertion) and every earlier milestone. Nothing in R118 changes production behaviour: the increment is proof, and it is proof of what the artefact already promises.
+The plan puts the media evidence boundary first: prove **ordered role/slot/namespace/reference/owners/exposure/origin/operation and source/output facts** using the existing private approval, package and Page association authorities, and keep internal provenance out of the v4 artefact inventory. `DeliverySourceV1` and `DeliveryRecordV1` already retain those facts — they simply were not readable, so nothing could assert them.
 
-## 2. What this increment actually establishes
+- **Production (accessor-only, no behaviour change).** `DeliverySourceV1` now exposes `declaring_owner()` and `effective_owner()`. The values were already stored; the two are deliberately separate facts — the owner that authored an inherited value is not the owner the value is delivered for — and reading one as the other would hide exactly the inheritance the plan wants proved. No new authority, no recomputation, no change to any emitted byte.
+- **Evidence.** `r47_02` now reads the provenance back from the record and asserts, per source: the role it answers, that a legacy envelope value names **no slot** (its identity is the role alone), its typed namespace, the authored reference, its position among its owner's authored values, its effective owner, and that a declaring owner is retained. Ordered provenance is asserted on the ordered `sources()` sequence, so an invented or reordered entry cannot pass.
+- **Source versus output.** The retained output's byte length and SHA-256 are compared with the authored payload's own bytes and digest — independent of anything the pipeline reports about itself. R118's reloaded-bytes equality already proves the retained allocation is the authored one, so this pins the *output* facts to the *source* facts rather than to a self-consistent pair.
+- **Named attribute.** The reference is now asserted as the whole element a browser reads, `<link rel="icon" type="image/png" href="…">`, in both the public and the unlisted Page — not as a substring of the address, which a filename or another Site's address would also satisfy.
+- **One payload, two owners.** Both Pages' records carry the same content key while their sources report different effective owners — the shared output and the per-owner delivery fact at once.
+- **No leakage.** The stored inventory is asserted to publish no authored asset directory; the private source path never reaches the artefact.
 
-`r47_02` previously asserted the lifecycle but took the artefact's own reported path at face value. It now asserts the addressing contract itself, on the graphics-bearing public/unlisted fixture, after both Pages have been stored and reloaded with every authored source deleted:
+Nothing was added to the v4 artefact inventory, as the plan requires; the provenance stays on the private authority and is asserted there.
 
-- **One Site, one whole address.** `emitted_urls(key)` returns exactly one entry for the payload both owners share, because both resolve on the same Site; the two-Site case is proven separately by the existing artefact suite, so this is a scoped claim, not a weakened one.
-- **The address is a URL, not a filename.** It starts with the Site's scheme and host and carries the content identity; it equals the record's own `emitted_path()`, so a bare filename, a relative path or another Site's address cannot satisfy it.
-- **Resolution runs through the whole address.** `payload_at_url(url)` returns the payload for the exact URL — the lookup is by address, never by content key — and the bytes returned are the authored PNG.
-- **Each Page carries its own exact reference.** The full address appears in **both** the public Home and the unlisted Guide as a complete quoted attribute value. A filename substring, which would match an address composed for another owner or Site, no longer passes.
-- **Post-reload identity.** The reloaded artefact answers the same address with the same payload, and the reloaded record agrees with the pre-store record on content key, MIME type, output digest, output length and emitted path.
+## 2. Executed evidence
 
-## 3. Executed evidence
+- Local: `cargo fmt --all --check`, workspace `cargo clippy --all-targets -D warnings`, Windows-target clippy for `solo-adapters --all-targets` and `solo-cli --tests`.
+- Hosted: **run `48077929085` at `ac587e2` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success**, with the full locked workspace suite, the N131 gate and its mutation probes, the architecture and unsafe guards and the native suites. Whole-path suites cannot execute on this local filesystem (`catalogue-unavailable: Unsupported`), so they ran on the verified hosted filesystems.
 
-- Local gates on the pushed tree: `cargo fmt --all --check`, workspace `cargo clippy --all-targets -D warnings`, Windows-target clippy for `solo-adapters --all-targets` and `solo-cli --tests`.
-- Hosted: **run `48070873031` at `4c8936e` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success**, first attempt, with the whole locked workspace suite, the N131 five-case gate and its four mutation probes, the architecture and unsafe guards, and the native suites.
-- Whole-path suites cannot execute on this local filesystem (`catalogue-unavailable: Unsupported` reading the Platform catalogue), so they were executed on the verified hosted filesystems. That is a filesystem limitation, not a skipped assertion.
+## 3. Remaining, stated plainly
 
-## 4. Explicit remaining limitations
-
-1. **Independently authored media provenance is still unmet.** Per-record role, slot, namespace, reference, declaring and effective owner, local ordering, origin/operation and source-versus-output digest and length are not carried on the artefact record and therefore cannot be asserted. This requires the package entry's provenance to be plumbed into the artefact, and the stored inventory format is a byte-exact contract, so it must be done as its own coherent increment with its own verification — not bolted onto this one.
-2. **Exact SVG geometry is not asserted.** The fixture's authored graphic is a PNG; equality of emitted bytes with the platform source is asserted by digest, but a rendered SVG's geometry is not compared with its inspected dimensions.
-3. **Two-Site emitted addressing is proven in the artefact suite, not in the unlisted lifecycle.** Adding a second Site to the unlisted fixture is the next step there.
-4. **A wrong visibility is refused but not proven by a test.** The artefact's `visibility:<owner>:<declared>:<proved>` refusal remains in force and was the R117 diagnostic; no test yet constructs the disagreement, because there is no seam to inject a lie into a sealed candidate.
-5. The selected locator is asserted for two distinct owners, not for repeated-ID owners; unlisted alias/entry separation beyond `public_discovery()`, direct Markdown media, JSON modules, background presentation and transport remain open.
-6. Private non-root coordinate collision, the reserved grammar proof, the bounded native residuals and the remaining acquisition evidence are untouched.
-
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted.
+1. **Multi-Site public/unlisted delivery with repeated local IDs is not yet demonstrated.** This round proves one Site with two owners; the two-Site address pair is proven only at artefact level. The fixture work is identified (`two_page_manifest` → a two-facet variant, both Sites carrying a Page with the same local id, base `/s` on the second) but was not attempted, because a wrong fixture would have cost a red hosted cycle and this increment was ready and honest.
+2. **Exact SVG geometry is still unmet.** The favicon payload is a PNG, so geometry is asserted only as identity across the two owners and across reload; no authored SVG's width/height is compared with the `<img width height>` a Page emits.
+3. **Slot-aware provenance is unproven.** Only the legacy envelope value (no slot) is asserted; the slot-aware branch has no record-level provenance assertion yet.
+4. **Fail-closed on a missing canonical claim is not evidenced.** The `visibility:<owner>:<declared>:<proved>` refusal exists and is what R117 fixed, but no test yet constructs the missing or disagreeing claim.
+5. **The transport-neutral production response path is untouched.** No blocker is claimed: this increment did not reach it, and reporting a narrower round instead of an architectural blocker would be dishonest, so the position is simply that the Page still terminates at the sealed artefact.
+6. Long-standing residuals unchanged: selected locators for repeated-ID owners, unlisted alias/entry separation beyond `public_discovery()`, direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native residuals.
