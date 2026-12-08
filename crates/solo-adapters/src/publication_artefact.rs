@@ -2231,11 +2231,28 @@ pub fn from_candidate(
                         return Err(PublicationArtefactRefusalV1::of(Kind::CorruptRecord, key));
                     }
                 }
-                None => media.push(ArtefactMediaV1::new(
-                    key,
-                    item.mime(),
-                    std::sync::Arc::<[u8]>::from(item.bytes().to_vec()),
-                )),
+                // One payload allocation, **the candidate's own retained projected buffer** — never a copy of it. Equal
+                // content keys, equal bytes and equal digests are not allocation identity, so the retained projection
+                // is asked for the buffer by content key and the buffer it hands back is the one that is stored. A
+                // candidate that cannot hand back the allocation it projected, or whose buffer no longer describes the
+                // digest and length the record states, is refused here rather than published under a fresh allocation.
+                None => {
+                    let Some(allocation) = candidate.shared_allocation(&key) else {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::CorruptRecord,
+                            format!("allocation:{key}"),
+                        ));
+                    };
+                    if publication_artefact_sha256_v1(&allocation) != item.output_sha256()
+                        || u64::try_from(allocation.len()).ok() != Some(item.output_bytes())
+                    {
+                        return Err(PublicationArtefactRefusalV1::of(
+                            Kind::CorruptRecord,
+                            format!("allocation-bytes:{key}"),
+                        ));
+                    }
+                    media.push(ArtefactMediaV1::new(key, item.mime(), allocation));
+                }
             }
         }
         pages.push(ArtefactPageV1::addressed(

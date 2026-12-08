@@ -7818,6 +7818,19 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
         "the payload length is its own bytes"
     );
     assert_eq!(payload.mime(), "image/png", "the authored MIME is kept");
+    // Allocation identity, not equal bytes: the artefact's payload is the candidate's own **retained projected
+    // buffer**, proven by pointer equality while both values are alive. Equal content keys, equal bytes and equal
+    // digests would all still hold for a copy, and a disk reload naturally allocates afresh, so this is asserted here.
+    let retained = candidate
+        .shared_allocation(&payload_key)
+        .expect("the candidate retains the payload it projected");
+    let published = artefact
+        .media_for(&payload_key)
+        .expect("the artefact publishes that payload");
+    assert!(
+        std::ptr::eq(retained.as_ptr(), published.bytes().as_ptr()),
+        "the artefact stores the candidate's own allocation, not a copy of it"
+    );
     let emitted: Vec<String> = artefact
         .emitted_urls(&payload_key)
         .iter()
@@ -7847,12 +7860,19 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
             payload_key,
             "{url} references the one allocation"
         );
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        // The exact emitted **path**, not a shared filename: a bare filename would still match a Page that pointed at
+        // another Site's address for the same bytes, so the whole path is what must appear in this Page's own HTML.
+        assert!(
+            html.contains(record.emitted_path()),
+            "{url} references its own exact emitted payload path: {}",
+            record.emitted_path()
+        );
         let file = record
             .emitted_path()
             .rsplit('/')
             .next()
             .expect("the emitted path names a file");
-        let html = String::from_utf8_lossy(page.html()).to_string();
         assert!(
             html.contains(file),
             "{url} references its own emitted payload file: {file}"
