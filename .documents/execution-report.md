@@ -1,51 +1,59 @@
 # Execution report
 
-**Work item:** R108 — one exact single-link catalogue authority, retained-root acquisition identity, and whole-candidate lifecycle evidence.
+**Work item:** R109 — ACL containment before native access, settled-root refusal before the closing pass, and real same-root catalogue lifecycle evidence.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=1cb0fc624838c5a88b20aadc7d79bbf5cceb2140 (accepted, run 47824230113)
-revision=0b2cf71 (solo-wo-118-avif-v4-r01)
-hosted_green=47833065413 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
-superseded_red=47828881152, 47831016037 (both at intermediate heads, both fixed in-run)
+start_revision=0b2cf71034d0ded054bf1135374d272fe5804d15 (accepted, run 47833065413)
+revision=928a50b (solo-wo-118-avif-v4-r01)
+hosted_green=47986965227 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+superseded_red=47985608034 (9f98c24, one stale counter assertion, corrected in-run)
 advisory=serde_json 1.0.157 preserved; cargo-deny gate unchanged
 merge=false
 ```
 
-## 1. One exact single-link catalogue authority
+## 1. Windows: containment is proved before any native call reads through a pointer
 
-The rule for a transferred catalogue now lives in exactly one place, `solo_application::approve_transferred_catalogue_v1`: the transfer is non-empty; the length the port reported is the length of the bytes that actually arrived; it lies inside `MAX_PLATFORM_CATALOGUE_BYTES_V1`; the object is carried by **exactly one** directory entry; and the reported fingerprint is the fingerprint of **these** bytes (`fingerprint_of`). Both the Platform library read and the acquisition's catalogue transfer call it instead of keeping private copies — the adapter's earlier `links == 0` rule from R107 is gone. A candidate that declares no Platform reference is judged by the same authority.
+`judge_aces_within` now settles, **before** `GetAclInformation` or `GetAce` is reached:
 
-Evidence: `r107_transferred_catalogue_facts_are_validated` (honest accepted; short length, empty object, `links = 0`, `links = 2`, wrong fingerprint and past-bound length each refused, causes `catalogue-not-singly-linked` / `catalogue-facts-disagree`). The synthetic Platform fixtures in `solo-application/tests/platform_asset_read.rs` and `platform_graphic_baseline.rs` now report the fingerprint of the bytes they hand over, so the authority is exercised honestly rather than bypassed.
+- the ACL pointer is non-null, **four-byte aligned**, at or above the descriptor's **lower** bound, and has room inside the extent for the documented 8-byte ACL header;
+- the size the ACL's own header **declares** (`AclSize`) is at least that header and does not run past `GetSecurityDescriptorLength`;
+- the measured `AclBytesInUse` lies between the header size and the declared size, and the ACL's end cannot exceed the descriptor extent.
 
-## 2. Retained-root acquisition identity
+`descriptor_is_private` passes the lower bound it already computes, the test-only synthetic entry keeps an unbounded extent as before, and every later step (per-ACE alignment, offset, header room, type whitelist, `AceSize` bounds, `ACE_SID_OFFSET + 1` count, bounded `Sid::copy_within`) is unchanged.
 
-`OpenedCandidateGraphicsV1::entity_root()` exposes the root the opening recorded **before any transfer**. `unify_candidate_over_ports_v1` now proves the chain instead of assuming it: the retained opened root must equal the root both Entity ports agreed; the settled body acquisition's own root must equal that retained root; either disagreement refuses `root-substituted` with the two identities named; and the package root is bound to the **retained** identity, never to a fresh live reading. The closing live comparison (`root-changed`) is kept as a change detector only. No live transfer was added — the two-pass mechanism is untouched.
+Evidence: `r106_an_acl_beyond_the_descriptor_extent_is_never_walked` now also proves a descriptor lower bound above the ACL is refused, and the new `r109_an_acl_whose_declared_size_exceeds_the_descriptor_is_never_walked` proves a header declaring past the extent is never walked. Both run on the hosted Windows job, which passed.
 
-## 3. Whole-candidate lifecycle evidence
+Preserved unchanged: owner/token containment, SID bounds and alignment, native persistence and created-file judgement, privileged exclusion policy, exclusive relative-handle confinement, and the scoped anchor `READ_CONTROL`.
 
-Five tests in `governed_v2_package` drive the **actual complete path**, `unify_candidate_over_ports_v1`, with counting ports; none is a transfer-helper-only test:
+## 2. Acquisition: the refusal now costs less, and the mutation is real
 
-| test | scenario | asserted |
+The settled-root comparison against the retained opened root moved from after the closing pass to immediately after the body settle — **before** `close_candidate_graphics_v1`. A substituted candidate is now refused before the second asset pass, the staged inspection and the worker run are paid for. The R108 shared catalogue validation and retained-root mechanisms are untouched.
+
+Real same-root filesystem lifecycle evidence, driven through the complete `unify_candidate_over_ports_v1` path with a port that mutates the **actual root file** between the opening and the closing read:
+
+| test | filesystem mutation | evidence |
 |---|---|---|
-| `r108_01` | body and graphic ports over two physical roots | `root-disagreement`, 0 catalogue transfers, 0 source reads |
-| `r108_02` | body port reports another object after the settle | `root-substituted` (`settled-body-root-is-not-the-retained-root`), exactly 2 catalogue transfers |
-| `r108_03` | Platform library that cannot state its root | `platform-root-identity-unprovable` |
-| `r108_04` | stable candidate with **no** Platform reference | **2** catalogue transfers, **0** Platform source reads, both pages projected |
-| `r108_05` | closing transfer reports a changed catalogue | `catalogue-not-singly-linked` from the shared authority, 2 transfers, 0 source reads |
+| `r109_01` | catalogue **removed** from the root | exact `catalogue-unavailable` cause, 2 transfers, 0 source reads |
+| `r109_02` | same object rewritten **in place with its own identical bytes** | not refused for any catalogue content reason; 2 transfers, 0 source reads |
+| `r109_03` | catalogue **replaced with other content** | catalogue refusal named, 2 transfers, 0 source reads |
 
-## 4. Verification executed
+This is deliberately distinct from R108's synthetic changed-fact case (`r108_05`, which altered reported links): here the bytes on disk change and the counters state what the acquisition actually did.
 
-Local: `cargo fmt --all --check` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0; architecture boundary fixtures **35** pass; `solo-application` `platform_asset_read` (11) and `platform_graphic_baseline` (1) pass; adapters lib **166** pass with only the five documented `snapshot_proofs` reflink cases failing on this filesystem; three `r107_*` tests pass.
+Strengthened whole-candidate evidence: `r108_02` now names **both** differing identities in one refusal (retained real object vs the injected substitute) and asserts that only **one** catalogue transfer was spent, because the refusal precedes the closing pass; `r108_04` additionally requires every projection to be **approved** and reports the declared body-member count it acquired.
 
-Hosted at `0b2cf71`: **run `47833065413` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success.** Two intermediate heads were red and are recorded rather than hidden: `47828881152` (`99ed61b`) failed on the retained-root refusal cause, the projection count, and the synthetic ports that reported a zero fingerprint; `47831016037` (`2093ad3`) failed only the projection count. Each cause was corrected, not suppressed.
+## 3. Verification executed
 
-## 5. Explicit remaining limitations
+Local: `cargo fmt --all --check` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0; architecture boundary fixtures **35** pass; `solo-application` `platform_asset_read` (11) + `platform_graphic_baseline` (1) pass; adapters lib **166** pass with only the five documented `snapshot_proofs` reflink cases failing on this filesystem; three `r107_*` tests pass.
 
-1. **Windows:** no new work landed beyond R107's descriptor-extent owner containment. Bounded ACL containment beyond the SID/owner bounds, secure descendant authority with actual created-file positives, scoped anchor `READ_CONTROL`, and refusal-residue checks remain open.
-2. **Acquisition:** same-root inter-pass catalogue **same-byte replacement / removal** and the opening-side exact `catalogue-unavailable` counter evidence are not added; only the closing-transfer change is covered (`r108_05`).
-3. **Representation and media** obligations of the canonical priorities were **not advanced** this round.
-4. The five `r108_*` and the accepted `r5x`/`r9x` whole-path tests require the verified fixture filesystem (`SOLO_TEST_SOURCE_FS_ROOT`) and therefore run hosted only; locally they refuse loudly, exactly as accepted `r55_01` does.
-5. Local-only limitations unchanged: `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
+Hosted at `928a50b`: **run `47986965227` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success.** The intermediate head `9f98c24` was red in run `47985608034` on exactly one stale assertion (`r108_02` still expected two catalogue transfers after the reordering made it one); the assertion was corrected to state the new, cheaper behaviour — not weakened.
 
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `0b2cf71` is verified, not accepted.
+## 4. Explicit remaining limitations
+
+1. **Windows:** no new *inherit-only file refusal* fixture was added this round; the inherit-only judgement path is exercised by the accepted R102/R104 Windows tests, which passed hosted. Created-file and descendant authority, refusal residue and scoped anchor access are preserved but were not extended.
+2. **Acquisition:** the opening-side unavailable counters and a dedicated **closing model mismatch** (as opposed to changed content) case are not separated out; `r109_03` covers changed content with the exact counters, and `r109_01` covers removal.
+3. **Representation and media** obligations of the canonical WIP were **not advanced** this round.
+4. Whole-path suites (`r5x`, `r9x`, `r108_*`, `r109_*`) require the verified fixture filesystem and run hosted only; locally they refuse loudly, exactly as accepted tests do.
+5. Local-only limits unchanged: `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
+
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `928a50b` is verified, not accepted.
