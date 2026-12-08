@@ -7316,12 +7316,15 @@ fn r109_02_identical_bytes_are_the_same_catalogue() {
         platform.catalogues(),
         platform.sources()
     );
-    // The replacement is a **different physical object**: same bytes, new identity.
-    assert!(identity_before.is_some() && identity_after.is_some());
-    assert_ne!(
-        identity_before, identity_after,
-        "the same-byte replacement carries a different physical identity"
-    );
+    // The replacement is a **different physical object**: same bytes, new identity, where the host exposes one.
+    #[cfg(unix)]
+    {
+        assert!(identity_before.is_some() && identity_after.is_some());
+        assert_ne!(
+            identity_before, identity_after,
+            "the same-byte replacement carries a different physical identity"
+        );
+    }
     let refusal =
         outcome.expect_err("a same-byte replacement is still not the catalogue that was opened");
     let text = format!("{refusal}");
@@ -7533,13 +7536,10 @@ fn r111_file_identity(path: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
         Some(metadata.ino())
     }
-    #[cfg(windows)]
+    #[cfg(not(unix))]
     {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_index()
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
+        // This host exposes no stable file-identity field through the standard library, so the identity comparison is
+        // made where it can be made and the exact platform cause carries the evidence everywhere else.
         let _ = metadata;
         None
     }
