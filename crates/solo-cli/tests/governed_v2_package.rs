@@ -1619,6 +1619,65 @@ fn r47_02_each_representation_selects_its_own_scope() {
         .map(|page| page.canonical_url())
         .collect();
     assert_eq!(reloaded_discovery, vec![HOME_URL]);
+    // Owner-to-Site emitted addressing. Both owners sit on one Site, so the shared payload is emitted at exactly one
+    // address **there** — the two-Site case is proven separately — and that address is the whole URL, not a bare path:
+    // a filename would also match an address composed for another Site.
+    let key = home_artefact.records()[0].content_key().to_owned();
+    let home_record = &home_artefact.records()[0];
+    let urls: Vec<String> = artefact
+        .emitted_urls(&key)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        urls.len(),
+        1,
+        "one Site emits one address for a shared payload"
+    );
+    let url = &urls[0];
+    assert!(
+        url.starts_with("https://example.org/"),
+        "the address is composed on the Site the owner resolved: {url}"
+    );
+    assert!(
+        url.contains(&key),
+        "the address carries the content identity: {url}"
+    );
+    assert_eq!(url, home_record.emitted_path());
+    let resolved = artefact
+        .payload_at_url(url)
+        .expect("the whole emitted address resolves to its payload");
+    assert_eq!(resolved.content_key(), key);
+    assert_eq!(resolved.bytes(), png().as_slice());
+    // Each Page's own HTML carries that address as a complete quoted attribute value, so a Page cannot reference a
+    // bare filename, a relative path or another Site's address and still pass.
+    let quoted = format!("\"{url}\"");
+    for (label, page) in [
+        ("public Home", home_artefact),
+        ("unlisted Guide", guide_artefact),
+    ] {
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        assert!(
+            html.contains(&quoted),
+            "the {label} references its exact emitted address {url}"
+        );
+    }
+
+    // Post-reload metadata: what came back is the same payload, by key, type, digest, length and emitted address.
+    let reloaded_record = &reloaded_guide.records()[0];
+    assert_eq!(reloaded_record.content_key(), key);
+    assert_eq!(reloaded_record.mime(), home_record.mime());
+    assert_eq!(reloaded_record.output_sha256(), home_record.output_sha256());
+    assert_eq!(reloaded_record.output_bytes(), home_record.output_bytes());
+    assert_eq!(reloaded_record.emitted_path(), home_record.emitted_path());
+    assert_eq!(
+        reloaded
+            .payload_at_url(url)
+            .expect("the reloaded artefact answers the same address")
+            .bytes(),
+        png().as_slice()
+    );
+
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
