@@ -7078,8 +7078,8 @@ fn r108_02_whole_candidate_refuses_a_substituted_root() {
     );
     assert_eq!(
         platform.catalogues(),
-        2,
-        "the opening transfer and the closing comparison, and nothing more"
+        1,
+        "the substitution is refused before the closing transfer is even attempted"
     );
     assert_eq!(platform.sources(), 0, "no Platform source is read");
 }
