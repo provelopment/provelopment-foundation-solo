@@ -100,10 +100,22 @@ impl PrepublicationDisplayEligibilityV1 {
         }
     }
 
-    /// Whether this case admits any entry into the public-intent view.
+    /// Whether this case admits any entry into the **public discovery** view.
+    ///
+    /// Discovery is narrower than delivery: an unlisted representation is delivered with its media and is never offered
+    /// to discovery, navigation or a public-intent entry.
     #[must_use]
     pub const fn admits_public_entries(self) -> bool {
         matches!(self, Self::Public)
+    }
+
+    /// Whether this case admits **delivery** of its selected media.
+    ///
+    /// Direct media delivery is a property of the representation, not of discovery: public and unlisted both receive
+    /// every eligible graphic they resolve, while `internal` stays excluded.
+    #[must_use]
+    pub const fn admits_delivery(self) -> bool {
+        matches!(self, Self::Public | Self::Unlisted)
     }
 }
 
@@ -492,13 +504,23 @@ impl GraphicDeliveryPackageV1 {
     /// The privacy-safe outward view of the whole package.
     #[must_use]
     pub fn public_intent(&self) -> PublicGraphicPackageV1 {
+        // Retained delivery media is not public intent: a case discovery does not admit contributes no entry, no byte
+        // total and no discoverable flag, so unlisted media cannot leak through the outward view.
+        if !self.eligibility.admits_public_entries() {
+            return PublicGraphicPackageV1 {
+                discoverable: false,
+                entries: Vec::new(),
+                total_bytes: 0,
+                publication_authority: GRAPHIC_PACKAGE_GRANTS_PUBLICATION_AUTHORITY_V1,
+            };
+        }
         let entries: Vec<PublicGraphicPackageEntryV1> = self
             .entries
             .iter()
             .map(GraphicPackageEntryV1::public_intent)
             .collect();
         PublicGraphicPackageV1 {
-            discoverable: self.eligibility.admits_public_entries() && !entries.is_empty(),
+            discoverable: !entries.is_empty(),
             entries,
             total_bytes: self.total_bytes,
             publication_authority: GRAPHIC_PACKAGE_GRANTS_PUBLICATION_AUTHORITY_V1,
@@ -920,7 +942,8 @@ fn select_package_records(
 
     // A non-eligible display case produces **no** discoverable entry at all, even though the whole
     // candidate was inspected above and therefore still had to be entirely valid.
-    if !request.eligibility.admits_public_entries() {
+    // Delivery admits every case except `internal`; discovery is decided by the public-intent view, never here.
+    if !request.eligibility.admits_delivery() {
         return Ok(empty());
     }
 
