@@ -1,54 +1,52 @@
 # Execution report
 
-**Work item:** R113 — representation, visibility and media delivery.
+**Work item:** R114 — whole-path representation evidence.
 
 ```text
 status=TWO_HOST_GREEN
-start_revision=52364042ffc7cb9a3ccb23742d6975ddfa723091 (accepted, run 48026326632)
-revision=12333fc (solo-wo-118-avif-v4-r01)
-hosted_green=48031461116 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
+start_revision=12333fce8389dcafc6420e9cc703a0cf34a54573 (accepted, run 48031461116)
+revision=5fe71cf (solo-wo-118-avif-v4-r01)
+hosted_green=48036259139 verify(ubuntu-24.04)=success verify(windows-2025)=success avif-reference-oracle=success
 merge=false
 ```
 
-## 1. Mandatory exact alias `Location` (delivered)
+## 1. Whole-path representation evidence (delivered)
 
-`r113_01` decides the alias case at the resolver, with no candidate and no worker, and asserts the `Location` as a **mandatory exact value**: a public alias answer is a `308` whose `Location` is the canonical URL exactly and never an echo of the alias. This is stronger than the accepted `r91_03`, which checks the same value only if a `Location` happens to be present.
+`r114_01` carries the accepted repeated-ID disjoint-base fixture all the way to a stored and reloaded artefact. Every expected fact is derived from what the test authors — the manifest and the two markdown locators — and never from the artefact under test:
 
-The same test authors an alias on an **unlisted** representation and requires the integrator to refuse it, naming the separation it broke: `unlisted-aliases at entity.facets[0].sites[0].pages[1].representations[0].route.aliases`. Aliases therefore belong to public discovery only.
+- **Qualified owners, independently expected.** The coordinate is computed in the test (`site=corporate`, `site=services`, `page=home`, `locale=en-001`, `facet=main`, `entity=acme`) and asserted per Page; `required_owners()` must be exactly those two. The authored locator that feeds each Page (`pages/home.en-001.md`, `pages/services-home.en-001.md`) is named in the failure message, so a mismatch identifies which authored source was selected for the wrong Page.
+- **Allocation identity.** One shared payload: its digest and length are recomputed from its own bytes, its MIME is the authored one, every emitted address resolves back to that same content key, and each Page's record references that key and its HTML names its own emitted payload file.
+- **Competing rendered-body isolation, before persistence and after reload.** Each Page renders the body authored at its own locator and never the other Page's. After the artefact is stored, both authored locators and the graphic source are deleted, the reload is made from the artefact's own recorded digest, and each reloaded Page must still carry its own body, still exclude the competing one, and reload **exactly** the bytes that were projected.
 
-## 2. Locale negatives (delivered)
+This is deliberately separate evidence from the accepted raw-Markdown exclusion (`r110_01`), which proves only that the markdown source is not embedded; it is not used as a substitute for competing rendered-body isolation, and both now stand as distinct proofs.
 
-`r113_02` changes only the representation it targets — its own locale and the route segment that carries it — so the integrator is asked about that representation rather than about the Site default. Two distinct refusals, each naming the exact field:
+## 2. Public/unlisted delivery, discovery and required-unlisted refusal — NOT delivered
 
-- `en-01` (not a language tag) → `locale-not-yet-validated at ...representations[0].locale`
-- canonical `en-001` whose route carries `en-002` → `locale-path-mismatch at ...representations[0].route.path`
+No new evidence was added for public versus unlisted **artefact** delivery, public-only discovery enumeration, or the exact unsupported required-unlisted whole-candidate refusal. The accepted selection and delivery separation (`r47_02`, `unlisted-aliases` at integration, `no-effective-source` at delivery) stands unchanged.
 
-## 3. Unlisted direct delivery (delivered)
+I did not attempt an assertion whose expected value I could not establish independently this round: what the artefact's discovery enumeration contains for an unlisted representation is exactly the fact under test, and guessing it would have produced a test that asserts the implementation back to itself. This is the remaining gap to close, and it needs the artefact's discovery surface to be read first.
 
-The delivery half of `r113_02` integrates a manifest whose second representation is unlisted with no entry paths, then resolves both routes: the public Page and the unlisted Page are each served with `200` at their own authored address, so an unlisted representation is **delivered but not advertised**. Discovery separation for aliases is covered by section 1; the accepted selection separation (`r47_02`) is unchanged.
+## 3. Media provenance — partially advanced, not completed
 
-## 4. Media provenance — NOT advanced
+Advanced: candidate-to-artefact **allocation identity** (one allocation, digest and length recomputed from its own bytes, every emitted address resolving to the same key) and **each Page's own HTML references** (each Page names its own emitted payload file).
 
-No new independently established media provenance was added this round: authored role, slot, namespace, reference, declaring/effective owner, local ordering, source/output facts, SVG geometry, owner-to-Site emitted addressing, candidate-to-artefact allocation identity and each Page's own HTML references remain as the accepted `r90_01`, `r88_01` and `r86_02` establish them. I chose not to weaken or duplicate accepted proofs, and the remaining additions need fixtures I could not validate outside the hosted host in this round.
+Not advanced: authored **role, slot, namespace, reference, declaring/effective owner, local ordering, source/output facts, exact SVG geometry, owner-to-Site emitted addressing**. Those remain as the accepted `r90_01` and `r88_01` establish them. No production defect was revealed by the proofs executed this round, so none was corrected.
 
-Likewise the own/foreign body separation **after reload** was not added: `r86_02` still proves it before persistence only, and the post-reload half needs the hosted-only whole-path fixtures. `r110_01`'s accepted raw-Markdown exclusion is untouched — it is not a substitute for competing rendered-body isolation, and that distinction is recorded here rather than papered over.
+## 4. Local diagnosis, recorded rather than deferred
+
+The whole-path suites were re-diagnosed locally instead of being assumed unrunnable: `r86_02` refuses at candidate unification with `assets-refused: PlatformRead("catalogue-unavailable: Unsupported")` on this host. The fixture-filesystem limitation is therefore unchanged and precisely located, and the whole-path evidence in section 1 is validated by the two-host run rather than locally: **run `48036259139` passed `r114_01` on both Ubuntu and Windows.**
+
+Local gates: `fmt` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0 for `solo-adapters` all targets and for `solo-cli` tests; `unsafe_boundary` passing.
 
 ## 5. Preserved
 
-R112's native security mechanisms are untouched by this round: bounded SID copying over the allocation's own address bounds, created-file descriptor judgement before a writable handle escapes, checked same-handle cleanup, scoped anchor `READ_CONTROL`, unchanged staging behaviour. The accepted sensitive-route publication lifecycle remains, and no native parser, persistence or acquisition recovery round was undertaken.
+R113's mandatory exact alias `Location`, locale negatives and direct route resolution are untouched, with no additional resolver round. R112's native security mechanisms are untouched: bounded SID copying, created-file descriptor judgement before a writable handle escapes, checked same-handle cleanup, scoped anchor `READ_CONTROL`, unchanged staging. Inventory, acquisition and delivery authorities are unchanged, and no narrow native or acquisition work was undertaken.
 
-## 6. Verification executed
+## 6. Explicit remaining limitations
 
-Local: `fmt` clean; workspace `clippy -D warnings` 0; **Windows-target** `clippy -D warnings` 0 for `solo-adapters` all targets and for `solo-cli` tests; both new suites pass locally because they need no worker (`r113_01`, `r113_02`); `unsafe_boundary` passes; the whole-path suites remain hosted-only.
+1. Public/unlisted artefact delivery, public-only discovery enumeration and the exact unsupported required-unlisted whole-candidate refusal (section 2).
+2. Media provenance fields listed in section 3.
+3. Whole-path suites still cannot run on this host (`catalogue-unavailable: Unsupported` at unification); they are validated by the hosted two-host run only.
+4. Local-only limits unchanged: the five `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
 
-Hosted at `12333fc`: run `48031461116` — **all three jobs success**.
-
-## 7. Explicit remaining limitations
-
-1. Media provenance and per-Page HTML reference evidence: not advanced (section 4).
-2. Own/foreign rendered-body isolation after reload: not added; only the pre-persistence half is proven.
-3. The exact unsupported **required**-unlisted refusal and public-only **discovery** beyond alias separation are not yet pinned by a dedicated test.
-4. Opening-side `catalogue-unavailable` counters and the dedicated closing model-mismatch case remain unseparated.
-5. Local-only limits unchanged: the five `snapshot_proofs` reflink cases and the hosted-only `cargo deny` gate.
-
-No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `12333fc` is verified, not accepted.
+No external financial-market acquisition, merge, activation, publication, deployment or release exists, and none was attempted. `5fe71cf` is verified, not accepted.
