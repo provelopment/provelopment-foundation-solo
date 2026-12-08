@@ -1,7 +1,7 @@
 # Delivery plan — remaining work
 
 ## 1. Publication engine (R03–R04)
-- FIRST resolve direct delivery vs discovery eligibility in graphic selection/approval (R115 withdrawn; exact restored R114 tree), preserve internal/property exposure and cardinality. Reapply retained allocation correction in isolated verified increment and coherent unlisted body/graphics/required-owner/discovery lifecycle; independent media provenance/geometry/owner-to-Site/full HTML refs/selected locator next. Preserve R114 competing body isolation and earlier accepted route, native, inventory, acquisition and delivery authorities. Integrate narrow remaining acquisition and directory security residuals, typed locations and C1.
+- FIRST resolve direct delivery vs discovery eligibility in graphic selection/approval and actual projection visibility mismatch (R116 withdrawn), preserve internal/property exposure and cardinality. Complete coherent unlisted body/graphics/required-owner/discovery lifecycle; independent media provenance/geometry/owner-to-Site/full HTML refs/selected locator next. Preserve R114 competing body isolation and earlier accepted route, native, inventory, acquisition and delivery authorities. Integrate narrow remaining acquisition and directory security residuals, typed locations and C1.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
 - Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
 
