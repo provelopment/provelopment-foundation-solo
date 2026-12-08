@@ -8052,6 +8052,7 @@ fn r115_03_an_unsupported_required_unlisted_representation_refuses_for_its_body(
     // The unsupported selected body: the same representation, refused for its body and by name.
     let unsupported = Root::new("r115-unlisted-unsupported", &[("favicon.png", &png())]);
     unsupported.write("pages/home.en-001.md", b"# Home\n\nThe public body.\n");
+    // The selected body of this unlisted representation is one the markdown renderer cannot render at all.
     unsupported.write("pages/guide.en-001.md", b"{\"a\": 1}\n");
     let refused_text = unlisted_manifest();
     let refused_snapshot = snapshot(&refused_text);
@@ -8080,9 +8081,17 @@ fn r115_03_an_unsupported_required_unlisted_representation_refuses_for_its_body(
         .detail()
         .strip_prefix(&expected_prefix)
         .expect("the cause follows the owner");
+    // The exact underlying refusal of the selected body: the renderer's own reason and its own position, never a
+    // visibility gate. A mere `render:<owner>:` prefix, or a cause that only mentions the body in passing, would let
+    // a cardinality or visibility refusal pass as this one.
+    assert_eq!(
+        cause.split(" at ").next().unwrap_or(cause),
+        "missing-title-heading",
+        "the cause is the renderer's own selected-body refusal: {cause}"
+    );
     assert!(
-        cause.contains("json") || cause.contains("body"),
-        "the cause is the selected-body refusal, not a visibility gate: {cause}"
+        cause.contains(" at "),
+        "the refusal keeps the renderer's own position: {cause}"
     );
     assert!(
         !cause.contains("unlisted") && !cause.contains("no-effective-source"),
