@@ -1463,6 +1463,8 @@ fn r47_01_one_candidate_renders_every_representation() {
 /// bytes, and both Pages render from the one candidate.
 #[test]
 fn r47_02_each_representation_selects_its_own_scope() {
+    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+
     let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
         .replace(
             "\"route\": { \"path\": \"/en-001/guide\" },",
@@ -1526,16 +1528,33 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     assert!(home_page.html().contains("/_solo/media/"));
     assert!(home_page.html().contains(home.2.records()[0].suffix()));
+    // The selected authored locator is each representation's own, and it is what this test authored.
+    assert_eq!(
+        home_page.selected_locator(),
+        "pages/home.en-001.md",
+        "the public Page renders the locator authored for it"
+    );
     assert_eq!(home_page.delivery_records().len(), 1);
 
-    // An unlisted representation is selected as an empty package, and the accepted delivery boundary refuses to
-    // render it — a precise refusal, not a Page with graphics the candidate never approved.
-    let unlisted =
+    // An unlisted representation is **directly deliverable**: unlisted is a discovery decision, not privacy and not an
+    // access control. It renders its own authored body at its own declared route and selects no public entry, so what it
+    // never gains is navigation or discovery.
+    let unlisted_page =
         project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &guide_resolution)
-            .expect_err("an unlisted representation is not deliverable");
+            .expect("an unlisted representation is directly deliverable");
+    assert_eq!(
+        unlisted_page.delivery_records().len(),
+        0,
+        "an unlisted Page selects no public entry and is still delivered"
+    );
     assert!(
-        format!("{unlisted:?}").contains("no-effective-source"),
-        "unexpected refusal: {unlisted:?}"
+        unlisted_page.html().contains("The guide body."),
+        "the unlisted Page renders its own authored body"
+    );
+    assert_eq!(
+        unlisted_page.selected_locator(),
+        "pages/guide.en-001.md",
+        "the unlisted Page renders the locator authored for it"
     );
 
     // Nothing is on disk any more, and the candidate still renders exactly what it rendered before.
@@ -1549,6 +1568,107 @@ fn r47_02_each_representation_selects_its_own_scope() {
         home_page.rendered_sha256()
     );
 
+    // The whole artefact, taken from the same seal once every authored source is gone: both independently authored
+    // representation owners are required, each keeps the exact visibility its own revision proved, each is directly
+    // lookupable at its own canonical URL, and public discovery is exactly the public Home — the unlisted Guide is
+    // excluded from discovery while remaining deliverable.
+    let artefact = from_candidate(&candidate, &snapshot).expect("both representations project");
+    let mut required = artefact.required_owners().to_vec();
+    required.sort();
+    let mut expected_required = vec![target.canonical_text(), guide_owner.canonical_text()];
+    expected_required.sort();
+    assert_eq!(
+        required, expected_required,
+        "the complete delivery inventory holds both qualified owners"
+    );
+    const HOME_URL: &str = "https://example.org/en-001/home";
+    const GUIDE_URL: &str = "https://example.org/en-001/guide";
+    let home_artefact = artefact.page(HOME_URL).expect("the public Home is stored");
+    let guide_artefact = artefact
+        .page(GUIDE_URL)
+        .expect("the unlisted Guide is stored");
+    assert_eq!(
+        home_artefact
+            .visibility()
+            .map(|visibility| visibility.token()),
+        Some("public")
+    );
+    assert_eq!(
+        guide_artefact
+            .visibility()
+            .map(|visibility| visibility.token()),
+        Some("unlisted")
+    );
+    assert_eq!(home_artefact.owner(), target.canonical_text());
+    assert_eq!(guide_artefact.owner(), guide_owner.canonical_text());
+    assert_eq!(
+        home_artefact.html(),
+        home_page.html().as_bytes(),
+        "the stored Home is the Page the renderer produced"
+    );
+    assert_eq!(
+        home_artefact.records().len(),
+        1,
+        "the Home delivers its own payload"
+    );
+    assert_eq!(
+        guide_artefact.records().len(),
+        0,
+        "the unlisted Guide delivers no payload and is still published"
+    );
+    let discovery: Vec<&str> = artefact
+        .public_discovery()
+        .iter()
+        .map(|page| page.canonical_url())
+        .collect();
+    assert_eq!(
+        discovery,
+        vec![HOME_URL],
+        "public discovery is exactly the public Home"
+    );
+    let stored_inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r47-select");
+    artefact.store(&store_root).expect("the artefact stores");
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &stored_inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    let reloaded_home = reloaded.page(HOME_URL).expect("the public Home reloads");
+    let reloaded_guide = reloaded
+        .page(GUIDE_URL)
+        .expect("the unlisted Guide reloads");
+    assert_eq!(
+        reloaded_home.html(),
+        home_artefact.html(),
+        "the Home reloads exactly the bytes it stored"
+    );
+    assert_eq!(
+        reloaded_guide.html(),
+        guide_artefact.html(),
+        "the Guide reloads exactly the bytes it stored"
+    );
+    assert_eq!(
+        reloaded_guide
+            .visibility()
+            .map(|visibility| visibility.token()),
+        Some("unlisted"),
+        "the reloaded Guide keeps the visibility its revision proved"
+    );
+    assert_eq!(
+        reloaded_home
+            .visibility()
+            .map(|visibility| visibility.token()),
+        Some("public")
+    );
+    let reloaded_discovery: Vec<&str> = reloaded
+        .public_discovery()
+        .iter()
+        .map(|page| page.canonical_url())
+        .collect();
+    assert_eq!(
+        reloaded_discovery,
+        vec![HOME_URL],
+        "the reloaded discovery set is the same single public Home"
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
         candidate.projection_count(),
@@ -7818,6 +7938,19 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
         "the payload length is its own bytes"
     );
     assert_eq!(payload.mime(), "image/png", "the authored MIME is kept");
+    // Allocation identity, not equal bytes: the artefact's payload is the candidate's own **retained projected
+    // buffer**, proven by pointer equality while both values are alive. Equal content keys, equal bytes and equal
+    // digests would all still hold for a copy, and a disk reload naturally allocates afresh, so this is asserted here.
+    let retained = candidate
+        .shared_allocation(&payload_key)
+        .expect("the candidate retains the payload it projected");
+    let published = artefact
+        .media_for(&payload_key)
+        .expect("the artefact publishes that payload");
+    assert!(
+        std::ptr::eq(retained.as_ptr(), published.bytes().as_ptr()),
+        "the artefact stores the candidate's own allocation, not a copy of it"
+    );
     let emitted: Vec<String> = artefact
         .emitted_urls(&payload_key)
         .iter()
@@ -7847,12 +7980,19 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
             payload_key,
             "{url} references the one allocation"
         );
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        // The exact emitted **path**, not a shared filename: a bare filename would still match a Page that pointed at
+        // another Site's address for the same bytes, so the whole path is what must appear in this Page's own HTML.
+        assert!(
+            html.contains(record.emitted_path()),
+            "{url} references its own exact emitted payload path: {}",
+            record.emitted_path()
+        );
         let file = record
             .emitted_path()
             .rsplit('/')
             .next()
             .expect("the emitted path names a file");
-        let html = String::from_utf8_lossy(page.html()).to_string();
         assert!(
             html.contains(file),
             "{url} references its own emitted payload file: {file}"
@@ -7904,4 +8044,79 @@ fn r114_01_repeated_ids_carry_qualified_owners_and_isolated_bodies_across_a_relo
         emitted.len()
     );
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `r115_03` — a **required, unlisted** representation whose authored body cannot be delivered refuses the whole
+/// artefact: exactly, by qualified owner, and by the renderer's own cause.
+///
+/// Unlisted is a discovery decision, so this representation is *entitled* to delivery; what it cannot survive is a body
+/// that is not deliverable at all. The refusal must therefore name the qualified owner and the renderer's cause, and it
+/// must not come from the retired "unlisted representations are refused at this stage" gate: a refusal for the wrong
+/// reason would leave the artefact refusing every unlisted Page, which is exactly what the accepted contract forbids.
+/// Nothing here accepts an approved subset of the required inventory.
+#[test]
+fn r115_03_an_unsupported_required_unlisted_representation_refuses_the_whole_artefact() {
+    use solo_adapters::publication_artefact::from_candidate;
+
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
+        )
+        // A Page with no public representation may not author entry paths.
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],");
+    let entity = Root::new("r115-required-unlisted", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe public body.\n");
+    // The unlisted representation is *required*, and its only authored member is not a rendered body.
+    entity.write("pages/guide.en-001.md", b"{\"a\": 1}\n");
+    let platform_root = PlatformRoot::new("r115-required-unlisted-platform");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let guide_owner = second_page_owner(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate still unifies: {refusal}"));
+    assert_eq!(
+        candidate.projection_count(),
+        2,
+        "both representations, public and unlisted, are projected before the artefact is attempted"
+    );
+
+    let refusal = from_candidate(&candidate, &snapshot)
+        .expect_err("an unsupported required unlisted representation refuses the whole artefact");
+    println!("r115_03 refusal -> {refusal}");
+    assert_eq!(
+        refusal.token(),
+        "incomplete",
+        "the whole artefact is incomplete"
+    );
+    assert!(
+        refusal.detail().starts_with("render:"),
+        "the cause is the renderer's own refusal: {}",
+        refusal.detail()
+    );
+    assert!(
+        refusal.detail().contains(&guide_owner.canonical_text()),
+        "the exact required unlisted qualified owner is named: {}",
+        refusal.detail()
+    );
+    assert!(
+        !refusal.detail().contains(":unlisted"),
+        "the refusal is not the retired unlisted delivery gate: {}",
+        refusal.detail()
+    );
+    assert!(
+        !refusal.detail().contains(&target.canonical_text()),
+        "the refusal names the refused representation, not the public Page that rendered: {}",
+        refusal.detail()
+    );
+    println!("r115_03 required_unlisted_refused=true owner_named=true cause=render");
 }
