@@ -7524,6 +7524,32 @@ fn r110_01_a_sensitive_route_projects_stores_and_reloads_exactly() {
         reloaded_keys, body_reference,
         "the reloaded Page references the same payload it was projected with"
     );
+
+    // Post-reload body exclusion: the stored artefact carries the rendered Page and the selected payloads, never the
+    // authored source body. The markdown source was deleted above, and no byte sequence inside the store reproduces it.
+    let authored_body = b"# Contact\n\nThe contact body.\n";
+    let mut stored_files = 0_usize;
+    let mut pending = vec![store_root.clone()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("the store enumerates") {
+            let path = entry.expect("a store entry").path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            stored_files += 1;
+            let bytes = std::fs::read(&path).expect("a stored file reads");
+            assert!(
+                !bytes
+                    .windows(authored_body.len())
+                    .any(|window| window == authored_body),
+                "no stored byte sequence reproduces the authored source body: {path:?}"
+            );
+        }
+    }
+    println!("r110_01 stored_files={stored_files} authored_body_excluded=true");
+    assert!(stored_files > 0, "the store holds the artefact it reloaded");
+
     let _ = std::fs::remove_dir_all(&store_root);
 }
 

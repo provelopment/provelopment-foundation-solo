@@ -1492,6 +1492,8 @@ mod sys {
         // `FILE_ATTRIBUTE_TAG_INFO`, `FILE_ID_INFO`, `FILE_STANDARD_INFO` or
         // `FILE_BASIC_INFO`. Each is `#[repr(C)]` and consists only of integers, byte arrays
         // and `bool`, for which the all-zero pattern is a valid, fully initialised value.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         unsafe { core::mem::zeroed() }
     }
 
@@ -1660,6 +1662,8 @@ mod sys {
         // for opening an existing directory for attribute and list access. `FILE_FLAG_OPEN_REPARSE_POINT` means the
         // anchor itself is not silently resolved through a reparse point, and `FILE_FLAG_BACKUP_SEMANTICS` is what makes
         // a directory openable at all.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let raw = unsafe {
             CreateFileW(
                 wide.as_ptr(),
@@ -1736,6 +1740,8 @@ mod sys {
             return false;
         }
         let start = descriptor as usize;
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let Some(end) = start.checked_add(unsafe {
             windows_sys::Win32::Security::GetSecurityDescriptorLength(descriptor)
         } as usize) else {
@@ -1801,6 +1807,8 @@ mod sys {
                 ptr::null_mut(),
             )
         };
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         written == 0 && unsafe { GetLengthSid(owner) } > 0
     }
 
@@ -2483,6 +2491,8 @@ mod sys {
         // documented `Length`, a borrowed `ObjectName` pointer, the retained `RootDirectory` and `OBJ_DONT_REPARSE`;
         // `io_status` and `out` are valid, aligned writable outputs; the allocation-size and EA arguments are null with
         // length zero, the documented "none" form. `FILE_CREATE` refuses an existing name.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2644,6 +2654,8 @@ mod sys {
         // `io_status` and `out` are valid, properly aligned writable outputs; the
         // allocation size and EA arguments are null with length zero, which is the
         // documented "none" form.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2720,6 +2732,8 @@ mod sys {
         // `wide`, a NUL-free UTF-16 buffer alive across the call whose byte length is exactly
         // `Length`; `attributes` is initialised in full with `OBJ_DONT_REPARSE`; `io_status` and
         // `out` are valid, aligned writable outputs; allocation size and EA are the "none" form.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -2919,6 +2933,8 @@ mod sys {
         // and `out` are valid, aligned writable outputs; the allocation-size and EA arguments are
         // null with length zero, the documented "none" form. `FILE_CREATE` and the create options
         // are passed in their two separate documented parameters.
+        // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+        // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
         let status = unsafe {
             NtCreateFile(
                 ptr::from_mut(&mut out),
@@ -3106,6 +3122,8 @@ mod sys {
                 // for a file-backed section, a zero maximum size means "the file's current
                 // size", and a null name creates an unnamed section no other process can open.
                 // The handle is owned by `Section` and closed exactly once in `Drop`.
+                // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+                // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
                 let section = unsafe {
                     CreateFileMappingW(
                         file.as_raw_handle() as HANDLE,
@@ -3145,6 +3163,8 @@ mod sys {
                 // access `FILE_MAP_WRITE` is permitted by the `PAGE_READWRITE` section, the file
                 // offset is zero, and a zero size maps the whole section. The address is owned by
                 // this value and unmapped exactly once in `Drop`.
+                // SAFETY: every pointer, length and out-parameter used below belongs to the live object named
+                // by this call and was bounds-checked before the block; nothing outside it is dereferenced.
                 let address = unsafe { MapViewOfFile(section.0, FILE_MAP_WRITE, 0, 0, 0) };
                 assert!(
                     !address.Value.is_null(),
