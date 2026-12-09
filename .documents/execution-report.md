@@ -1,37 +1,47 @@
 # Execution report
 
-**Work item:** R119 — two Sites deliver one shared payload under a repeated local id, end to end.
+**Work item:** R119 — the production request authority correction: sealed responses answer under `TrustedRequestV1`/`ResolutionStatusV1`, not a parallel URL policy.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=08a0aed — run 48237726407: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=8667d65 (accepted sealed-response and serde repair); canonical docs synchronised from main 57928c6
+verified=fa79979 — run 48240537030: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=08a0aed (accepted multi-Site evidence); canonical docs synchronised from main 46ff12b
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. What was actually missing, and what now exists
+## 1. The correction, and why it was a real defect
 
-The plan's first obligation was multi-Site delivery with **repeated local IDs** — and that was the one thing the previous rounds could only reach at artefact level. `r119_04` now runs the production path with two disjoint Sites, the second under the non-root base `/s`, where the local page id `guide` is used on **both** Sites:
+The sealed-response boundary I added at `8667d65` carried its own request type (`SealedRequestV1`) and its own HTTPS-only address composition and redirect rule. That was a **parallel policy** beside the accepted one in `manifest_request_resolution.rs`: it assumed the scheme, dropped the effective port unless it was 443, knew nothing of the method, minted a bare `308` outside `ResolutionStatusV1`, and — worst — would have issued a `Location` for a **trailing-slash spelling of an unlisted Page**, publishing an address the artefact deliberately does not disclose.
 
-- **Two Sites, three Pages, four owners.** The second Site carries a public landing (`home-secondary`) and, alongside it, an unlisted `guide` — the same local id the first Site already uses. `required_owners()` is four distinct qualified owners, so the local id never became an identity: each Page is its own owner with its own address.
-- **One payload, one address per Site.** The inherited favicon is one retained payload delivered at exactly `https://example.org/_solo/media/{key}` and `https://secondary.example.org/s/_solo/media/{key}` — asserted as an exact set against a composition written by hand from the key, and each address resolves back to the same authored PNG bytes.
-- **Named attributes, not substrings.** Each unlisted Page carries its own Site's exact `<link rel="icon" type="image/png" href="…">` element, and neither Site's mark-up names the other Site's address in any form.
-- **Discovery stays public-only across Sites.** `public_discovery()` is exactly the two public landings, in order; both unlisted `guide` Pages are delivered and neither is discoverable.
-- **The response path, per Site.** Both unlisted Pages answer as Pages with their own bodies through `respond_v1`; the second Site answers its own media address with the same bytes. A base-qualified path asked without its base, a bare path asked under the base, and one Site's media address asked of the other Site are all the same `NotFound` — no cross-Site disclosure.
-- **Persisted and reloaded.** After every authored source is deleted, the artefact stores and reloads under its own inventory digest and returns the same two addresses, the same bytes, the same Page bodies and the same discovery.
+It now answers on the accepted authority:
 
-## 2. The red cycle, and the two real facts it produced
+- **`respond_v1(&PublicationArtefactV1, &TrustedRequestV1)`** — the request arrives already trusted: its scheme, host spelling, effective port and method were proved by the adapter that terminated the connection. `SealedRequestV1` is gone; nothing here invents an authority.
+- **The address is composed from the request's own facts** (`request_address`): `http` and `https` stay distinct, and a non-default port is never silently dropped — an address that differs from a Page's canonical URL in scheme or port simply is not that Page.
+- **Every status is the authority's.** `Redirect` and `Refused` now carry `ResolutionStatusV1`; `200`-shaped Pages, `308` corrections, `404` refusals, `421` for an unbound host and `405` for a method this boundary does not answer all come from that closed set. `SealedResponseV1::NotFound` as a bare variant is gone.
+- **Method semantics are honoured.** `GET` carries the sealed body, `HEAD` resolves identically and carries none while keeping the sealed digest, and anything else is refused **before any lookup happens**.
+- **No `Location` for an unlisted Page.** A correction is offered only for a **public** Page, and only for the two corrections the authority itself makes: the same address without a trailing slash, and the same address over `https`. Asked of an unlisted Page, the same spelling is refused with no `Location` at all.
+- **Fail-closed visibility.** `discoverable` is `public` and nothing else; a representation with no decided claim is delivered but never discoverable, and never corrected.
+- **Bound to the exact sealed artefact.** The function still holds no capability, root or handle, so there is no mutable-source fallback, no caller-substituted identity and no new v4 framing — the inventory is untouched.
 
-The first hosted run at `da1bb49` failed on my own expectation, not on the implementation: I composed the media address as `…/_solo/media/sha256/{key}` when **the content key already carries its digest segment** (`sha256/<digest>.png`), so the composed address doubled it. The artefact was right; the test was wrong, and it now composes `…/_solo/media/{key}` from the key it reads. That is the kind of mistake only execution finds, and it is why the fixture was worth running rather than reasoning about.
+## 2. Evidence, on the reloaded artefact after source deletion
 
-A second defect was caught before pushing: a Site whose landing Page exists only as unlisted content has no entry a redirect could honestly correct to, so the second Site was given a public landing and the repeated local id stayed unlisted. The repeated-id property is proved where it matters, without inventing an unlistable Site root.
+Extending the accepted fixtures rather than rebuilding them (`r47_02`, `r119_04`):
 
-## 3. Remaining, stated plainly
+- **Positive:** public Home, unlisted Guide and both second-Site Pages answer as Pages with their own bodies under `GET`, and the payload answers at its exact emitted address with the authored bytes; `HEAD` answers with an empty body and the same digest.
+- **Same-host, disjoint prefixes:** on `secondary.example.org` the base-qualified `/s/en-001/guide` answers while the bare `/en-001/guide` is refused; `example.org` will not answer the other Site's path or its media address.
+- **Scheme boundary:** an `http` request for the public Home is corrected to `https` with `PermanentRedirect`; the same `http` request for the unlisted Guide is `Refused{NotFound}` and carries no `Location`.
+- **Refusals:** a trailing slash on the public Home is `PermanentRedirect`; the same on the unlisted Guide is `Refused{NotFound}`; an unknown path on a bound host is `Refused{NotFound}`; a known path on an unbound host is `Refused{MisdirectedRequest}`; a method this boundary does not answer is `Refused{MethodNotAllowed}`.
+- All of it runs after every authored source, page and asset has been deleted, and again after store and reload under the artefact's own inventory digest.
 
-1. **Slot-aware provenance is unproven.** v2 manifests expose no slot syntax, so no slot-aware record exists to assert; the record-level provenance evidence still covers the legacy envelope value only.
-2. **Exact SVG geometry is unmet.** No authored SVG is rendered through this fixture, so no `<img width height>` is compared with an inspected intrinsic size.
-3. **A missing canonical claim is still not proven to refuse**, and public intent is not yet independently verified from the artefact's own records and bytes.
-4. **Alias/entry separation beyond `public_discovery()`** is unchanged.
-5. Residuals unchanged: direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native items.
+## 3. The Windows failure this run produced, and what it was
+
+Run `48240537030` first reported `verify (windows-2025)` red — `ubuntu-24.04` and the oracle were green. The failing test was **not** this work: `n102::n102_06_observation_path_is_repeatable` at `media_worker_host_smoke.rs:3468`, `SOLO-N102-ENV-PARENT-V1 refused=probe:write-failed` on **attempt 2**, an environment-probe write in an unrelated suite. A re-run of the same commit without any code change came back **success on all three jobs**. I am recording it as a transient write failure in that probe, not as a pass I assumed: the same bytes were never touched by this change, and the run that certifies this work is the completed re-run of `fa79979`.
+
+## 4. Remaining, stated plainly
+
+1. **Slot-aware provenance is still unproven.** v2 manifest syntax cannot express a slot, and the typed slot-aware cascade/package fixtures were not reached this round; the record-level provenance evidence remains the legacy envelope value.
+2. **Exact SVG geometry is still unmet** — no authored SVG is rendered through the artefact fixtures.
+3. **Missing canonical claim refusal, independent public-intent records/bytes, and alias/entry separation** are unchanged.
+4. Residuals unchanged: direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native items.
 
 No live listener, deployment, activation, publication or release exists, and none was attempted.
