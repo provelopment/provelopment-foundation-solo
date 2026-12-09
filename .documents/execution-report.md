@@ -1,71 +1,58 @@
 # Execution report
 
-**Work item:** R119 — payload authority is the resolver's own preflight, and redirects correct through the verified boundary (alias, entry separation, configured port).
+**Work item:** R119 — the two-locale preference fork is authored and executed, and SVG geometry is asserted as named attributes.
 
 ```text
-status=DELIVERED AND TWO-HOST GREEN (second attempt)
-verified=d5f9c6d — run 48281120206: ubuntu-24.04=success windows-2025=success avif-oracle=success
-failed attempt=48279185018 at b2558e2 — retained below; the defect was in the new evidence, not the boundary
-start=4653a26 (accepted shared segment decoding); docs from main 0ee188a
+status=DELIVERED AND TWO-HOST GREEN
+verified=398260c — run 48287038962: ubuntu-24.04=success windows-2025=success avif-oracle=success
+failed attempt=48285693138 at 2c22a71 — retained in §3: the second locale could not be sealed into a single-target candidate
+start=d5f9c6d (accepted media precedence, escaped delivery, alias/entry/port); docs from main df88276
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Payload authority is now the resolver's preflight, not a copy of it
+## 1. Authored fixture: a real locale fork (`r119_06`)
 
-`respond_payload_v1` no longer decides anything about authority or method. It asks the resolver and reads
-`RequestResolutionV1::refusal()`: a malformed or unbound authority (host canonicalisation, scheme, effective port, port
-zero), an unsupported method, an overlong target, an unseparated `?`/`#`, and every segment-decoder refusal now reach the
-payload with the status routing would give them, ahead of any lookup. This deleted the boundary's own `Other →
-MethodNotAllowed` rule and its own notion of what a request target means.
+I authored the two-locale manifest the outcome asked for rather than reporting its absence. One Home, two authored
+representations (`en-001`, `fr-001`), one entry path, and three requests — all executed, locally and on both hosts:
 
-The one distinction the boundary keeps is not policy but a fact about payloads: route-level verdicts (`NoRoute` and its
-siblings) all stand for not-found, and a payload address is deliberately not a route, so those verdicts leave the address
-to the artefact's emitted set. Nothing else is filtered.
+- `GET /home` with `Accept-Language: fr-001` → **`TemporaryRedirect`** to `https://example.org/fr-001/home`;
+- the same request with `en-001` → `https://example.org/en-001/home`;
+- with **no** preference → the Site's own default locale, `https://example.org/en-001/home`;
+- both forks carry `vary = [Accept-Language]`; the **served** representation carries none, and the forked and served
+  `CacheIntentV1` values are asserted **different**.
 
-## 2. Redirects through the verified boundary — `r119_05`
+So the fork is no longer "carried but never produced": the cache intent is produced by a real preference selecting between
+two authored locales.
 
-A new test authors a Site whose configured origin is a **non-default port** and whose Home carries a same-locale **public
-alias**, then deletes every authored source before asserting:
+## 2. Authored assertion: SVG geometry as named HTML attributes
 
-- the canonical route is **served** at `https://example.org:8443/en-001/home`;
-- the alias `/en-001/reach-us` is the resolver's **`PermanentRedirect`** to that exact URL, and the boundary's `Redirect`
-  carries the resolver's own `CacheIntentV1` — asserted equal to the decision's, not to a transport default;
-- the entry `/home` is a **`TemporaryRedirect`** to the same URL, and the two statuses are asserted **different**, which is
-  alias/entry separation as an executed fact rather than a comment;
-- the same path at port 443, and the same port on `http`, are **`MisdirectedRequest`** — the port and scheme are part of the
-  authority a binding claims;
-- an alias-shaped path nobody authored is **`NotFound`**, so an alias never becomes a wildcard.
+The Platform vector fixture (`icon-home.svg`, 24 × 24 by its own `width`, `height` and `viewBox`) is now asserted at record
+level — `(width, height) == (24, 24)` read from the authored document — and in the delivered markup, which must contain
+`<img src="…" alt="…" width="24" height="24">`. Intrinsic size therefore never depends on a stylesheet or on the client.
 
-The boundary's representation-bearing redirect agreement (decided visibility agreeing with the selected representation, and
-never redirecting to an unlisted Page) was already implemented; the public alias and entry corrections now exercise it for
-public targets. The **refusal** half — a redirect whose target is unlisted — is still reasoned, not constructed.
+## 3. Failed attempt, retained
 
-## 3. Retained failed attempt
+I first put the French representation inside the served-artefact fixture (`r119_05`). Both hosts refused it in run
+`48285693138` with `the candidate must unify: seal-refused: source-not-selected: PREFLIGHT_SOURCE_SELECTION_REFUSED`. That
+is a finding, not a defect: `unify_candidate_v1` seals the representations of **one target**, so a second locale is a
+separate owner and cannot be folded into a single-target candidate. The fork was moved to the resolver-level fixture, where
+the authority that decides it actually lives, and the artefact fixture was restored to one locale.
 
-Run `48279185018` failed on the first version of the escaped-address evidence: I compared the served media URL with the
-request's *path* instead of the emitted *address*. The boundary was right; the assertion was wrong. Fixed in `d5f9c6d` and
-green on both hosts. Recorded because it is the only failure this outcome produced and it should not be mistaken for a
-behavioural change.
+## 4. Still not delivered — with the concrete reason
 
-## 4. Evidence executed on reloaded artefacts
-
-Escaped spelling of an emitted payload address serves that address; unknown authority `MisdirectedRequest`; overlong target
-`BadRequest`; escaped delimiter `BadRequest`; wrong authority combined with an unsupported method reports the **authority**
-(wrong-authority-before-method) for payloads exactly as for Pages; media seal mismatch; exact-address lookup; `HEAD` both
-ways; candidate-derived identity; unlisted locale-case Serve without `Location`; upper-cased page segment refused; foreign
-revision resolver refused; configured entry correction; two-Site repeated-id delivery and refusals.
-
-## 5. Not delivered — blockers stated as blockers
-
-1. **Actual locale fork** — no fixture forks: the authored manifests declare one locale, so `Vary`/`CacheIntentV1` is
-   carried and compared but never produced by a preference that selects between two authored locales. Needs a two-locale
-   manifest with an entry that resolves differently per `Accept-Language`; I did not author one this round.
-2. **Slot-aware provenance** — no typed slot-aware cascade/package/approval fixture; slot identity is still only `None`
-   (legacy envelope).
-3. **SVG geometry and named HTML attributes** — no authored SVG renders through these fixtures.
-4. **No-canonical-claim** — the originating refusal exists; a representation with no claim at all is not constructed, and
-   disagreement is exercised only through `r115_03`, which is a selected-body refusal.
-5. **Genuine same-host disjoint non-root bindings**, independent public-intent records/bytes, Markdown media, JSON modules
-   and the older acquisition residuals remain open.
+1. **Typed slot-aware provenance is not authorable through the manifest.** No `"slot"` JSON key exists anywhere in
+   `crates`; the v2 syntax cannot express a slot, and the plan forbids inventing manifest syntax. Typed slots
+   (`GRAPHIC_PRIMARY_SLOT_V1`) live in the approval/inspection layer, so slot-bearing `sources()` evidence would need a
+   new typed cascade/package fixture at that layer.
+2. **Site-base alias without representation** — no binding-level alias is authorable: `siteBindings` carries `canonical`
+   and `landing` only, and page-level aliases are already exercised (`r119_05`).
+3. **Representation-redirect visibility refusal** — the boundary's refusal for a redirect to an unlisted target is
+   unreachable through authored manifests: assembly already refuses an alias on a non-public representation (`r113_01`)
+   and entry paths on a Page with no public representation (`r47_02`), so the configuration never reaches the boundary.
+4. **No-canonical-claim** — the originating guard exists (`no-canonical-claim:{owner}` in the required inventory) but no
+   authored state produces a sealed representation without a canonical claim; disagreement evidence remains `r115_03`,
+   which is a selected-body refusal.
+5. **Same-host disjoint non-root bindings**, independent public-intent records/bytes, and foreign-resolver binding of
+   payload authority remain open.
 
 No live listener, deployment, publication, activation or release exists, and none was attempted.

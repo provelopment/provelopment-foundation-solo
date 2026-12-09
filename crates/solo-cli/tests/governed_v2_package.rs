@@ -9104,3 +9104,183 @@ fn r119_06_a_locale_preference_forks_the_entry_and_its_cache_intent() {
         french.cache().vary_headers()
     );
 }
+
+/// `r119_07` — a Page authored in two locales is one candidate, and a Site-base alias corrects without a
+/// representation.
+///
+/// Two things are proved here that no earlier fixture proved. First, the whole candidate is every *representation*: the
+/// Home authored in `en-001` and `fr-001` seals three representations, each with its own chosen body, through one
+/// acquisition. Second, a **Site-base** alias correction names no representation and no Page, so the boundary relays the
+/// resolver's own correction instead of demanding a stored Page at the base — and a representation-bearing correction is
+/// still agreement-checked. Everything is asserted on the reloaded artefact, after the authored sources are gone.
+#[test]
+fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_one() {
+    use solo_adapters::publication_artefact::{
+        SealedResponseV1, SealedServingIdentityV1, from_candidate, respond_v1,
+    };
+    use solo_adapters::{ResolutionStatusV1, TrustedRequestV1};
+
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+        .replace(
+            "\"canonical\": \"https://example.org\"",
+            "\"canonical\": \"https://example.org:8443\", \"aliases\": [ \"https://www.example.org:8443\" ]",
+        )
+        .replace(
+            "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }",
+            "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }, \
+             { \"locale\": \"fr-001\", \"route\": { \"path\": \"/fr-001/home\" }, \
+             \"sourceCandidates\": { \"markdown\": \"pages/home.fr-001.md\" } }",
+        );
+    assert!(
+        text.contains("/fr-001/home"),
+        "the second locale is authored: {text}"
+    );
+    assert!(
+        text.contains("www.example.org:8443"),
+        "the Site-base alias is authored: {text}"
+    );
+
+    let entity = Root::new("r119-base-alias", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/home.fr-001.md", b"# Accueil\n\nLe corps.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("base-alias");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the two-locale candidate must unify: {refusal}"));
+
+    // One acquisition, every representation: the second locale is its own sealed owner with its own body.
+    let sealed: Vec<(String, String, String)> = candidate
+        .seal()
+        .representations()
+        .iter()
+        .map(|representation| {
+            (
+                representation.declared_locale().to_owned(),
+                representation.declared_route().to_owned(),
+                representation.chosen_sha256().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(sealed.len(), 3, "two locales of the Home and one Guide");
+    let french_sealed = sealed
+        .iter()
+        .find(|(_, route, _)| route == "/fr-001/home")
+        .unwrap_or_else(|| panic!("the French Home representation is sealed: {sealed:?}"));
+    let english_sealed = sealed
+        .iter()
+        .find(|(_, route, _)| route == "/en-001/home")
+        .unwrap_or_else(|| panic!("the English Home representation is sealed: {sealed:?}"));
+    assert_eq!(french_sealed.0, "fr-001");
+    assert_ne!(
+        french_sealed.2, english_sealed.2,
+        "each locale keeps its own authored body"
+    );
+    for digest in [&french_sealed.2, &english_sealed.2] {
+        assert!(
+            candidate
+                .acquisition()
+                .members()
+                .iter()
+                .any(|member| member.present() && member.sha256() == digest),
+            "the sealed body is a body this one acquisition retained"
+        );
+    }
+    let artefact = from_candidate(&candidate, &snapshot).expect("every representation projects");
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/home.fr-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+
+    let router = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
+    );
+
+    // 1. Both locales of the reloaded artefact serve their own authored body.
+    for (path, expected) in [
+        ("/en-001/home", "The home body."),
+        ("/fr-001/home", "Le corps."),
+    ] {
+        let reply = respond_v1(
+            &artefact,
+            &router,
+            &TrustedRequestV1::get("example.org", 8443, path),
+            &verified,
+        );
+        let SealedResponseV1::Page(page) = reply else {
+            panic!("{path} serves its representation: {reply:?}")
+        };
+        assert!(page.url().ends_with(path), "{}", page.url());
+        assert!(
+            String::from_utf8_lossy(page.body()).contains(expected),
+            "{path} serves its own bytes"
+        );
+    }
+
+    // 2. The preference fork survives the boundary: the entry corrects to the authored locale it selected.
+    let forked = respond_v1(
+        &artefact,
+        &router,
+        &TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("fr-001"),
+        &verified,
+    );
+    let SealedResponseV1::Redirect {
+        location, cache, ..
+    } = forked
+    else {
+        panic!("the fork corrects to the selected representation: {forked:?}")
+    };
+    assert_eq!(location, "https://example.org:8443/fr-001/home");
+    assert!(
+        cache.varies_on_accept_language(),
+        "the fork varies on the header it consulted"
+    );
+
+    // 3. A Site-base alias names no representation: the resolver corrects the address, and the boundary relays it.
+    let base_request = TrustedRequestV1::get("www.example.org", 8443, "/");
+    let base_decision = router.resolve(&base_request);
+    assert_eq!(
+        base_decision.status(),
+        ResolutionStatusV1::PermanentRedirect,
+        "a migration alias corrects permanently"
+    );
+    let decided_location = base_decision
+        .location()
+        .unwrap_or_else(|| panic!("the base alias corrects to an address: {base_decision:?}"));
+    assert!(
+        decided_location.starts_with("https://example.org:8443"),
+        "the correction stays on the canonical base: {decided_location}"
+    );
+    let base_reply = respond_v1(&artefact, &router, &base_request, &verified);
+    let SealedResponseV1::Redirect {
+        status: base_status,
+        location: base_location,
+        ..
+    } = base_reply
+    else {
+        panic!("a base alias correction is relayed, not refused: {base_reply:?}")
+    };
+    assert_eq!(base_status, ResolutionStatusV1::PermanentRedirect);
+    assert_eq!(
+        base_location, decided_location,
+        "the boundary relays the resolver's own correction and adds no policy"
+    );
+
+    println!(
+        "r119_07 representations={} base_alias={decided_location} forked=fr-001",
+        sealed.len()
+    );
+}

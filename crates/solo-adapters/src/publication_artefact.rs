@@ -4742,18 +4742,24 @@ pub fn respond_v1(
             representation,
             permanent,
         } => {
-            let Some(page) = artefact.page(location) else {
-                return SealedResponseV1::Refused {
-                    status: ResolutionStatusV1::NotFound,
-                };
-            };
-            let visibility = page.visibility().map(|decided| decided.token());
-            let resolved_unlisted = representation
-                .as_ref()
-                .map_or(visibility != Some("public"), |resolved| {
-                    resolved.is_unlisted()
-                });
-            if !visibility_agrees(visibility, resolved_unlisted) || resolved_unlisted {
+            // A representation-bearing correction, and a representation-free correction to a stored Page, must name a
+            // public representation whose own resolution agrees with the claim. A **Site-base** correction names no
+            // representation and no Page at all — it corrects an address to the base — so there is nothing to look up
+            // and nothing to refuse; refusing it would make every base alias unusable.
+            if let Some(page) = artefact.page(location) {
+                let visibility = page.visibility().map(|decided| decided.token());
+                let resolved_unlisted = representation
+                    .as_ref()
+                    .map_or(visibility != Some("public"), |resolved| {
+                        resolved.is_unlisted()
+                    });
+                if !visibility_agrees(visibility, resolved_unlisted) || resolved_unlisted {
+                    return SealedResponseV1::Refused {
+                        status: ResolutionStatusV1::NotFound,
+                    };
+                }
+            } else if representation.is_some() {
+                // A representation was selected but nothing is stored at its address: never a redirect.
                 return SealedResponseV1::Refused {
                     status: ResolutionStatusV1::NotFound,
                 };

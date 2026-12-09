@@ -822,3 +822,99 @@ fn n150_02_identical_bytes_or_a_same_size_rewrite_still_refuses_the_candidate() 
         );
     }
 }
+
+/// `n147_07` — the whole candidate is **every** representation, so a second locale of one Page seals beside the first.
+///
+/// A Page is not its locale: each authored representation is its own qualified owner, declares its own route and
+/// carries its own chosen member. Sealing one Page in two locales therefore produces two sealed representations, and the
+/// seal's identity covers both. Nothing here needs a second target, and nothing collapses to one locale.
+#[test]
+fn n147_07_a_second_locale_seals_beside_the_first_in_the_whole_candidate() {
+    let manifest = MANIFEST.replace(
+        r#""sourceCandidates": { "json": "pages/home.en-001.json" } } ] },"#,
+        r#""sourceCandidates": { "json": "pages/home.en-001.json" } }, { "locale": "fr-001", "route": { "path": "/fr-001/home" }, "sourceCandidates": { "json": "pages/home.fr-001.json" } } ] },"#,
+    );
+    assert_ne!(
+        manifest, MANIFEST,
+        "the second locale is authored in the fixture"
+    );
+    let snapshot = SiteManifestSourceV2::adopt(manifest.as_bytes())
+        .expect("the two-locale fixture parses")
+        .integrate()
+        .expect("the two-locale fixture integrates");
+
+    const JSON_HOME_FR: &[u8] = br#"{"contentVersion":"1.0.0","title":"Accueil","blocks":[{}]}"#;
+    let port = port(&[
+        ("pages/home.en-001.json", JSON_HOME),
+        ("pages/home.fr-001.json", JSON_HOME_FR),
+        ("pages/guide.en-001.json", JSON_GUIDE),
+        ("pages/guide.en-001.md", MD_GUIDE),
+        ("pages/notes.en-001.md", MD_NOTES),
+        ("pages/vault.en-001.json", JSON_VAULT),
+    ]);
+    let seal = seal_whole_candidate_v1(&snapshot, &port)
+        .expect("a candidate whose Page is authored in two locales seals");
+
+    // Four Pages, five representations: the second locale is a sealed representation of its own.
+    assert_eq!(
+        seal.representations().len(),
+        5,
+        "every authored representation is sealed, not one per Page"
+    );
+    let home_locales: Vec<&str> = seal
+        .representations()
+        .iter()
+        .filter(|sealed| sealed.declared_route().ends_with("/home"))
+        .map(|sealed| sealed.declared_locale())
+        .collect();
+    assert_eq!(
+        home_locales,
+        vec!["en-001", "fr-001"],
+        "both authored locales of the Home are sealed, in authored order"
+    );
+
+    let french = seal
+        .representations()
+        .iter()
+        .find(|sealed| sealed.declared_route() == "/fr-001/home")
+        .expect("the French representation is sealed");
+    let english = seal
+        .representations()
+        .iter()
+        .find(|sealed| sealed.declared_route() == "/en-001/home")
+        .expect("the English representation is sealed");
+    assert_ne!(
+        english.owner(),
+        french.owner(),
+        "a locale is part of the qualified owner, so the two representations are distinct owners"
+    );
+    for sealed in [english, french] {
+        assert_eq!(sealed.declared_members(), vec![SourceCandidateKind::Json]);
+        assert_eq!(sealed.chosen(), SourceCandidateKind::Json);
+        let expected = if sealed.declared_locale() == "fr-001" {
+            "pages/home.fr-001.json"
+        } else {
+            "pages/home.en-001.json"
+        };
+        assert_eq!(
+            sealed.chosen_locator(),
+            expected,
+            "each locale selects its own declared member"
+        );
+        assert_eq!(sealed.confirmed_absent_count(), 0);
+    }
+    assert_ne!(
+        french.chosen_sha256(),
+        english.chosen_sha256(),
+        "the two locales carry different authored bytes"
+    );
+
+    // The seal covers both, and the same evidence seals to the same identity.
+    let again = seal_whole_candidate_v1(&snapshot, &port).expect("the same evidence seals again");
+    assert_eq!(again.digest(), seal.digest());
+    println!(
+        "n147_07 representations={} home_locales={home_locales:?} digest={}",
+        seal.representations().len(),
+        seal.digest()
+    );
+}
