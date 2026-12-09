@@ -3,7 +3,7 @@
 ## 1. Publication engine (R03–R04)
 - Complete private governed media provenance and exact SVG geometry, independently expected multi-Site delivery addresses and actual HTML attributes through sealed artefact reload. Preserve accepted public/unlisted delivery and public-only discovery. Complete residual private non-root coordinate collision, reserved grammar, alias/entry separation, physical mapping/no overwrite, independent candidate framing (preferred/nondefault/twin roots), retained Platform catalogue/source/root and opening/closing revision/root/pin, exact approved catalogue/no refs, Entity namespace and body mutation/presence, acquisition exact causes/counters/lookup and native created-directory descendant authority/residue and bounded parser hygiene. Integrate typed public locations and pure CommonMark/admitted GFM C1 evidence.
 - Finish remaining governed media/graphic delivery and public projection, preserve accepted inspection, platform library and source confinement evidence.
-- Deliver a genuine production-mode sealed Markdown/HTML Page through request, canonical/locale/visibility handling and error responses.
+- Integrate accepted bounded sealed Page/media response construction with the existing revision-bound request authority; correct scheme, canonical/locale/visibility and error handling, and prove actual responses after sealed artefact reload.
 
 ## 2. Authoring and presentation (R05–R06)
 - Strict JSON and standard Markdown profiles, schemas/editor assistance, safe links, deterministic source selection, actionable diagnostics and guided local preview/refresh.
