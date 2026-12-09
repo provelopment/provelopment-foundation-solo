@@ -1754,7 +1754,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     use solo_adapters::publication_artefact::{
         SealedResponseV1, SealedServingIdentityV1, respond_payload_v1, respond_v1,
     };
-    use solo_adapters::{RequestMethodV1, ResolutionIntentV1, ResolutionStatusV1};
+    use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
@@ -1869,6 +1869,18 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(payload_reply.mime(), "image/png");
     assert_eq!(payload_reply.bytes(), png().as_slice());
     assert_eq!(payload_reply.sha256(), record.output_sha256());
+    // A target the routing boundary refuses is refused here with the same status, before any address lookup.
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &TrustedRequestV1::get("example.org", 443, "/%2Ffavicon.png"),
+            &verified
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::BadRequest,
+        },
+        "an escaped delimiter is not a payload address"
+    );
     assert_eq!(
         respond_payload_v1(
             &reloaded,
@@ -1903,35 +1915,30 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "a payload answer is bound to the verified candidate too"
     );
 
-    // The resolver normalises spellings; a normalised request it authorises as a `Serve` must be served, and an
-    // unlisted representation is still never corrected with a `Location`.
-    let case_request = TrustedRequestV1::get("example.org", 443, "/EN-001/GUIDE");
-    let case_decision = router.resolve(&case_request);
-    match case_decision.intent() {
-        ResolutionIntentV1::Serve(representation) => {
-            assert!(representation.is_unlisted());
-            let reply = respond_v1(&reloaded, &router, &case_request, &verified);
-            let SealedResponseV1::Page(normalised_page) = reply else {
-                panic!("a resolver-authorised Serve is served: {reply:?}")
-            };
-            assert_eq!(normalised_page.url(), GUIDE_URL);
-            assert!(
-                !normalised_page.discoverable(),
-                "an unlisted Serve is delivered and never discoverable"
-            );
-        }
-        other => {
-            // This resolver does not normalise this spelling, and it says so itself; nothing is invented either way.
-            assert_eq!(
-                respond_v1(&reloaded, &router, &case_request, &verified),
-                SealedResponseV1::Refused {
-                    status: case_decision.status(),
-                },
-                "a non-normalised spelling is refused with the resolver's own status"
-            );
-            let _ = other;
-        }
-    }
+    // A request whose spelling the resolver normalises to an unlisted route is served — and an unlisted Page is still
+    // never corrected with a `Location`.
+    let locale_case_request = TrustedRequestV1::get("example.org", 443, "/EN-001/guide");
+    let SealedResponseV1::Page(locale_case_page) =
+        respond_v1(&reloaded, &router, &locale_case_request, &verified)
+    else {
+        panic!("a resolver-authorised spelling of an unlisted route is served")
+    };
+    assert_eq!(locale_case_page.url(), GUIDE_URL);
+    assert!(
+        !locale_case_page.discoverable(),
+        "an unlisted Page is delivered and never discoverable"
+    );
+
+    // The page segment is exact, so the same request with an upper-cased page path names no route at all.
+    let upper_request = TrustedRequestV1::get("example.org", 443, "/EN-001/GUIDE");
+    let upper_status = router.resolve(&upper_request).status();
+    assert_eq!(
+        respond_v1(&reloaded, &router, &upper_request, &verified),
+        SealedResponseV1::Refused {
+            status: upper_status,
+        },
+        "an upper-cased page path is not the authored route"
+    );
 
     // A matching manifest with a different candidate is not this sealed candidate, and neither is another revision.
     assert_eq!(
@@ -1943,6 +1950,13 @@ fn r47_02_each_representation_selects_its_own_scope() {
         ),
         SealedResponseV1::SealMismatch,
         "a manifest digest alone cannot authorise an artefact"
+    );
+    let renamed = self::snapshot(&text.replace("\"label\": \"Acme\"", "\"label\": \"Acme Two\""));
+    let foreign_resolver = RequestResolverV1::new(&renamed).expect("one ledger");
+    assert_eq!(
+        respond_v1(&reloaded, &foreign_resolver, &home_request, &verified),
+        SealedResponseV1::SealMismatch,
+        "a resolver resolved from another revision cannot answer for this artefact"
     );
     let _ = std::fs::remove_dir_all(&store_root);
     println!(

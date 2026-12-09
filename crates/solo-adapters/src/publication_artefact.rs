@@ -4431,7 +4431,7 @@ mod artefact_tests {
 
 use crate::manifest_request_resolution::{
     CacheIntentV1, RequestMethodV1, RequestResolverV1, ResolutionIntentV1, ResolutionStatusV1,
-    TrustedRequestV1, canonical_request_target_v1,
+    TrustedRequestV1, canonical_request_path_v1,
 };
 use crate::manifest_site_addressing::SiteAddressSchemeV1;
 
@@ -4485,15 +4485,19 @@ fn visibility_agrees(visibility: Option<&str>, resolved_unlisted: bool) -> bool 
 ///
 /// This is a lookup key into the artefact's own emitted address set, never a routing decision: it is used only to ask
 /// the artefact whether it delivers a payload at exactly that address, and a `Location` is never built from it.
-fn requested_address(request: &TrustedRequestV1) -> String {
-    let path = canonical_request_target_v1(request.raw_path());
+fn requested_address(request: &TrustedRequestV1) -> Result<String, ResolutionStatusV1> {
+    let path = canonical_request_path_v1(request.raw_path())?;
     let secure = request.scheme() == SiteAddressSchemeV1::Https;
     let scheme = if secure { "https" } else { "http" };
     let default_port = if secure { 443 } else { 80 };
     if request.port() == default_port {
-        format!("{scheme}://{}{path}", request.host())
+        Ok(format!("{scheme}://{}{path}", request.host()))
     } else {
-        format!("{scheme}://{}:{}{path}", request.host(), request.port())
+        Ok(format!(
+            "{scheme}://{}:{}{path}",
+            request.host(),
+            request.port()
+        ))
     }
 }
 
@@ -4520,7 +4524,11 @@ pub fn respond_payload_v1(
             status: ResolutionStatusV1::MethodNotAllowed,
         };
     }
-    let address = requested_address(request);
+    let address = match requested_address(request) {
+        Ok(address) => address,
+        // A target the routing boundary refuses is refused here with the same status, before any lookup.
+        Err(status) => return SealedResponseV1::Refused { status },
+    };
     let Some(media) = artefact.payload_at_url(&address) else {
         return SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,

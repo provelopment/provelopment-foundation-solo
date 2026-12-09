@@ -962,6 +962,21 @@ pub fn canonical_request_target_v1(path: &str) -> String {
     encode_path(path)
 }
 
+/// The canonical encoded path one **raw** request target names.
+///
+/// [`canonical_request_target_v1`] is an encoder: it takes a decoded path. A request hands over its raw target, which
+/// still carries whatever escapes the client typed, so it must pass through the resolver's single decoding boundary —
+/// validation included — and then be re-encoded. Doing both here, once, is what keeps a payload address key from
+/// carrying a second, divergent reading of the same request: a target this boundary refuses is refused with the same
+/// status routing would give it, and nothing else in the codebase decides what a request target means.
+///
+/// # Errors
+/// Returns the status the refusal stands for when the raw target is not a well-formed path.
+pub fn canonical_request_path_v1(raw: &str) -> Result<String, ResolutionStatusV1> {
+    let segments = decode_request_path(raw).map_err(RequestRefusalKindV1::status)?;
+    Ok(encode_path(&format!("/{}", segments.join("/"))))
+}
+
 /// Builds one view per bound Site: its base, its declared locale policy, its routes and its Pages.
 fn build_site_views(
     snapshot: &IntegratedSiteSnapshotV1,
