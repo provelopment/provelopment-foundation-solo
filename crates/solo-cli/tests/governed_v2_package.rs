@@ -798,6 +798,19 @@ fn r42_01_governed_media_render_into_the_candidate_bound_page() {
             .contains(&format!("<img src=\"{logo_path}\" alt=\"{site_label}\"")),
         "the logo is referenced by its derived content path: {logo_path}"
     );
+    // The vector's geometry is the authored document's own (24 x 24 by its width, height and viewBox) and is carried
+    // as named HTML attributes, so the delivered page never leaves intrinsic size to a stylesheet or to the client.
+    assert_eq!(
+        (logo.width(), logo.height()),
+        (24, 24),
+        "the intrinsic geometry is the authored vector's own"
+    );
+    assert!(
+        page.html().contains(&format!(
+            "<img src=\"{logo_path}\" alt=\"{site_label}\" width=\"24\" height=\"24\">"
+        )),
+        "the vector's geometry is stated as named attributes: {logo_path}"
+    );
     assert!(
         page.html().contains("<header>"),
         "the logo has a header slot"
@@ -1196,6 +1209,7 @@ fn r46_01_one_combined_acquisition_supports_every_representation() {
     let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
     let entity = Root::new("r46-combined", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/home.fr-001.md", b"# Accueil\n\nLe corps.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
     let platform_root = PlatformRoot::new("combined");
     let catalogue = Catalogue::load();
@@ -8864,6 +8878,13 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
             "\"route\": { \"path\": \"/en-001/home\" }",
             "\"route\": { \"path\": \"/en-001/home\", \"aliases\": [ { \"path\": \"/en-001/reach-us\" } ] }",
         );
+    // The Home is authored in two locales, which is what makes its entry path preference-dependent.
+    let text = text.replace(
+        "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }",
+        "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }, \
+         { \"locale\": \"fr-001\", \"route\": { \"path\": \"/fr-001/home\" }, \
+         \"sourceCandidates\": { \"markdown\": \"pages/home.fr-001.md\" } }",
+    );
     let entity = Root::new("r119-alias", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
@@ -8960,6 +8981,42 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
     };
     assert_eq!(entry_status, ResolutionStatusV1::TemporaryRedirect);
     assert_eq!(entry_location, HOME_URL);
+
+    // 3b. The entry genuinely forks: the same configured origin answers a French preference with the authored French
+    //     representation, and an English one with the English representation. Each forked answer carries the header it
+    //     consulted in its cache intent, and a served representation does not — that difference is what keeps a shared
+    //     cache from confusing two answers.
+    const FRENCH_URL: &str = "https://example.org:8443/fr-001/home";
+    let french_request =
+        TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("fr-001");
+    let french = router.resolve(&french_request);
+    assert_eq!(french.status(), ResolutionStatusV1::TemporaryRedirect);
+    assert_eq!(
+        french.location(),
+        Some(FRENCH_URL),
+        "the preference selected the authored French representation"
+    );
+    let english_request =
+        TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("en-001");
+    let english = router.resolve(&english_request);
+    assert_eq!(
+        english.location(),
+        Some(HOME_URL),
+        "the default authored locale answers an English preference"
+    );
+    assert!(
+        french.cache().varies_on_accept_language(),
+        "a forked answer varies on the header it consulted"
+    );
+    assert!(
+        !home_page.cache().varies_on_accept_language(),
+        "a served representation is not a preference fork"
+    );
+    assert_ne!(
+        french.cache(),
+        home_page.cache(),
+        "the forked and the served cache intents differ"
+    );
 
     // 4. The port is part of the authority: the same path at the default port, and the same port on http, are bound to
     //    nothing.
