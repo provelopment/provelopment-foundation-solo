@@ -4423,3 +4423,217 @@ mod artefact_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The transport-neutral response.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// One request a transport received, reduced to exactly the facts an answer depends on.
+///
+/// No header, no cookie, no query, no session and no filesystem handle: a response computed from this can only ever be
+/// computed from the sealed artefact, so there is no path by which a mutable authored source could be served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedRequestV1 {
+    host: String,
+    port: u16,
+    path: String,
+}
+
+impl SealedRequestV1 {
+    /// The request a transport saw, as its host, its port and its path.
+    #[must_use]
+    pub fn new(host: &str, port: u16, path: &str) -> Self {
+        Self {
+            host: host.to_ascii_lowercase(),
+            port,
+            path: path.to_owned(),
+        }
+    }
+
+    /// The host this request was addressed to.
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// The port this request was addressed to.
+    #[must_use]
+    pub const fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The path this request asked for, exactly as received.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The absolute address this request names, composed exactly as the artefact composes its own.
+    #[must_use]
+    pub fn url(&self) -> String {
+        let authority = if self.port == 443 {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        };
+        format!("https://{authority}{}", self.path)
+    }
+}
+
+/// One Page the artefact delivers, with everything a transport needs to answer it — and nothing more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedPageResponseV1 {
+    url: String,
+    visibility: Option<&'static str>,
+    discoverable: bool,
+    owner: String,
+    content_type: &'static str,
+    body: Vec<u8>,
+    body_sha256: String,
+}
+
+impl SealedPageResponseV1 {
+    /// The canonical URL this Page is delivered at.
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The decided visibility of this representation, absent when the artefact retained no claim.
+    #[must_use]
+    pub fn visibility(&self) -> Option<&'static str> {
+        self.visibility
+    }
+
+    /// Whether this Page appears in public discovery. Delivery is not discovery: an unlisted Page is delivered and is
+    /// not discoverable.
+    #[must_use]
+    pub const fn discoverable(&self) -> bool {
+        self.discoverable
+    }
+
+    /// The qualified owner this Page is delivered for.
+    #[must_use]
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// The exact media type a transport must declare.
+    #[must_use]
+    pub const fn content_type(&self) -> &'static str {
+        self.content_type
+    }
+
+    /// The sealed body bytes.
+    #[must_use]
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The digest of exactly those bytes.
+    #[must_use]
+    pub fn body_sha256(&self) -> &str {
+        &self.body_sha256
+    }
+}
+
+/// One retained payload the artefact delivers, with its own identity rather than a filename.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedMediaResponseV1 {
+    url: String,
+    mime: String,
+    bytes: Vec<u8>,
+    sha256: String,
+}
+
+impl SealedMediaResponseV1 {
+    /// The exact address this payload is delivered at.
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The canonical media type of the retained output.
+    #[must_use]
+    pub fn mime(&self) -> &str {
+        &self.mime
+    }
+
+    /// The retained bytes, exactly as sealed.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The digest of exactly those bytes.
+    #[must_use]
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+}
+
+/// What a transport must do with one request.
+///
+/// It is computed from the sealed artefact alone. `NotFound` is deliberately indistinguishable across every failure —
+/// unknown host, unknown path, a path that belongs to another Site — because a more specific answer would disclose
+/// which addresses exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SealedResponseV1 {
+    /// A canonical Page, public or unlisted.
+    Page(SealedPageResponseV1),
+    /// A retained payload at its exact emitted address.
+    Media(SealedMediaResponseV1),
+    /// The request named a Page at a non-canonical spelling of its own address.
+    Redirect {
+        /// The status a transport must send.
+        status: u16,
+        /// The canonical address to send it to.
+        location: String,
+    },
+    /// Nothing in the artefact answers this request.
+    NotFound,
+}
+
+/// Answer one request from the sealed artefact, or refuse to answer it.
+///
+/// The decision order is the artefact's own authority order: an exact Page address, then an exact payload address, then
+/// a canonical redirect for a Page asked for under a trailing-slash spelling, then nothing. The function cannot read an
+/// authored source — it holds no capability, no root and no handle — so a deleted or mutated source can never change an
+/// answer, and a transport gains no serving authority the artefact does not already carry.
+#[must_use]
+pub fn respond_v1(artefact: &PublicationArtefactV1, request: &SealedRequestV1) -> SealedResponseV1 {
+    let url = request.url();
+    if let Some(page) = artefact.page(&url) {
+        let visibility = page.visibility().map(|decided| decided.token());
+        return SealedResponseV1::Page(SealedPageResponseV1 {
+            url: page.canonical_url().to_owned(),
+            visibility,
+            discoverable: visibility == Some("public"),
+            owner: page.owner().to_owned(),
+            content_type: "text/html; charset=utf-8",
+            body: page.html().to_vec(),
+            body_sha256: page.html_sha256(),
+        });
+    }
+    if let Some(media) = artefact.payload_at_url(&url) {
+        return SealedResponseV1::Media(SealedMediaResponseV1 {
+            url,
+            mime: media.mime().to_owned(),
+            bytes: media.bytes().to_vec(),
+            sha256: media.output_sha256(),
+        });
+    }
+    // A Page asked for with a trailing slash names the same representation; send the transport to the canonical
+    // spelling instead of answering under a second address the artefact never delivers.
+    if request.path().len() > 1 && request.path().ends_with('/') {
+        let trimmed = request.path().trim_end_matches('/');
+        let canonical = SealedRequestV1::new(request.host(), request.port(), trimmed).url();
+        if let Some(page) = artefact.page(&canonical) {
+            return SealedResponseV1::Redirect {
+                status: 308,
+                location: page.canonical_url().to_owned(),
+            };
+        }
+    }
+    SealedResponseV1::NotFound
+}

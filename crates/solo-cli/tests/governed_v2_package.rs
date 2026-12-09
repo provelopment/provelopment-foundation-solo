@@ -1749,6 +1749,78 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "the inventory publishes no authored asset directory"
     );
 
+    // The transport-neutral response, answered from the sealed artefact with every authored source already deleted: a
+    // transport receives the Page and the payload with exact metadata, a canonical redirect, and one indistinguishable
+    // refusal — and no path by which a mutable source could be served, because the answer cannot reach one.
+    use solo_adapters::publication_artefact::{SealedRequestV1, SealedResponseV1, respond_v1};
+    let home_reply = respond_v1(
+        &artefact,
+        &SealedRequestV1::new("example.org", 443, "/en-001/home"),
+    );
+    let SealedResponseV1::Page(public_page) = home_reply else {
+        panic!("the public Home answers: {home_reply:?}")
+    };
+    assert_eq!(public_page.url(), HOME_URL);
+    assert_eq!(public_page.visibility(), Some("public"));
+    assert!(public_page.discoverable());
+    assert_eq!(public_page.content_type(), "text/html; charset=utf-8");
+    assert_eq!(public_page.body(), home_artefact.html());
+    assert_eq!(public_page.body_sha256(), home_artefact.html_sha256());
+    assert_eq!(public_page.owner(), home_artefact.owner());
+
+    let guide_reply = respond_v1(
+        &artefact,
+        &SealedRequestV1::new("example.org", 443, "/en-001/guide"),
+    );
+    let SealedResponseV1::Page(unlisted_reply) = guide_reply else {
+        panic!("the unlisted Guide is directly deliverable: {guide_reply:?}")
+    };
+    assert_eq!(unlisted_reply.visibility(), Some("unlisted"));
+    assert!(
+        !unlisted_reply.discoverable(),
+        "an unlisted Page is delivered and is never discoverable"
+    );
+    assert_eq!(unlisted_reply.body(), guide_artefact.html());
+
+    let media_path = url
+        .strip_prefix("https://example.org")
+        .expect("the payload is delivered on this Site");
+    let media_reply = respond_v1(
+        &artefact,
+        &SealedRequestV1::new("example.org", 443, media_path),
+    );
+    let SealedResponseV1::Media(payload_reply) = media_reply else {
+        panic!("the retained payload answers at its exact address: {media_reply:?}")
+    };
+    assert_eq!(payload_reply.url(), url);
+    assert_eq!(payload_reply.mime(), "image/png");
+    assert_eq!(payload_reply.bytes(), png().as_slice());
+    assert_eq!(payload_reply.sha256(), record.output_sha256());
+
+    // A trailing slash names the same representation: the transport is sent to the canonical address instead of
+    // answering under a second address the artefact never delivers.
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &SealedRequestV1::new("example.org", 443, "/en-001/home/")
+        ),
+        SealedResponseV1::Redirect {
+            status: 308,
+            location: HOME_URL.to_owned(),
+        }
+    );
+    // An unknown path, and a known path addressed at a host this artefact does not bind, are the same refusal.
+    for (host, path) in [
+        ("example.org", "/en-001/missing"),
+        ("other.example.org", "/en-001/home"),
+    ] {
+        assert_eq!(
+            respond_v1(&artefact, &SealedRequestV1::new(host, 443, path)),
+            SealedResponseV1::NotFound,
+            "{host}{path} discloses nothing"
+        );
+    }
+
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
