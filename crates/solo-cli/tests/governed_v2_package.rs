@@ -1749,13 +1749,15 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "the inventory publishes no authored asset directory"
     );
 
-    // The transport-neutral response, answered from the sealed artefact with every authored source already deleted: a
-    // transport receives the Page and the payload with exact metadata, a canonical redirect, and one indistinguishable
-    // refusal — and no path by which a mutable source could be served, because the answer cannot reach one.
-    use solo_adapters::publication_artefact::{SealedRequestV1, SealedResponseV1, respond_v1};
+    // The transport-neutral response, answered from the sealed artefact with every authored source already deleted and
+    // under the accepted request authority: the request's own scheme, host, effective port and method decide what the
+    // transport receives, every status is the authority's, and an unlisted Page is never corrected.
+    use solo_adapters::publication_artefact::{SealedResponseV1, respond_v1};
+    use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
+
     let home_reply = respond_v1(
         &artefact,
-        &SealedRequestV1::new("example.org", 443, "/en-001/home"),
+        &TrustedRequestV1::get("example.org", 443, "/en-001/home"),
     );
     let SealedResponseV1::Page(public_page) = home_reply else {
         panic!("the public Home answers: {home_reply:?}")
@@ -1768,9 +1770,21 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(public_page.body_sha256(), home_artefact.html_sha256());
     assert_eq!(public_page.owner(), home_artefact.owner());
 
+    // `HEAD` resolves exactly like `GET` and carries no body, while keeping the sealed digest.
+    let head_reply = respond_v1(
+        &artefact,
+        &TrustedRequestV1::get("example.org", 443, "/en-001/home")
+            .with_method(RequestMethodV1::Head),
+    );
+    let SealedResponseV1::Page(head_page) = head_reply else {
+        panic!("a HEAD resolves like a GET: {head_reply:?}")
+    };
+    assert!(head_page.body().is_empty(), "a HEAD carries no body");
+    assert_eq!(head_page.body_sha256(), home_artefact.html_sha256());
+
     let guide_reply = respond_v1(
         &artefact,
-        &SealedRequestV1::new("example.org", 443, "/en-001/guide"),
+        &TrustedRequestV1::get("example.org", 443, "/en-001/guide"),
     );
     let SealedResponseV1::Page(unlisted_reply) = guide_reply else {
         panic!("the unlisted Guide is directly deliverable: {guide_reply:?}")
@@ -1787,7 +1801,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
         .expect("the payload is delivered on this Site");
     let media_reply = respond_v1(
         &artefact,
-        &SealedRequestV1::new("example.org", 443, media_path),
+        &TrustedRequestV1::get("example.org", 443, media_path),
     );
     let SealedResponseV1::Media(payload_reply) = media_reply else {
         panic!("the retained payload answers at its exact address: {media_reply:?}")
@@ -1797,30 +1811,48 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(payload_reply.bytes(), png().as_slice());
     assert_eq!(payload_reply.sha256(), record.output_sha256());
 
-    // A trailing slash names the same representation: the transport is sent to the canonical address instead of
-    // answering under a second address the artefact never delivers.
+    // A trailing slash names the same public representation: the authority corrects it with its own status.
     assert_eq!(
         respond_v1(
             &artefact,
-            &SealedRequestV1::new("example.org", 443, "/en-001/home/")
+            &TrustedRequestV1::get("example.org", 443, "/en-001/home/")
         ),
         SealedResponseV1::Redirect {
-            status: 308,
+            status: ResolutionStatusV1::PermanentRedirect,
             location: HOME_URL.to_owned(),
         }
     );
-    // An unknown path, and a known path addressed at a host this artefact does not bind, are the same refusal.
-    for (host, path) in [
-        ("example.org", "/en-001/missing"),
-        ("other.example.org", "/en-001/home"),
-    ] {
-        assert_eq!(
-            respond_v1(&artefact, &SealedRequestV1::new(host, 443, path)),
-            SealedResponseV1::NotFound,
-            "{host}{path} discloses nothing"
-        );
-    }
-
+    // The same spelling asked of the unlisted Page is refused without any `Location`: a correction there would publish
+    // an address the artefact deliberately does not.
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &TrustedRequestV1::get("example.org", 443, "/en-001/guide/")
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        }
+    );
+    // An unknown path on a bound host is a refusal; a known path addressed at an unbound host is the authority's own
+    // misdirected answer. Neither discloses which addresses exist.
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &TrustedRequestV1::get("example.org", 443, "/en-001/missing")
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        }
+    );
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &TrustedRequestV1::get("other.example.org", 443, "/en-001/home")
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::MisdirectedRequest,
+        }
+    );
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
         "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
@@ -8344,8 +8376,9 @@ fn two_facet_repeated_id_manifest(graphics: &str) -> String {
 #[test]
 fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedRequestV1, SealedResponseV1, from_candidate, respond_v1,
+        PublicationArtefactV1, SealedResponseV1, from_candidate, respond_v1,
     };
+    use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
     let text =
         two_facet_repeated_id_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
     let entity = Root::new("r119-repeated", &[("favicon.png", &png())]);
@@ -8479,7 +8512,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .collect();
     assert_eq!(discovery, vec![MAIN_HOME, SECONDARY_HOME]);
 
-    // The same facts through the response path, one Site at a time.
+    // The same facts through the response path, one Site at a time, under the accepted request authority.
     for (host, path, expected_body) in [
         ("example.org", "/en-001/home", "The home body."),
         ("example.org", "/en-001/guide", "The main guide body."),
@@ -8494,7 +8527,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
             "The secondary guide body.",
         ),
     ] {
-        let reply = respond_v1(&artefact, &SealedRequestV1::new(host, 443, path));
+        let reply = respond_v1(&artefact, &TrustedRequestV1::get(host, 443, path));
         let SealedResponseV1::Page(page) = reply else {
             panic!("{host}{path} answers with its Page: {reply:?}")
         };
@@ -8506,23 +8539,73 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .to_owned();
     let SealedResponseV1::Media(media_reply) = respond_v1(
         &artefact,
-        &SealedRequestV1::new("secondary.example.org", 443, &secondary_path),
+        &TrustedRequestV1::get("secondary.example.org", 443, &secondary_path),
     ) else {
         panic!("the second Site answers its own media address")
     };
     assert_eq!(media_reply.bytes(), png().as_slice());
-    // A base-qualified path is not a bare path, and one Site cannot answer the other Site's addresses.
+
+    // Same host, disjoint prefixes: the base-qualified address answers and the bare one is refused, and the first
+    // Site cannot answer the second Site's path or its media address either.
     for (host, path) in [
         ("secondary.example.org", "/en-001/guide"),
         ("example.org", "/s/en-001/guide"),
         ("example.org", secondary_path.as_str()),
     ] {
         assert_eq!(
-            respond_v1(&artefact, &SealedRequestV1::new(host, 443, path)),
-            SealedResponseV1::NotFound,
+            respond_v1(&artefact, &TrustedRequestV1::get(host, 443, path)),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound,
+            },
             "{host}{path} is not an address this artefact delivers"
         );
     }
+
+    // The scheme boundary. An `http` request for a public Page is corrected onto `https` with the authority's own
+    // status; the same request for the unlisted Page is refused and carries no `Location` at all.
+    let insecure_home = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "example.org",
+        80,
+        RequestMethodV1::Get,
+        "/en-001/home",
+        None,
+        None,
+    );
+    assert_eq!(
+        respond_v1(&artefact, &insecure_home),
+        SealedResponseV1::Redirect {
+            status: ResolutionStatusV1::PermanentRedirect,
+            location: MAIN_HOME.to_owned(),
+        }
+    );
+    let insecure_guide = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "example.org",
+        80,
+        RequestMethodV1::Get,
+        "/en-001/guide",
+        None,
+        None,
+    );
+    match respond_v1(&artefact, &insecure_guide) {
+        SealedResponseV1::Refused { status } => {
+            assert_eq!(status, ResolutionStatusV1::NotFound);
+        }
+        other => panic!("an unlisted Page is never corrected: {other:?}"),
+    }
+
+    // A method this boundary does not answer is refused before any lookup happens at all.
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &TrustedRequestV1::get("example.org", 443, "/en-001/home")
+                .with_method(RequestMethodV1::Other)
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::MethodNotAllowed,
+        }
+    );
 
     // Persisted and reloaded: the same two addresses, the same bytes, the same Pages, the same discovery.
     let inventory = artefact.inventory_sha256();
