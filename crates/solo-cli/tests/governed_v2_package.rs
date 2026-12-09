@@ -1754,7 +1754,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     use solo_adapters::publication_artefact::{
         SealedResponseV1, SealedServingIdentityV1, respond_payload_v1, respond_v1,
     };
-    use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
+    use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
@@ -1861,7 +1861,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // Payload bytes answer under the same trusted request authority, at the artefact's own exact address.
     let media_request = TrustedRequestV1::get("example.org", 443, media_path);
     let SealedResponseV1::Media(payload_reply) =
-        respond_payload_v1(&reloaded, &media_request, &verified)
+        respond_payload_v1(&reloaded, &router, &media_request, &verified)
     else {
         panic!("the retained payload answers at its exact address")
     };
@@ -1873,6 +1873,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(
         respond_payload_v1(
             &reloaded,
+            &router,
             &TrustedRequestV1::get("example.org", 443, "/%2Ffavicon.png"),
             &verified
         ),
@@ -1881,9 +1882,85 @@ fn r47_02_each_representation_selects_its_own_scope() {
         },
         "an escaped delimiter is not a payload address"
     );
+
+    // The same address, spelled with escapes the decoder normalises away, is the same address: the payload boundary
+    // reads the target exactly as routing does, so an escaped unreserved character cannot hide a payload.
+    let mut encoded_spelling = String::with_capacity(media_path.len() + 2);
+    let mut escaped = false;
+    for character in media_path.chars() {
+        if !escaped && character.is_ascii_alphanumeric() && character.is_ascii_lowercase() {
+            encoded_spelling.push_str(&format!("%{:02X}", u32::from(character as u8)));
+            escaped = true;
+        } else {
+            encoded_spelling.push(character);
+        }
+    }
+    assert!(
+        escaped,
+        "the address carries a character that can be escaped"
+    );
+    let SealedResponseV1::Media(escaped_reply) = respond_payload_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("example.org", 443, &encoded_spelling),
+        &verified,
+    ) else {
+        panic!("an escaped spelling of an emitted address is that address")
+    };
+    assert_eq!(escaped_reply.url(), media_path);
+    assert_eq!(escaped_reply.bytes(), png().as_slice());
+
+    // An authority no binding claims is the resolver's refusal, carrying its own status — not a lookup miss.
     assert_eq!(
         respond_payload_v1(
             &reloaded,
+            &router,
+            &TrustedRequestV1::get("other.example", 443, media_path),
+            &verified
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::MisdirectedRequest,
+        },
+        "a payload request names an authority this artefact does not answer for"
+    );
+
+    // A target longer than any route can be is refused by the same preflight, before it is decoded or looked up.
+    let overlong = format!("/{}", "a".repeat(5000));
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, overlong.as_str()),
+            &verified
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::BadRequest,
+        },
+        "an overlong target never reaches a payload lookup"
+    );
+
+    // Authority before method: a wrong authority and an unsupported method together report the authority, because that
+    // is the order the resolver settled and this boundary adds nothing of its own.
+    let wrong_authority_and_method = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Https,
+        "other.example",
+        443,
+        RequestMethodV1::Other,
+        media_path,
+        None,
+        None,
+    );
+    assert_eq!(
+        respond_payload_v1(&reloaded, &router, &wrong_authority_and_method, &verified),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::MisdirectedRequest,
+        },
+        "the authority is judged before the method, for payloads as for Pages"
+    );
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &router,
             &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png"),
             &verified
         ),
@@ -1896,7 +1973,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // Media `HEAD` resolves like `GET` and carries no body, and a media answer is bound to the same verified identity.
     let head_media = media_request.clone().with_method(RequestMethodV1::Head);
     let SealedResponseV1::Media(head_payload) =
-        respond_payload_v1(&reloaded, &head_media, &verified)
+        respond_payload_v1(&reloaded, &router, &head_media, &verified)
     else {
         panic!("a payload HEAD resolves like a GET")
     };
@@ -1908,6 +1985,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(
         respond_payload_v1(
             &reloaded,
+            &router,
             &media_request,
             &SealedServingIdentityV1::new(candidate.manifest_sha256(), "0".repeat(64))
         ),
@@ -8690,6 +8768,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .to_owned();
     let SealedResponseV1::Media(media_reply) = respond_payload_v1(
         &reloaded,
+        &router,
         &TrustedRequestV1::get("secondary.example.org", 443, &secondary_path),
         &verified,
     ) else {
@@ -8715,6 +8794,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     assert_eq!(
         respond_payload_v1(
             &reloaded,
+            &router,
             &TrustedRequestV1::get("example.org", 443, secondary_path.as_str()),
             &verified
         ),
@@ -8751,4 +8831,166 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
 
     let _ = std::fs::remove_dir_all(&store_root);
     println!("r119_04 sites=2 owners=3 payloads=1 addresses=2 discovery=1");
+}
+
+/// `r119_05` — a public alias and a configured non-default port correct through the verified boundary.
+///
+/// The alias is the resolver's `PermanentRedirect` and the entry path is its `TemporaryRedirect`: they are different
+/// answers to different requests, and the boundary adds no policy of its own to either. The port is part of the
+/// authority, so the same path at the default port is a different origin that nothing is bound to. Everything is
+/// asserted on the reloaded artefact, after the authored sources are gone.
+#[test]
+fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
+    use solo_adapters::publication_artefact::{
+        SealedResponseV1, SealedServingIdentityV1, from_candidate, respond_v1,
+    };
+    use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
+
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
+        )
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],")
+        .replace(
+            "\"canonical\": \"https://example.org\"",
+            "\"canonical\": \"https://example.org:8443\"",
+        )
+        .replace(
+            "\"route\": { \"path\": \"/en-001/home\" }",
+            "\"route\": { \"path\": \"/en-001/home\", \"aliases\": [ { \"path\": \"/en-001/reach-us\" } ] }",
+        );
+    let entity = Root::new("r119-alias", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("alias");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    // Everything authored is gone before any answer is asserted.
+    let artefact = from_candidate(&candidate, &snapshot).expect("both representations project");
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
+
+    const HOME_URL: &str = "https://example.org:8443/en-001/home";
+    let router = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
+    );
+
+    // 1. The canonical route is served at the configured non-default port.
+    let served = respond_v1(
+        &artefact,
+        &router,
+        &TrustedRequestV1::get("example.org", 8443, "/en-001/home"),
+        &verified,
+    );
+    let SealedResponseV1::Page(home_page) = served else {
+        panic!("the canonical route is served at its configured port: {served:?}")
+    };
+    assert_eq!(home_page.url(), HOME_URL);
+    assert!(String::from_utf8_lossy(home_page.body()).contains("The home body."));
+
+    // 2. The alias corrects permanently, to the exact canonical URL at that port.
+    let alias_request = TrustedRequestV1::get("example.org", 8443, "/en-001/reach-us");
+    let alias_decision = router.resolve(&alias_request);
+    assert_eq!(
+        alias_decision.status(),
+        ResolutionStatusV1::PermanentRedirect
+    );
+    assert_eq!(alias_decision.location(), Some(HOME_URL));
+    let alias_reply = respond_v1(&artefact, &router, &alias_request, &verified);
+    let SealedResponseV1::Redirect {
+        status,
+        location,
+        cache,
+    } = alias_reply
+    else {
+        panic!("an alias is a redirect: {alias_reply:?}")
+    };
+    assert_eq!(status, ResolutionStatusV1::PermanentRedirect);
+    assert_eq!(location, HOME_URL);
+    assert_eq!(
+        cache,
+        alias_decision.cache().clone(),
+        "the cache intent is the resolver's, not a transport default"
+    );
+
+    // 3. The entry path is a different answer to a different request: preference-dependent, not the alias's permanent
+    //    one. Alias and entry stay separated.
+    let entry_request = TrustedRequestV1::get("example.org", 8443, "/home");
+    let entry_decision = router.resolve(&entry_request);
+    assert_eq!(
+        entry_decision.status(),
+        ResolutionStatusV1::TemporaryRedirect,
+        "an entry is preference-dependent"
+    );
+    assert_ne!(
+        entry_decision.status(),
+        alias_decision.status(),
+        "alias and entry are separated by their own answers"
+    );
+    let entry_reply = respond_v1(&artefact, &router, &entry_request, &verified);
+    let SealedResponseV1::Redirect {
+        status: entry_status,
+        location: entry_location,
+        ..
+    } = entry_reply
+    else {
+        panic!("an entry corrects: {entry_reply:?}")
+    };
+    assert_eq!(entry_status, ResolutionStatusV1::TemporaryRedirect);
+    assert_eq!(entry_location, HOME_URL);
+
+    // 4. The port is part of the authority: the same path at the default port, and the same port on http, are bound to
+    //    nothing.
+    for wrong in [
+        TrustedRequestV1::get("example.org", 443, "/en-001/home"),
+        TrustedRequestV1::new(
+            SiteAddressSchemeV1::Http,
+            "example.org",
+            8443,
+            RequestMethodV1::Get,
+            "/en-001/home",
+            None,
+            None,
+        ),
+    ] {
+        assert_eq!(
+            respond_v1(&artefact, &router, &wrong, &verified),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::MisdirectedRequest,
+            },
+            "an authority this artefact does not answer for is a misdirected request"
+        );
+    }
+
+    // 5. An alias-shaped path that is not an alias is nothing: no redirect, no representation.
+    assert_eq!(
+        respond_v1(
+            &artefact,
+            &router,
+            &TrustedRequestV1::get("example.org", 8443, "/en-001/reach-us-2"),
+            &verified
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        },
+        "an alias-shaped path nobody authored has no answer"
+    );
 }

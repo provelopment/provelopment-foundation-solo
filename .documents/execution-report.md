@@ -1,36 +1,37 @@
 # Execution report
 
-**Work item:** R119 — the response boundary resolves the request itself; the duplicated Serve gate and the duplicated path policy are gone.
+**Work item:** R119 — payload addresses are keyed through the routing decoder; the last duplicated policy is gone and the two negatives the plan requires are restored.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN (first attempt)
-verified=34d1b4c — run 48255862516: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=db34c0c (accepted candidate identity, media seal, HEAD, entry correction); docs from main 92a4f16
+verified=4653a26 — run 48260625391: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=34d1b4c (accepted structural Page binding); docs from main 02ad121
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Three defects, each a case of re-deciding what the resolver already decided
+## 1. The defect the MCA named, and what replaced it
 
-1. **A raw URL-equality gate on `Serve`.** I had required the request's composed address to equal the canonical URL before serving. That re-implemented the resolver's normalisation and would have refused exactly the requests the resolver legitimately authorises under a different spelling. It is deleted. Address binding is now the resolver's own decision, not a string comparison repeated downstream.
-2. **A caller-supplied decision.** The value was merely handed in beside the request, so a substituted `Serve`, `Redirect` or `Refuse` was expressible. `respond_v1` now takes **`&RequestResolverV1`** and calls `resolve` **inside** the verified boundary: the decision is produced by the authority that owns routing, and a caller has no way to pass one of its own. Substitution is not refused — it cannot be expressed.
-3. **An independent method override.** The boundary refused non-`GET`/`HEAD` itself, ahead of the resolver's own precedence. That override is removed: the resolver decides authority before method, and its `MethodNotAllowed` reaches the transport unchanged. Only body elision for `HEAD` remains here, because that is presentation, not routing.
+`canonical_request_target_v1` is an **encoder**: it takes a decoded path. I had been handing it the request's **raw** target, which still carries the client's escapes, so any payload address with an escape was re-encoded into a different address (`%2F` → `%252F`) and could never match an emitted URL — a silent `NotFound` for a legitimate request, invisible to every fixture because they all use plain paths.
 
-Payload keys now go through **`canonical_request_target_v1`** — the resolver's own encoder — instead of my own path handling, so the payload lookup applies the same normalisation as routing rather than a second, divergent one.
+The payload path now goes through **`canonical_request_path_v1`**, added next to the encoder and built from the routing boundary's own readers: `decode_request_path` — the single decoding boundary, with its delimiter, dot-segment, control-character, double-escape, query/fragment and length validation — then `encode_path`. Nothing about what a request target *means* is decided anywhere but there. A target the routing boundary refuses is refused at the payload boundary with the same status, before any lookup, and the refusal is a real `BadRequest`, not a lookup miss.
+
+Accepted Page architecture untouched: the boundary still resolves internally, keeps authority-before-method, and carries no caller-supplied decision.
 
 ## 2. Evidence executed on the reloaded artefact
 
-- **Identity from the verified candidate seal** (not the artefact): both fixtures build `SealedServingIdentityV1` from the candidate's manifest digest and candidate digest.
-- **Positives:** public Home served (body, digest, owner, content type, cache intent equal to the resolver's); unlisted Guide served and non-discoverable; `HEAD` on a Page and on a payload (no body, digest retained); the configured entry path `/home` corrects with the resolver's status and the canonical location.
-- **A normalisation case, asserted as a total function of the resolver's own decision:** `GET /EN-001/GUIDE` is resolved inside the boundary, and the test requires that a `Serve` decision is served (unlisted, no `Location`, never discoverable) and any other decision is refused **with the resolver's status**. The green run proves the boundary honours whichever branch this resolver takes; it does **not** prove that this resolver normalises that spelling — the test does not print which branch ran, so I do not claim it.
-- **Refusals:** unknown path, foreign host and unsupported method each carry the resolver's own status; the unlisted trailing-slash spelling still never yields a `Location`; media `SealMismatch` for a wrong candidate digest; non-emitted payload address `NotFound`.
-- **Two sites, repeated local id:** four Pages served through the boundary's own resolution; bare path under the non-root Site and base-qualified path on the root Site refused with the resolver's status; the first Site will not emit the second Site's payload address.
+- **Strict positive, no conditional:** `GET /EN-001/guide` is served as the unlisted Guide — `url == https://example.org/en-001/guide`, `discoverable == false`, no `Location`. The resolver normalises that spelling and the boundary honours it.
+- **Separate strict refusal:** `GET /EN-001/GUIDE` refuses with the resolver's own status — the page segment is exact, so an upper-cased page path names no route. (Previously this was one tolerant either/or assertion; it is now two assertions, each unconditional.)
+- **Foreign-revision negative restored:** a resolver built from a re-labelled revision cannot answer for this artefact — `respond_v1(&reloaded, &foreign_resolver, …)` is `SealMismatch`, because the decision it produces does not carry this candidate's manifest digest.
+- **Payload validation:** `GET /%2Ffavicon.png` → `Refused { BadRequest }` from the shared decoding boundary (an escaped delimiter would change how the path splits).
+- **Retained:** candidate-derived identity, media seal mismatch, exact-address payload lookup, `HEAD` on Page and payload, configured `/home` entry correction, unlisted delivery with no `Location`, two-Site repeated-id delivery and its refusals.
 
-## 3. Remaining, stated plainly
+## 3. Still open — unchanged, and not claimed
 
-1. **Slot-aware provenance** — no typed slot-aware cascade/package/approval fixture reached; record-level provenance evidence remains the legacy envelope value.
-2. **SVG** — no authored SVG renders through these fixtures, so intrinsic geometry and its named HTML attributes are unproven.
-3. **Site-base alias redirects** — an authored alias binding (as distinct from an entry path or a trailing slash) is still not exercised; **locale fork** cache/`Vary` is carried and compared but never actually forked.
-4. **Missing canonical claim** — the construction-time refusal exists and is exercised for *disagreement* (`r115_03` is a selected-body refusal and is not treated as visibility evidence); a representation with **no** claim at all is still not constructed. The response layer refuses if such a Page ever reaches it, which remains reasoned, not executed.
-5. **Independent public-intent records/bytes, alias/entry separation**, direct Markdown media, JSON modules, background presentation, the private non-root coordinate collision, the reserved grammar proof and the remaining acquisition/native items remain open.
+1. **Public Site-base alias redirects** are still unexercised through the boundary: `aliased_route_manifest` exists in the fixtures and `r113_01` proves alias integration, but no test resolves an alias *request* and asserts `Redirect { status, location, cache }`.
+2. **Locale fork** — `CacheIntentV1`/`Vary` is carried and compared, never produced by an actual fork.
+3. **Slot-aware provenance** — no typed slot-aware cascade/package/approval fixture; slot identity is only ever `None` (legacy envelope), which is asserted but is not slot evidence.
+4. **SVG geometry / named attributes** — no authored SVG renders through these fixtures.
+5. **No-canonical-claim** — the originating refusal exists and disagreement is exercised (`r115_03` is a selected-body refusal and is still not counted as visibility evidence); a representation with no claim at all is not constructed.
+6. Configured HTTP/HTTPS/non-default ports, genuine same-host disjoint non-root bindings, independent public-intent records/bytes, alias/entry separation, Markdown media, JSON modules and the older acquisition residuals remain open.
 
 No live listener, deployment, publication, activation or release exists, and none was attempted.
