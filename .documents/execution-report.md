@@ -1,37 +1,41 @@
 # Execution report
 
-**Work item:** R119 increment 1 — the delivered payload's authored provenance and named HTML attribute read back from the record.
+**Work item:** R119 — the transport-neutral response path over the sealed artefact, plus the yanked-dependency gate repair.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=ac587e2 — run 48077929085: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=4c8936e (accepted R118 tree); canonical docs synchronised from main 28fb3d6
-branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, publication or release
+verified=8667d65 — run 48232807223: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=ac587e2 (accepted R119 increment 1); canonical docs synchronised from main 70ecb1c
+branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. What the plan asked for, and what this increment answers
+## 1. The response path, implemented
 
-The plan puts the media evidence boundary first: prove **ordered role/slot/namespace/reference/owners/exposure/origin/operation and source/output facts** using the existing private approval, package and Page association authorities, and keep internal provenance out of the v4 artefact inventory. `DeliverySourceV1` and `DeliveryRecordV1` already retain those facts — they simply were not readable, so nothing could assert them.
+There was no response, transport or status-code type anywhere in the workspace — the Sealed Page ended at the artefact. It now has a real transport-neutral answer, in `solo_adapters::publication_artefact`:
 
-- **Production (accessor-only, no behaviour change).** `DeliverySourceV1` now exposes `declaring_owner()` and `effective_owner()`. The values were already stored; the two are deliberately separate facts — the owner that authored an inherited value is not the owner the value is delivered for — and reading one as the other would hide exactly the inheritance the plan wants proved. No new authority, no recomputation, no change to any emitted byte.
-- **Evidence.** `r47_02` now reads the provenance back from the record and asserts, per source: the role it answers, that a legacy envelope value names **no slot** (its identity is the role alone), its typed namespace, the authored reference, its position among its owner's authored values, its effective owner, and that a declaring owner is retained. Ordered provenance is asserted on the ordered `sources()` sequence, so an invented or reordered entry cannot pass.
-- **Source versus output.** The retained output's byte length and SHA-256 are compared with the authored payload's own bytes and digest — independent of anything the pipeline reports about itself. R118's reloaded-bytes equality already proves the retained allocation is the authored one, so this pins the *output* facts to the *source* facts rather than to a self-consistent pair.
-- **Named attribute.** The reference is now asserted as the whole element a browser reads, `<link rel="icon" type="image/png" href="…">`, in both the public and the unlisted Page — not as a substring of the address, which a filename or another Site's address would also satisfy.
-- **One payload, two owners.** Both Pages' records carry the same content key while their sources report different effective owners — the shared output and the per-owner delivery fact at once.
-- **No leakage.** The stored inventory is asserted to publish no authored asset directory; the private source path never reaches the artefact.
+- **`SealedRequestV1`** — host, port, path. No header, cookie, query, session or file handle exists in it, so an answer cannot depend on any of them.
+- **`respond_v1(&PublicationArtefactV1, &SealedRequestV1) -> SealedResponseV1`** — a pure decision with the artefact's own authority order: exact Page address, then exact payload address, then a canonical redirect, then nothing.
+- **`SealedPageResponseV1`** — canonical URL, decided visibility, `discoverable`, the qualified owner, `text/html; charset=utf-8`, the sealed body and its digest. Delivery and discovery stay separate facts: an unlisted Page answers and is not discoverable.
+- **`SealedMediaResponseV1`** — the exact emitted address, the canonical MIME, the retained bytes and their digest — resolved by whole address, never by content key or filename.
+- **`SealedResponseV1::Redirect { status: 308, location }`** — a Page asked for under a trailing-slash spelling is sent to the canonical address the artefact actually delivers, instead of being answered at a second address.
+- **`SealedResponseV1::NotFound`** — one indistinguishable refusal for an unknown path and for a known path addressed at a host this artefact does not bind, because a more specific answer would disclose which addresses exist.
 
-Nothing was added to the v4 artefact inventory, as the plan requires; the provenance stays on the private authority and is asserted there.
+**No mutable-source fallback is structural, not policed:** the function holds no capability, no root and no handle, so there is no code path by which a deleted or mutated source could be served. The evidence exercises it *after* every authored source, page and asset in the fixture has been removed from disk.
 
-## 2. Executed evidence
+Positive and refusal evidence, all in the verified lifecycle (`r47_02`): public Home → 200-shaped Page with `public` visibility, `discoverable`, exact content type, body bytes equal to the stored HTML and digest equal to its `html_sha256`; unlisted Guide → Page with `unlisted` visibility, **not** discoverable, own body; the payload → Media at its exact address, `image/png`, bytes equal to the authored PNG, digest equal to the record's; trailing slash → `308` to the canonical URL; unknown path and foreign host → the same `NotFound`.
 
-- Local: `cargo fmt --all --check`, workspace `cargo clippy --all-targets -D warnings`, Windows-target clippy for `solo-adapters --all-targets` and `solo-cli --tests`.
-- Hosted: **run `48077929085` at `ac587e2` — `verify (ubuntu-24.04)`, `verify (windows-2025)` and `avif-reference-oracle` all success**, with the full locked workspace suite, the N131 gate and its mutation probes, the architecture and unsafe guards and the native suites. Whole-path suites cannot execute on this local filesystem (`catalogue-unavailable: Unsupported`), so they ran on the verified hosted filesystems.
+## 2. The gate failure this run hit, and its cause
+
+The first hosted run at `280fdff` failed in the **component security gate**, not in any test: `cargo-deny` reported `2 errors` — `error[yanked]: detected yanked crate` for **`serde` and `serde_core` 1.0.229**. `solo-adapters` pinned `serde = "=1.0.229"` exactly, and upstream yanked that release between the previous green run and this one; the gate fetches fresh advisory data on every run, so an unchanged locked graph went red on its own.
+
+Repair: the pin moves to the published successor `=1.0.230` and the lock is updated for exactly `serde`, `serde_core` and `serde_derive` — six lines — with `serde_json` left at 1.0.157, so the RUSTSEC-2026-0649 fix is preserved and no other dependency moves. The gate then passed on both hosts at `8667d65`.
 
 ## 3. Remaining, stated plainly
 
-1. **Multi-Site public/unlisted delivery with repeated local IDs is not yet demonstrated.** This round proves one Site with two owners; the two-Site address pair is proven only at artefact level. The fixture work is identified (`two_page_manifest` → a two-facet variant, both Sites carrying a Page with the same local id, base `/s` on the second) but was not attempted, because a wrong fixture would have cost a red hosted cycle and this increment was ready and honest.
-2. **Exact SVG geometry is still unmet.** The favicon payload is a PNG, so geometry is asserted only as identity across the two owners and across reload; no authored SVG's width/height is compared with the `<img width height>` a Page emits.
-3. **Slot-aware provenance is unproven.** Only the legacy envelope value (no slot) is asserted; the slot-aware branch has no record-level provenance assertion yet.
-4. **Fail-closed on a missing canonical claim is not evidenced.** The `visibility:<owner>:<declared>:<proved>` refusal exists and is what R117 fixed, but no test yet constructs the missing or disagreeing claim.
-5. **The transport-neutral production response path is untouched.** No blocker is claimed: this increment did not reach it, and reporting a narrower round instead of an architectural blocker would be dishonest, so the position is simply that the Page still terminates at the sealed artefact.
-6. Long-standing residuals unchanged: selected locators for repeated-ID owners, unlisted alias/entry separation beyond `public_discovery()`, direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native residuals.
+1. **Multi-Site delivery with repeated local IDs is still unproven end to end.** The artefact-level two-Site URL pair is proven, and this round's responses are proven on one Site; the whole-path two-facet fixture (second Site with base `/s`, a Page reusing the first Site's local id) is not built.
+2. **Slot-aware provenance and exact SVG geometry remain unmet.** The record-level provenance assertions cover the legacy envelope value; no slot-aware record and no authored SVG geometry is asserted.
+3. **A missing canonical claim is still not proven to refuse.** The refusal exists and R117 fixed its propagation, but no test constructs the absent or disagreeing claim.
+4. **Public intent is not yet independently verified** from the artefact (records and bytes of `public_intent()` versus discovery), and alias/entry separation beyond `public_discovery()` is unchanged.
+5. Residuals unchanged: direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native items.
+
+No live listener, deployment, activation, publication or release exists, and none was attempted.

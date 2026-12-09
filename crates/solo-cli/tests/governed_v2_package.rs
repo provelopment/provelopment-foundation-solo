@@ -8301,3 +8301,267 @@ fn r115_03_an_unsupported_required_unlisted_representation_refuses_for_its_body(
     );
     println!("r115_03 control_delivered=true unsupported_cause={cause}");
 }
+
+/// Two disjoint Sites whose Pages share one local id, each Page unlisted except the first Site's landing.
+///
+/// A local id is an identity inside its own Site. Reusing `guide` on both Sites is not a collision and must not become
+/// one: the two Pages are distinct qualified owners with distinct canonical addresses, and the one authored favicon
+/// they both inherit is one retained payload delivered at two Site addresses.
+fn two_facet_repeated_id_manifest(graphics: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n\
+    \"canonical\": \"https://example.org\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"secondary\", \"siteId\": \"corporate-secondary\",\n\
+    \"canonical\": \"https://secondary.example.org/s\", \"landing\": \"home-secondary\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }} ] }},\n\
+          {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
+              \"visibility\": \"unlisted\",\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/guide.en-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"secondary\", \"label\": \"Secondary\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate-secondary\", \"label\": \"Corporate Secondary\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home-secondary\", \"label\": \"Home Secondary\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home-secondary\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home-secondary.en-001.md\" }} }} ] }},\n\
+          {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [],\n\
+            \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
+              \"visibility\": \"unlisted\",\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/secondary-guide.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n}}\n"
+    )
+}
+
+/// `r119_04` — two Sites deliver one shared payload under a repeated local id.
+#[test]
+fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, SealedRequestV1, SealedResponseV1, from_candidate, respond_v1,
+    };
+    let text =
+        two_facet_repeated_id_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let entity = Root::new("r119-repeated", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write(
+        "pages/guide.en-001.md",
+        b"# Guide\n\nThe main guide body.\n",
+    );
+    entity.write(
+        "pages/home-secondary.en-001.md",
+        b"# Home secondary\n\nThe secondary home body.\n",
+    );
+    entity.write(
+        "pages/secondary-guide.en-001.md",
+        b"# Guide\n\nThe secondary guide body.\n",
+    );
+    let platform_root = PlatformRoot::new("repeated");
+    let catalogue = Catalogue::load();
+    let snapshot = snapshot(&text);
+    let owner = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the repeated-id two-Site candidate must unify: {refusal}"));
+
+    // Every authored source is gone before anything is asked for, so nothing below can be a re-read.
+    for relative in [
+        "pages/home.en-001.md",
+        "pages/guide.en-001.md",
+        "pages/home-secondary.en-001.md",
+        "pages/secondary-guide.en-001.md",
+        "assets/favicon.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative)).expect("fixture removal");
+    }
+
+    let artefact = from_candidate(&candidate, &snapshot).expect("both Sites project");
+    const MAIN_HOME: &str = "https://example.org/en-001/home";
+    const MAIN_GUIDE: &str = "https://example.org/en-001/guide";
+    const SECONDARY_HOME: &str = "https://secondary.example.org/s/en-001/home-secondary";
+    const SECONDARY_GUIDE: &str = "https://secondary.example.org/s/en-001/guide";
+    let home = artefact.page(MAIN_HOME).expect("the public Home is stored");
+    let main_guide = artefact
+        .page(MAIN_GUIDE)
+        .expect("the first Site's unlisted Guide is stored");
+    let secondary_guide = artefact
+        .page(SECONDARY_GUIDE)
+        .expect("the second Site's Guide is stored at its base-qualified address");
+    assert_eq!(
+        artefact.required_owners().len(),
+        4,
+        "four distinct qualified owners, two of them reusing the same local id"
+    );
+    assert_eq!(home.visibility().map(|v| v.token()), Some("public"));
+    assert_eq!(main_guide.visibility().map(|v| v.token()), Some("unlisted"));
+    assert_eq!(
+        secondary_guide.visibility().map(|v| v.token()),
+        Some("unlisted")
+    );
+    assert_ne!(main_guide.owner(), secondary_guide.owner());
+    assert!(String::from_utf8_lossy(main_guide.html()).contains("The main guide body."));
+    assert!(String::from_utf8_lossy(secondary_guide.html()).contains("The secondary guide body."));
+
+    // One payload, two Site addresses: identical bytes are one delivery, and each Site answers its own exact URL.
+    let key = home.records()[0].content_key().to_owned();
+    let urls: Vec<String> = artefact
+        .emitted_urls(&key)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let mut expected = vec![
+        format!("https://example.org/_solo/media/sha256/{key}"),
+        format!("https://secondary.example.org/s/_solo/media/sha256/{key}"),
+    ];
+    expected.sort();
+    let mut observed = urls.clone();
+    observed.sort();
+    assert_eq!(observed, expected, "one payload, one address per Site");
+    for url in &urls {
+        assert_eq!(
+            artefact
+                .payload_at_url(url)
+                .expect("each Site address resolves to the payload")
+                .bytes(),
+            png().as_slice()
+        );
+    }
+
+    // Each Page carries its own Site's exact favicon element, and neither Site's mark-up names the other Site's address.
+    let main_url = urls
+        .iter()
+        .find(|url| url.starts_with("https://example.org/"))
+        .expect("the first Site has an address")
+        .clone();
+    let secondary_url = urls
+        .iter()
+        .find(|url| url.starts_with("https://secondary.example.org/"))
+        .expect("the second Site has an address")
+        .clone();
+    let main_element = format!("<link rel=\"icon\" type=\"image/png\" href=\"{main_url}\">");
+    let secondary_element =
+        format!("<link rel=\"icon\" type=\"image/png\" href=\"{secondary_url}\">");
+    let main_html = String::from_utf8_lossy(main_guide.html()).to_string();
+    let secondary_html = String::from_utf8_lossy(secondary_guide.html()).to_string();
+    assert!(
+        main_html.contains(&main_element),
+        "the first Site names its own address"
+    );
+    assert!(
+        secondary_html.contains(&secondary_element),
+        "the second Site names its own address"
+    );
+    assert!(
+        !main_html.contains("secondary.example.org"),
+        "no cross-Site leakage"
+    );
+    assert!(!secondary_html.contains(&main_url), "no cross-Site leakage");
+
+    // Discovery is exactly the public Home; both unlisted Pages are delivered and never discoverable.
+    let discovery: Vec<&str> = artefact
+        .public_discovery()
+        .iter()
+        .map(|page| page.canonical_url())
+        .collect();
+    assert_eq!(discovery, vec![MAIN_HOME, SECONDARY_HOME]);
+
+    // The same facts through the response path, one Site at a time.
+    for (host, path, expected_body) in [
+        ("example.org", "/en-001/home", "The home body."),
+        ("example.org", "/en-001/guide", "The main guide body."),
+        (
+            "secondary.example.org",
+            "/s/en-001/home-secondary",
+            "The secondary home body.",
+        ),
+        (
+            "secondary.example.org",
+            "/s/en-001/guide",
+            "The secondary guide body.",
+        ),
+    ] {
+        let reply = respond_v1(&artefact, &SealedRequestV1::new(host, 443, path));
+        let SealedResponseV1::Page(page) = reply else {
+            panic!("{host}{path} answers with its Page: {reply:?}")
+        };
+        assert!(String::from_utf8_lossy(page.body()).contains(expected_body));
+    }
+    let secondary_path = secondary_url
+        .strip_prefix("https://secondary.example.org")
+        .expect("the second Site address")
+        .to_owned();
+    let SealedResponseV1::Media(media_reply) = respond_v1(
+        &artefact,
+        &SealedRequestV1::new("secondary.example.org", 443, &secondary_path),
+    ) else {
+        panic!("the second Site answers its own media address")
+    };
+    assert_eq!(media_reply.bytes(), png().as_slice());
+    // A base-qualified path is not a bare path, and one Site cannot answer the other Site's addresses.
+    for (host, path) in [
+        ("secondary.example.org", "/en-001/guide"),
+        ("example.org", "/s/en-001/guide"),
+        ("example.org", secondary_path.as_str()),
+    ] {
+        assert_eq!(
+            respond_v1(&artefact, &SealedRequestV1::new(host, 443, path)),
+            SealedResponseV1::NotFound,
+            "{host}{path} is not an address this artefact delivers"
+        );
+    }
+
+    // Persisted and reloaded: the same two addresses, the same bytes, the same Pages, the same discovery.
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r119-repeated");
+    artefact.store(&store_root).expect("the artefact stores");
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &inventory)
+        .unwrap_or_else(|refusal| panic!("the stored two-Site artefact must reload: {refusal}"));
+    assert_eq!(
+        reloaded
+            .page(SECONDARY_GUIDE)
+            .expect("the second Site reloads")
+            .html(),
+        secondary_guide.html()
+    );
+    let mut reloaded_urls: Vec<String> = reloaded
+        .emitted_urls(&key)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    reloaded_urls.sort();
+    assert_eq!(
+        reloaded_urls, observed,
+        "the same two Site addresses survive"
+    );
+    for url in &reloaded_urls {
+        assert_eq!(
+            reloaded
+                .payload_at_url(url)
+                .expect("the reloaded address resolves")
+                .bytes(),
+            png().as_slice()
+        );
+    }
+    let reloaded_discovery: Vec<&str> = reloaded
+        .public_discovery()
+        .iter()
+        .map(|page| page.canonical_url())
+        .collect();
+    assert_eq!(reloaded_discovery, vec![MAIN_HOME, SECONDARY_HOME]);
+    let _ = std::fs::remove_dir_all(&store_root);
+    println!("r119_04 sites=2 owners=3 payloads=1 addresses=2 discovery=1");
+}
