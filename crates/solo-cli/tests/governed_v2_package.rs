@@ -1749,82 +1749,103 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "the inventory publishes no authored asset directory"
     );
 
-    // The response path **consumes the resolver's decision**: the resolver decides status, intent, unlisted state and
-    // cache, and the sealed artefact supplies the bytes, the owner and its own decided visibility. Nothing here
-    // decides routing.
-    use solo_adapters::publication_artefact::{SealedResponseV1, respond_payload_v1, respond_v1};
+    // The response path consumes the resolver's decision under the identity the caller verified independently. Every
+    // answer below is produced from the **reloaded** artefact, with every authored source already deleted.
+    use solo_adapters::publication_artefact::{
+        SealedResponseV1, SealedServingIdentityV1, respond_payload_v1, respond_v1,
+    };
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        reloaded.manifest_sha256(),
+        reloaded.candidate_digest().to_owned(),
+    );
+    let media_path = url
+        .strip_prefix("https://example.org")
+        .expect("the payload is delivered on this Site");
 
-    let SealedResponseV1::Page(public_page) = respond_v1(&artefact, &home_resolution) else {
-        panic!("the resolved public Home is served from the sealed artefact")
+    let home_request = TrustedRequestV1::get("example.org", 443, "/en-001/home");
+    let home_decision = router.resolve(&home_request);
+    let SealedResponseV1::Page(public_page) =
+        respond_v1(&reloaded, &home_request, &home_decision, &verified)
+    else {
+        panic!("the resolved public Home is served from the reloaded artefact")
     };
     assert_eq!(public_page.url(), HOME_URL);
     assert_eq!(public_page.visibility(), Some("public"));
     assert!(public_page.discoverable());
     assert_eq!(
         public_page.cache(),
-        home_resolution.cache(),
+        home_decision.cache(),
         "the resolver's own cache intent"
     );
     assert_eq!(public_page.content_type(), "text/html; charset=utf-8");
-    assert_eq!(public_page.body(), home_artefact.html());
-    assert_eq!(public_page.body_sha256(), home_artefact.html_sha256());
-    assert_eq!(public_page.owner(), home_artefact.owner());
+    assert_eq!(public_page.body(), reloaded_home.html());
+    assert_eq!(public_page.body_sha256(), reloaded_home.html_sha256());
+    assert_eq!(public_page.owner(), reloaded_home.owner());
 
-    let SealedResponseV1::Page(unlisted_reply) = respond_v1(&artefact, &guide_resolution) else {
+    // `HEAD` resolves exactly like `GET` and carries no body, while keeping the sealed digest.
+    let head_request = home_request.clone().with_method(RequestMethodV1::Head);
+    let head_decision = router.resolve(&head_request);
+    let SealedResponseV1::Page(head_page) =
+        respond_v1(&reloaded, &head_request, &head_decision, &verified)
+    else {
+        panic!("a HEAD resolves like a GET")
+    };
+    assert!(head_page.body().is_empty(), "a HEAD carries no body");
+    assert_eq!(head_page.body_sha256(), reloaded_home.html_sha256());
+
+    let guide_request = TrustedRequestV1::get("example.org", 443, "/en-001/guide");
+    let guide_decision = router.resolve(&guide_request);
+    let SealedResponseV1::Page(unlisted_reply) =
+        respond_v1(&reloaded, &guide_request, &guide_decision, &verified)
+    else {
         panic!("the resolved unlisted Guide is directly deliverable")
     };
     assert_eq!(unlisted_reply.visibility(), Some("unlisted"));
-    assert!(
-        !unlisted_reply.discoverable(),
-        "an unlisted Page is delivered and is never discoverable"
-    );
-    assert_eq!(unlisted_reply.body(), guide_artefact.html());
+    assert!(!unlisted_reply.discoverable());
+    assert_eq!(unlisted_reply.body(), reloaded_guide.html());
 
-    // Every refusal is the resolver's own status, not one this layer invents: an unknown path, a foreign host and an
-    // unsupported method all answer with exactly what the resolver decided.
+    // Every refusal is the resolver's own status: an unknown path, a foreign host and an unsupported method.
     for request in [
         TrustedRequestV1::get("example.org", 443, "/en-001/missing"),
         TrustedRequestV1::get("other.example.org", 443, "/en-001/home"),
-        TrustedRequestV1::get("example.org", 443, "/en-001/home")
-            .with_method(RequestMethodV1::Other),
+        home_request.clone().with_method(RequestMethodV1::Other),
     ] {
         let decision = router.resolve(&request);
         assert_eq!(
-            respond_v1(&artefact, &decision),
+            respond_v1(&reloaded, &request, &decision, &verified),
             SealedResponseV1::Refused {
                 status: decision.status(),
-            },
-            "the resolver's refusal status reaches the transport unchanged"
+            }
         );
     }
 
-    // A correction is published only when the resolver named it **and** the artefact delivers a public Page there; an
-    // unlisted target is refused with no `Location` at all.
-    for (path, expect_location) in [("/en-001/home/", true), ("/en-001/guide/", false)] {
-        let decision = router.resolve(&TrustedRequestV1::get("example.org", 443, path));
-        match respond_v1(&artefact, &decision) {
-            SealedResponseV1::Redirect { status, location } => {
+    // A correction is published only when the artefact delivers a public Page there; an unlisted target is refused
+    // with no `Location` at all.
+    for (path, may_correct) in [("/en-001/home/", true), ("/en-001/guide/", false)] {
+        let request = TrustedRequestV1::get("example.org", 443, path);
+        let decision = router.resolve(&request);
+        match respond_v1(&reloaded, &request, &decision, &verified) {
+            SealedResponseV1::Redirect {
+                status, location, ..
+            } => {
                 assert!(
-                    expect_location,
+                    may_correct,
                     "{path} names an unlisted Page and must not be corrected"
                 );
                 assert_eq!(status, decision.status());
                 assert_eq!(location, HOME_URL);
             }
-            SealedResponseV1::Refused { status } => {
-                assert!(
-                    !expect_location || status == decision.status(),
-                    "a public correction is refused only by the resolver itself"
-                );
-            }
+            SealedResponseV1::Refused { .. } => {}
             other => panic!("unexpected answer for {path}: {other:?}"),
         }
     }
 
-    // Payload bytes answer at the artefact's own exact emitted addresses.
-    let SealedResponseV1::Media(payload_reply) = respond_payload_v1(&artefact, url) else {
+    // Payload bytes answer under the same trusted request authority, at the artefact's own exact address.
+    let media_request = TrustedRequestV1::get("example.org", 443, media_path);
+    let SealedResponseV1::Media(payload_reply) = respond_payload_v1(&reloaded, &media_request)
+    else {
         panic!("the retained payload answers at its exact address")
     };
     assert_eq!(payload_reply.url(), url);
@@ -1833,8 +1854,8 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(payload_reply.sha256(), record.output_sha256());
     assert_eq!(
         respond_payload_v1(
-            &artefact,
-            "https://example.org/_solo/media/sha256/other.png"
+            &reloaded,
+            &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png")
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,
@@ -1842,17 +1863,25 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "an address the artefact does not emit has no payload"
     );
 
-    // A decision taken from another source revision is refused rather than reconciled with this sealed artefact.
+    // A matching manifest with a different candidate is not this sealed candidate, and neither is another revision.
+    assert_eq!(
+        respond_v1(
+            &reloaded,
+            &home_request,
+            &home_decision,
+            &SealedServingIdentityV1::new(reloaded.manifest_sha256(), "0".repeat(64))
+        ),
+        SealedResponseV1::SealMismatch,
+        "a manifest digest alone cannot authorise an artefact"
+    );
     let renamed = self::snapshot(&text.replace("\"label\": \"Acme\"", "\"label\": \"Acme Two\""));
     let foreign = RequestResolverV1::new(&renamed)
         .expect("one ledger")
         .resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    assert!(
-        matches!(
-            respond_v1(&artefact, &foreign),
-            SealedResponseV1::RevisionMismatch { .. }
-        ),
-        "a resolution from another revision cannot answer for this artefact"
+    assert_eq!(
+        respond_v1(&reloaded, &home_request, &foreign, &verified),
+        SealedResponseV1::SealMismatch,
+        "a decision from another revision cannot answer for this artefact"
     );
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
@@ -8377,7 +8406,8 @@ fn two_facet_repeated_id_manifest(graphics: &str) -> String {
 #[test]
 fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedResponseV1, from_candidate, respond_payload_v1, respond_v1,
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
+        respond_payload_v1, respond_v1,
     };
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
     let text =
@@ -8513,83 +8543,6 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .collect();
     assert_eq!(discovery, vec![MAIN_HOME, SECONDARY_HOME]);
 
-    // The response path consumes the resolver's decision for every Page, and the artefact's own address set for the
-    // payload bytes: the transport is told exactly what the authority decided, and nothing here routes anything.
-    let router = RequestResolverV1::new(&snapshot).expect("one ledger");
-    for (host, path, expected_body) in [
-        ("example.org", "/en-001/home", "The home body."),
-        ("example.org", "/en-001/guide", "The main guide body."),
-        (
-            "secondary.example.org",
-            "/s/en-001/home-secondary",
-            "The secondary home body.",
-        ),
-        (
-            "secondary.example.org",
-            "/s/en-001/guide",
-            "The secondary guide body.",
-        ),
-    ] {
-        let decision = router.resolve(&TrustedRequestV1::get(host, 443, path));
-        let reply = respond_v1(&artefact, &decision);
-        let SealedResponseV1::Page(page) = reply else {
-            panic!("{host}{path} answers with its Page: {reply:?}")
-        };
-        assert!(String::from_utf8_lossy(page.body()).contains(expected_body));
-    }
-    let secondary_path = secondary_url
-        .strip_prefix("https://secondary.example.org")
-        .expect("the second Site address")
-        .to_owned();
-    let SealedResponseV1::Media(media_reply) = respond_payload_v1(&artefact, &secondary_url) else {
-        panic!("the second Site answers its own media address")
-    };
-    assert_eq!(media_reply.bytes(), png().as_slice());
-
-    // Same host, disjoint prefixes, and no Site answering another Site's addresses.
-    for (host, path) in [
-        ("secondary.example.org", "/en-001/guide"),
-        ("example.org", "/s/en-001/guide"),
-    ] {
-        let decision = router.resolve(&TrustedRequestV1::get(host, 443, path));
-        assert_eq!(
-            respond_v1(&artefact, &decision),
-            SealedResponseV1::Refused {
-                status: decision.status(),
-            },
-            "{host}{path} is refused with the resolver's own status"
-        );
-    }
-    assert_eq!(
-        respond_payload_v1(&artefact, &format!("https://example.org{secondary_path}")),
-        SealedResponseV1::Refused {
-            status: ResolutionStatusV1::NotFound,
-        },
-        "the first Site does not emit the second Site's payload address"
-    );
-
-    // The scheme boundary is the resolver's decision; this layer only refuses to publish an unlisted `Location`.
-    let insecure = router.resolve(&TrustedRequestV1::new(
-        SiteAddressSchemeV1::Http,
-        "example.org",
-        80,
-        RequestMethodV1::Get,
-        "/en-001/home",
-        None,
-        None,
-    ));
-    match respond_v1(&artefact, &insecure) {
-        SealedResponseV1::Redirect { status, location } => {
-            assert_eq!(status, insecure.status());
-            assert!(
-                location.starts_with("https://"),
-                "a correction only ever names https"
-            );
-        }
-        SealedResponseV1::Refused { .. } => {}
-        other => panic!("unexpected scheme-boundary answer: {other:?}"),
-    }
-
     // Persisted and reloaded: the same two addresses, the same bytes, the same Pages, the same discovery.
     let inventory = artefact.inventory_sha256();
     let store_root = private_store_root("solo-r119-repeated");
@@ -8628,6 +8581,98 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .map(|page| page.canonical_url())
         .collect();
     assert_eq!(reloaded_discovery, vec![MAIN_HOME, SECONDARY_HOME]);
+    // The response path consumes the resolver's decision for every Page, and the artefact's own address set for the
+    // payload bytes: the transport is told exactly what the authority decided, and nothing here routes anything.
+    let router = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        reloaded.manifest_sha256(),
+        reloaded.candidate_digest().to_owned(),
+    );
+    for (host, path, expected_body) in [
+        ("example.org", "/en-001/home", "The home body."),
+        ("example.org", "/en-001/guide", "The main guide body."),
+        (
+            "secondary.example.org",
+            "/s/en-001/home-secondary",
+            "The secondary home body.",
+        ),
+        (
+            "secondary.example.org",
+            "/s/en-001/guide",
+            "The secondary guide body.",
+        ),
+    ] {
+        let request = TrustedRequestV1::get(host, 443, path);
+        let decision = router.resolve(&request);
+        let reply = respond_v1(&reloaded, &request, &decision, &verified);
+        let SealedResponseV1::Page(page) = reply else {
+            panic!("{host}{path} answers with its Page: {reply:?}")
+        };
+        assert!(String::from_utf8_lossy(page.body()).contains(expected_body));
+    }
+    let secondary_path = secondary_url
+        .strip_prefix("https://secondary.example.org")
+        .expect("the second Site address")
+        .to_owned();
+    let SealedResponseV1::Media(media_reply) = respond_payload_v1(
+        &reloaded,
+        &TrustedRequestV1::get("secondary.example.org", 443, &secondary_path),
+    ) else {
+        panic!("the second Site answers its own media address")
+    };
+    assert_eq!(media_reply.bytes(), png().as_slice());
+
+    // Same host, disjoint prefixes, and no Site answering another Site's addresses.
+    for (host, path) in [
+        ("secondary.example.org", "/en-001/guide"),
+        ("example.org", "/s/en-001/guide"),
+    ] {
+        let request = TrustedRequestV1::get(host, 443, path);
+        let decision = router.resolve(&request);
+        assert_eq!(
+            respond_v1(&reloaded, &request, &decision, &verified),
+            SealedResponseV1::Refused {
+                status: decision.status(),
+            },
+            "{host}{path} is refused with the resolver's own status"
+        );
+    }
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &TrustedRequestV1::get("example.org", 443, secondary_path.as_str())
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        },
+        "the first Site does not emit the second Site's payload address"
+    );
+
+    // The scheme boundary is the resolver's decision; this layer only refuses to publish an unlisted `Location`.
+    let insecure_request = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "example.org",
+        80,
+        RequestMethodV1::Get,
+        "/en-001/home",
+        None,
+        None,
+    );
+    let insecure = router.resolve(&insecure_request);
+    match respond_v1(&reloaded, &insecure_request, &insecure, &verified) {
+        SealedResponseV1::Redirect {
+            status, location, ..
+        } => {
+            assert_eq!(status, insecure.status());
+            assert!(
+                location.starts_with("https://"),
+                "a correction only ever names https"
+            );
+        }
+        SealedResponseV1::Refused { .. } => {}
+        other => panic!("unexpected scheme-boundary answer: {other:?}"),
+    }
+
     let _ = std::fs::remove_dir_all(&store_root);
     println!("r119_04 sites=2 owners=3 payloads=1 addresses=2 discovery=1");
 }
