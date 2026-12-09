@@ -4511,7 +4511,14 @@ fn requested_address(request: &TrustedRequestV1) -> String {
 pub fn respond_payload_v1(
     artefact: &PublicationArtefactV1,
     request: &TrustedRequestV1,
+    identity: &SealedServingIdentityV1,
 ) -> SealedResponseV1 {
+    // The identity is checked before anything else: authority before method, exactly as the Page path does it.
+    if artefact.manifest_sha256() != identity.manifest_sha256()
+        || artefact.candidate_digest() != identity.candidate_digest()
+    {
+        return SealedResponseV1::SealMismatch;
+    }
     if request.method() == RequestMethodV1::Other {
         return SealedResponseV1::Refused {
             status: ResolutionStatusV1::MethodNotAllowed,
@@ -4696,7 +4703,11 @@ pub fn respond_v1(
                 };
             };
             let visibility = page.visibility().map(|decided| decided.token());
-            if representation.owner().canonical_text() != page.owner()
+            // The request and its decision are bound here, not merely handed in together: a decision may only serve
+            // the representation at the address this request actually named, so a decision taken for one address can
+            // never answer another.
+            if requested_address(request) != page.canonical_url()
+                || representation.owner().canonical_text() != page.owner()
                 || !visibility_agrees(visibility, representation.is_unlisted())
             {
                 return SealedResponseV1::Refused {

@@ -1757,8 +1757,8 @@ fn r47_02_each_representation_selects_its_own_scope() {
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
-        reloaded.manifest_sha256(),
-        reloaded.candidate_digest().to_owned(),
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
     );
     let media_path = url
         .strip_prefix("https://example.org")
@@ -1842,9 +1842,28 @@ fn r47_02_each_representation_selects_its_own_scope() {
         }
     }
 
+    // A configured public entry path is a correction the resolver authors, not one this layer invents.
+    let entry_request = TrustedRequestV1::get("example.org", 443, "/home");
+    let entry_decision = router.resolve(&entry_request);
+    match respond_v1(&reloaded, &entry_request, &entry_decision, &verified) {
+        SealedResponseV1::Redirect {
+            status, location, ..
+        } => {
+            assert_eq!(status, entry_decision.status());
+            assert_eq!(
+                location, HOME_URL,
+                "an entry correction names the canonical address"
+            );
+        }
+        other => {
+            panic!("the configured entry path must correct to the canonical address: {other:?}")
+        }
+    }
+
     // Payload bytes answer under the same trusted request authority, at the artefact's own exact address.
     let media_request = TrustedRequestV1::get("example.org", 443, media_path);
-    let SealedResponseV1::Media(payload_reply) = respond_payload_v1(&reloaded, &media_request)
+    let SealedResponseV1::Media(payload_reply) =
+        respond_payload_v1(&reloaded, &media_request, &verified)
     else {
         panic!("the retained payload answers at its exact address")
     };
@@ -1855,12 +1874,44 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(
         respond_payload_v1(
             &reloaded,
-            &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png")
+            &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png"),
+            &verified
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,
         },
         "an address the artefact does not emit has no payload"
+    );
+
+    // Media `HEAD` resolves like `GET` and carries no body, and a media answer is bound to the same verified identity.
+    let head_media = media_request.clone().with_method(RequestMethodV1::Head);
+    let SealedResponseV1::Media(head_payload) =
+        respond_payload_v1(&reloaded, &head_media, &verified)
+    else {
+        panic!("a payload HEAD resolves like a GET")
+    };
+    assert!(
+        head_payload.bytes().is_empty(),
+        "a HEAD carries no payload body"
+    );
+    assert_eq!(head_payload.sha256(), record.output_sha256());
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &media_request,
+            &SealedServingIdentityV1::new(candidate.manifest_sha256(), "0".repeat(64))
+        ),
+        SealedResponseV1::SealMismatch,
+        "a payload answer is bound to the verified candidate too"
+    );
+
+    // The request and its decision are inseparable: a decision taken for one address cannot answer another.
+    assert_eq!(
+        respond_v1(&reloaded, &guide_request, &home_decision, &verified),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        },
+        "a Serve decision is bound to the address its own request named"
     );
 
     // A matching manifest with a different candidate is not this sealed candidate, and neither is another revision.
@@ -8585,8 +8636,8 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     // payload bytes: the transport is told exactly what the authority decided, and nothing here routes anything.
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
-        reloaded.manifest_sha256(),
-        reloaded.candidate_digest().to_owned(),
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
     );
     for (host, path, expected_body) in [
         ("example.org", "/en-001/home", "The home body."),
@@ -8617,6 +8668,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     let SealedResponseV1::Media(media_reply) = respond_payload_v1(
         &reloaded,
         &TrustedRequestV1::get("secondary.example.org", 443, &secondary_path),
+        &verified,
     ) else {
         panic!("the second Site answers its own media address")
     };
@@ -8640,7 +8692,8 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     assert_eq!(
         respond_payload_v1(
             &reloaded,
-            &TrustedRequestV1::get("example.org", 443, secondary_path.as_str())
+            &TrustedRequestV1::get("example.org", 443, secondary_path.as_str()),
+            &verified
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,

@@ -1,46 +1,45 @@
 # Execution report
 
-**Work item:** R119 — sealed responses now consume the request resolver's own decision, not a re-creation of its policy.
+**Work item:** R119 — answers bound to the caller's verified seal identity, served from the reloaded artefact, with the payload path moved under the same trusted request authority.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN (first attempt)
-verified=f1309c9 — run 48245718573: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=fa79979 (accepted request-type/method/visibility work); canonical docs synchronised from main ff8488d
+verified=d833f28 — run 48249375222: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=f1309c9 (accepted resolver consumption); canonical docs synchronised from main 0010e90
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. What was still wrong, and what replaced it
+## 1. Response defects corrected
 
-At `fa79979` the response layer shared the resolver's *types* but re-created its *policy*: it composed addresses itself (`request_address`), decided corrections itself (`correction_target`), decided whether a host was bound itself (`bound_host`), and re-derived method handling. That is a parallel authority wearing the same clothes.
+`f1309c9` consumed the resolver's decision, but four real defects remained, and the plan named each:
 
-All of it is deleted. `respond_v1` now takes **`&RequestResolutionV1`** — the value `RequestResolverV1::resolve` returns — and consumes it:
+1. **A matching manifest was enough to authorise an artefact.** New `SealedServingIdentityV1` carries the manifest revision **and** the candidate digest a caller verified independently; `respond_v1` returns `SealMismatch` unless the resolution's `source_digest`, the artefact's manifest digest and the artefact's own candidate digest all equal it. A manifest digest alone can no longer make an artefact acceptable.
+2. **`HEAD` had lost its body semantics.** Restored: `HEAD` resolves exactly like `GET` and carries no body, while the sealed body digest is still reported.
+3. **The resolved owner was never cross-checked.** `Serve` now requires the resolution's qualified owner to be the artefact Page's owner, and its unlisted state to agree with the artefact's decided visibility; either mismatch — including a missing claim — is `NotFound`, not a served page.
+4. **Payloads were served by a bare caller URL.** `respond_payload_v1` now takes the **`TrustedRequestV1`** and composes the lookup key from that request's own trusted scheme, host, effective port and path — no caller-supplied URL, no routing decision, no `Location`; the key is matched whole against the artefact's emitted address set, and `HEAD` carries no body there either.
 
-- **Revision binding.** A resolution names its own `source_digest`; if it is not the sealed artefact's `manifest_sha256`, the answer is `RevisionMismatch { resolution, sealed }`. It is never reconciled by guessing which side is right.
-- **Status and intent are the resolver's.** `Serve` → the representation's canonical URL is looked up in the artefact; `Redirect` → the resolver's own location and its `permanent` flag choose `PermanentRedirect`/`TemporaryRedirect`; `Refuse` → the resolver's own status, unchanged.
-- **Cache semantics travel with the answer.** The page response carries the resolver's `CacheIntentV1`, so a transport renders cache and `Vary` exactly as decided, not as re-inferred.
-- **Visibility is cross-checked, and disagreement refuses.** The resolver's `is_unlisted()` and the artefact's decided visibility must agree; a missing claim is not a claim, so `visibility_agrees` returns false and the answer is `NotFound`. Nothing defaults to public.
-- **No unlisted `Location`, ever.** A correction is published only when its target is a Page the artefact delivers **and** that Page is public; an unlisted or absent target is refused with no `Location`.
-- **Payloads by the artefact's own address set.** `respond_payload_v1(artefact, address)` performs a whole-address lookup — it composes no scheme, host or port and reads no source. The resolver routes representations, not payload bytes, so the artefact's emitted addresses are the authority for payloads; that division is stated in the code rather than hidden.
-- No new public routing authority, no mutable-source fallback, no caller-substituted identity, no v4 framing change.
+Cache and `Vary` intent is now carried on both `Page` and `Redirect` answers, so a preference-dependent correction arrives with the intent the resolver decided.
 
-## 2. Evidence, executed on the reloaded artefact after source deletion
+## 2. What the tests actually execute
 
-- **Served:** the resolved public Home answers with its body, digest, owner, content type and the resolver's cache intent; the resolved unlisted Guide is delivered and stays non-discoverable.
-- **Refusals are the resolver's statuses:** an unknown path, a foreign host and an unsupported method each answer `Refused { status: decision.status() }` — the resolution's own code, not one this layer picked.
-- **Corrections:** `/en-001/home/` may be corrected (and, when corrected, `location` is the canonical URL and `status` is the resolver's); `/en-001/guide/` must never produce a `Location`, and the test fails if one appears.
-- **Revision mismatch:** a decision taken from a differently-named revision is `RevisionMismatch`, not a serve.
-- **Payloads:** the retained PNG answers at the artefact's exact address with its digest; an address the artefact does not emit is `NotFound`; on the two-Site fixture the first Site will not emit the second Site's payload address.
-- **Two Sites, repeated local id:** four Pages served through their own resolver decisions; a bare path under a non-root Site and a base-qualified path on the root Site are both refused with the resolver's status; the `http` boundary is whatever the resolver decides and is asserted as such — this layer only refuses to publish an unlisted `Location`.
-- All of it runs after every authored source, page and asset has been deleted, and again after store and reload under the artefact's own inventory digest.
+Every response assertion now runs on the **reloaded** artefact — `PublicationArtefactV1::load_expected` under the artefact's own inventory digest — after the authored pages, markdown and assets have been deleted from disk, which the previous rounds' response evidence did not do.
 
-The recurring N102 probe failure seen at `fa79979` did **not** recur in this run.
+Executed, not merely reasoned:
+
+- **Served from the reloaded artefact:** the resolved public Home (body bytes, digest, owner, content type, and cache intent equal to the decision's), and the resolved unlisted Guide (delivered, non-discoverable, own body).
+- **`HEAD`:** resolves, carries no body, keeps the sealed digest.
+- **Refusals carry the resolver's status:** unknown path, foreign host, and unsupported method each answer `Refused { status: decision.status() }`.
+- **Corrections:** `/en-001/home/` may be corrected (status is the decision's, location is the canonical URL); `/en-001/guide/` must never yield a `Location`, and the test fails if one appears.
+- **Payloads:** the retained PNG answers at the artefact's exact address through the trusted request with its digest; an address the artefact does not emit is `NotFound`.
+- **`SealMismatch` twice:** once for the right manifest with the wrong candidate digest, once for a decision taken from a different revision.
+- **Two sites, repeated local id, on the reloaded artefact:** four Pages served through their own decisions; bare path under the non-root Site and base-qualified path on the root Site both refused with the resolver's status; the first Site will not emit the second Site's payload address; the `http` boundary is asserted as whatever the resolver decides.
 
 ## 3. Remaining, stated plainly
 
-1. **Slot-aware provenance is still unproven.** No slot-aware cascade/package/approval fixture was reached; the record-level provenance evidence remains the legacy envelope value.
-2. **Exact SVG geometry is still unmet** — no authored SVG renders through these fixtures.
-3. **Configured alias/entry and locale corrections are exercised only through the trailing-slash and scheme boundaries**, not through an authored alias or a locale preference that actually forks.
-4. **Missing canonical claim refusal is implemented but not constructed in a test** — no fixture yet seals a representation with no decided visibility, so the refusal is reasoned, not executed.
+1. **Slot-aware provenance is still unproven** — no slot-aware cascade/package/approval fixture was reached; record-level provenance evidence remains the legacy envelope value.
+2. **Exact SVG geometry is unmet** — no authored SVG renders through these fixtures.
+3. **Authored alias and locale-fork corrections are not exercised**; corrections are proven through the trailing-slash boundary and whatever the entry resolver decides, not through a configured alias or a preference that actually forks.
+4. **Missing canonical claim refusal is implemented and reasoned, not constructed** — no fixture seals a representation with no decided visibility, so that branch has no executed test.
 5. **Independent public-intent records/bytes and alias/entry separation** remain open, as do direct Markdown media, JSON modules, background presentation, the private non-root coordinate collision, the reserved grammar proof and the remaining acquisition and native items.
 
 No live listener, deployment, activation, publication or release exists, and none was attempted.
