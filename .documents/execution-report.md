@@ -1,41 +1,37 @@
 # Execution report
 
-**Work item:** R119 — the transport-neutral response path over the sealed artefact, plus the yanked-dependency gate repair.
+**Work item:** R119 — two Sites deliver one shared payload under a repeated local id, end to end.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=8667d65 — run 48232807223: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=ac587e2 (accepted R119 increment 1); canonical docs synchronised from main 70ecb1c
+verified=08a0aed — run 48237726407: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=8667d65 (accepted sealed-response and serde repair); canonical docs synchronised from main 57928c6
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. The response path, implemented
+## 1. What was actually missing, and what now exists
 
-There was no response, transport or status-code type anywhere in the workspace — the Sealed Page ended at the artefact. It now has a real transport-neutral answer, in `solo_adapters::publication_artefact`:
+The plan's first obligation was multi-Site delivery with **repeated local IDs** — and that was the one thing the previous rounds could only reach at artefact level. `r119_04` now runs the production path with two disjoint Sites, the second under the non-root base `/s`, where the local page id `guide` is used on **both** Sites:
 
-- **`SealedRequestV1`** — host, port, path. No header, cookie, query, session or file handle exists in it, so an answer cannot depend on any of them.
-- **`respond_v1(&PublicationArtefactV1, &SealedRequestV1) -> SealedResponseV1`** — a pure decision with the artefact's own authority order: exact Page address, then exact payload address, then a canonical redirect, then nothing.
-- **`SealedPageResponseV1`** — canonical URL, decided visibility, `discoverable`, the qualified owner, `text/html; charset=utf-8`, the sealed body and its digest. Delivery and discovery stay separate facts: an unlisted Page answers and is not discoverable.
-- **`SealedMediaResponseV1`** — the exact emitted address, the canonical MIME, the retained bytes and their digest — resolved by whole address, never by content key or filename.
-- **`SealedResponseV1::Redirect { status: 308, location }`** — a Page asked for under a trailing-slash spelling is sent to the canonical address the artefact actually delivers, instead of being answered at a second address.
-- **`SealedResponseV1::NotFound`** — one indistinguishable refusal for an unknown path and for a known path addressed at a host this artefact does not bind, because a more specific answer would disclose which addresses exist.
+- **Two Sites, three Pages, four owners.** The second Site carries a public landing (`home-secondary`) and, alongside it, an unlisted `guide` — the same local id the first Site already uses. `required_owners()` is four distinct qualified owners, so the local id never became an identity: each Page is its own owner with its own address.
+- **One payload, one address per Site.** The inherited favicon is one retained payload delivered at exactly `https://example.org/_solo/media/{key}` and `https://secondary.example.org/s/_solo/media/{key}` — asserted as an exact set against a composition written by hand from the key, and each address resolves back to the same authored PNG bytes.
+- **Named attributes, not substrings.** Each unlisted Page carries its own Site's exact `<link rel="icon" type="image/png" href="…">` element, and neither Site's mark-up names the other Site's address in any form.
+- **Discovery stays public-only across Sites.** `public_discovery()` is exactly the two public landings, in order; both unlisted `guide` Pages are delivered and neither is discoverable.
+- **The response path, per Site.** Both unlisted Pages answer as Pages with their own bodies through `respond_v1`; the second Site answers its own media address with the same bytes. A base-qualified path asked without its base, a bare path asked under the base, and one Site's media address asked of the other Site are all the same `NotFound` — no cross-Site disclosure.
+- **Persisted and reloaded.** After every authored source is deleted, the artefact stores and reloads under its own inventory digest and returns the same two addresses, the same bytes, the same Page bodies and the same discovery.
 
-**No mutable-source fallback is structural, not policed:** the function holds no capability, no root and no handle, so there is no code path by which a deleted or mutated source could be served. The evidence exercises it *after* every authored source, page and asset in the fixture has been removed from disk.
+## 2. The red cycle, and the two real facts it produced
 
-Positive and refusal evidence, all in the verified lifecycle (`r47_02`): public Home → 200-shaped Page with `public` visibility, `discoverable`, exact content type, body bytes equal to the stored HTML and digest equal to its `html_sha256`; unlisted Guide → Page with `unlisted` visibility, **not** discoverable, own body; the payload → Media at its exact address, `image/png`, bytes equal to the authored PNG, digest equal to the record's; trailing slash → `308` to the canonical URL; unknown path and foreign host → the same `NotFound`.
+The first hosted run at `da1bb49` failed on my own expectation, not on the implementation: I composed the media address as `…/_solo/media/sha256/{key}` when **the content key already carries its digest segment** (`sha256/<digest>.png`), so the composed address doubled it. The artefact was right; the test was wrong, and it now composes `…/_solo/media/{key}` from the key it reads. That is the kind of mistake only execution finds, and it is why the fixture was worth running rather than reasoning about.
 
-## 2. The gate failure this run hit, and its cause
-
-The first hosted run at `280fdff` failed in the **component security gate**, not in any test: `cargo-deny` reported `2 errors` — `error[yanked]: detected yanked crate` for **`serde` and `serde_core` 1.0.229**. `solo-adapters` pinned `serde = "=1.0.229"` exactly, and upstream yanked that release between the previous green run and this one; the gate fetches fresh advisory data on every run, so an unchanged locked graph went red on its own.
-
-Repair: the pin moves to the published successor `=1.0.230` and the lock is updated for exactly `serde`, `serde_core` and `serde_derive` — six lines — with `serde_json` left at 1.0.157, so the RUSTSEC-2026-0649 fix is preserved and no other dependency moves. The gate then passed on both hosts at `8667d65`.
+A second defect was caught before pushing: a Site whose landing Page exists only as unlisted content has no entry a redirect could honestly correct to, so the second Site was given a public landing and the repeated local id stayed unlisted. The repeated-id property is proved where it matters, without inventing an unlistable Site root.
 
 ## 3. Remaining, stated plainly
 
-1. **Multi-Site delivery with repeated local IDs is still unproven end to end.** The artefact-level two-Site URL pair is proven, and this round's responses are proven on one Site; the whole-path two-facet fixture (second Site with base `/s`, a Page reusing the first Site's local id) is not built.
-2. **Slot-aware provenance and exact SVG geometry remain unmet.** The record-level provenance assertions cover the legacy envelope value; no slot-aware record and no authored SVG geometry is asserted.
-3. **A missing canonical claim is still not proven to refuse.** The refusal exists and R117 fixed its propagation, but no test constructs the absent or disagreeing claim.
-4. **Public intent is not yet independently verified** from the artefact (records and bytes of `public_intent()` versus discovery), and alias/entry separation beyond `public_discovery()` is unchanged.
+1. **Slot-aware provenance is unproven.** v2 manifests expose no slot syntax, so no slot-aware record exists to assert; the record-level provenance evidence still covers the legacy envelope value only.
+2. **Exact SVG geometry is unmet.** No authored SVG is rendered through this fixture, so no `<img width height>` is compared with an inspected intrinsic size.
+3. **A missing canonical claim is still not proven to refuse**, and public intent is not yet independently verified from the artefact's own records and bytes.
+4. **Alias/entry separation beyond `public_discovery()`** is unchanged.
 5. Residuals unchanged: direct Markdown media, JSON modules, background presentation, private non-root coordinate collision, the reserved grammar proof, and the remaining acquisition and native items.
 
 No live listener, deployment, activation, publication or release exists, and none was attempted.
