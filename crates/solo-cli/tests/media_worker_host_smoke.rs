@@ -13339,4 +13339,180 @@ mod n131 {
             view_entry(&public_view, "favicon").output_sha256()
         );
     }
+
+    /// `R119` — the accepted typed slot-aware candidate is carried through real acquisition, confined inspection and an
+    /// approved package, and the package is asserted record by record.
+    ///
+    /// The root registration keeps its Platform namespace and its named slot with no EFS owner and no local index, while
+    /// the authored favicon keeps its Entity namespace, its exact declaring/effective owner and its local index — two
+    /// distinct ordered associations even though both sources are PNG. The authored `internal` social preview is planned
+    /// and inspected but never materialised. Source and output digests are asserted independently of each other.
+    #[test]
+    fn r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged() {
+        use solo_adapters::ConfinedGraphicInspectAdapterV4;
+        use solo_application::{
+            GraphicDeliveryPackageOutcomeV1, GraphicPackageLimitsV1, GraphicPackageRequestV1,
+            PrepublicationDisplayEligibilityV1, prepare_mixed_graphic_package_v1,
+        };
+
+        let png_bytes = png();
+        let entity = Root::new(
+            "r119-10",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("preview.png", png_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("r119-10");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let target = rep_owner_in("example", "bali", "home", "en-001");
+
+        let candidate = candidate(
+            Some((HOME_ID, &home_digest)),
+            vec![
+                selection(
+                    "favicon",
+                    AssetNamespace::Entity,
+                    "logo.png",
+                    Exposure::Public,
+                ),
+                selection(
+                    "social-preview",
+                    AssetNamespace::Entity,
+                    "preview.png",
+                    Exposure::Internal,
+                ),
+            ],
+            target.clone(),
+        );
+
+        let request = GraphicPackageRequestV1 {
+            input: &candidate.input,
+            plan: &candidate.plan,
+            target: &candidate.target,
+            eligibility: PrepublicationDisplayEligibilityV1::Public,
+            limits: GraphicPackageLimitsV1::hard(),
+            platform: catalogue.request(),
+        };
+        let adapter = ConfinedGraphicInspectAdapterV4::new(Path::new(BIN));
+        let outcome = prepare_mixed_graphic_package_v1(
+            &request,
+            &entity.capability(),
+            &platform.capability(),
+            &adapter,
+            &adapter,
+        );
+        let package = match outcome {
+            GraphicDeliveryPackageOutcomeV1::Prepared(package) => package,
+            other => panic!("the approved package was refused: {other:?}"),
+        };
+
+        // The package is scoped to exactly the requested representation and routes nothing.
+        assert_eq!(package.owner(), &target);
+        assert_eq!(
+            package.eligibility(),
+            PrepublicationDisplayEligibilityV1::Public
+        );
+        assert!(package.public_intent().discoverable());
+        assert!(!package.public_intent().publication_authority());
+        assert_eq!(
+            package.entries().len(),
+            2,
+            "the public root registration and the public favicon only"
+        );
+
+        let root = &package.entries()[0];
+        assert_eq!(
+            root.role(),
+            PropertyKey::GraphicLogo,
+            "registry order first"
+        );
+        assert_eq!(root.slot(), Some("primary"), "the slot survives delivery");
+        assert_eq!(root.namespace(), AssetNamespace::Platform);
+        assert!(
+            root.winning_owner().is_none(),
+            "a root registration has no EFS owner"
+        );
+        assert_eq!(root.origin_local_index(), None);
+
+        let favicon = &package.entries()[1];
+        assert_eq!(favicon.role(), PropertyKey::GraphicFavicon);
+        assert_eq!(favicon.slot(), Some("primary"));
+        assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+        assert_eq!(favicon.winning_owner(), Some(&target));
+        assert_eq!(favicon.origin_local_index(), Some(0));
+        assert_eq!(favicon.reference(), "logo.png");
+        assert_ne!(
+            root.content_key(),
+            favicon.content_key(),
+            "two distinct ordered associations"
+        );
+
+        // Independent source and output facts: each entry's own digests, and the retained bytes answering them.
+        for entry in package.entries() {
+            let payload = package
+                .payload(entry.content_key())
+                .unwrap_or_else(|| panic!("{} retained its bytes", entry.content_key()));
+            assert!(
+                !payload.bytes().is_empty(),
+                "approved output is never empty"
+            );
+            assert_eq!(
+                payload.sha256(),
+                entry.output_sha256(),
+                "the retained bytes are the approved output"
+            );
+            assert_eq!(payload.len(), entry.output_bytes());
+            assert_eq!(entry.source_sha256().to_hex().len(), 64);
+            assert!(
+                entry.width() > 0 && entry.height() > 0,
+                "every entry carries measured geometry"
+            );
+        }
+        assert_eq!(root.mime(), "image/svg+xml", "the approved Platform asset");
+        assert_eq!(favicon.mime(), "image/png", "the authored Entity source");
+        let total: u64 = package.payloads().iter().map(|payload| payload.len()).sum();
+        assert_eq!(package.total_bytes(), total);
+
+        // The authored `internal` social preview is planned and inspected, yet nothing of it is materialised.
+        assert!(
+            !package
+                .entries()
+                .iter()
+                .any(|entry| entry.role() == PropertyKey::GraphicSocialPreview),
+            "a validated internal exclusion keeps the private source out of the package"
+        );
+        assert_eq!(
+            candidate.plan.entity_count(),
+            2,
+            "the private obligation was planned, not dropped"
+        );
+
+        // The two delivered associations keep their own source identity even though both sources are PNG.
+        let sources: Vec<String> = package
+            .entries()
+            .iter()
+            .map(|entry| entry.source_sha256().to_hex())
+            .collect();
+        assert_eq!(sources.len(), 2, "one source digest per delivered entry");
+        assert_ne!(sources[0], sources[1], "the two sources are distinct");
+
+        println!(
+            "r119_10 entries={} total_bytes={} order={:?}",
+            package.entries().len(),
+            package.total_bytes(),
+            package
+                .entries()
+                .iter()
+                .map(|entry| (
+                    entry.role().name().to_owned(),
+                    entry.slot().unwrap_or("legacy-envelope").to_owned(),
+                    entry.namespace().as_str().to_owned(),
+                    entry.source_sha256().to_hex(),
+                    entry.output_sha256().to_hex(),
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
 }
