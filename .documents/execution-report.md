@@ -1,83 +1,80 @@
 # Execution report
 
-**Work item:** R119 — the payload path is bound to the resolver's revision, and the stored artefact answers after **every** authored source is deleted.
+**Work item:** R119 — the typed slot-aware cascade fixture, the legacy multi-value parity fixture, and the guard between them.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=ff39d11 — run 48304875669: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=e893486 (accepted multi-locale seal, unified acquisition, locale fork, Site-base alias); docs from main aa428a8
+verified=374faa1 — run 48309988992: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=ff39d11 (accepted payload revision binding, stored reload of locales/base alias/non-default media); docs from main d67318d
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Production defect fixed: the payload path trusted a foreign resolver
+## 1. Typed slot-aware fixture — executed locally, not inferred
 
-`respond_v1` (Page) already bound the decision to the verified identity with `decision.source_digest() !=
-identity.manifest_sha256()`. `respond_payload_v1` did **not**: it used the resolver only for the preflight, so a resolver
-built over **another revision** could preflight an address this artefact never emitted, and the payload path would answer
-from the artefact anyway. The arm now resolves once and refuses `SealMismatch` when that decision's source digest is not
-the caller-verified manifest digest, before consulting any verdict of its own.
+`crates/solo-application/tests/graphic_asset_inventory.rs::r119_09` builds the cascade through the **existing typed
+interfaces** — `ApprovedPlatformAssetV1`, `ApprovedPlatformGraphicBindingV1`, `PlatformGraphicBaselineRecordV1`,
+`PlatformGraphicBaselineV1`, `validate_declared_properties_v1`, `OwnerGraphicSelectionsV1`,
+`GraphicSlotSelectionV1::append`, `GraphicCascadeInputV1::new`, `collect_mixed_graphic_obligations_v1` — with no invented
+JSON syntax and no forged approval. `cargo test -p solo-application --test graphic_asset_inventory` →
+**8 passed, 0 failed**, printing `r119_09 slot_obligations=3 legacy_obligations=2 mixed=refused`.
 
-The order is unchanged and deliberate: artefact manifest **and** candidate digest → resolver revision → preflight
-refusals (authority, method, raw path) → exact emitted-address lookup. No second routing policy is introduced; the
-resolver remains the only decider of what an address means.
+Slot-aware candidate (approved Platform root registration at the named `primary` slot + two authored named slots):
 
-## 2. Executed reload evidence (`r119_08`, both hosts)
+- the root registration is planned **first**, in the **Platform** namespace, at `slot = Some("primary")`, with
+  **no** EFS declaring owner, `local_index = 0`, role `graphic.logo`, `exposure = public`;
+- `graphic.favicon` at `primary`: `origin = AuthoredSelection`, declaring owner = the Bali `en-001` representation,
+  namespace `entity`, reference `icons/favicon.png`, `exposure = public`, not internal;
+- `graphic.social-preview` at `primary`: same owner and namespace, reference `social/preview.png`,
+  `exposure = internal`, `is_internal() = true` — the private value is **planned and marked internal**, never dropped;
+- counts: `platform_count = 1`, `entity_count = 2`, and the plan grants no publication authority.
 
-`crates/solo-cli/tests/governed_v2_package.rs::r119_08` is the actual reload the earlier fixtures assumed:
+## 2. Legacy multi-value parity candidate — and a real contract finding
 
-1. one manifest — a Home in `en-001` **and** `fr-001`, an unlisted Guide, and a Site-base alias on a configured `:8443`
-   base; one unified candidate; `from_candidate`; `artefact.store(store_root)` with `inventory_sha256()` held outside
-   the store;
-2. **every** authored source is deleted — both Page bodies *and* `assets/favicon.png`, which is where the media bytes
-   come from;
-3. `PublicationArtefactV1::load_expected(store_root, inventory)` reloads from the store alone.
+The first version of this fixture put a legacy multi-value role **beside** the named slots in one candidate and was
+refused: `MixedGraphicPlanRefusalV1 { kind: AmbiguousGraphicFormat }`. That refusal is the contract, not a fixture
+mistake — a slot-aware candidate that also authored an unqualified legacy value would double-count or reinterpret the two
+formats — so the test now proves three things instead of one:
 
-On that reloaded artefact, asserted:
+- **parity candidate** (legacy only, empty Platform baseline, no selections): the two authored `graphic.background`
+  values are two independent obligations with `slot() = None`, `local_index` 0 and 1, the same declaring owner
+  (the Bali `en-001` representation), namespace `entity`, `exposure = public`, references `bg/one.png` then
+  `bg/two.png`, and no Platform obligations;
+- **the mixed candidate** is refused with `MixedGraphicPlanRefusalKindV1::AmbiguousGraphicFormat`, asserted by kind;
+- both plans are deterministic (identical `Debug` shape on a second collect) and neither grants publication authority.
 
-- `/en-001/home` and `/fr-001/home` each serve their own canonical URL;
-- the entry forks three ways — no preference → `en-001`, `fr-001` → French, `en-001` → English — each with the expected
-  `Location`;
-- the unlisted Guide is **delivered** (`visibility = unlisted`, `discoverable = false`) while `GET /en-001/guide/` is
-  **never** corrected: no `Location` names an unlisted representation, and the Site-base relay is unaffected;
-- `https://www.example.org:8443/` still corrects to the canonical base and the boundary relays exactly that location;
-- the media address taken from the record's own `emitted_path()` answers `SealedResponseV1::Media` with the payload bytes
-  the store retained, equal to `payload_at_url(...).bytes()`, after the favicon file is gone;
-- a resolver built over another revision (a one-word label change moves the manifest digest) is refused `SealMismatch`
-  on **both** the payload and the Page path;
-- a raw traversal path (`/en-001/../en-001/home`) is refused with a status, never looked up.
+So multi-value legacy selection and named-slot selection are proven, and the boundary between them is proven as a
+refusal rather than papered over.
 
 ## 3. Verification actually run
 
 ```text
-cargo fmt --all --check                                                       FMT_OK
+cargo fmt --all --check                                                        FMT_OK
 cargo clippy --workspace --all-targets -- -D warnings                           exit 0
-cargo clippy -p solo-cli --tests --target x86_64-pc-windows-msvc -D warnings     exit 0
-cargo clippy -p solo-adapters --all-targets --target x86_64-pc-windows-msvc -D warnings  exit 0
-cargo test -p solo-adapters                                                    166 passed; 5 failed
-run 48304875669 @ ff39d11                       ubuntu-24.04=success windows-2025=success avif-oracle=success
+cargo clippy -p solo-application --all-targets --target x86_64-pc-windows-msvc -D warnings  exit 0
+cargo test -p solo-application --test graphic_asset_inventory                   8 passed; 0 failed
+run 48309988992 @ 374faa1                     ubuntu-24.04=success windows-2025=success avif-oracle=success
 ```
 
-The five local failures are `source_read_native::snapshot_proofs` reflink proofs — filesystem-only, untouched by this
-change, green on both hosts. Whole-path suites cannot run locally (`catalogue-unavailable: Unsupported`), so `r119_08`
-executed hosted.
+This increment needs no worker, no catalogue and no root, so it is executed **locally** as well as on both hosts — the
+first media-evidence increment that is not hosted-only.
 
 ## 4. Still not delivered — with the concrete reason
 
-1. **Typed slot-aware cascade/package/approval fixtures** — the outstanding item, and the blocker for the rest of the
-   private-media evidence. The slot-bearing types exist (`GraphicEntrySlotV1`, `DeliverySourceV1::slot()`,
-   `graphic_asset_inventory::slot()`), but they are produced **inside** preparation from an approved cascade, and no
-   test-layer builder for that cascade exists: `crates/solo-application/tests/` contains no fixture that mentions a slot.
-   The only slot assertions today come through the v2 package path, which the plan excludes as the typed form.
-2. **Independent public-intent records/bytes**, **same-host disjoint non-root bindings beyond the base relay**, and
-   **origin/operation/order/private exclusion** records — all read from that same delivery source set, so they wait on 1.
-3. **Representation-redirect visibility/owner disagreement** — still unreachable through authored manifests (assembly
-   refuses an alias on a non-public representation, `r113_01`, and entry paths on a Page with no public representation,
-   `r47_02`).
-4. **No-canonical-claim** — the guard exists but no authored state produces a sealed representation without a canonical
-   claim; `r115_03` remains selected-body refusal, not visibility evidence.
+1. **Independent source/output facts and role/slot/namespace/reference/exposure/origin/operation/order at the inspection
+   and delivery layers.** The plan/obligation layer is now proven typed; the next layer needs a real inspection
+   (`InspectedGraphicAssetSetV1`) and a prepared package, which require the confined worker and the Platform catalogue —
+   hosted-only, and the remaining piece of the private-media evidence matrix.
+2. **Normalized media authority reuse positives** (HTTP scheme, normalized host) and the **representation-redirect
+   owner/visibility negatives** — the negatives remain unreachable through authored manifests (assembly already refuses
+   an alias on a non-public representation, `r113_01`, and entry paths on a Page with no public representation,
+   `r47_02`); the positives need a fixture whose Site is bound at the configured HTTP scheme.
+3. **Originating no-canonical-claim** — the guard exists but no authored state produces a sealed representation without
+   a canonical claim; `r115_03` stays selected-body refusal.
+4. **Genuine same-host disjoint non-root bindings** and **alias/entry exclusion in inventory/discovery** beyond the base
+   relay.
 5. Long-standing residuals: direct Markdown media, JSON modules, background presentation, private non-root coordinate
    collision, reserved grammar proof, acquisition/native residuals.
 
 ## 5. State
 
-Branch `solo-wo-118-avif-v4-r01` at `ff39d11`, unmerged, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `374faa1`, unmerged, two-host green. This report is the only change on `main`.
