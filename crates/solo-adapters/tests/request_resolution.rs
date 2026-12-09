@@ -1131,3 +1131,126 @@ fn n143_02_a_saved_preference_is_a_full_locale_and_only_the_browser_is_mapped() 
     println!("n143_browser_bare_language=mapped n143_saved_wins=true");
     println!("n143_evidence case=02");
 }
+
+/// One manifest whose only Site is bound at plain HTTP on a non-default port, so the configured scheme and the effective
+/// port are both part of that Site's one origin.
+const PLAIN_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "plain", "canonical": "http://plain.example:8080", "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "plain", "label": "Plain", "defaultLocale": "en-001",
+        "languagePreferences": { "en": "en-001" },
+        "pages": [
+          { "id": "home", "label": "Home", "entryPaths": ["/home"], "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/plain-home-en.json" } } ] } ] } ] } ] }
+}"#;
+
+/// `R119` — a Site bound at the configured `http:` scheme on a non-default port resolves positively, at its normalised
+/// origin, and the same host over another scheme or on another port stays unknown.
+///
+/// The scheme, the host and the effective port are the resolver's own validated authority; there is no second policy, so
+/// the media path that reuses this decision cannot disagree with it about which origin a request belongs to.
+#[test]
+fn n147_01_a_configured_http_site_resolves_at_its_normalised_origin() {
+    let source = SiteManifestSourceV2::adopt(PLAIN_MANIFEST.as_bytes())
+        .expect("the accepted manifest boundary adopts a declared http binding");
+    let snapshot = source.integrate().expect("the http fixture integrates");
+    let resolver = RequestResolverV1::new(&snapshot).expect("the fixture's claims form one ledger");
+
+    // A resolver grants no serving authority at all: `serves_http` is a no-authority claim, not a scheme report.
+    assert!(!resolver.serves_http());
+    assert_eq!(resolver.site_count(), 1);
+    assert_eq!(resolver.origin_count(), 1, "one declared origin");
+
+    let plain = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "plain.example",
+        8080,
+        RequestMethodV1::Get,
+        "/en-001/home",
+        None,
+        None,
+    );
+    let answer = resolver.resolve(&plain);
+    assert_eq!(answer.status(), ResolutionStatusV1::Ok);
+    assert_eq!(answer.code(), 200);
+    let representation = answer.representation().expect("a served answer names one");
+    assert_eq!(
+        representation.canonical_url(),
+        "http://plain.example:8080/en-001/home",
+        "the served URL states the configured scheme and the effective port"
+    );
+
+    // The same origin spelled differently is the same origin: the host is normalised before it is compared.
+    let normalised = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "PLAIN.Example",
+        8080,
+        RequestMethodV1::Get,
+        "/en-001/home",
+        None,
+        None,
+    );
+    let again = resolver.resolve(&normalised);
+    assert_eq!(again.status(), ResolutionStatusV1::Ok);
+    assert_eq!(
+        again.representation().map(|served| served.canonical_url()),
+        Some("http://plain.example:8080/en-001/home"),
+        "a differently spelled host reaches the one canonical address"
+    );
+
+    // A trailing-dot spelling is refused rather than silently normalised: the typed boundary accepts a canonical host
+    // and leaves the terminating adapter to produce one, so no second spelling policy exists here.
+    let dotted = TrustedRequestV1::new(
+        SiteAddressSchemeV1::Http,
+        "plain.example.",
+        8080,
+        RequestMethodV1::Get,
+        "/en-001/home",
+        None,
+        None,
+    );
+    let dotted_answer = resolver.resolve(&dotted);
+    assert_eq!(
+        dotted_answer.status(),
+        ResolutionStatusV1::BadRequest,
+        "a non-canonical host spelling is refused, never quietly rewritten"
+    );
+    assert_eq!(dotted_answer.code(), 400);
+
+    // The scheme and the effective port are part of the origin, so neither substitution reaches this Site.
+    for other in [
+        TrustedRequestV1::new(
+            SiteAddressSchemeV1::Https,
+            "plain.example",
+            443,
+            RequestMethodV1::Get,
+            "/en-001/home",
+            None,
+            None,
+        ),
+        TrustedRequestV1::new(
+            SiteAddressSchemeV1::Http,
+            "plain.example",
+            80,
+            RequestMethodV1::Get,
+            "/en-001/home",
+            None,
+            None,
+        ),
+    ] {
+        assert_eq!(
+            refusal(&resolver.resolve(&other)),
+            RequestRefusalKindV1::UnknownAuthority,
+            "an undeclared scheme or port is not this Site's authority"
+        );
+    }
+
+    println!("n147_evidence case=01 scheme=http port=8080 status=200");
+}

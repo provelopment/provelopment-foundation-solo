@@ -1,80 +1,86 @@
 # Execution report
 
-**Work item:** R119 — the typed slot-aware cascade fixture, the legacy multi-value parity fixture, and the guard between them.
+**Work item:** R119 — the accepted typed candidates carried through real acquisition, confined inspection and an approved package, on the slot-aware and legacy envelope paths.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=374faa1 — run 48309988992: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=ff39d11 (accepted payload revision binding, stored reload of locales/base alias/non-default media); docs from main d67318d
+verified=ca378fc — run 48318062166: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=af76e59 (accepted 374faa1 planning + mixed-format refusal); docs from main aad4cf6
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Typed slot-aware fixture — executed locally, not inferred
+## 1. Beyond planning: real acquisition, real workers, real approval
 
-`crates/solo-application/tests/graphic_asset_inventory.rs::r119_09` builds the cascade through the **existing typed
-interfaces** — `ApprovedPlatformAssetV1`, `ApprovedPlatformGraphicBindingV1`, `PlatformGraphicBaselineRecordV1`,
-`PlatformGraphicBaselineV1`, `validate_declared_properties_v1`, `OwnerGraphicSelectionsV1`,
-`GraphicSlotSelectionV1::append`, `GraphicCascadeInputV1::new`, `collect_mixed_graphic_obligations_v1` — with no invented
-JSON syntax and no forged approval. `cargo test -p solo-application --test graphic_asset_inventory` →
-**8 passed, 0 failed**, printing `r119_09 slot_obligations=3 legacy_obligations=2 mixed=refused`.
+`crates/solo-cli/tests/media_worker_host_smoke.rs::n131::r119_10` starts from the same typed inputs R119 already
+accepts and drives them all the way through the production path — `prepare_mixed_graphic_package_v1` over a real Entity
+root, a real approved Platform root, the real inert catalogue and `ConfinedGraphicInspectAdapterV4` — so inspection,
+Platform pinning, selection and retention are all the shipped code, not a fixture. Execution is hosted: the suite
+refuses to run without `SOLO_TEST_SOURCE_FS_ROOT`, and both locked hosts ran it green.
 
-Slot-aware candidate (approved Platform root registration at the named `primary` slot + two authored named slots):
+Slot-aware package, asserted record by record:
 
-- the root registration is planned **first**, in the **Platform** namespace, at `slot = Some("primary")`, with
-  **no** EFS declaring owner, `local_index = 0`, role `graphic.logo`, `exposure = public`;
-- `graphic.favicon` at `primary`: `origin = AuthoredSelection`, declaring owner = the Bali `en-001` representation,
-  namespace `entity`, reference `icons/favicon.png`, `exposure = public`, not internal;
-- `graphic.social-preview` at `primary`: same owner and namespace, reference `social/preview.png`,
-  `exposure = internal`, `is_internal() = true` — the private value is **planned and marked internal**, never dropped;
-- counts: `platform_count = 1`, `entity_count = 2`, and the plan grants no publication authority.
+- scoped to exactly the requested representation (`package.owner()`), eligibility `Public`, discoverable, **no**
+  publication authority, **two** entries in registry-then-slot order;
+- `graphic.logo`: `slot = primary`, namespace **Platform**, **no** winning EFS owner, **no** local index — the approved
+  root registration arriving at delivery with its own identity;
+- `graphic.favicon`: `slot = primary`, namespace **Entity**, winning owner = the declaring representation, reference
+  `logo.png`, and its own distinct content key — two distinct ordered associations;
+- every entry: retained payload digest equals the approved `output_sha256`, retained length equals `output_bytes`,
+  measured geometry non-zero, a 64-hex source digest of its own, and `total_bytes` equals the retained sum;
+- the authored `internal` `graphic.social-preview` was planned (`entity_count = 2`) and inspected, yet **no entry** of it
+  exists: the internal exclusion is validated end to end, not filtered by the fixture.
 
-## 2. Legacy multi-value parity candidate — and a real contract finding
+## 2. A failure I had to correct, retained
 
-The first version of this fixture put a legacy multi-value role **beside** the named slots in one candidate and was
-refused: `MixedGraphicPlanRefusalV1 { kind: AmbiguousGraphicFormat }`. That refusal is the contract, not a fixture
-mistake — a slot-aware candidate that also authored an unqualified legacy value would double-count or reinterpret the two
-formats — so the test now proves three things instead of one:
-
-- **parity candidate** (legacy only, empty Platform baseline, no selections): the two authored `graphic.background`
-  values are two independent obligations with `slot() = None`, `local_index` 0 and 1, the same declaring owner
-  (the Bali `en-001` representation), namespace `entity`, `exposure = public`, references `bg/one.png` then
-  `bg/two.png`, and no Platform obligations;
-- **the mixed candidate** is refused with `MixedGraphicPlanRefusalKindV1::AmbiguousGraphicFormat`, asserted by kind;
-- both plans are deterministic (identical `Debug` shape on a second collect) and neither grants publication authority.
-
-So multi-value legacy selection and named-slot selection are proven, and the boundary between them is proven as a
-refusal rather than papered over.
-
-## 3. Verification actually run
+The first push of this test failed on **both** hosts:
 
 ```text
-cargo fmt --all --check                                                        FMT_OK
-cargo clippy --workspace --all-targets -- -D warnings                           exit 0
-cargo clippy -p solo-application --all-targets --target x86_64-pc-windows-msvc -D warnings  exit 0
-cargo test -p solo-application --test graphic_asset_inventory                   8 passed; 0 failed
-run 48309988992 @ 374faa1                     ubuntu-24.04=success windows-2025=success avif-oracle=success
+assertion `left == right` failed:  left: None  right: Some(0)
+  at crates/solo-cli/tests/media_worker_host_smoke.rs:13444  (favicon.origin_local_index())
 ```
 
-This increment needs no worker, no catalogue and no root, so it is executed **locally** as well as on both hosts — the
-first media-evidence increment that is not hosted-only.
+The expectation was mine and it was wrong, not the implementation: a **named-slot** selection carries no legacy local
+index, because a local index is the position of a value inside the legacy envelope. The test now asserts that
+distinction explicitly, and the legacy form gets its own package so the index-bearing form is evidenced instead of
+assumed.
 
-## 4. Still not delivered — with the concrete reason
+## 3. Legacy envelope package, independently
 
-1. **Independent source/output facts and role/slot/namespace/reference/exposure/origin/operation/order at the inspection
-   and delivery layers.** The plan/obligation layer is now proven typed; the next layer needs a real inspection
-   (`InspectedGraphicAssetSetV1`) and a prepared package, which require the confined worker and the Platform catalogue —
-   hosted-only, and the remaining piece of the private-media evidence matrix.
-2. **Normalized media authority reuse positives** (HTTP scheme, normalized host) and the **representation-redirect
-   owner/visibility negatives** — the negatives remain unreachable through authored manifests (assembly already refuses
-   an alias on a non-public representation, `r113_01`, and entry paths on a Page with no public representation,
-   `r47_02`); the positives need a fixture whose Site is bound at the configured HTTP scheme.
-3. **Originating no-canonical-claim** — the guard exists but no authored state produces a sealed representation without
-   a canonical claim; `r115_03` stays selected-body refusal.
-4. **Genuine same-host disjoint non-root bindings** and **alias/entry exclusion in inventory/discovery** beyond the base
-   relay.
-5. Long-standing residuals: direct Markdown media, JSON modules, background presentation, private non-root coordinate
+A second package in the same test uses the adapters' own typed seam (`TestPackageSeamV1` with
+`TestMixedFormatV1::LegacyEnvelope` and `TestMixedDeclarationV1`s) through
+`prepare_unpublished_graphic_package_from_roots_v1`. It asserts clean construction and approval refusals, non-empty
+delivery, discoverability, no authority, no routing, and for every entry: `slot == "legacy-envelope"` (no invented slot
+identity), the `graphic.background` role, non-zero geometry, 64-hex source/output digests and non-empty approved payload.
+No JSON was invented and no approval was forged on either path.
+
+## 4. Verification
+
+```text
+cargo fmt --all --check                                       FMT_OK
+cargo clippy --workspace --all-targets -- -D warnings          exit 0
+cargo clippy -p solo-cli --tests --target x86_64-pc-windows-msvc -D warnings  exit 0
+run 48318062166 @ ca378fc   ubuntu-24.04=success  windows-2025=success  avif-oracle=success
+                            (n131::r119_10 ... ok on both hosts)
+```
+
+`cargo test -p solo-application --test graphic_asset_inventory` stays green locally (8 passed), so the accepted planning
+evidence is unchanged.
+
+## 5. Still not delivered — with the reason
+
+1. **Normalized media authority reuse positives** (configured HTTP scheme, normalized host) — no fixture binds a Site at
+   the configured HTTP scheme yet; the validated-host path is only exercised for the default port case.
+2. **Representation-redirect owner/visibility agreement and missing-target refusal** — assembly already refuses an alias
+   on a non-public representation and entry paths on a Page with no public representation, so no authored manifest
+   reaches these states; no defensive seam was found that does not weaken assembly, and none was forced.
+3. **Originating no-canonical-claim** — the guard exists; no authored state produces a sealed representation without a
+   canonical claim. `r115_03` remains selected-body refusal, not visibility evidence.
+4. **Authored SVG geometry/named attributes and public-intent entry bytes** — this round's package used PNG sources, so
+   the SVG-at-delivery proof is unchanged from earlier increments rather than extended here.
+5. **Same-host disjoint non-root bindings** and alias/entry exclusion in inventory/discovery beyond the base relay.
+6. Long-standing residuals: direct Markdown media, JSON modules, background presentation, private non-root coordinate
    collision, reserved grammar proof, acquisition/native residuals.
 
-## 5. State
+## 6. State
 
-Branch `solo-wo-118-avif-v4-r01` at `374faa1`, unmerged, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `ca378fc`, unmerged, two-host green. This report is the only change on `main`.

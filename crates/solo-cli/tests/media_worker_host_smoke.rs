@@ -13548,9 +13548,25 @@ mod n131 {
             None,
             "the parity package is approved"
         );
-        assert!(
-            !parity.entries().is_empty(),
-            "the legacy values are delivered"
+        assert_eq!(
+            parity.entries().len(),
+            2,
+            "exactly the two authored legacy values are delivered"
+        );
+        assert_eq!(
+            parity.entries()[0].content_key,
+            parity.entries()[1].content_key,
+            "the two associations share one retained content identity"
+        );
+        assert_eq!(
+            parity.entries()[0].output_sha256,
+            parity.entries()[1].output_sha256,
+            "identical authored bytes approve one output"
+        );
+        assert_eq!(
+            parity.payload_manifest().len(),
+            1,
+            "one retained payload answers both associations"
         );
         assert!(
             parity.discoverable(),
