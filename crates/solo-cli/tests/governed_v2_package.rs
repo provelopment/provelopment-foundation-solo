@@ -9284,3 +9284,228 @@ fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_o
         sealed.len()
     );
 }
+
+/// `r119_08` — the stored artefact answers every address after **every** authored source is gone.
+///
+/// This is the actual reload the earlier fixtures assumed: the candidate is projected, `store`d, **all** authored sources
+/// are deleted — both Page bodies *and* the favicon the media address comes from — and the artefact is reloaded with the
+/// inventory digest held outside the store. On that reloaded artefact the two locale preferences, the default locale, the
+/// unlisted refusal, the Site-base alias correction and the media payload are all answered from the store alone, and a
+/// resolver built over another revision is refused as a seal mismatch on both the Page and the payload path.
+#[test]
+fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
+        respond_payload_v1, respond_v1,
+    };
+    use solo_adapters::{ResolutionStatusV1, TrustedRequestV1};
+
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+        .replace(
+            "\"canonical\": \"https://example.org\"",
+            "\"canonical\": \"https://example.org:8443\", \"aliases\": [ \"https://www.example.org:8443\" ]",
+        )
+        .replace(
+            "\"route\": { \"path\": \"/en-001/guide\" },",
+            "\"route\": { \"path\": \"/en-001/guide\" }, \"visibility\": \"unlisted\",",
+        )
+        .replace("\"entryPaths\": [\"/guide\"],", "\"entryPaths\": [],")
+        .replace(
+            "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }",
+            "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }, \
+             { \"locale\": \"fr-001\", \"route\": { \"path\": \"/fr-001/home\" }, \
+             \"sourceCandidates\": { \"markdown\": \"pages/home.fr-001.md\" } }",
+        );
+    assert!(
+        text.contains("/fr-001/home"),
+        "the second locale is authored"
+    );
+    assert!(
+        text.contains("www.example.org:8443"),
+        "the base alias is authored"
+    );
+
+    let entity = Root::new("r119-reload", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/home.fr-001.md", b"# Accueil\n\nLe corps.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
+    let platform_root = PlatformRoot::new("reload");
+    let catalogue = Catalogue::load();
+
+    let integrated = snapshot(&text);
+    let target = target_of(&integrated);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &integrated,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &integrated).expect("every representation projects");
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r119-reload");
+    artefact.store(&store_root).expect("the artefact stores");
+
+    // Every authored source leaves the disk, including the favicon the media bytes come from.
+    std::fs::remove_file(entity.dir.join("pages/home.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/home.fr-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
+    std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &inventory)
+        .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    let router = RequestResolverV1::new(&integrated).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
+    );
+
+    const ENGLISH: &str = "https://example.org:8443/en-001/home";
+    const FRENCH: &str = "https://example.org:8443/fr-001/home";
+
+    // 1. Both authored locales, and the default locale, answer from the store alone.
+    for (path, expected) in [("/en-001/home", ENGLISH), ("/fr-001/home", FRENCH)] {
+        let reply = respond_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 8443, path),
+            &verified,
+        );
+        let SealedResponseV1::Page(page) = reply else {
+            panic!("{path} serves after the sources are gone: {reply:?}")
+        };
+        assert_eq!(page.url(), expected);
+    }
+    for (preference, expected) in [
+        (None, ENGLISH),
+        (Some("fr-001"), FRENCH),
+        (Some("en-001"), ENGLISH),
+    ] {
+        let mut request = TrustedRequestV1::get("example.org", 8443, "/home");
+        if let Some(preference) = preference {
+            request = request.with_accept_language(preference);
+        }
+        let reply = respond_v1(&reloaded, &router, &request, &verified);
+        let SealedResponseV1::Redirect { location, .. } = reply else {
+            panic!("the entry forks to {expected}: {reply:?}")
+        };
+        assert_eq!(location, expected, "preference={preference:?}");
+    }
+
+    // 2. The unlisted Guide is delivered but never corrected: no `Location` ever names it.
+    let unlisted = respond_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("example.org", 8443, "/en-001/guide/"),
+        &verified,
+    );
+    assert!(
+        !matches!(unlisted, SealedResponseV1::Redirect { .. }),
+        "an unlisted Page is never corrected: {unlisted:?}"
+    );
+    let delivered = respond_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("example.org", 8443, "/en-001/guide"),
+        &verified,
+    );
+    let SealedResponseV1::Page(guide) = delivered else {
+        panic!("the unlisted Guide is directly deliverable: {delivered:?}")
+    };
+    assert_eq!(guide.visibility(), Some("unlisted"));
+    assert!(!guide.discoverable(), "unlisted is not discoverable");
+
+    // 3. The Site-base alias still corrects, on the reloaded artefact.
+    let base_request = TrustedRequestV1::get("www.example.org", 8443, "/");
+    let base_decision = router.resolve(&base_request);
+    let decided_location = base_decision
+        .location()
+        .unwrap_or_else(|| panic!("the base alias corrects: {base_decision:?}"));
+    assert_eq!(
+        base_decision.status(),
+        ResolutionStatusV1::PermanentRedirect,
+        "a migration alias corrects permanently"
+    );
+    assert!(
+        decided_location.starts_with("https://example.org:8443"),
+        "the correction stays on the canonical base: {decided_location}"
+    );
+    let base_reply = respond_v1(&reloaded, &router, &base_request, &verified);
+    let SealedResponseV1::Redirect { location, .. } = base_reply else {
+        panic!("the base correction is relayed: {base_reply:?}")
+    };
+    assert_eq!(location, decided_location);
+
+    // 4. The media payload answers at the record's own emitted address, from the store, with its own digest.
+    let media_url = reloaded
+        .page(ENGLISH)
+        .expect("the public Home reloads")
+        .records()
+        .first()
+        .map(|record| record.emitted_path().to_owned())
+        .unwrap_or_else(|| panic!("the Home delivery records name a payload"));
+    let media_path = media_url
+        .strip_prefix("https://example.org:8443")
+        .unwrap_or_else(|| panic!("the payload is emitted on this Site: {media_url}"));
+    let media_request = TrustedRequestV1::get("example.org", 8443, media_path);
+    let media_reply = respond_payload_v1(&reloaded, &router, &media_request, &verified);
+    let SealedResponseV1::Media(media) = media_reply else {
+        panic!("the retained payload answers after the favicon is deleted: {media_reply:?}")
+    };
+    assert_eq!(media.url(), media_url);
+    assert!(
+        !media.bytes().is_empty(),
+        "the payload bytes came from the store"
+    );
+    assert_eq!(
+        media.bytes(),
+        reloaded
+            .payload_at_url(&media_url)
+            .expect("the payload is in the artefact")
+            .bytes()
+    );
+
+    // 5. A resolver built over another revision is refused on **both** paths, before any verdict of its own.
+    let other_text = text.replace("\"label\": \"Acme\"", "\"label\": \"Other\"");
+    assert_ne!(other_text, text, "the foreign revision differs");
+    let foreign_snapshot = snapshot(&other_text);
+    let foreign = RequestResolverV1::new(&foreign_snapshot).expect("the foreign ledger builds");
+    assert_eq!(
+        respond_payload_v1(&reloaded, &foreign, &media_request, &verified),
+        SealedResponseV1::SealMismatch,
+        "a foreign resolver cannot answer for this artefact's payload"
+    );
+    assert_eq!(
+        respond_v1(
+            &reloaded,
+            &foreign,
+            &TrustedRequestV1::get("example.org", 8443, "/en-001/home"),
+            &verified
+        ),
+        SealedResponseV1::SealMismatch,
+        "and it cannot answer for this artefact's Page either"
+    );
+
+    // 6. A raw path is refused with a status, never looked up.
+    let raw = respond_payload_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("example.org", 8443, "/en-001/../en-001/home"),
+        &verified,
+    );
+    let SealedResponseV1::Refused { status } = raw else {
+        panic!("a raw traversal path is refused: {raw:?}")
+    };
+    assert_ne!(status, ResolutionStatusV1::Ok);
+
+    println!(
+        "r119_08 reloaded locales=2 unlisted={:?} base={decided_location} media={media_path} raw={status:?}",
+        guide.visibility()
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}

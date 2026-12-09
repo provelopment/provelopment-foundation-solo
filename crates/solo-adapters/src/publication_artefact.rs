@@ -4520,11 +4520,18 @@ pub fn respond_payload_v1(
     {
         return SealedResponseV1::SealMismatch;
     }
+    // The resolver that preflights this address must be the ledger of the very revision the caller verified. A resolver
+    // built over another revision would decide an address this artefact never emitted, so it is refused as a seal
+    // mismatch before its verdict is consulted — the same binding the Page path proves with `decision.source_digest()`.
+    let decision = resolver.resolve(request);
+    if decision.source_digest() != identity.manifest_sha256() {
+        return SealedResponseV1::SealMismatch;
+    }
     // The preflight is the resolver's, not this boundary's: a malformed or unbound authority, an unsupported method
     // and every raw-path refusal reach the payload with the status routing would give them, before any lookup. Only
     // the route-level verdicts are not payload refusals — a payload address is deliberately not a route — and they
     // all stand for not-found, so the emitted set below is what answers for the address.
-    if let Some(kind) = resolver.resolve(request).refusal()
+    if let Some(kind) = decision.refusal()
         && kind.status() != ResolutionStatusV1::NotFound
     {
         return SealedResponseV1::Refused {
