@@ -1754,7 +1754,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     use solo_adapters::publication_artefact::{
         SealedResponseV1, SealedServingIdentityV1, respond_payload_v1, respond_v1,
     };
-    use solo_adapters::{RequestMethodV1, ResolutionStatusV1};
+    use solo_adapters::{RequestMethodV1, ResolutionIntentV1, ResolutionStatusV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
@@ -1767,7 +1767,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     let home_request = TrustedRequestV1::get("example.org", 443, "/en-001/home");
     let home_decision = router.resolve(&home_request);
     let SealedResponseV1::Page(public_page) =
-        respond_v1(&reloaded, &home_request, &home_decision, &verified)
+        respond_v1(&reloaded, &router, &home_request, &verified)
     else {
         panic!("the resolved public Home is served from the reloaded artefact")
     };
@@ -1786,9 +1786,8 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     // `HEAD` resolves exactly like `GET` and carries no body, while keeping the sealed digest.
     let head_request = home_request.clone().with_method(RequestMethodV1::Head);
-    let head_decision = router.resolve(&head_request);
     let SealedResponseV1::Page(head_page) =
-        respond_v1(&reloaded, &head_request, &head_decision, &verified)
+        respond_v1(&reloaded, &router, &head_request, &verified)
     else {
         panic!("a HEAD resolves like a GET")
     };
@@ -1796,9 +1795,8 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(head_page.body_sha256(), reloaded_home.html_sha256());
 
     let guide_request = TrustedRequestV1::get("example.org", 443, "/en-001/guide");
-    let guide_decision = router.resolve(&guide_request);
     let SealedResponseV1::Page(unlisted_reply) =
-        respond_v1(&reloaded, &guide_request, &guide_decision, &verified)
+        respond_v1(&reloaded, &router, &guide_request, &verified)
     else {
         panic!("the resolved unlisted Guide is directly deliverable")
     };
@@ -1814,7 +1812,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     ] {
         let decision = router.resolve(&request);
         assert_eq!(
-            respond_v1(&reloaded, &request, &decision, &verified),
+            respond_v1(&reloaded, &router, &request, &verified),
             SealedResponseV1::Refused {
                 status: decision.status(),
             }
@@ -1826,7 +1824,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     for (path, may_correct) in [("/en-001/home/", true), ("/en-001/guide/", false)] {
         let request = TrustedRequestV1::get("example.org", 443, path);
         let decision = router.resolve(&request);
-        match respond_v1(&reloaded, &request, &decision, &verified) {
+        match respond_v1(&reloaded, &router, &request, &verified) {
             SealedResponseV1::Redirect {
                 status, location, ..
             } => {
@@ -1845,7 +1843,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // A configured public entry path is a correction the resolver authors, not one this layer invents.
     let entry_request = TrustedRequestV1::get("example.org", 443, "/home");
     let entry_decision = router.resolve(&entry_request);
-    match respond_v1(&reloaded, &entry_request, &entry_decision, &verified) {
+    match respond_v1(&reloaded, &router, &entry_request, &verified) {
         SealedResponseV1::Redirect {
             status, location, ..
         } => {
@@ -1905,34 +1903,46 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "a payload answer is bound to the verified candidate too"
     );
 
-    // The request and its decision are inseparable: a decision taken for one address cannot answer another.
-    assert_eq!(
-        respond_v1(&reloaded, &guide_request, &home_decision, &verified),
-        SealedResponseV1::Refused {
-            status: ResolutionStatusV1::NotFound,
-        },
-        "a Serve decision is bound to the address its own request named"
-    );
+    // The resolver normalises spellings; a normalised request it authorises as a `Serve` must be served, and an
+    // unlisted representation is still never corrected with a `Location`.
+    let case_request = TrustedRequestV1::get("example.org", 443, "/EN-001/GUIDE");
+    let case_decision = router.resolve(&case_request);
+    match case_decision.intent() {
+        ResolutionIntentV1::Serve(representation) => {
+            assert!(representation.is_unlisted());
+            let reply = respond_v1(&reloaded, &router, &case_request, &verified);
+            let SealedResponseV1::Page(normalised_page) = reply else {
+                panic!("a resolver-authorised Serve is served: {reply:?}")
+            };
+            assert_eq!(normalised_page.url(), GUIDE_URL);
+            assert!(
+                !normalised_page.discoverable(),
+                "an unlisted Serve is delivered and never discoverable"
+            );
+        }
+        other => {
+            // This resolver does not normalise this spelling, and it says so itself; nothing is invented either way.
+            assert_eq!(
+                respond_v1(&reloaded, &router, &case_request, &verified),
+                SealedResponseV1::Refused {
+                    status: case_decision.status(),
+                },
+                "a non-normalised spelling is refused with the resolver's own status"
+            );
+            let _ = other;
+        }
+    }
 
     // A matching manifest with a different candidate is not this sealed candidate, and neither is another revision.
     assert_eq!(
         respond_v1(
             &reloaded,
+            &router,
             &home_request,
-            &home_decision,
             &SealedServingIdentityV1::new(reloaded.manifest_sha256(), "0".repeat(64))
         ),
         SealedResponseV1::SealMismatch,
         "a manifest digest alone cannot authorise an artefact"
-    );
-    let renamed = self::snapshot(&text.replace("\"label\": \"Acme\"", "\"label\": \"Acme Two\""));
-    let foreign = RequestResolverV1::new(&renamed)
-        .expect("one ledger")
-        .resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
-    assert_eq!(
-        respond_v1(&reloaded, &home_request, &foreign, &verified),
-        SealedResponseV1::SealMismatch,
-        "a decision from another revision cannot answer for this artefact"
     );
     let _ = std::fs::remove_dir_all(&store_root);
     println!(
@@ -8654,8 +8664,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         ),
     ] {
         let request = TrustedRequestV1::get(host, 443, path);
-        let decision = router.resolve(&request);
-        let reply = respond_v1(&reloaded, &request, &decision, &verified);
+        let reply = respond_v1(&reloaded, &router, &request, &verified);
         let SealedResponseV1::Page(page) = reply else {
             panic!("{host}{path} answers with its Page: {reply:?}")
         };
@@ -8682,7 +8691,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         let request = TrustedRequestV1::get(host, 443, path);
         let decision = router.resolve(&request);
         assert_eq!(
-            respond_v1(&reloaded, &request, &decision, &verified),
+            respond_v1(&reloaded, &router, &request, &verified),
             SealedResponseV1::Refused {
                 status: decision.status(),
             },
@@ -8712,7 +8721,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         None,
     );
     let insecure = router.resolve(&insecure_request);
-    match respond_v1(&reloaded, &insecure_request, &insecure, &verified) {
+    match respond_v1(&reloaded, &router, &insecure_request, &verified) {
         SealedResponseV1::Redirect {
             status, location, ..
         } => {

@@ -4430,8 +4430,8 @@ mod artefact_tests {
 // ---------------------------------------------------------------------------------------------------------------
 
 use crate::manifest_request_resolution::{
-    CacheIntentV1, RequestMethodV1, RequestResolutionV1, ResolutionIntentV1, ResolutionStatusV1,
-    TrustedRequestV1,
+    CacheIntentV1, RequestMethodV1, RequestResolverV1, ResolutionIntentV1, ResolutionStatusV1,
+    TrustedRequestV1, canonical_request_target_v1,
 };
 use crate::manifest_site_addressing::SiteAddressSchemeV1;
 
@@ -4486,18 +4486,14 @@ fn visibility_agrees(visibility: Option<&str>, resolved_unlisted: bool) -> bool 
 /// This is a lookup key into the artefact's own emitted address set, never a routing decision: it is used only to ask
 /// the artefact whether it delivers a payload at exactly that address, and a `Location` is never built from it.
 fn requested_address(request: &TrustedRequestV1) -> String {
+    let path = canonical_request_target_v1(request.raw_path());
     let secure = request.scheme() == SiteAddressSchemeV1::Https;
     let scheme = if secure { "https" } else { "http" };
     let default_port = if secure { 443 } else { 80 };
     if request.port() == default_port {
-        format!("{scheme}://{}{}", request.host(), request.raw_path())
+        format!("{scheme}://{}{path}", request.host())
     } else {
-        format!(
-            "{scheme}://{}:{}{}",
-            request.host(),
-            request.port(),
-            request.raw_path()
-        )
+        format!("{scheme}://{}:{}{path}", request.host(), request.port())
     }
 }
 
@@ -4679,20 +4675,18 @@ pub enum SealedResponseV1 {
 #[must_use]
 pub fn respond_v1(
     artefact: &PublicationArtefactV1,
+    resolver: &RequestResolverV1,
     request: &TrustedRequestV1,
-    decision: &RequestResolutionV1,
     identity: &SealedServingIdentityV1,
 ) -> SealedResponseV1 {
+    // The request is resolved **here**, by the authority that owns routing. A caller cannot hand in a decision of its
+    // own, so a substituted `Serve`, `Redirect` or `Refuse` cannot be expressed through this API at all.
+    let decision = resolver.resolve(request);
     if decision.source_digest() != identity.manifest_sha256()
         || artefact.manifest_sha256() != identity.manifest_sha256()
         || artefact.candidate_digest() != identity.candidate_digest()
     {
         return SealedResponseV1::SealMismatch;
-    }
-    if request.method() == RequestMethodV1::Other {
-        return SealedResponseV1::Refused {
-            status: ResolutionStatusV1::MethodNotAllowed,
-        };
     }
     let carries_body = request.method() == RequestMethodV1::Get;
     match decision.intent() {
@@ -4703,11 +4697,10 @@ pub fn respond_v1(
                 };
             };
             let visibility = page.visibility().map(|decided| decided.token());
-            // The request and its decision are bound here, not merely handed in together: a decision may only serve
-            // the representation at the address this request actually named, so a decision taken for one address can
-            // never answer another.
-            if requested_address(request) != page.canonical_url()
-                || representation.owner().canonical_text() != page.owner()
+            // Address binding is the resolver's own decision, not a string comparison repeated here: a request whose
+            // spelling the resolver normalises to this route is a legitimate `Serve`, and comparing raw request text
+            // with the canonical URL would refuse exactly those authorised answers.
+            if representation.owner().canonical_text() != page.owner()
                 || !visibility_agrees(visibility, representation.is_unlisted())
             {
                 return SealedResponseV1::Refused {
