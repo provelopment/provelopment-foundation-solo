@@ -1209,7 +1209,6 @@ fn r46_01_one_combined_acquisition_supports_every_representation() {
     let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
     let entity = Root::new("r46-combined", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
-    entity.write("pages/home.fr-001.md", b"# Accueil\n\nLe corps.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
     let platform_root = PlatformRoot::new("combined");
     let catalogue = Catalogue::load();
@@ -8878,13 +8877,6 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
             "\"route\": { \"path\": \"/en-001/home\" }",
             "\"route\": { \"path\": \"/en-001/home\", \"aliases\": [ { \"path\": \"/en-001/reach-us\" } ] }",
         );
-    // The Home is authored in two locales, which is what makes its entry path preference-dependent.
-    let text = text.replace(
-        "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }",
-        "\"sourceCandidates\": { \"markdown\": \"pages/home.en-001.md\" } }, \
-         { \"locale\": \"fr-001\", \"route\": { \"path\": \"/fr-001/home\" }, \
-         \"sourceCandidates\": { \"markdown\": \"pages/home.fr-001.md\" } }",
-    );
     let entity = Root::new("r119-alias", &[("favicon.png", &png())]);
     entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
     entity.write("pages/guide.en-001.md", b"# Guide\n\nThe guide body.\n");
@@ -8982,42 +8974,6 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
     assert_eq!(entry_status, ResolutionStatusV1::TemporaryRedirect);
     assert_eq!(entry_location, HOME_URL);
 
-    // 3b. The entry genuinely forks: the same configured origin answers a French preference with the authored French
-    //     representation, and an English one with the English representation. Each forked answer carries the header it
-    //     consulted in its cache intent, and a served representation does not — that difference is what keeps a shared
-    //     cache from confusing two answers.
-    const FRENCH_URL: &str = "https://example.org:8443/fr-001/home";
-    let french_request =
-        TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("fr-001");
-    let french = router.resolve(&french_request);
-    assert_eq!(french.status(), ResolutionStatusV1::TemporaryRedirect);
-    assert_eq!(
-        french.location(),
-        Some(FRENCH_URL),
-        "the preference selected the authored French representation"
-    );
-    let english_request =
-        TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("en-001");
-    let english = router.resolve(&english_request);
-    assert_eq!(
-        english.location(),
-        Some(HOME_URL),
-        "the default authored locale answers an English preference"
-    );
-    assert!(
-        french.cache().varies_on_accept_language(),
-        "a forked answer varies on the header it consulted"
-    );
-    assert!(
-        !home_page.cache().varies_on_accept_language(),
-        "a served representation is not a preference fork"
-    );
-    assert_ne!(
-        french.cache(),
-        home_page.cache(),
-        "the forked and the served cache intents differ"
-    );
-
     // 4. The port is part of the authority: the same path at the default port, and the same port on http, are bound to
     //    nothing.
     for wrong in [
@@ -9053,5 +9009,98 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
             status: ResolutionStatusV1::NotFound,
         },
         "an alias-shaped path nobody authored has no answer"
+    );
+}
+
+/// `r119_06` — an authored two-locale Home forks its entry by the visitor's own preference, and the fork says so.
+///
+/// The resolver is the authority that decides this, so the fixture needs no candidate and no worker: one manifest, two
+/// authored locales, and three requests. The forked answers must carry the header they consulted, and a served
+/// representation must not, because that difference is the whole reason a shared cache cannot merge the two answers.
+#[test]
+fn r119_06_a_locale_preference_forks_the_entry_and_its_cache_intent() {
+    use solo_adapters::{
+        RequestResolverV1, ResolutionStatusV1, SiteManifestSourceV2, TrustedRequestV1,
+    };
+
+    const ENGLISH_URL: &str = "https://example.org/en-001/home";
+    const FRENCH_URL: &str = "https://example.org/fr-001/home";
+
+    let graphics = properties(&[public_entity("favicon", "favicon.png")]);
+    let text = format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n    \"canonical\": \"https://example.org\", \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",{graphics}\n\
+    \"facets\": [ {{ \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n\
+      {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+        \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+          \"representations\": [\n\
+            {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }},\n\
+            {{ \"locale\": \"fr-001\", \"route\": {{ \"path\": \"/fr-001/home\" }},\n\
+              \"sourceCandidates\": {{ \"markdown\": \"pages/home.fr-001.md\" }} }} ] }} ] }} ] }} ] }}\n\
+}}\n"
+    );
+    let source = SiteManifestSourceV2::adopt(text.as_bytes())
+        .unwrap_or_else(|error| panic!("the two-locale manifest must parse: {error}"));
+    let snapshot = source
+        .integrate()
+        .unwrap_or_else(|refusal| panic!("the two-locale manifest must integrate: {refusal}"));
+    let resolver = RequestResolverV1::new(&snapshot)
+        .unwrap_or_else(|refusal| panic!("the ledger builds: {refusal}"));
+
+    let french = resolver.resolve(
+        &TrustedRequestV1::get("example.org", 443, "/home").with_accept_language("fr-001"),
+    );
+    assert_eq!(french.status(), ResolutionStatusV1::TemporaryRedirect);
+    assert_eq!(
+        french.location(),
+        Some(FRENCH_URL),
+        "the preference selected the authored French representation"
+    );
+
+    let english = resolver.resolve(
+        &TrustedRequestV1::get("example.org", 443, "/home").with_accept_language("en-001"),
+    );
+    assert_eq!(
+        english.location(),
+        Some(ENGLISH_URL),
+        "the English preference is the English route"
+    );
+
+    let defaulted = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/home"));
+    assert_eq!(
+        defaulted.location(),
+        Some(ENGLISH_URL),
+        "with no preference the Site's own default locale answers"
+    );
+
+    // The fork is in the cache intent, and it is not the served shape.
+    assert!(
+        french.cache().varies_on_accept_language(),
+        "a forked answer varies on the header it consulted"
+    );
+    assert_eq!(
+        english.cache().vary_headers(),
+        french.cache().vary_headers(),
+        "both forks carry the same field, whatever they selected"
+    );
+    let served = resolver.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
+    assert_eq!(served.status(), ResolutionStatusV1::Ok);
+    assert!(
+        !served.cache().varies_on_accept_language(),
+        "a served representation is not a preference fork"
+    );
+    assert_ne!(
+        french.cache(),
+        served.cache(),
+        "the forked and the served cache intents differ"
+    );
+    println!(
+        "r119_06 french={FRENCH_URL} english={ENGLISH_URL} vary={:?}",
+        french.cache().vary_headers()
     );
 }
