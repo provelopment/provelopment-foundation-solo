@@ -1907,7 +1907,11 @@ fn r47_02_each_representation_selects_its_own_scope() {
     ) else {
         panic!("an escaped spelling of an emitted address is that address")
     };
-    assert_eq!(escaped_reply.url(), media_path);
+    assert_eq!(
+        escaped_reply.url(),
+        url,
+        "the escaped spelling resolves to the emitted address"
+    );
     assert_eq!(escaped_reply.bytes(), png().as_slice());
 
     // An authority no binding claims is the resolver's refusal, carrying its own status — not a lookup miss.
