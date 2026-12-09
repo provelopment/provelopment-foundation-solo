@@ -8424,8 +8424,8 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .map(str::to_owned)
         .collect();
     let mut expected = vec![
-        format!("https://example.org/_solo/media/sha256/{key}"),
-        format!("https://secondary.example.org/s/_solo/media/sha256/{key}"),
+        format!("https://example.org/_solo/media/{key}"),
+        format!("https://secondary.example.org/s/_solo/media/{key}"),
     ];
     expected.sort();
     let mut observed = urls.clone();
