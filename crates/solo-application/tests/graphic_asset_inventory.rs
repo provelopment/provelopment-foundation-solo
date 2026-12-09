@@ -917,3 +917,222 @@ fn r03c1_10_inventory_is_nonpublishing_repeatable_and_empty_safe() {
     // that certainly does not exist on disk still inventories exactly once.
     assert_eq!(obligation.reference_text(), "bg/internal.png");
 }
+
+/// `r119_09` — the typed cascade plans named slots, and a legacy multi-value role, each in its own candidate.
+///
+/// The first half proves the slot-aware form: the approved Platform root registration at its named `primary` slot with
+/// no EFS owner, authored named-slot selections with their exact owner, namespace, reference and exposure, and a
+/// **private** authored value planned and marked internal rather than dropped. The second half proves the legacy
+/// multi-value form in a parity candidate: two independent obligations, no invented slot identity, exact local indices.
+/// The third step proves the guard between them: a candidate that carries both forms is refused as an ambiguous graphic
+/// format, so the two forms can never be double-counted.
+#[test]
+fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_candidates() {
+    use solo_application::{
+        MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1, collect_mixed_graphic_obligations_v1,
+    };
+    use solo_domain::{
+        ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, GraphicCascadeInputV1,
+        GraphicSlotSelectionV1, OwnerGraphicSelectionsV1, PlatformAssetMediaClassV1,
+        PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+        validate_declared_properties_v1,
+    };
+
+    let digest = "a".repeat(64);
+    let asset = ApprovedPlatformAssetV1::new("logo.png", &digest, PlatformAssetMediaClassV1::Png)
+        .expect("an approved Platform asset");
+    let binding = || {
+        ApprovedPlatformGraphicBindingV1::new("1.0.0", &"b".repeat(64), vec![asset.clone()])
+            .expect("an approved Platform binding")
+    };
+    let registration = || {
+        PlatformGraphicBaselineV1::new(
+            binding(),
+            vec![
+                PlatformGraphicBaselineRecordV1::new(
+                    PropertyKey::GraphicLogo,
+                    "primary",
+                    AssetReferenceV1::parse(AssetNamespace::Platform, "logo.png")
+                        .expect("a Platform reference"),
+                    &digest,
+                )
+                .expect("a root registration at the primary slot"),
+            ],
+        )
+        .expect("a valid Platform baseline")
+    };
+
+    let selection = |role: PropertyKey, reference: &str, exposure: Exposure| {
+        GraphicSlotSelectionV1::append(
+            role,
+            "primary",
+            AssetReferenceV1::parse(AssetNamespace::Entity, reference)
+                .expect("an Entity reference"),
+            exposure,
+        )
+        .expect("a valid named slot selection")
+    };
+    let selections = || {
+        vec![
+            selection(
+                PropertyKey::GraphicFavicon,
+                "icons/favicon.png",
+                Exposure::Public,
+            ),
+            selection(
+                PropertyKey::GraphicSocialPreview,
+                "social/preview.png",
+                Exposure::Internal,
+            ),
+        ]
+    };
+    let legacy_declarations = || {
+        vec![declared(
+            bali_en_owner(),
+            vec![(
+                PropertyKey::GraphicBackground,
+                inherit(vec![
+                    authored(entity_asset("bg/one.png"), Exposure::Public),
+                    authored(entity_asset("bg/two.png"), Exposure::Public),
+                ]),
+            )],
+        )]
+    };
+
+    // 1. The slot-aware candidate: no legacy value at all.
+    let slot_input = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), Vec::new()).expect("the graph validates"),
+        registration(),
+        vec![
+            OwnerGraphicSelectionsV1::new(bali_en_owner(), selections())
+                .expect("one selection block"),
+        ],
+    )
+    .expect("a valid slot-aware candidate");
+    assert!(
+        slot_input.is_slot_aware(),
+        "the candidate carries slot identity"
+    );
+    let plan = collect_mixed_graphic_obligations_v1(&slot_input).expect("the plan collects");
+
+    let root = &plan.obligations()[0];
+    assert_eq!(
+        root.origin(),
+        MixedGraphicOriginV1::PlatformRootRegistration
+    );
+    assert_eq!(root.namespace(), AssetNamespace::Platform);
+    assert_eq!(root.slot(), Some("primary"));
+    assert!(
+        root.declaring_owner().is_none(),
+        "a root registration has no EFS owner"
+    );
+    assert_eq!(root.local_index(), 0);
+    assert_eq!(root.role(), PropertyKey::GraphicLogo);
+    assert_eq!(root.exposure(), Exposure::Public);
+    assert_eq!(plan.platform_count(), 1);
+    assert_eq!(plan.entity_count(), 2, "two authored named slots");
+
+    for (role, reference, exposure, internal) in [
+        (
+            PropertyKey::GraphicFavicon,
+            "icons/favicon.png",
+            Exposure::Public,
+            false,
+        ),
+        (
+            PropertyKey::GraphicSocialPreview,
+            "social/preview.png",
+            Exposure::Internal,
+            true,
+        ),
+    ] {
+        let obligation = plan
+            .obligations()
+            .iter()
+            .find(|obligation| obligation.role() == role)
+            .unwrap_or_else(|| panic!("{} is planned", role.name()));
+        assert_eq!(obligation.origin(), MixedGraphicOriginV1::AuthoredSelection);
+        assert_eq!(
+            obligation.slot(),
+            Some("primary"),
+            "{} keeps its slot",
+            role.name()
+        );
+        assert_eq!(obligation.declaring_owner(), Some(&bali_en_owner()));
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.reference().reference(), reference);
+        assert_eq!(obligation.exposure(), exposure);
+        assert_eq!(obligation.is_internal(), internal);
+    }
+
+    // 2. The parity candidate: a legacy multi-value role, with no slot identity invented for either value.
+    let legacy_input = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), legacy_declarations())
+            .expect("the legacy declarations validate"),
+        PlatformGraphicBaselineV1::empty(binding()),
+        Vec::new(),
+    )
+    .expect("a valid parity candidate");
+    assert!(
+        !legacy_input.is_slot_aware(),
+        "a legacy candidate is parity"
+    );
+    let legacy_plan =
+        collect_mixed_graphic_obligations_v1(&legacy_input).expect("the legacy plan collects");
+    assert_eq!(legacy_plan.len(), 2, "one obligation per authored value");
+    assert_eq!(legacy_plan.platform_count(), 0);
+    for (index, obligation) in legacy_plan.obligations().iter().enumerate() {
+        assert_eq!(obligation.slot(), None, "a legacy value names no slot");
+        assert_eq!(obligation.local_index(), index);
+        assert_eq!(obligation.declaring_owner(), Some(&bali_en_owner()));
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.exposure(), Exposure::Public);
+        assert!(!obligation.is_internal());
+    }
+    let references: Vec<&str> = legacy_plan
+        .obligations()
+        .iter()
+        .map(|obligation| obligation.reference().reference())
+        .collect();
+    assert_eq!(references, vec!["bg/one.png", "bg/two.png"]);
+
+    // 3. Both forms in one candidate is refused: the two formats would be double-counted.
+    let mixed = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), legacy_declarations())
+            .expect("the legacy declarations validate"),
+        registration(),
+        vec![
+            OwnerGraphicSelectionsV1::new(bali_en_owner(), selections())
+                .expect("one selection block"),
+        ],
+    )
+    .expect("the mixed candidate is constructed");
+    let refusal = collect_mixed_graphic_obligations_v1(&mixed)
+        .err()
+        .unwrap_or_else(|| panic!("a slot-aware candidate carrying a legacy value must refuse"));
+    assert_eq!(
+        refusal.kind(),
+        MixedGraphicPlanRefusalKindV1::AmbiguousGraphicFormat,
+        "a candidate that carries both formats is refused, never double-counted"
+    );
+
+    // 4. Both plans are deterministic and authorize nothing.
+    let slot_again =
+        collect_mixed_graphic_obligations_v1(&slot_input).expect("the plan collects again");
+    let legacy_again = collect_mixed_graphic_obligations_v1(&legacy_input)
+        .expect("the legacy plan collects again");
+    assert_eq!(
+        format!("{slot_again:?}"),
+        format!("{plan:?}"),
+        "the slot plan is deterministic"
+    );
+    assert_eq!(format!("{legacy_again:?}"), format!("{legacy_plan:?}"));
+    assert!(!plan.grants_publication_authority());
+    assert!(!legacy_plan.grants_publication_authority());
+
+    println!(
+        "r119_09 slot_obligations={} legacy_obligations={} mixed=refused",
+        plan.len(),
+        legacy_plan.len()
+    );
+}
