@@ -13351,8 +13351,8 @@ mod n131 {
     fn r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged() {
         use solo_adapters::ConfinedGraphicInspectAdapterV4;
         use solo_application::{
-            GraphicDeliveryPackageOutcomeV1, GraphicPackageLimitsV1, GraphicPackageRequestV1,
-            PrepublicationDisplayEligibilityV1, prepare_mixed_graphic_package_v1,
+            GraphicDeliveryPackageOutcomeV1, GraphicPackageRequestV1,
+            prepare_mixed_graphic_package_v1,
         };
 
         let png_bytes = png();
@@ -13441,7 +13441,11 @@ mod n131 {
         assert_eq!(favicon.slot(), Some("primary"));
         assert_eq!(favicon.namespace(), AssetNamespace::Entity);
         assert_eq!(favicon.winning_owner(), Some(&target));
-        assert_eq!(favicon.origin_local_index(), Some(0));
+        assert_eq!(
+            favicon.origin_local_index(),
+            None,
+            "a named-slot selection has no legacy local index"
+        );
         assert_eq!(favicon.reference(), "logo.png");
         assert_ne!(
             root.content_key(),
@@ -13497,6 +13501,102 @@ mod n131 {
             .collect();
         assert_eq!(sources.len(), 2, "one source digest per delivered entry");
         assert_ne!(sources[0], sources[1], "the two sources are distinct");
+
+        // A parity package through the adapters' own typed seam: the legacy multi-value form at delivery.
+        let parity_declarations = [
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Entity,
+                role: "background",
+                slot: "primary",
+                namespace: "entity",
+                reference: "logo.png",
+                supersede: true,
+                exposure: "public",
+            },
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Entity,
+                role: "background",
+                slot: "primary",
+                namespace: "entity",
+                reference: "preview.png",
+                supersede: false,
+                exposure: "public",
+            },
+        ];
+        let seam = TestPackageSeamV1 {
+            registration: None,
+            format: TestMixedFormatV1::LegacyEnvelope,
+            declarations: &parity_declarations,
+            foreign_plan: None,
+            eligibility: PrepublicationDisplayEligibilityV1::Public,
+            limits: GraphicPackageLimitsV1::hard(),
+        };
+        let parity = prepare_unpublished_graphic_package_from_roots_v1(
+            &entity.capability(),
+            &platform.capability(),
+            &seam,
+            catalogue.request(),
+            Path::new(BIN),
+        );
+        assert_eq!(
+            parity.construction_refusal(),
+            None,
+            "the parity candidate builds"
+        );
+        assert_eq!(
+            parity.package_refusal(),
+            None,
+            "the parity package is approved"
+        );
+        assert!(
+            !parity.entries().is_empty(),
+            "the legacy values are delivered"
+        );
+        assert!(
+            parity.discoverable(),
+            "a public eligibility is discoverable"
+        );
+        assert!(
+            !parity.publication_authority(),
+            "a package grants no authority"
+        );
+        assert!(!parity.routes_any_url(), "a package routes nothing");
+        for entry in parity.entries() {
+            assert_eq!(
+                entry.slot, "legacy-envelope",
+                "a legacy value carries no named slot"
+            );
+            assert!(
+                entry.role.ends_with("background"),
+                "the legacy role is preserved: {}",
+                entry.role
+            );
+            assert!(entry.width > 0 && entry.height > 0);
+            assert_eq!(entry.output_sha256.len(), 64);
+            assert_eq!(entry.source_sha256.len(), 64);
+            assert!(!entry.payload.is_empty(), "approved output is never empty");
+        }
+        let parity_sources: Vec<&str> = parity
+            .entries()
+            .iter()
+            .map(|entry| entry.source_sha256.as_str())
+            .collect();
+        assert_eq!(parity_sources.len(), parity.entries().len());
+        println!(
+            "r119_10_parity entries={} roles={:?} slots={:?} total_bytes={}",
+            parity.entries().len(),
+            parity
+                .entries()
+                .iter()
+                .map(|entry| entry.role.clone())
+                .collect::<Vec<_>>(),
+            parity
+                .entries()
+                .iter()
+                .map(|entry| entry.slot.clone())
+                .collect::<Vec<_>>(),
+            parity.total_bytes()
+        );
 
         println!(
             "r119_10 entries={} total_bytes={} order={:?}",
