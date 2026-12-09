@@ -4424,12 +4424,16 @@ mod artefact_tests {
     }
 }
 
-use crate::manifest_request_resolution::{RequestMethodV1, ResolutionStatusV1, TrustedRequestV1};
-use crate::manifest_site_addressing::SiteAddressSchemeV1;
+//
 
 // ---------------------------------------------------------------------------------------------------------------
-// The transport-neutral response, on the accepted request authority.
+// The transport-neutral response, consuming the request resolver's own decisions.
 // ---------------------------------------------------------------------------------------------------------------
+
+use crate::manifest_request_resolution::{
+    CacheIntentV1, RequestResolutionV1, ResolutionIntentV1, ResolutionStatusV1,
+    ResolvedRepresentationV1,
+};
 
 /// One Page the artefact delivers, with everything a transport needs to answer it — and nothing more.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4441,10 +4445,11 @@ pub struct SealedPageResponseV1 {
     content_type: &'static str,
     body: Vec<u8>,
     body_sha256: String,
+    cache: CacheIntentV1,
 }
 
 impl SealedPageResponseV1 {
-    /// The canonical URL this Page is delivered at.
+    /// The canonical URL this Page is delivered at, as the resolver named it.
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
@@ -4456,8 +4461,7 @@ impl SealedPageResponseV1 {
         self.visibility
     }
 
-    /// Whether this Page appears in public discovery. Delivery is not discovery: an unlisted Page is delivered and is
-    /// never discoverable.
+    /// Whether this Page appears in public discovery. Delivery is not discovery.
     #[must_use]
     pub const fn discoverable(&self) -> bool {
         self.discoverable
@@ -4475,16 +4479,22 @@ impl SealedPageResponseV1 {
         self.content_type
     }
 
-    /// The sealed body bytes. Empty for `HEAD`, which resolves like `GET` and carries no body.
+    /// The sealed body bytes.
     #[must_use]
     pub fn body(&self) -> &[u8] {
         &self.body
     }
 
-    /// The digest of the sealed body, whether or not this response carries it.
+    /// The digest of the sealed body.
     #[must_use]
     pub fn body_sha256(&self) -> &str {
         &self.body_sha256
+    }
+
+    /// The cache and `Vary` intent the resolver decided for this answer.
+    #[must_use]
+    pub const fn cache(&self) -> &CacheIntentV1 {
+        &self.cache
     }
 }
 
@@ -4510,7 +4520,7 @@ impl SealedMediaResponseV1 {
         &self.mime
     }
 
-    /// The retained bytes, exactly as sealed. Empty for `HEAD`.
+    /// The retained bytes, exactly as sealed.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -4523,152 +4533,149 @@ impl SealedMediaResponseV1 {
     }
 }
 
-/// The address a trusted request names, composed from the request's own authority rather than from an
-/// assumed one: its scheme, its host spelling and its effective port decide the string, so an `http` request can
-/// never be read as an `https` one and a non-default port is never silently dropped.
-fn request_address(request: &TrustedRequestV1, path: &str) -> String {
-    let scheme = if request.scheme() == SiteAddressSchemeV1::Https {
-        "https"
-    } else {
-        "http"
-    };
-    let default_port = if request.scheme() == SiteAddressSchemeV1::Https {
-        443
-    } else {
-        80
-    };
-    if request.port() == default_port {
-        format!("{scheme}://{}{path}", request.host())
-    } else {
-        format!("{scheme}://{}:{}{path}", request.host(), request.port())
-    }
-}
-
-/// The address of the artefact Page this request is a *public* correction away from, if any.
+/// Whether the artefact's own decided visibility agrees with the resolver's answer.
 ///
-/// Only two corrections are authorised here, and both are ones the request authority itself makes: the same address
-/// without a trailing slash, and the same address over `https`. Neither is a guess about the Site's routing, and
-/// neither is offered for an unlisted Page: a `Location` for an unlisted representation would disclose an address the
-/// artefact deliberately does not publish.
-fn correction_target<'a>(
-    artefact: &'a PublicationArtefactV1,
-    request: &TrustedRequestV1,
-) -> Result<&'a ArtefactPageV1, ResolutionStatusV1> {
-    let mut candidates: Vec<String> = Vec::new();
-    let path = request.raw_path();
-    if path.len() > 1 && path.ends_with('/') {
-        candidates.push(request_address(request, path.trim_end_matches('/')));
+/// A missing claim is not a claim: when the artefact retained no decided visibility, or when the two disagree, the
+/// answer cannot be reconciled and must refuse rather than pick one of them.
+fn visibility_agrees(page: &ArtefactPageV1, resolved_unlisted: bool) -> bool {
+    match page.visibility().map(|decided| decided.token()) {
+        Some("public") => !resolved_unlisted,
+        Some("unlisted") => resolved_unlisted,
+        _ => false,
     }
-    if request.scheme() != SiteAddressSchemeV1::Https {
-        let secure = TrustedRequestV1::get(request.host(), 443, path);
-        candidates.push(request_address(&secure, path));
-    }
-    for candidate in candidates {
-        if let Some(page) = artefact.page(&candidate) {
-            return if page.visibility().map(|decided| decided.token()) == Some("public") {
-                Ok(page)
-            } else {
-                Err(ResolutionStatusV1::NotFound)
-            };
-        }
-    }
-    Err(ResolutionStatusV1::NotFound)
 }
 
-/// What a transport must do with one request.
+/// Answer a payload request at one of the artefact's own emitted addresses.
+///
+/// The resolver routes representations, not payload bytes; the authority for a payload address is the address set the
+/// artefact itself emits, so the caller passes the exact address it read from the artefact and this function looks it
+/// up whole. It composes no address, guesses no scheme or port, and reads no source.
+#[must_use]
+pub fn respond_payload_v1(artefact: &PublicationArtefactV1, address: &str) -> SealedResponseV1 {
+    artefact.payload_at_url(address).map_or(
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound,
+        },
+        |media| {
+            SealedResponseV1::Media(SealedMediaResponseV1 {
+                url: address.to_owned(),
+                mime: media.mime().to_owned(),
+                bytes: media.bytes().to_vec(),
+                sha256: media.output_sha256(),
+            })
+        },
+    )
+}
+
+/// What a transport must do with one request, as the resolver and the sealed artefact together decide it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SealedResponseV1 {
     /// A canonical Page, public or unlisted.
     Page(SealedPageResponseV1),
     /// A retained payload at its exact emitted address.
     Media(SealedMediaResponseV1),
-    /// A correction the request authority itself makes: its own status, and the exact canonical address to send the
-    /// transport to. Never produced for an unlisted Page.
+    /// A correction the resolver decided, at the address the resolver named. Never produced for an unlisted or
+    /// absent representation.
     Redirect {
-        /// The status the authority assigns to this correction.
+        /// The status the resolver assigned to this correction.
         status: ResolutionStatusV1,
-        /// The canonical address the artefact delivers.
+        /// The address the resolver named.
         location: String,
     },
-    /// A refusal with the status the authority assigns to it. It never carries a `Location`.
+    /// A refusal, carrying the resolver's own status. It never carries a `Location`.
     Refused {
-        /// The status the authority assigns.
+        /// The status the resolver assigned.
         status: ResolutionStatusV1,
+    },
+    /// The answer was produced from a different source revision than the sealed artefact holds, so it cannot be bound
+    /// to what is sealed: refused, and never reconciled by guessing which side is right.
+    RevisionMismatch {
+        /// The revision the resolution was derived from.
+        resolution: String,
+        /// The revision the sealed artefact holds.
+        sealed: String,
     },
 }
 
-/// Whether this artefact binds any Page to the given host at all.
-fn bound_host(artefact: &PublicationArtefactV1, host: &str) -> bool {
-    artefact.pages().iter().any(|page| {
-        page.canonical_url()
-            .split_once("://")
-            .and_then(|(_, rest)| rest.split('/').next())
-            .and_then(|authority| authority.split(':').next())
-            .is_some_and(|name| name.eq_ignore_ascii_case(host))
-    })
-}
-
-/// Answer one request from the sealed artefact, under the accepted request authority.
+/// Answer one request by **consuming the resolver's decision** and the sealed artefact's bytes.
 ///
-/// The request arrives already trusted — its scheme, host spelling, effective port and method were proved by the
-/// adapter that terminated the connection — and this function invents none of them: it composes the address from the
-/// request's own authority, answers only an address the artefact actually delivers, and takes every status from
-/// [`ResolutionStatusV1`] rather than from a parallel policy. `HEAD` resolves exactly like `GET` and carries no body.
-/// An unlisted Page is delivered and never corrected: a `Location` naming it would publish an address the artefact
-/// deliberately does not.
+/// No policy lives here. The resolver decided the status, the intent, the representation, its unlisted state and the
+/// cache semantics; the artefact supplies the body, the digest, the owner and its own decided visibility. This function
+/// only refuses to hand a transport something the two authorities do not both support:
+///
+/// * a resolution from another source revision is a `RevisionMismatch`, not a best guess;
+/// * a served representation the artefact does not deliver is `NotFound`;
+/// * a served representation whose unlisted state disagrees with the artefact's decided visibility is `NotFound`, so a
+///   missing or mismatched canonical visibility refuses instead of defaulting;
+/// * a correction is published only when its target is a Page the artefact delivers **and** that Page is public; an
+///   unlisted target is refused with no `Location` at all, because naming it would publish an address the artefact
+///   deliberately does not;
+/// * every refusal keeps the resolver's own status.
 #[must_use]
 pub fn respond_v1(
     artefact: &PublicationArtefactV1,
-    request: &TrustedRequestV1,
+    resolution: &RequestResolutionV1,
 ) -> SealedResponseV1 {
-    if request.method() == RequestMethodV1::Other {
-        return SealedResponseV1::Refused {
-            status: ResolutionStatusV1::MethodNotAllowed,
+    if resolution.source_digest() != artefact.manifest_sha256() {
+        return SealedResponseV1::RevisionMismatch {
+            resolution: resolution.source_digest().to_owned(),
+            sealed: artefact.manifest_sha256().to_owned(),
         };
     }
-    let carries_body = request.method() == RequestMethodV1::Get;
-    let target = request_address(request, request.raw_path());
-    if let Some(page) = artefact.page(&target) {
-        let visibility = page.visibility().map(|decided| decided.token());
-        return SealedResponseV1::Page(SealedPageResponseV1 {
-            url: page.canonical_url().to_owned(),
-            visibility,
-            discoverable: visibility == Some("public"),
-            owner: page.owner().to_owned(),
-            content_type: "text/html; charset=utf-8",
-            body: if carries_body {
-                page.html().to_vec()
-            } else {
-                Vec::new()
-            },
-            body_sha256: page.html_sha256(),
-        });
-    }
-    if let Some(media) = artefact.payload_at_url(&target) {
-        return SealedResponseV1::Media(SealedMediaResponseV1 {
-            url: target,
-            mime: media.mime().to_owned(),
-            bytes: if carries_body {
-                media.bytes().to_vec()
-            } else {
-                Vec::new()
-            },
-            sha256: media.output_sha256(),
-        });
-    }
-    if let Ok(page) = correction_target(artefact, request) {
-        return SealedResponseV1::Redirect {
-            status: ResolutionStatusV1::PermanentRedirect,
-            location: page.canonical_url().to_owned(),
-        };
-    }
-    // A request for a Page of this artefact that is not public, and a request for an address this artefact does not
-    // deliver at all, are both refusals — and an unbound host is the authority's own misdirected answer.
-    SealedResponseV1::Refused {
-        status: if bound_host(artefact, request.host()) {
-            ResolutionStatusV1::NotFound
-        } else {
-            ResolutionStatusV1::MisdirectedRequest
+    match resolution.intent() {
+        ResolutionIntentV1::Serve(representation) => {
+            let Some(page) = artefact.page(representation.canonical_url()) else {
+                return SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::NotFound,
+                };
+            };
+            if !visibility_agrees(page, representation.is_unlisted()) {
+                return SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::NotFound,
+                };
+            }
+            let visibility = page.visibility().map(|decided| decided.token());
+            SealedResponseV1::Page(SealedPageResponseV1 {
+                url: page.canonical_url().to_owned(),
+                visibility,
+                discoverable: visibility == Some("public"),
+                owner: page.owner().to_owned(),
+                content_type: "text/html; charset=utf-8",
+                body: page.html().to_vec(),
+                body_sha256: page.html_sha256(),
+                cache: resolution.cache().clone(),
+            })
+        }
+        ResolutionIntentV1::Redirect {
+            location,
+            representation,
+            permanent,
+        } => {
+            let Some(page) = artefact.page(location) else {
+                return SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::NotFound,
+                };
+            };
+            let resolved_unlisted = representation.as_ref().map_or_else(
+                || page.visibility().map(|decided| decided.token()) != Some("public"),
+                ResolvedRepresentationV1::is_unlisted,
+            );
+            if !visibility_agrees(page, resolved_unlisted) || resolved_unlisted {
+                return SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::NotFound,
+                };
+            }
+            SealedResponseV1::Redirect {
+                status: if *permanent {
+                    ResolutionStatusV1::PermanentRedirect
+                } else {
+                    ResolutionStatusV1::TemporaryRedirect
+                },
+                location: location.clone(),
+            }
+        }
+        ResolutionIntentV1::Refuse(_) => SealedResponseV1::Refused {
+            status: resolution.status(),
         },
     }
 }
