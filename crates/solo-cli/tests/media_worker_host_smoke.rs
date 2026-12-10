@@ -13356,6 +13356,9 @@ mod n131 {
         };
 
         let png_bytes = png();
+        // The expected digest and length are computed here, from the bytes this test authored.
+        let png_digest = sha256_media_worker_bytes_v1(&png_bytes).to_hex();
+        let png_length = png_bytes.len() as u64;
         let entity = Root::new(
             "r119-10",
             &[
@@ -13469,6 +13472,22 @@ mod n131 {
             );
             assert_eq!(payload.len(), entry.output_bytes());
             assert_eq!(entry.source_sha256().to_hex().len(), 64);
+            if entry.namespace() == AssetNamespace::Entity {
+                // The source identity is expected independently: the delivered source is the exact file this test
+                // wrote. The approved output is a separate fact and is reported, not assumed equal to the source.
+                assert_eq!(
+                    entry.source_sha256().to_hex(),
+                    png_digest,
+                    "the delivered source is the exact bytes this test wrote"
+                );
+                println!(
+                    "r119_10_entity authored_bytes={} source_sha256={} output_sha256={} output_bytes={}",
+                    png_length,
+                    png_digest,
+                    entry.output_sha256().to_hex(),
+                    entry.output_bytes()
+                );
+            }
             assert!(
                 entry.width() > 0 && entry.height() > 0,
                 "every entry carries measured geometry"
@@ -13476,6 +13495,26 @@ mod n131 {
         }
         assert_eq!(root.mime(), "image/svg+xml", "the approved Platform asset");
         assert_eq!(favicon.mime(), "image/png", "the authored Entity source");
+        // The discoverable view answers the materialised set exactly: same records, same lengths, same total.
+        let intent = package.public_intent();
+        assert_eq!(
+            intent.len(),
+            package.entries().len(),
+            "the discoverable view carries exactly the materialised associations"
+        );
+        assert_eq!(intent.total_bytes(), package.total_bytes());
+        assert!(intent.discoverable());
+        assert!(!intent.publication_authority());
+        for (intent_entry, entry) in intent.entries().iter().zip(package.entries()) {
+            assert_eq!(intent_entry.content_key(), entry.content_key());
+            assert_eq!(intent_entry.role(), entry.role());
+            assert_eq!(intent_entry.slot(), entry.slot());
+            assert_eq!(intent_entry.mime(), entry.mime());
+            assert_eq!(intent_entry.width(), entry.width());
+            assert_eq!(intent_entry.height(), entry.height());
+            assert_eq!(intent_entry.output_bytes(), entry.output_bytes());
+        }
+
         let total: u64 = package.payloads().iter().map(|payload| payload.len()).sum();
         assert_eq!(package.total_bytes(), total);
 

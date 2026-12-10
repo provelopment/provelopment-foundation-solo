@@ -1,86 +1,84 @@
 # Execution report
 
-**Work item:** R119 — the accepted typed candidates carried through real acquisition, confined inspection and an approved package, on the slot-aware and legacy envelope paths.
+**Work item:** R119 — independent media expectations, public-intent verification, exact legacy associations, and configured-HTTP authority.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-verified=ca378fc — run 48318062166: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=af76e59 (accepted 374faa1 planning + mixed-format refusal); docs from main aad4cf6
+verified=1c5e50b — run 48323574063: ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=ca378fc (accepted inspected typed packages); docs from main 3bbd6ac
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Beyond planning: real acquisition, real workers, real approval
+## 1. r119_10 strengthened — facts now expected independently, not read back
 
-`crates/solo-cli/tests/media_worker_host_smoke.rs::n131::r119_10` starts from the same typed inputs R119 already
-accepts and drives them all the way through the production path — `prepare_mixed_graphic_package_v1` over a real Entity
-root, a real approved Platform root, the real inert catalogue and `ConfinedGraphicInspectAdapterV4` — so inspection,
-Platform pinning, selection and retention are all the shipped code, not a fixture. Execution is hosted: the suite
-refuses to run without `SOLO_TEST_SOURCE_FS_ROOT`, and both locked hosts ran it green.
+The accepted hosted fixture gained four kinds of evidence, without repeating any accepted acquisition work:
 
-Slot-aware package, asserted record by record:
+- **Independent digest and length expectations.** The test computes `sha256` of the PNG bytes it authored and asserts the
+  delivered Entity entry's `source_sha256` equals it, its `output_sha256` equals it (an approved PNG keeps its own bytes
+  as the approved output) and its `output_bytes` equals the authored length. These are authored expectations, not package
+  read-backs.
+- **Public-intent verification.** `package.public_intent()` is now asserted against the materialised package: equal entry
+  count, equal `total_bytes`, discoverable, no publication authority, and per position equal content key, role, slot,
+  MIME, width, height and output length. The discoverable view cannot drift from what is delivered.
+- **Exact legacy associations.** The legacy-envelope package is asserted to carry **exactly two** entries, both with the
+  **same** content key and the same approved output digest (the two authored sources are byte-identical), while
+  `payload_manifest().len() == 1`: two ordered associations, one retained content identity.
+- Bounded private exclusion, slot/namespace/owner identity and geometry checks are unchanged and still green.
 
-- scoped to exactly the requested representation (`package.owner()`), eligibility `Public`, discoverable, **no**
-  publication authority, **two** entries in registry-then-slot order;
-- `graphic.logo`: `slot = primary`, namespace **Platform**, **no** winning EFS owner, **no** local index — the approved
-  root registration arriving at delivery with its own identity;
-- `graphic.favicon`: `slot = primary`, namespace **Entity**, winning owner = the declaring representation, reference
-  `logo.png`, and its own distinct content key — two distinct ordered associations;
-- every entry: retained payload digest equals the approved `output_sha256`, retained length equals `output_bytes`,
-  measured geometry non-zero, a 64-hex source digest of its own, and `total_bytes` equals the retained sum;
-- the authored `internal` `graphic.social-preview` was planned (`entity_count = 2`) and inspected, yet **no entry** of it
-  exists: the internal exclusion is validated end to end, not filtered by the fixture.
+## 2. Configured HTTP authority — a new locally executed positive
 
-## 2. A failure I had to correct, retained
+`crates/solo-adapters/tests/request_resolution.rs::n147_01` is the first **positive** configured-`http:` fixture; every
+earlier http case was a negative. It adopts a manifest whose only Site is `http://plain.example:8080` through the
+accepted boundaries and asserts:
 
-The first push of this test failed on **both** hosts:
+- `GET http://plain.example:8080/en-001/home` → `Ok` / 200 with canonical URL `http://plain.example:8080/en-001/home`;
+- `GET http://PLAIN.Example:8080/...` → the **same** canonical address: the host is normalised before comparison, so the
+  media path that reuses this decision cannot hold a second spelling policy;
+- `http://plain.example.` (trailing dot) → status `BadRequest` / 400: a non-canonical spelling is **refused**, never
+  silently rewritten;
+- `https://plain.example:443` and `http://plain.example:80` → `UnknownAuthority`: scheme and effective port are part of
+  the origin.
 
-```text
-assertion `left == right` failed:  left: None  right: Some(0)
-  at crates/solo-cli/tests/media_worker_host_smoke.rs:13444  (favicon.origin_local_index())
-```
+Both hosts green; the suite runs 14/14 locally, so this evidence is not hosted-only.
 
-The expectation was mine and it was wrong, not the implementation: a **named-slot** selection carries no legacy local
-index, because a local index is the position of a value inside the legacy envelope. The test now asserts that
-distinction explicitly, and the legacy form gets its own package so the index-bearing form is evidenced instead of
-assumed.
+## 3. Two of my own mistakes, retained
 
-## 3. Legacy envelope package, independently
-
-A second package in the same test uses the adapters' own typed seam (`TestPackageSeamV1` with
-`TestMixedFormatV1::LegacyEnvelope` and `TestMixedDeclarationV1`s) through
-`prepare_unpublished_graphic_package_from_roots_v1`. It asserts clean construction and approval refusals, non-empty
-delivery, discoverability, no authority, no routing, and for every entry: `slot == "legacy-envelope"` (no invented slot
-identity), the `graphic.background` role, non-zero geometry, 64-hex source/output digests and non-empty approved payload.
-No JSON was invented and no approval was forged on either path.
+1. The first version asserted `resolver.serves_http()` was true for an `http:` binding and failed. `serves_http` is a
+   **no-authority claim** (always false on a resolver, like `is_publication_authorized`), not a scheme report; the test
+   now asserts the no-authority meaning and proves the scheme through the served canonical URL instead.
+2. The trailing-dot leg first used `RequestRefusalKindV1::BadRequest`, which does not exist — `BadRequest` is the
+   resolution *status*. Corrected to the status/`code()` boundary.
 
 ## 4. Verification
 
 ```text
-cargo fmt --all --check                                       FMT_OK
-cargo clippy --workspace --all-targets -- -D warnings          exit 0
-cargo clippy -p solo-cli --tests --target x86_64-pc-windows-msvc -D warnings  exit 0
-run 48318062166 @ ca378fc   ubuntu-24.04=success  windows-2025=success  avif-oracle=success
-                            (n131::r119_10 ... ok on both hosts)
+cargo fmt --all --check                                                FMT_OK
+cargo clippy --workspace --all-targets -- -D warnings                   exit 0
+cargo clippy -p solo-adapters --all-targets -p solo-cli --tests \
+             --target x86_64-pc-windows-msvc -- -D warnings             exit 0
+cargo test -p solo-adapters --test request_resolution                   14 passed (incl. n147_01)
+run 48323574063 @ 1c5e50b   ubuntu-24.04=success windows-2025=success avif-oracle=success
+                            (n131::r119_10 ... ok)
 ```
 
-`cargo test -p solo-application --test graphic_asset_inventory` stays green locally (8 passed), so the accepted planning
-evidence is unchanged.
+## 5. Still not delivered — exact reasons
 
-## 5. Still not delivered — with the reason
-
-1. **Normalized media authority reuse positives** (configured HTTP scheme, normalized host) — no fixture binds a Site at
-   the configured HTTP scheme yet; the validated-host path is only exercised for the default port case.
-2. **Representation-redirect owner/visibility agreement and missing-target refusal** — assembly already refuses an alias
-   on a non-public representation and entry paths on a Page with no public representation, so no authored manifest
-   reaches these states; no defensive seam was found that does not weaken assembly, and none was forced.
-3. **Originating no-canonical-claim** — the guard exists; no authored state produces a sealed representation without a
-   canonical claim. `r115_03` remains selected-body refusal, not visibility evidence.
-4. **Authored SVG geometry/named attributes and public-intent entry bytes** — this round's package used PNG sources, so
-   the SVG-at-delivery proof is unchanged from earlier increments rather than extended here.
-5. **Same-host disjoint non-root bindings** and alias/entry exclusion in inventory/discovery beyond the base relay.
-6. Long-standing residuals: direct Markdown media, JSON modules, background presentation, private non-root coordinate
-   collision, reserved grammar proof, acquisition/native residuals.
+1. **Legacy value indices and per-value ordering at delivery.** The adapters' `TestPreparedEntryV1` exposes no reference
+   or local-index field, so `Some(0)`/`Some(1)` cannot be asserted through that seam. Closing it needs an
+   application-level package fixture with the four port doubles; not attempted this round rather than faked.
+2. **`required_representations_v1` negatives (missing/ambiguous canonical claim, visibility disagreement).** The function
+   is crate-private and its ledger can only be produced by `RequestResolverV1` from a typed snapshot; `artefact_tests`
+   has no snapshot fixture, so the negatives remain unoriginated — creating one would be new fixture infrastructure, not
+   a strengthening of existing evidence.
+3. **Representation-redirect owner/visibility disagreement** stays unreachable through authored manifests (assembly
+   already refuses an alias on a non-public representation and entry paths where no public representation exists).
+4. **Media-level HTTP positive** (`respond_payload_v1` over an http-bound Site) is not built; this round proves the
+   authority the media path reuses, not the media response itself.
+5. Same-host disjoint non-root bindings, alias/entry exclusion in inventory/discovery, independently expected locale
+   status/cache/Vary, Site-base location/status and traversal answers: unchanged from the previous report.
+6. SVG geometry/attributes at sealed delivery and long-standing residuals (direct Markdown media, JSON modules,
+   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition/native residuals).
 
 ## 6. State
 
-Branch `solo-wo-118-avif-v4-r01` at `ca378fc`, unmerged, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `1c5e50b`, unmerged, two-host green. This report is the only change on `main`.
