@@ -2414,10 +2414,11 @@ mod artefact_tests {
         let bytes = [7u8, 7, 7, 7];
         let key = key_for(&bytes);
         let emitted = format!("http://plain.example:8080/_solo/media/{key}");
-        // A second, independently retained output: a vector document whose geometry is authored, not derived. What the
-        // sealed boundary answers must be that document, so its namespace and its declared geometry survive delivery.
+        // A second, independently retained output: a vector document whose geometry is authored, not derived. Its key
+        // carries the `.svg` extension and its MIME type says the same thing, so the bytes are addressed and typed as
+        // the document they are.
         let vector = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"8\" viewBox=\"0 0 12 8\"><rect width=\"12\" height=\"8\"/></svg>";
-        let vector_key = key_for(vector);
+        let vector_key = key_for_extension(vector, "svg");
         let vector_url = format!("http://plain.example:8080/_solo/media/{vector_key}");
         let artefact = PublicationArtefactV1::assemble(
             DIGEST_A,
@@ -2434,10 +2435,13 @@ mod artefact_tests {
                 std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>plain</p>".to_vec()),
                 vec![
                     record(&key, &emitted, &bytes),
-                    record(&vector_key, &vector_url, vector),
+                    record_typed(&vector_key, &vector_url, "image/svg+xml", vector),
                 ],
             )],
-            vec![payload(&key, &bytes), payload(&vector_key, vector)],
+            vec![
+                payload(&key, &bytes),
+                payload_typed(&vector_key, "image/svg+xml", vector),
+            ],
         )
         .expect("a stored Page assembles");
 
@@ -2502,8 +2506,9 @@ mod artefact_tests {
         assert_eq!(cased.url(), emitted);
         assert_eq!(cased.bytes(), bytes.as_slice());
 
-        // The vector answers as the document it is: the sealed bytes still carry its own namespace and the geometry it
-        // declares, read back from the answer rather than from the fixture, so delivery is the retained output itself.
+        // The vector answers as the document it is: typed by the key it is addressed by, byte-exact, and digest-checked
+        // against a value computed here from the authored bytes — an independent expectation, not the artefact's own
+        // word for itself.
         let vector_path = format!("/_solo/media/{vector_key}");
         let SealedResponseV1::Media(svg_reply) = respond_payload_v1(
             &artefact,
@@ -2514,11 +2519,59 @@ mod artefact_tests {
             panic!("the retained vector answers at its exact plain-HTTP address")
         };
         assert_eq!(svg_reply.url(), vector_url);
+        assert!(
+            svg_reply.mime() == "image/svg+xml",
+            "a `.svg` key is delivered as a vector document, got {}",
+            svg_reply.mime()
+        );
         assert_eq!(svg_reply.bytes(), vector.as_slice());
-        let delivered = std::str::from_utf8(svg_reply.bytes()).expect("a vector document is text");
-        assert!(delivered.contains("xmlns=\"http://www.w3.org/2000/svg\""));
-        assert!(delivered.contains("width=\"12\"") && delivered.contains("height=\"8\""));
-        assert!(delivered.contains("viewBox=\"0 0 12 8\""));
+        assert_eq!(
+            svg_reply.sha256(),
+            publication_artefact_sha256_v1(vector),
+            "the answered digest is the authored document's own"
+        );
+
+        // The same deliverable answer survives a real store and reload: the store is written, the expected inventory is
+        // the one this artefact reports, and the reloaded artefact answers the identical typed output.
+        let store_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join(format!("r119-store-{}", std::process::id()))
+            .join("artefact");
+        let _ = std::fs::remove_dir_all(&store_root);
+        let stored = artefact.store(&store_root);
+        // A store adopts only a parent it can trust. On a mount whose directories are world-writable it refuses the root
+        // itself, so locally the reload evidence is unavailable rather than wrong. A hosted runner has a real filesystem,
+        // so there the store must be adopted and the assertions below are mandatory, not optional.
+        if std::env::var_os("CI").is_some() {
+            stored.as_ref().expect("a hosted runner can host a store");
+        }
+        if stored.is_ok() {
+            let reloaded = PublicationArtefactV1::load_expected(&store_root, &artefact.inventory())
+                .expect("the stored artefact reloads");
+            let SealedResponseV1::Media(reloaded_reply) = respond_payload_v1(
+                &reloaded,
+                &resolver,
+                &plain("plain.example", &vector_path),
+                &identity,
+            ) else {
+                panic!("the reloaded artefact answers the same vector address")
+            };
+            assert_eq!(reloaded_reply.url(), vector_url);
+            assert_eq!(reloaded_reply.mime(), "image/svg+xml");
+            assert_eq!(reloaded_reply.bytes(), vector.as_slice());
+            assert_eq!(
+                reloaded_reply.sha256(),
+                publication_artefact_sha256_v1(vector)
+            );
+            let delivered =
+                std::str::from_utf8(reloaded_reply.bytes()).expect("a vector document is text");
+            assert!(delivered.contains("xmlns=\"http://www.w3.org/2000/svg\""));
+            assert!(delivered.contains("width=\"12\"") && delivered.contains("height=\"8\""));
+            assert!(delivered.contains("viewBox=\"0 0 12 8\""));
+            let _ = std::fs::remove_dir_all(&store_root);
+        }
 
         // The coordinate is closed: the same host at TLS, and the same host on IPv4's default HTTP port, are different
         // authorities and are refused before any address is looked at.
@@ -3200,6 +3253,33 @@ mod artefact_tests {
             key,
             emitted,
             "image/png",
+            bytes.len() as u64,
+            publication_artefact_sha256_v1(bytes),
+        )
+    }
+
+    /// A content key in the exact form the content-key authority requires for one MIME extension.
+    ///
+    /// The extension is part of the key, so the key and the MIME type are two spellings of one fact: a `.png` key cannot
+    /// address a vector document, and an artefact that said so would be delivering SVG bytes labelled `image/png`.
+    fn key_for_extension(bytes: &[u8], extension: &str) -> String {
+        format!(
+            "sha256/{}.{extension}",
+            publication_artefact_sha256_v1(bytes)
+        )
+    }
+
+    /// One retained output, named and typed by the same key.
+    fn payload_typed(key: &str, mime: &str, bytes: &[u8]) -> ArtefactMediaV1 {
+        ArtefactMediaV1::new(key, mime, std::sync::Arc::<[u8]>::from(bytes.to_vec()))
+    }
+
+    /// One delivered payload record, whose MIME type agrees with the extension of its own key.
+    fn record_typed(key: &str, emitted: &str, mime: &str, bytes: &[u8]) -> ArtefactRecordV1 {
+        ArtefactRecordV1::new(
+            key,
+            emitted,
+            mime,
             bytes.len() as u64,
             publication_artefact_sha256_v1(bytes),
         )
