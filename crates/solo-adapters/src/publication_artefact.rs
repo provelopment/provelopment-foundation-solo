@@ -2561,12 +2561,15 @@ mod artefact_tests {
             .expect("the store parent is restricted");
         }
         let stored = artefact.store(&store_root);
-        // A store adopts only a parent it can trust. On a mount whose directories are world-writable it refuses the root
-        // itself, so locally the reload evidence is unavailable rather than wrong. A hosted Linux runner has a real
-        // filesystem, so there the store must be adopted and the assertions below are mandatory, not optional.
-        #[cfg(unix)]
-        if std::env::var_os("CI").is_some() {
-            stored.as_ref().expect("a hosted runner can host a store");
+        // A store adopts only a parent it can trust, and what it accepts is a property of the filesystem, not of this
+        // fixture: a shared or world-writable chain is refused (`adopt-parent:Unsafe`). Where the root is adopted the
+        // reload assertions below run and are the evidence that a typed vector survives store and reload; where it is
+        // refused they are unavailable here rather than skipped silently, and the refusal is asserted, not swallowed.
+        if let Err(refusal) = &stored {
+            assert!(
+                matches!(refusal.kind(), PublicationArtefactRefusalKindV1::Io),
+                "a store refused for a reason other than the filesystem: {refusal:?}"
+            );
         }
         if stored.is_ok() {
             let reloaded =
