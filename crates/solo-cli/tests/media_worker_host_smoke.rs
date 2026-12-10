@@ -13513,6 +13513,11 @@ mod n131 {
             assert_eq!(intent_entry.width(), entry.width());
             assert_eq!(intent_entry.height(), entry.height());
             assert_eq!(intent_entry.output_bytes(), entry.output_bytes());
+            assert_eq!(
+                intent_entry.output_sha256(),
+                entry.output_sha256().to_hex(),
+                "the discoverable view carries the approved output identity itself"
+            );
         }
 
         let total: u64 = package.payloads().iter().map(|payload| payload.len()).sum();

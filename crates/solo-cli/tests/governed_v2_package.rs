@@ -1927,6 +1927,26 @@ fn r47_02_each_representation_selects_its_own_scope() {
     );
     assert_eq!(escaped_reply.bytes(), png().as_slice());
 
+    // The host spelling comes from the connection an adapter terminated, not from the authored base, so a differently
+    // cased Host is the same authority through the same pinned canonicalisation — and the payload boundary answers it
+    // with the artefact's own emitted address and bytes rather than inventing a second identity.
+    let SealedResponseV1::Media(cased_reply) = respond_payload_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("Example.ORG", 443, media_path),
+        &verified,
+    ) else {
+        panic!("a differently cased host names the configured authority")
+    };
+    assert_eq!(
+        cased_reply.url(),
+        url,
+        "one authority resolves to one emitted address"
+    );
+    assert_eq!(cased_reply.mime(), payload_reply.mime());
+    assert_eq!(cased_reply.bytes(), png().as_slice());
+    assert_eq!(cased_reply.sha256(), record.output_sha256());
+
     // An authority no binding claims is the resolver's refusal, carrying its own status — not a lookup miss.
     assert_eq!(
         respond_payload_v1(
