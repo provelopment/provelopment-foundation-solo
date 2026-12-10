@@ -2203,18 +2203,13 @@ pub fn from_candidate(
         }
         // And the visibility the resolver proved must be the visibility the ledger decided. Neither value is taken from
         // the other, so a resolver that leaked a state, or a ledger that under-declared, is refused rather than
-        // silently reconciled.
-        if page.facts().visibility() != entry.visibility {
-            return Err(PublicationArtefactRefusalV1::of(
-                Kind::Incomplete,
-                format!(
-                    "visibility:{}:{}:{}",
-                    entry.token(),
-                    entry.visibility.token(),
-                    page.facts().visibility().token()
-                ),
-            ));
-        }
+        // silently reconciled. The comparison is the one production validation extracted below, so the fixture that
+        // exercises it is exercising this call and not a copy of it.
+        require_rendered_visibility_v1(
+            page.facts().visibility(),
+            entry.visibility,
+            &entry.token(),
+        )?;
         let canonical_url = page.facts().canonical_url().to_owned();
         // The rendered address must be the one the inventory required. A Page that answers another URL — another
         // scheme, another port, another base, another path — is refused here and never stored under a borrowed owner.
@@ -2349,6 +2344,37 @@ mod artefact_tests {
         assert!(visibility_agrees(Some("unlisted"), true), "the agreed pair");
     }
 
+    /// The assembly's own visibility validation — the function `from_candidate` now calls — held to both directions.
+    ///
+    /// Each value comes from its own side: the rendered one from the candidate's projected facts, the required one from
+    /// the validated ledger. Only equality is accepted, and each disagreement names both tokens in a fixed order, so a
+    /// refusal is diagnosable rather than merely absent.
+    #[test]
+    fn the_rendered_visibility_must_be_the_required_one() {
+        use RepresentationVisibilityV1::{Public, Unlisted};
+        assert!(require_rendered_visibility_v1(Public, Public, OWNER).is_ok());
+        assert!(require_rendered_visibility_v1(Unlisted, Unlisted, OWNER).is_ok());
+        let claims_discovery = require_rendered_visibility_v1(Public, Unlisted, OWNER).expect_err(
+            "a Page claiming discovery where the inventory required unlisted is refused",
+        );
+        assert_eq!(
+            claims_discovery.kind(),
+            PublicationArtefactRefusalKindV1::Incomplete
+        );
+        assert_eq!(
+            claims_discovery.detail(),
+            format!("visibility:{OWNER}:unlisted:public"),
+            "required before rendered"
+        );
+        let hides_itself = require_rendered_visibility_v1(Unlisted, Public, OWNER)
+            .expect_err("a self-hidden Page where the inventory required public is refused");
+        assert_eq!(
+            hides_itself.detail(),
+            format!("visibility:{OWNER}:public:unlisted"),
+            "the same fixed order in the other direction"
+        );
+    }
+
     /// The response boundary's own refusals, together with their positive control, over one **real** ledger.
     ///
     /// `respond_v1` resolves the request itself, then answers from what the artefact has stored. This reuses the
@@ -2391,7 +2417,7 @@ mod artefact_tests {
         let bytes = [9u8, 8, 7];
         let key = key_for(&bytes);
         let emitted = format!("https://example.org/_solo/media/{key}");
-        let stored = |owner: &str, url: &str| {
+        let stored_with = |owner: &str, url: &str, visibility: RepresentationVisibilityV1| {
             PublicationArtefactV1::assemble(
                 DIGEST_A,
                 manifest_sha256.as_str(),
@@ -2403,7 +2429,7 @@ mod artefact_tests {
                     url,
                     expected_origin_of_url(url),
                     "",
-                    RepresentationVisibilityV1::Public,
+                    visibility,
                     std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
                     vec![record(&key, &emitted, &bytes)],
                 )],
@@ -2411,6 +2437,8 @@ mod artefact_tests {
             )
             .expect("a stored Page assembles")
         };
+        let stored =
+            |owner: &str, url: &str| stored_with(owner, url, RepresentationVisibilityV1::Public);
         let request = crate::TrustedRequestV1::get("example.org", 443, "/en-001/home");
 
         // Control: the same request, with the stored Page belonging to the destination's own owner, answers.
@@ -2493,6 +2521,117 @@ mod artefact_tests {
                 status: ResolutionStatusV1::NotFound
             },
             "the missing redirect destination is refused, not relayed"
+        );
+
+        // Visibility is the other half of the same question, and every stored Page above was `public`. A Page that
+        // declares itself undiscoverable where the ledger decided discovery is not that representation's delivery:
+        assert_eq!(
+            respond_v1(
+                &stored_with(
+                    MANIFEST_OWNER,
+                    HOME_URL,
+                    RepresentationVisibilityV1::Unlisted
+                ),
+                &resolver,
+                &request,
+                &identity
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "a self-hidden Page is not the public representation the ledger decided"
+        );
+        // And the correction branch must not absorb it either:
+        assert_eq!(
+            redirect_of(&stored_with(
+                MANIFEST_OWNER,
+                HOME_URL,
+                RepresentationVisibilityV1::Unlisted
+            )),
+            None,
+            "a correction to a self-hidden Page is not a correction"
+        );
+
+        // The other direction needs a genuinely unlisted representation. Its Page must still answer — undiscoverable
+        // is a discovery decision, not an absence — while a Page claiming discovery there is refused.
+        const VAULT_MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
+      "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/home.en-001.json" } } ] },
+          { "id": "vault", "label": "Vault", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/vault" }, "visibility": "unlisted",
+              "sourceCandidates": { "json": "pages/vault.en-001.json" } } ] } ] } ] } ] }
+}"#;
+        const VAULT_URL: &str = "https://example.org/en-001/vault";
+        const VAULT_OWNER: &str =
+            "level=4;entity=acme;facet=main;site=corporate;page=vault;locale=en-001";
+        let vault_source = crate::SiteManifestSourceV2::adopt(VAULT_MANIFEST.as_bytes())
+            .expect("the unlisted fixture parses");
+        let vault_snapshot = vault_source
+            .integrate()
+            .expect("the unlisted fixture integrates");
+        let vault_resolver =
+            crate::RequestResolverV1::new(&vault_snapshot).expect("one unlisted ledger");
+        let vault_digest = vault_resolver.ledger().manifest_sha256().to_owned();
+        let vault_identity = SealedServingIdentityV1::new(vault_digest.as_str(), DIGEST_A);
+        let vault_stored = |visibility: RepresentationVisibilityV1| {
+            PublicationArtefactV1::assemble(
+                DIGEST_A,
+                vault_digest.as_str(),
+                "1.0.0",
+                APPROVED_CATALOGUE,
+                &[String::from(VAULT_OWNER)],
+                vec![ArtefactPageV1::addressed(
+                    VAULT_OWNER,
+                    VAULT_URL,
+                    expected_origin_of_url(VAULT_URL),
+                    "",
+                    visibility,
+                    std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>vault</p>".to_vec()),
+                    vec![record(&key, &emitted, &bytes)],
+                )],
+                vec![payload(&key, &bytes)],
+            )
+            .expect("a stored unlisted Page assembles")
+        };
+        let vault_request = crate::TrustedRequestV1::get("example.org", 443, "/en-001/vault");
+        match respond_v1(
+            &vault_stored(RepresentationVisibilityV1::Unlisted),
+            &vault_resolver,
+            &vault_request,
+            &vault_identity,
+        ) {
+            SealedResponseV1::Page(page) => {
+                let rendered = format!("{page:?}");
+                assert!(
+                    rendered.contains("discoverable: false"),
+                    "an unlisted Page answers undiscoverable: {rendered}"
+                );
+            }
+            other => panic!("the unlisted representation answers its own Page: {other:?}"),
+        }
+        assert_eq!(
+            respond_v1(
+                &vault_stored(RepresentationVisibilityV1::Public),
+                &vault_resolver,
+                &vault_request,
+                &vault_identity
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "a Page claiming discovery where the ledger decided unlisted is refused"
         );
     }
 
@@ -4713,6 +4852,29 @@ fn visibility_agrees(visibility: Option<&str>, resolved_unlisted: bool) -> bool 
         Some("unlisted") => resolved_unlisted,
         _ => false,
     }
+}
+
+/// The rendered visibility a Page declares must be the visibility the inventory required for it.
+///
+/// Extracted from the assembly rather than restated, so the validation `from_candidate` performs on a real candidate is
+/// the same code a fixture can be pointed at. Neither value is derived from the other here: one comes from the
+/// candidate's own projected facts and the other from the validated ledger, and the only accepted relation is equality.
+fn require_rendered_visibility_v1(
+    rendered: RepresentationVisibilityV1,
+    required: RepresentationVisibilityV1,
+    token: &str,
+) -> Result<(), PublicationArtefactRefusalV1> {
+    if rendered == required {
+        return Ok(());
+    }
+    Err(PublicationArtefactRefusalV1::of(
+        PublicationArtefactRefusalKindV1::Incomplete,
+        format!(
+            "visibility:{token}:{}:{}",
+            required.token(),
+            rendered.token()
+        ),
+    ))
 }
 
 /// The address a trusted request names, composed from its own authority.
