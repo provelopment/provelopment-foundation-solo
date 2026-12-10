@@ -2446,6 +2446,54 @@ mod artefact_tests {
             },
             "a resolved representation with no stored Page is a missing target"
         );
+
+        // The **Redirect** branch is a different answer with the same question: an entry selection resolves to the
+        // destination representation, so the stored Page at that destination is what a correction answers from.
+        let entry = crate::TrustedRequestV1::get("example.org", 443, "/");
+        let redirect_of = |artefact: &PublicationArtefactV1| match respond_v1(
+            artefact, &resolver, &entry, &identity,
+        ) {
+            SealedResponseV1::Redirect {
+                status,
+                location,
+                cache: _,
+            } => Some((status, location)),
+            _ => None,
+        };
+        assert_eq!(
+            redirect_of(&stored(MANIFEST_OWNER, HOME_URL)),
+            Some((ResolutionStatusV1::TemporaryRedirect, HOME_URL.to_owned())),
+            "the control: an entry selection to a Page of its own owner is a correction"
+        );
+        assert_eq!(
+            redirect_of(&stored(FOREIGN_OWNER, HOME_URL)),
+            None,
+            "a correction must not resolve one owner's entry to another owner's Page"
+        );
+        assert_eq!(
+            respond_v1(
+                &stored(FOREIGN_OWNER, HOME_URL),
+                &resolver,
+                &entry,
+                &identity
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "the foreign-owner correction is refused, not silently served"
+        );
+        assert_eq!(
+            redirect_of(&elsewhere),
+            None,
+            "a selected representation with nothing stored at its address is never a redirect"
+        );
+        assert_eq!(
+            respond_v1(&elsewhere, &resolver, &entry, &identity),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "the missing redirect destination is refused, not relayed"
+        );
     }
 
     ///
