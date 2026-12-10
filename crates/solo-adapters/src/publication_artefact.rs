@@ -2383,6 +2383,175 @@ mod artefact_tests {
     /// than to a boundary that refuses everything: the owner agrees and the Page answers, a **foreign owner** is
     /// refused, and a **missing target** is refused.
     #[test]
+    fn a_configured_plain_http_site_answers_its_own_page_and_media() {
+        // A Site configured on plain HTTP at a non-default port. Nothing here is TLS: the authority the artefact emits
+        // and the authority a request must name are `http://plain.example:8080`, scheme and port included.
+        const MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "plain", "canonical": "http://plain.example:8080",
+      "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "plain", "label": "Plain", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/home.en-001.json" } } ] } ] } ] } ] }
+}"#;
+        const OWNER: &str = "level=4;entity=acme;facet=main;site=plain;page=home;locale=en-001";
+        const HOME_URL: &str = "http://plain.example:8080/en-001/home";
+
+        let source =
+            crate::SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
+        let snapshot = source.integrate().expect("the fixture integrates");
+        let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
+        let manifest_sha256 = resolver.ledger().manifest_sha256().to_owned();
+        let identity = SealedServingIdentityV1::new(manifest_sha256.as_str(), DIGEST_A);
+        let bytes = [7u8, 7, 7, 7];
+        let key = key_for(&bytes);
+        let emitted = format!("http://plain.example:8080/_solo/media/{key}");
+        // A second, independently retained output: a vector document whose geometry is authored, not derived. What the
+        // sealed boundary answers must be that document, so its namespace and its declared geometry survive delivery.
+        let vector = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"8\" viewBox=\"0 0 12 8\"><rect width=\"12\" height=\"8\"/></svg>";
+        let vector_key = key_for(vector);
+        let vector_url = format!("http://plain.example:8080/_solo/media/{vector_key}");
+        let artefact = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            manifest_sha256.as_str(),
+            "1.0.0",
+            APPROVED_CATALOGUE,
+            &[OWNER.to_owned()],
+            vec![ArtefactPageV1::addressed(
+                OWNER,
+                HOME_URL,
+                expected_origin_of_url(HOME_URL),
+                "",
+                RepresentationVisibilityV1::Public,
+                std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>plain</p>".to_vec()),
+                vec![
+                    record(&key, &emitted, &bytes),
+                    record(&vector_key, &vector_url, vector),
+                ],
+            )],
+            vec![payload(&key, &bytes), payload(&vector_key, vector)],
+        )
+        .expect("a stored Page assembles");
+
+        let plain = |host: &'static str, path: &str| {
+            crate::TrustedRequestV1::new(
+                crate::manifest_site_addressing::SiteAddressSchemeV1::Http,
+                host,
+                8080,
+                RequestMethodV1::Get,
+                path,
+                None,
+                None,
+            )
+        };
+
+        // The representation answers at the configured plain-HTTP authority, at its own emitted address.
+        let page_request = plain("plain.example", "/en-001/home");
+        match respond_v1(&artefact, &resolver, &page_request, &identity) {
+            SealedResponseV1::Page(page) => {
+                assert_eq!(
+                    page.url(),
+                    HOME_URL,
+                    "the artefact's own plain-HTTP address"
+                );
+                assert_eq!(page.owner(), OWNER);
+            }
+            other => panic!("a configured plain-HTTP Site answers its Page: {other:?}"),
+        }
+
+        // And the payload answers over the same plain-HTTP authority, in full, at its exact emitted address.
+        let media_path = format!("/_solo/media/{key}");
+        let SealedResponseV1::Media(reply) = respond_payload_v1(
+            &artefact,
+            &resolver,
+            &plain("plain.example", &media_path),
+            &identity,
+        ) else {
+            panic!("the retained payload answers at its exact plain-HTTP address")
+        };
+        assert_eq!(reply.url(), emitted, "scheme, port and path, exactly");
+        assert!(reply.url().starts_with("http://"), "plain HTTP, not TLS");
+        assert_eq!(reply.bytes(), bytes.as_slice());
+        assert_eq!(
+            reply.sha256(),
+            artefact
+                .payload_at_url(&emitted)
+                .expect("the emitted payload is retained")
+                .output_sha256(),
+            "the answered digest is the retained payload's own"
+        );
+
+        // The host spelling comes from the terminated connection, so a differently cased Host is the same authority:
+        // the facts the resolver validated canonicalise it once, and the answer names the emitted address unchanged.
+        let SealedResponseV1::Media(cased) = respond_payload_v1(
+            &artefact,
+            &resolver,
+            &plain("PLAIN.Example", &media_path),
+            &identity,
+        ) else {
+            panic!("a differently cased plain-HTTP host names the configured authority")
+        };
+        assert_eq!(cased.url(), emitted);
+        assert_eq!(cased.bytes(), bytes.as_slice());
+
+        // The vector answers as the document it is: the sealed bytes still carry its own namespace and the geometry it
+        // declares, read back from the answer rather than from the fixture, so delivery is the retained output itself.
+        let vector_path = format!("/_solo/media/{vector_key}");
+        let SealedResponseV1::Media(svg_reply) = respond_payload_v1(
+            &artefact,
+            &resolver,
+            &plain("plain.example", &vector_path),
+            &identity,
+        ) else {
+            panic!("the retained vector answers at its exact plain-HTTP address")
+        };
+        assert_eq!(svg_reply.url(), vector_url);
+        assert_eq!(svg_reply.bytes(), vector.as_slice());
+        let delivered = std::str::from_utf8(svg_reply.bytes()).expect("a vector document is text");
+        assert!(delivered.contains("xmlns=\"http://www.w3.org/2000/svg\""));
+        assert!(delivered.contains("width=\"12\"") && delivered.contains("height=\"8\""));
+        assert!(delivered.contains("viewBox=\"0 0 12 8\""));
+
+        // The coordinate is closed: the same host at TLS, and the same host on IPv4's default HTTP port, are different
+        // authorities and are refused before any address is looked at.
+        for (scheme, port) in [
+            (
+                crate::manifest_site_addressing::SiteAddressSchemeV1::Https,
+                8080,
+            ),
+            (
+                crate::manifest_site_addressing::SiteAddressSchemeV1::Http,
+                80,
+            ),
+        ] {
+            let request = crate::TrustedRequestV1::new(
+                scheme,
+                "plain.example",
+                port,
+                RequestMethodV1::Get,
+                &media_path,
+                None,
+                None,
+            );
+            assert_eq!(
+                respond_payload_v1(&artefact, &resolver, &request, &identity),
+                SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::MisdirectedRequest
+                },
+                "a plain-HTTP Site answers only its own scheme and port"
+            );
+        }
+    }
+
+    #[test]
     fn the_response_boundary_refuses_a_foreign_owner_and_a_missing_target() {
         const MANIFEST: &str = r#"{
   "schemaVersion": "2.0.0",
