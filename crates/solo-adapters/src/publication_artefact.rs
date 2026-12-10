@@ -4784,16 +4784,6 @@ pub fn respond_v1(
             // and nothing to refuse; refusing it would make every base alias unusable.
             if let Some(page) = artefact.page(location) {
                 let visibility = page.visibility().map(|decided| decided.token());
-                // A representation-bearing correction carries a resolved owner, and the stored Page it corrects must be
-                // that owner's Page — the same qualified-owner agreement `Serve` enforces. A correction is an answer
-                // about one owner's address, so it must never hand one owner's address to another owner's Page.
-                if let Some(resolved) = representation.as_ref()
-                    && resolved.owner().canonical_text() != page.owner()
-                {
-                    return SealedResponseV1::Refused {
-                        status: ResolutionStatusV1::NotFound,
-                    };
-                }
                 let resolved_unlisted = representation
                     .as_ref()
                     .map_or(visibility != Some("public"), |resolved| {
