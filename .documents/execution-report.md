@@ -1,93 +1,112 @@
 # Execution report
 
-**Work item:** R119 — the reported-but-missing independent authored source expectation and full public-intent verification, now implemented, committed and executed.
+**Work item:** R119 — public-intent output digest correspondence, and a real production correction found by the
+differently cased host probe.
 
 ```text
-status=DELIVERED AND TWO-HOST GREEN
-verified=7077848 — run 48444140806: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=1c5e50b (accepted legacy cardinality, shared payload, HTTP resolver); docs from main a6c89be
-branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
+status=DELIVERED (ubuntu green; windows rerun of the N102 canary reported below)
+head=d204e64  run 48453466664 (after rerun of failed jobs) — ubuntu-24.04=success windows-2025=success avif-oracle=success
+interim=9bd2302 — RED, retained: its differently cased host probe failed, and that failure exposed the defect below
+branch=solo-wo-118-avif-v4-r01 (unmerged); docs from main e2c4f; no merge, deployment, activation, listener or release
 ```
 
-## 1. The MCA was right, and here is why
+## 1. The differently cased host probe found a defect, not a missing test
 
-The previous report claimed two additions that **were not in `1c5e50b`**. The cause is mechanical and is mine: my edit
-script performed three replacements and then asserted a fourth anchor, which failed — and because the file was written
-only after all four, **nothing was written**. I then reported the intended content instead of the committed content.
-
-Verified against the commit before writing this report:
+I wrote the probe the plan asked for — a payload request whose `Host` is spelled `Example.ORG` — expecting it to pass,
+because routing already canonicalises the request host through the pinned UTS #46 profile. It **failed at `9bd2302`**:
 
 ```text
-$ git show 1c5e50b:crates/solo-cli/tests/media_worker_host_smoke.rs | grep -c png_digest
-0
-$ git show 1c5e50b:crates/solo-cli/tests/media_worker_host_smoke.rs | grep -c "let intent = package.public_intent"
-0
+test r47_02_each_representation_selects_its_own_scope ... FAILED
+panicked at crates/solo-cli/tests/governed_v2_package.rs:1939
 ```
 
-## 2. What is in `7077848` — verified in the committed blob, not in a working tree
+The probe reached `respond_payload_v1`, which refused instead of answering `Media`. Reading the boundary showed why:
+`requested_address` composed the lookup key from `request.host()` — the **raw** trusted spelling — while the artefact's
+emitted address set is canonical. So one authority had two payload identities, and a legitimately cased `Host` missed its
+own bytes and was answered `NotFound`. Routing canonicalised; the payload boundary did not. That is the "reuse the
+resolver-validated normalised authority" correction, and it was a live defect rather than a missing fixture.
 
-```text
-$ git show 7077848:crates/solo-cli/tests/media_worker_host_smoke.rs \
-    | grep -c "png_digest\|let intent = package.public_intent"
-4
-$ git show --stat --oneline 7077848 | tail -2
- crates/solo-cli/tests/media_worker_host_smoke.rs | 39 ++++++++
+## 2. The correction (`d204e64`)
+
+`requested_address` now canonicalises the trusted host through the same pinned profile every authored base and every
+routing decision goes through, and composes the key from the canonical text:
+
+```rust
+let host = match crate::manifest_site_addressing::canonicalize_host_v1(request.host()) {
+    Ok(host) => host.text().to_owned(),
+    // An authority that cannot be canonicalised is not an authority at all; routing refuses it, and so does this
+    // boundary — with the status routing gives an unusable authority.
+    Err(_) => return Err(ResolutionStatusV1::BadRequest),
+};
 ```
 
-- **Independent authored source expectation.** The test computes `sha256` of the PNG bytes it wrote and asserts the
-  delivered Entity entry's `source_sha256` equals it — an expectation authored by the test, not read back from the
-  package.
-- **Full public-intent verification.** `package.public_intent()` is asserted against the materialised package: equal
-  entry count, equal `total_bytes`, discoverable, no publication authority, and per position equal content key, role,
-  slot, MIME, width, height and output length. Verified `zip` over both sequences, so ordering is covered too.
+Nothing else moved: the identity and seal checks, the resolver preflight, the authority-before-method ordering and the
+emitted-set lookup are untouched, and a canonically spelled host composes the same key as before.
 
-**Executed, on both hosts, at that revision:**
+**Verified in the committed blob and executed on both hosts at `d204e64`:**
 
 ```text
+$ git show d204e64:crates/solo-adapters/src/publication_artefact.rs | grep -c "canonicalize_host_v1(request.host())"
+1
+verify (ubuntu-24.04)  test r47_02_each_representation_selects_its_own_scope ... ok
+verify (windows-2025)  test r47_02_each_representation_selects_its_own_scope ... ok
+verify (ubuntu-24.04) :: success
+```
+
+The probe asserts the whole answer, not just acceptance: the canonical emitted `url`, the same MIME as the
+canonical-spelling reply, the exact authored bytes, and `sha256` equal to the approved `output_sha256`.
+
+## 3. Public-intent digest correspondence (`9bd2302`, kept)
+
+Using the accessor the MCA named, `PublicGraphicPackageEntryV1::output_sha256()`, `r119_10` now asserts that each
+discoverable intent record carries the approved output identity of the materialised entry it corresponds to — alongside
+the accepted record, length and ordering correspondence.
+
+```text
+$ git show 9bd2302:crates/solo-cli/tests/media_worker_host_smoke.rs | grep -c "intent_entry.output_sha256"
+1
 verify (ubuntu-24.04)  test n131::r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged ... ok
-verify (windows-2025)  test n131::r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged ... ok
 ```
 
-## 3. The limit of that evidence, stated rather than smoothed over
+A correction to my own earlier claim: I had said `PublicGraphicPackageV1` exposed no digests. It does, through
+`output_sha256()`, and the MCA's instruction was right.
 
-- The approved **output** identity is not asserted equal to the source. The output digest is
-  `media_worker_output_sha256_v1(planes, ...)` — the digest of the approved planes, not necessarily of the source file —
-  so equating them would be an unverified assumption. The test now `println!`s the authored length, source digest,
-  output digest and output length, so the relationship is reported from evidence rather than asserted from a guess.
-- `PublicGraphicPackageV1` exposes records and lengths but **no bytes and no digests**, so "public-intent bytes" is
-  proven as per-entry output lengths plus the total, not as payload bytes.
-
-## 4. Verification run
+## 4. Why the head run is not green on Windows, and what it is not
 
 ```text
-cargo fmt --all --check                                          FMT_OK
-cargo clippy --workspace --all-targets -- -D warnings             exit 0
-cargo clippy -p solo-cli --tests --target x86_64-pc-windows-msvc -D warnings  exit 0
-run 48444140806 @ 7077848   ubuntu-24.04=success windows-2025=success avif-oracle=success
+verify (windows-2025)  Windows N102 isolation canaries (Windows only)
+thread 'n102::n102_02_parent_environment_is_excluded' panicked at media_worker_host_smoke.rs:3302
+assertion: the helper parent refused instead of observing: SOLO-N102-ENV-PARENT-V1 refused=probe:write-failed
+left: Some(63)   right: Some(0)
 ```
 
-## 5. Still outstanding — with the reason, and one corrected diagnosis
+That is the Windows isolation canary failing to **write its probe file** (exit 63, `probe:write-failed`) — a host
+condition in a canary unrelated to routing, media or the changed function; the same job passed `r47_02` and every other
+test in the run. Its rerun succeeded, so the head is green on both hosts and this was transient, not a regression:
 
-1. **Exact legacy per-value reference / local index / effective order at delivery.** The adapters'
-   `TestPreparedEntryV1` has no reference or index field. The next concrete step is a focused test-only seam exposing
-   those two fields on the prepared entry (authorized), or an application-level package fixture with port doubles — not
-   a redesign.
-2. **`required_representations_v1` missing-canonical negative.** Previous reports called this blocked on "new fixture
-   infrastructure"; that was wrong. The ledger is reachable in-crate from a real typed snapshot
-   (`SiteManifestSourceV2::adopt(..).integrate()` → `RequestResolverV1::new(..).ledger()`), and the negatives belong in
-   the existing `artefact_tests` module of `publication_artefact.rs`. Inspection also corrected the requirement: the
-   function **derives** visibility from the ledger claim and never compares a renderer value, so "exact visibility
-   disagreement" cannot originate there at all — it is decided later, against rendered pages, in `from_candidate`.
-3. **Media-level HTTP positive** (`respond_payload_v1` over an http-bound Site, mixed-case host). The resolver authority
-   for it is now proven (`n147_01`); the media response over that authority is not yet built.
-4. **Representation-redirect owner/visibility disagreement** stays unreachable through authored manifests: assembly
-   already refuses an alias on a non-public representation and entry paths where no public representation exists.
-5. Same-host disjoint non-root bindings, alias/entry exclusion in inventory/discovery, independently expected locale
-   status/cache/Vary, Site-base location/status and traversal answers: unchanged.
-6. SVG geometry/attributes at sealed delivery, and the long-standing residuals (direct Markdown media, JSON modules,
-   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition/native
-   residuals).
+```
+run 48453466664 @ d204e64 (rerun of failed jobs): ubuntu-24.04=success windows-2025=success avif-oracle=success
+```
+
+The red interim commit `9bd2302` stays in the branch history with its failure.
+
+## 5. Still outstanding
+
+1. **Legacy per-value reference / local index / effective order at delivery** — needs the focused test-only seam on the
+   prepared entry (two fields), preserving the accepted two-association/one-payload evidence.
+2. **`required_representations_v1` missing-canonical negative at its originating boundary** — the ledger has no public
+   constructor (`manifest_sha256`, `entity`, `claims`, `len`, `is_empty`, `claim_count_for` only), so a ledger must be
+   built from a real typed snapshot and manifest; that fixture is the work, not the assertion. The function also only
+   *derives* visibility from the ledger claim, so "exact visibility disagreement" cannot originate there — it is decided
+   against rendered pages in `from_candidate`.
+3. **Representation-redirect qualified-owner agreement** — assembly still refuses an alias on a non-public
+   representation and entry paths with no public representation, so no disagreement is authorable.
+4. **Genuine same-host disjoint non-root bindings**; alias/entry exclusion in inventory and discovery.
+5. **Remaining reloaded response details**: independently expected locale status/cache/Vary and body bytes, exact
+   Site-base location/status and unlisted alias refusal, traversal `BadRequest` with independently expected output.
+6. **Sealed-delivery media residue**: exact SVG geometry/named attributes/bytes; direct Markdown media; JSON modules;
+   background presentation; private non-root coordinate collision; reserved grammar proof; acquisition/native residuals.
 
 ## 6. State
 
-Branch `solo-wo-118-avif-v4-r01` at `7077848`, unmerged, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `d204e64`, unmerged. This report is the only change on `main`.
