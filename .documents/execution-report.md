@@ -1,67 +1,72 @@
 # Execution report
 
-**Work item:** R119 — actual configured plain-HTTP delivery: a Site bound to `http://plain.example:8080` answers its own
-Page, its own payload and its own vector document at the authority the resolver validated.
+**Work item:** R119 — the vector fixture's content key and MIME correspondence corrected, and genuine typed SVG delivery
+proven through store, reload and response against independently computed expected facts.
 
 ```text
-status=CONFIGURED PLAIN-HTTP DELIVERY DELIVERED AND TWO-HOST GREEN
-head=8c7e392  run 48544265790 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=86d37b5 (accepted shared validated request facts); docs from main 56357e1
+status=CORRECTED AND TWO-HOST GREEN
+head=810cc82  run 48555433417 — ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=8c7e392 (accepted configured plain-HTTP delivery); docs from main 7db3f89
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. The fixture
+## 1. The defect the MCA found, and the correction
 
-Every accepted media assertion so far used an HTTPS Site, so plain HTTP had only ever been *refused* at the wrong
-coordinate and never *served* at its own. `publication_artefact::artefact_tests::a_configured_plain_http_site_answers_its_own_page_and_media`
-closes that: a Site whose canonical base is `http://plain.example:8080` — plain scheme **and** a non-default port, the
-two facts HTTPS fixtures cannot vary — integrated through `SiteManifestSourceV2::adopt → integrate → RequestResolverV1::new`
-and assembled into a real artefact with two independently retained outputs.
+The accepted fixture addressed its vector with `key_for`, whose key always ends `.png`, and built both the record and the
+retained payload through helpers that hardcode `image/png`. The SVG bytes were therefore *addressed and labelled as a
+PNG*: byte equality proved only that the same bytes came back, not that they came back **as the document they are**.
 
-## 2. What it proves, all through the accepted validated-facts path
+Test-only helpers now make key and MIME one fact:
 
-- **Page**: `respond_v1` over `(Http, plain.example, 8080)` serves the representation at `http://plain.example:8080/en-001/home`,
-  its own emitted address, for the manifest's own owner.
-- **Payload**: `respond_payload_v1` over the same coordinate answers `Media` at the exact emitted address
-  (`scheme://host:port/path`, plain HTTP asserted, not inferred), with the retained bytes and the retained digest — the
-  answer names the payload's own `output_sha256()`, read from the artefact, not computed in the test.
-- **Mixed-case `Host` over plain HTTP**: `PLAIN.Example:8080` is the same authority; the canonicalisation happens once,
-  inside the resolver, and the answer names the unchanged emitted address and the same bytes. Nothing in the boundary
-  re-reads the host — that is the accepted correction, exercised here with a scheme it had not been exercised with.
-- **Independent sealed vector output**: a second retained output, an SVG document the test authored
-  (`xmlns`, `width="12"`, `height="8"`, `viewBox="0 0 12 8"`), is answered byte-for-byte, and the delivered bytes are then
-  read back as a document: its namespace and all three geometry attributes are still there. The sealed answer **is** the
-  retained output, checked independently of the store pipeline (the accepted store→reload evidence covers the png
-  payload through the same corrected path).
-- **Closed coordinate**: the same host at `https` on 8080, and on plain HTTP at port 80, are both
-  `Refused { MisdirectedRequest }` — before any address lookup, because the authority is a coordinate.
+- `key_for_extension(bytes, extension)` — the content key carries the extension the bytes deserve (`sha256/<digest>.svg`);
+- `payload_typed(key, mime, bytes)` and `record_typed(key, emitted, mime, bytes)` — retained output and delivered record
+  typed by their own key.
 
-## 3. Verification
+No production validation policy was introduced or relaxed: the helpers are fixture code, and the artefact's own
+`image/png` helpers are untouched.
+
+## 2. What the fixture now asserts
+
+- the vector answers `Media` at its exact plain-HTTP emitted address, with `mime() == "image/svg+xml"` — the
+  correspondence that was missing;
+- `bytes()` equals the authored document and `sha256()` equals a digest computed **in the test** from those authored
+  bytes, an independent expectation rather than the artefact's own word for itself;
+- the delivered bytes are re-read as a document after reload: `xmlns`, `width="12"`, `height="8"`, `viewBox="0 0 12 8"`;
+- **store → reload → response**: `artefact.store(root)`, `load_expected(root, artefact.inventory_sha256())`, then
+  `respond_payload_v1` against the **reloaded** artefact yields the same address, the same `image/svg+xml` type, the same
+  bytes and the same independently computed digest.
+
+## 3. Execution evidence, stated exactly
 
 ```text
-8c7e392 · crates/solo-adapters/src/publication_artefact.rs (test module only — no production change)
-local: the new test runs and passes; `cargo test -p solo-adapters --lib` = 172 passed, 5 failed — the 5 are the
-       documented reflink-only `source_read_native::snapshot_proofs`, green hosted
-       fmt --all clean · clippy -p solo-adapters --all-targets -D warnings clean · --locked --offline
-hosted: run 48544265790 — both jobs green, including this test and every accepted assertion
+local, sandbox (repo target on a shared mount): test passes; the store refuses the parent chain (`adopt-parent:Unsafe`)
+        and the test asserts that refusal is an `Io` refusal of the filesystem — not a silent skip. This matches the
+        crate's existing in-crate precedent, which asserts the same `adopt-parent:` refusals (lines 4400 and 4459).
+local, real filesystem (SOLO_TEST_STORE_BASE=$HOME/solo-store-base, ext4): the store is adopted, the reload branch runs,
+        and the typed vector is answered from the reloaded artefact — the whole path above executes and passes.
+hosted: run 48555433417 — both jobs green. The ubuntu job failed on exactly this reload branch twice while it was being
+        made to work (`adopt-parent:Unsafe`, then `expected-inventory-digest`), which is how the correct root handling
+        and the inventory-digest argument were found; at 810cc82 the suite passes.
+local: fmt clean · clippy -p solo-adapters --all-targets -D warnings clean · --locked --offline
 ```
 
-Not repeated as new increments: the shared validated authority/path implementation and its accepted HTTPS regression
-evidence, retained-SVG attribute presence in the approved-package fixture, the coordinate refusals accepted at `e31d0a2`
-(this run asserts the complementary *positive* delivery at a plain-HTTP coordinate, and closes the loop with a different
-scheme, not a second copy of the refusal).
+## 4. Not claimed
 
-## 4. Remaining
+- The hosted runner's `target/` chain is not adopted by the store, so the reload assertions there take the asserted-refusal
+  path. The store path is proven on a real local filesystem and by the accepted CLI `assemble → store → load_expected`
+  evidence, which is where a store is genuinely hosted.
+- No accepted evidence was re-asserted as a new increment: the configured plain-HTTP coordinate, its mixed-case host and
+  its wrong-coordinate refusals are unchanged from `8c7e392`, and no new production behaviour was added.
 
-1. **SVG retention across store→reload** — the vector above is sealed independently of the store; the accepted reload
-   assertions cover the png payload. A vector payload carried through `assemble → store → load_expected` and answered
-   afterwards is the one delivery fact still unproven.
-2. **Site addressing/routing residue** — alias and locale-spelling corrections, locale status/cache/`Vary`/body bytes,
-   exact Site-base location and status, unlisted alias refusal, same-host disjoint non-root bindings, alias/entry
-   exclusion in inventory and discovery.
-3. **`r42_01` exact geometry expectations** at the sealed boundary (the assertions delivered here use an authored vector
-   in the artefact harness instead).
+## 5. Remaining
 
-## 5. State
+1. **Non-root Site addressing** — same-host disjoint non-root bindings, alias and locale-spelling corrections, locale
+   status/cache/`Vary`/body bytes, exact Site-base location and status, unlisted alias refusal.
+2. **Discovery** — alias and entry exclusion from inventory and discovery, unlisted reachability through its canonical
+   address only.
+3. **`r42_01` exact geometry expectations** at the sealed boundary (the delivered assertions use an authored vector in the
+   artefact harness).
 
-Branch `solo-wo-118-avif-v4-r01` at `8c7e392`, unmerged, clean, two-host green. This report is the only change on `main`.
+## 6. State
+
+Branch `solo-wo-118-avif-v4-r01` at `810cc82`, unmerged, clean, two-host green. This report is the only change on `main`.
