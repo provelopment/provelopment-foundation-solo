@@ -4804,9 +4804,8 @@ mod artefact_tests {
 
 use crate::manifest_request_resolution::{
     CacheIntentV1, RequestMethodV1, RequestResolverV1, ResolutionIntentV1, ResolutionStatusV1,
-    TrustedRequestV1, canonical_request_path_v1,
+    TrustedRequestV1,
 };
-use crate::manifest_site_addressing::SiteAddressSchemeV1;
 
 /// The sealed identity a caller must hold independently of the artefact it is serving.
 ///
@@ -4877,37 +4876,12 @@ fn require_rendered_visibility_v1(
     ))
 }
 
-/// The address a trusted request names, composed from its own authority.
-///
-/// This is a lookup key into the artefact's own emitted address set, never a routing decision: it is used only to ask
-/// the artefact whether it delivers a payload at exactly that address, and a `Location` is never built from it.
-fn requested_address(request: &TrustedRequestV1) -> Result<String, ResolutionStatusV1> {
-    let path = canonical_request_path_v1(request.raw_path())?;
-    // The host spelling arrives from the connection, so it is canonicalised through the same pinned profile every
-    // authored base and every routing decision goes through. Two spellings of one authority are one authority, and an
-    // emitted payload address must not be missed because the transport reported the host in other case.
-    let host = match crate::manifest_site_addressing::canonicalize_host_v1(request.host()) {
-        Ok(host) => host.text().to_owned(),
-        // An authority that cannot be canonicalised is not an authority at all; routing refuses it, and so does this
-        // boundary — with the status routing gives an unusable authority.
-        Err(_) => return Err(ResolutionStatusV1::BadRequest),
-    };
-    let secure = request.scheme() == SiteAddressSchemeV1::Https;
-    let scheme = if secure { "https" } else { "http" };
-    let default_port = if secure { 443 } else { 80 };
-    if request.port() == default_port {
-        Ok(format!("{scheme}://{host}{path}"))
-    } else {
-        Ok(format!("{scheme}://{host}:{}{path}", request.port()))
-    }
-}
-
 /// Answer a payload request under the same trusted request authority the Page path uses.
 ///
 /// The resolver routes representations, not payload bytes, so the authority for a payload address is the artefact's own
-/// emitted address set. The key is composed from the request's trusted scheme, host, effective port and path — never
-/// from a caller-supplied URL — and is matched whole: an address the artefact does not emit is `NotFound`. `HEAD`
-/// resolves like `GET` and carries no body.
+/// emitted address set. The key is the address this resolution **validated** — its canonical origin and canonical path,
+/// carried in the answer — never a caller-supplied URL and never a second reading of the request; it is matched whole:
+/// an address the artefact does not emit is `NotFound`. `HEAD` resolves like `GET` and carries no body.
 #[must_use]
 pub fn respond_payload_v1(
     artefact: &PublicationArtefactV1,
@@ -4939,11 +4913,16 @@ pub fn respond_payload_v1(
             status: kind.status(),
         };
     }
-    let address = match requested_address(request) {
-        Ok(address) => address,
-        // A target the routing boundary refuses is refused here with the same status, before any lookup.
-        Err(status) => return SealedResponseV1::Refused { status },
+    // The address is composed from the facts this resolution validated — its canonical origin and its canonical path —
+    // and not from a second reading of the raw request. This boundary canonicalises nothing and decodes nothing: an
+    // address it composed itself could disagree with the one routing validated, and then the payload map would be asked
+    // about a target the resolver never decided.
+    let Some(validated) = decision.validated_request() else {
+        return SealedResponseV1::Refused {
+            status: ResolutionStatusV1::BadRequest,
+        };
     };
+    let address = validated.address();
     let Some(media) = artefact.payload_at_url(&address) else {
         return SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,

@@ -603,6 +603,49 @@ pub enum ResolutionIntentV1 {
     Refuse(RequestRefusalKindV1),
 }
 
+/// The request facts one resolution validated: the canonical origin and the canonical path.
+///
+/// The resolver canonicalises the authority and decodes the target exactly once, at one boundary. These are the results
+/// of that work, carried in the answer so a later stage composes an address from **validated facts** instead of reading
+/// the raw request again. A second reading would be a second opinion: two canonicalisations can disagree, and an address
+/// that disagrees with the one routing validated is an address for something the resolver never decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedRequestFactsV1 {
+    origin: String,
+    path: String,
+}
+
+impl ValidatedRequestFactsV1 {
+    /// Composes the facts from the origin key this resolver already validated and the segments it decoded from the
+    /// request target. The path is re-encoded through the one deterministic encoder, so `address()` is the canonical
+    /// spelling of the request that was validated — never the spelling the client typed.
+    fn compose(origin: String, segments: &[String]) -> Self {
+        Self {
+            origin,
+            path: encode_path(&format!("/{}", segments.join("/"))),
+        }
+    }
+
+    /// The canonical origin this resolution validated: scheme, canonical host and, when it is not the scheme's
+    /// default, the port.
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The canonical encoded path this resolution decoded and re-encoded from the request target.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The one address the validated request names, exactly as the artefact composes and emits it.
+    #[must_use]
+    pub fn address(&self) -> String {
+        format!("{}{}", self.origin, self.path)
+    }
+}
+
 /// One complete, inert resolution of one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestResolutionV1 {
@@ -610,6 +653,7 @@ pub struct RequestResolutionV1 {
     status: ResolutionStatusV1,
     intent: ResolutionIntentV1,
     cache: CacheIntentV1,
+    validated: Option<ValidatedRequestFactsV1>,
 }
 
 impl RequestResolutionV1 {
@@ -621,6 +665,17 @@ impl RequestResolutionV1 {
     #[must_use]
     pub fn source_digest(&self) -> &str {
         &self.source_digest
+    }
+
+    /// The request facts this answer validated, when it validated any.
+    ///
+    /// `Some` once the authority and the target have both passed this resolver's single validation boundary, which
+    /// happens before any route is looked up; `None` when the answer refused the authority or the method, where no
+    /// address was ever validated. A stage that composes an address reads it from here — never from the raw request —
+    /// so the address it uses is the address routing decided.
+    #[must_use]
+    pub fn validated_request(&self) -> Option<&ValidatedRequestFactsV1> {
+        self.validated.as_ref()
     }
 
     /// The status this resolution stands for.
@@ -962,21 +1017,6 @@ pub fn canonical_request_target_v1(path: &str) -> String {
     encode_path(path)
 }
 
-/// The canonical encoded path one **raw** request target names.
-///
-/// [`canonical_request_target_v1`] is an encoder: it takes a decoded path. A request hands over its raw target, which
-/// still carries whatever escapes the client typed, so it must pass through the resolver's single decoding boundary —
-/// validation included — and then be re-encoded. Doing both here, once, is what keeps a payload address key from
-/// carrying a second, divergent reading of the same request: a target this boundary refuses is refused with the same
-/// status routing would give it, and nothing else in the codebase decides what a request target means.
-///
-/// # Errors
-/// Returns the status the refusal stands for when the raw target is not a well-formed path.
-pub fn canonical_request_path_v1(raw: &str) -> Result<String, ResolutionStatusV1> {
-    let segments = decode_request_path(raw).map_err(RequestRefusalKindV1::status)?;
-    Ok(encode_path(&format!("/{}", segments.join("/"))))
-}
-
 /// Builds one view per bound Site: its base, its declared locale policy, its routes and its Pages.
 fn build_site_views(
     snapshot: &IntegratedSiteSnapshotV1,
@@ -1234,6 +1274,7 @@ struct ConsultedV1 {
     path: bool,
     accept_language: bool,
     saved_preference: bool,
+    validated: Option<ValidatedRequestFactsV1>,
 }
 
 impl ConsultedV1 {
@@ -1245,6 +1286,7 @@ impl ConsultedV1 {
             path: false,
             accept_language: false,
             saved_preference: false,
+            validated: None,
         }
     }
 
@@ -1275,6 +1317,7 @@ impl ConsultedV1 {
             source_digest: self.digest.clone(),
             status: kind.status(),
             intent: ResolutionIntentV1::Refuse(kind),
+            validated: self.validated.clone(),
             cache: CacheIntentV1 {
                 shareable: false,
                 permanent: false,
@@ -1299,6 +1342,7 @@ impl ConsultedV1 {
             source_digest: self.digest.clone(),
             status,
             intent,
+            validated: self.validated.clone(),
             cache: CacheIntentV1 {
                 shareable: true,
                 permanent: status == ResolutionStatusV1::PermanentRedirect,
@@ -1326,6 +1370,7 @@ impl ConsultedV1 {
                 representation,
                 permanent: false,
             },
+            validated: self.validated.clone(),
             cache: CacheIntentV1 {
                 shareable: false,
                 permanent: false,
@@ -1691,6 +1736,13 @@ impl RequestResolverV1 {
             Err(kind) => return consulted.refused_answer(kind),
         };
         consulted.path = true;
+        // The validated facts are recorded here, at the one place the authority and the target have both been
+        // validated, and travel with every answer built from this record. A stage that needs the request's canonical
+        // address reads these facts; nothing re-canonicalises the host or re-decodes the target a second time.
+        consulted.validated = Some(ValidatedRequestFactsV1::compose(
+            origin_key.clone(),
+            &segments,
+        ));
 
         // 4. The one bound base whose prefix the path starts with. The accepted index proves that at most one
         // base of one origin can match a given path, because nested and duplicate prefixes are refused there.
