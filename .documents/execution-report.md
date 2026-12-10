@@ -1,83 +1,80 @@
 # Execution report
 
-**Work item:** R119 — the response-boundary refusals delivered *with* their control, and the projection's own
-visibility decision, both over one real integrated ledger.
+**Work item:** R119 — the **Redirect** branch's own refusals with their control, in the same fixture as the accepted
+Serve evidence; and an honest statement of where the `from_candidate` disagreement guard stands.
 
 ```text
-status=DELIVERED AND TWO-HOST GREEN
-head=4f00ff8  run 48486812778 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=1544ce9 (accepted canonical-claim refusal); docs from main bc38416
+status=DELIVERED AND TWO-HOST GREEN (Redirect); ONE GUARD STILL UNEXERCISED (§2)
+head=5d013a9  run 48515649335 — ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=4f00ff8 (accepted Serve refusals + visibility selection); docs from main 7d924c5
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. The response boundary, three ways, so each refusal is attributable
+## 1. Redirect is a different branch, asked the same question
 
-`respond_v1` resolves the request itself and then answers from what the artefact stored. One real ledger — the same
-manifest/adopt/integrate/`RequestResolverV1::new` path as the accepted canonical-claim case — now holds an assembled
-artefact against it three ways in a single test:
+The accepted fixture exercised `Serve`. `ResolutionIntentV1::Redirect` is separate code with its own guards, so the
+same real ledger now drives the **entry selection** (`GET /`, resolving to the landing representation) against three
+stored states — inside the *same* test as the Serve cases, extended rather than duplicated:
 
-- **Control:** the stored Page belongs to the destination's own qualified owner → `Page`, with `owner()` equal to that
-  owner and `url()` equal to the artefact's own address. The boundary answers.
-- **Foreign owner:** the same request, the same address, but the stored Page belongs to another real owner in the same
-  Site → `Refused { NotFound }`.
-- **Missing target:** the resolved representation has nothing stored at its address (the artefact holds a different
-  address) → `Refused { NotFound }`.
+- **Control:** the stored Page at the destination belongs to the destination's own owner → `Redirect { TemporaryRedirect,
+  location = https://example.org/en-001/home }`. The correction answers.
+- **Foreign owner:** the destination address holds another real owner's Page → not a `Redirect` at all, and exactly
+  `Refused { NotFound }`. A correction answers about *one qualified owner's* destination.
+- **Missing destination:** a representation was selected but nothing is stored at its address → never a redirect, and
+  exactly `Refused { NotFound }`.
 
-Without the control, either refusal could be produced by a boundary that refuses everything; with it, each refusal is
-the owner guard and the missing-target guard doing their own work. The artefact is built with `assemble`'s real
-signature and the ledger's own `manifest_sha256()`, so nothing is fabricated and no constructor was weakened.
+Each negative is asserted twice — "not the Redirect answer" and the exact refusal status — so a pass cannot come from a
+differently-shaped answer. It runs where the branch lives: `respond_v1`'s own Redirect arm, resolving the request
+itself against the ledger, not a hand-fed decision.
 
-## 2. The projection's visibility is the ledger's decision, not a stamped constant
+## 2. The `from_candidate` disagreement guard: not exercised, and why
 
-`canonical_visibility_v1` decides a rendered Page's discoverability from the canonical claim in the validated ledger —
-the same claim the required inventory is built from, which is why the two cannot disagree. That is now proven over a
-real integrated manifest with **one public and one unlisted** representation:
+Stated plainly rather than papered over. The guard is `page.facts().visibility() != entry.visibility` →
+`Incomplete` with a `visibility:` detail. Its inputs are the candidate Page's facts, set by
+`project_candidate_page_v1` from `canonical_visibility_v1(ledger, owner)`, and `required_representations_v1(ledger, …)`,
+which reads the same canonical claim's `intent()`; `from_candidate` first requires the seal's manifest digest to equal
+the ledger's. Both sides are therefore one claim of one revision of one ledger: disagreement is **unreachable through
+the production pipeline** and reachable only by a candidate the pipeline cannot emit — a hand-built
+`UnifiedCandidateV1` (acquisition, sealed candidate, owner projections, checked pin, observed assets, payload store).
+Fabricating one is a forged candidate; the plan forbids it and this work will not do it.
 
-```text
-home  → RepresentationVisibilityV1::Public
-vault → RepresentationVisibilityV1::Unlisted   (route kept, undiscoverable)
-absent→ RepresentationVisibilityV1::Public     (no claim is not an unlisted claim)
-```
-
-The third case is asserted deliberately and documented: this function answers only the discovery question, so an owner
-the ledger never claims is not "unlisted" here — delivery for such an owner is refused by its own guard, which the
-accepted canonical-claim evidence covers. That separation is the point: a predicate test is not projection evidence,
-and neither is projection evidence for the delivery guard.
+The concrete seam required is a `#[cfg(test)]` constructor for candidate Page facts carrying a chosen visibility — the
+same class of test-only constructor the MCA sanctioned on the artefact side. That is the next move, not a predicate
+test dressed up as branch evidence.
 
 ## 3. Verified in the committed blob and executed on both hosts
 
 ```text
-git show 4f00ff8:crates/solo-adapters/src/publication_artefact.rs | grep -c the_response_boundary_refuses_a_foreign_owner_and_a_missing_target → 1
-git show 4f00ff8:crates/solo-adapters/src/publication_artefact.rs | grep -c 'the owner agrees, so the stored Page answers'                    → 1
-git show 4f00ff8:crates/solo-adapters/src/publication_artefact.rs | grep -c "one owner's address to another owner's Page"                    → 1
-git show 4f00ff8:crates/solo-adapters/src/page_projection.rs      | grep -c the_rendered_visibility_is_the_ledgers_own_decision            → 1
+git show 5d013a9:crates/solo-adapters/src/publication_artefact.rs | grep -c the_response_boundary_refuses_a_foreign_owner_and_a_missing_target → 1
+   … 'the owner agrees, so the stored Page answers'            → 1
+   … "one owner's address to another owner's Page"             → 1
+   … 'an entry selection to a Page of its own owner is a correction' → 1
+   … 'a correction must not resolve one owner'                 → 1
 
-verify (ubuntu-24.04)  the_response_boundary_refuses_a_foreign_owner_and_a_missing_target ... ok
-verify (ubuntu-24.04)  the_rendered_visibility_is_the_ledgers_own_decision ... ok
-verify (windows-2025)  the_response_boundary_refuses_a_foreign_owner_and_a_missing_target ... ok
-verify (windows-2025)  the_rendered_visibility_is_the_ledgers_own_decision ... ok
+run 48515649335: verify (ubuntu-24.04) success · verify (windows-2025) success · avif-reference-oracle success
+local: cargo test -p solo-adapters --lib → 170 passed, 5 failed = exactly source_read_native::snapshot_proofs,
+       the known local filesystem/reflink cases — they pass in both hosted jobs above
+gates: fmt --all --check clean · workspace clippy --all-targets -D warnings clean
 ```
 
-Local: `cargo test -p solo-adapters --lib` → 170 passed, 5 failed, and the five are exactly
-`source_read_native::snapshot_proofs` (the known local filesystem/reflink cases, green hosted — they pass in both jobs
-above). Gates: `cargo fmt --all --check` clean; workspace `clippy --all-targets -- -D warnings` clean. Every accepted
-increment is untouched: canonical-claim refusal and its positive control, redirect destination-owner agreement, exact
-404 slash contract, visibility predicate, normalized media host, public-intent correspondence.
+Accepted evidence untouched: canonical-claim refusal and control, Serve owner and missing-target refusals and control,
+ledger-derived visibility selection, redirect destination-owner agreement for alias answers, exact 404 slash contract,
+normalized media host, public-intent correspondence.
 
-## 4. Remaining, with the specific next move
+## 4. Remaining
 
-1. **Governed media provenance at the private boundaries** — declaring/effective owner, role/slot/namespace/reference/
-   exposure/origin/operation/order at the validated selection, approval and Page association, kept distinct from the
-   public sealed delivery facts; plus exact legacy per-value reference/local index/effective order through the
-   prepared-entry seam.
-2. **Shared validated authority/path reuse** in the media lookup beyond the host already corrected, and an actual
-   configured-HTTP media response with mixed-case host.
-3. **Reload/routing detail**: alias and locale-spelling correction expectations, locale status/cache/Vary/body bytes,
-   exact Site-base location/status and unlisted alias refusal, traversal `BadRequest` output, same-host disjoint
-   non-root bindings, alias/entry exclusion in inventory and discovery.
-4. **Sealed delivery media residue**: SVG geometry and named attributes, direct Markdown media, JSON modules,
-   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition/native residuals.
+1. **Disagreement guard** — the §2 seam, then the `Incomplete`/`visibility:` refusal beside a positive control.
+2. **Governed media provenance at the private boundaries** — declaring/effective owner, role/slot/namespace/reference/
+   exposure/origin/operation/order at the validated selection, approval and Page association (kept distinct from public
+   sealed facts), plus legacy reference/local index/effective order via the prepared-entry seam.
+3. **Shared validated authority and path** reuse beyond the corrected host, with an actual configured-HTTP media
+   response over an http-bound mixed-case Site.
+4. **Reload/routing detail** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact
+   Site-base location/status, unlisted alias refusal, traversal output, same-host disjoint non-root bindings,
+   alias/entry exclusion.
+5. **Sealed delivery media residue** — SVG geometry and named attributes, direct Markdown media, JSON modules,
+   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition residuals.
 
 ## 5. State
 
-Branch `solo-wo-118-avif-v4-r01` at `4f00ff8`, unmerged, clean, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `5d013a9`, unmerged, clean, two-host green. This report is the only change on `main`.
