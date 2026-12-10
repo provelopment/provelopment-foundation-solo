@@ -1848,7 +1848,17 @@ fn r47_02_each_representation_selects_its_own_scope() {
                 assert_eq!(status, decision.status());
                 assert_eq!(location, HOME_URL);
             }
-            SealedResponseV1::Refused { .. } => {}
+            SealedResponseV1::Refused { status } => {
+                assert!(
+                    !may_correct,
+                    "{path} names a deliverable public Page and must answer, not refuse"
+                );
+                assert_eq!(
+                    status,
+                    ResolutionStatusV1::NotFound,
+                    "an unlisted target is a missing target for correction, not another refusal"
+                );
+            }
             other => panic!("unexpected answer for {path}: {other:?}"),
         }
     }

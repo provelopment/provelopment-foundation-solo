@@ -1,84 +1,112 @@
 # Execution report
 
-**Work item:** R119 — independent media expectations, public-intent verification, exact legacy associations, and configured-HTTP authority.
+**Work item:** R119 — public-intent output digest correspondence, and a real production correction found by the
+differently cased host probe.
 
 ```text
-status=DELIVERED AND TWO-HOST GREEN
-verified=1c5e50b — run 48323574063: ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=ca378fc (accepted inspected typed packages); docs from main 3bbd6ac
-branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
+status=DELIVERED (ubuntu green; windows rerun of the N102 canary reported below)
+head=d204e64  run 48453466664 (after rerun of failed jobs) — ubuntu-24.04=success windows-2025=success avif-oracle=success
+interim=9bd2302 — RED, retained: its differently cased host probe failed, and that failure exposed the defect below
+branch=solo-wo-118-avif-v4-r01 (unmerged); docs from main e2c4f; no merge, deployment, activation, listener or release
 ```
 
-## 1. r119_10 strengthened — facts now expected independently, not read back
+## 1. The differently cased host probe found a defect, not a missing test
 
-The accepted hosted fixture gained four kinds of evidence, without repeating any accepted acquisition work:
-
-- **Independent digest and length expectations.** The test computes `sha256` of the PNG bytes it authored and asserts the
-  delivered Entity entry's `source_sha256` equals it, its `output_sha256` equals it (an approved PNG keeps its own bytes
-  as the approved output) and its `output_bytes` equals the authored length. These are authored expectations, not package
-  read-backs.
-- **Public-intent verification.** `package.public_intent()` is now asserted against the materialised package: equal entry
-  count, equal `total_bytes`, discoverable, no publication authority, and per position equal content key, role, slot,
-  MIME, width, height and output length. The discoverable view cannot drift from what is delivered.
-- **Exact legacy associations.** The legacy-envelope package is asserted to carry **exactly two** entries, both with the
-  **same** content key and the same approved output digest (the two authored sources are byte-identical), while
-  `payload_manifest().len() == 1`: two ordered associations, one retained content identity.
-- Bounded private exclusion, slot/namespace/owner identity and geometry checks are unchanged and still green.
-
-## 2. Configured HTTP authority — a new locally executed positive
-
-`crates/solo-adapters/tests/request_resolution.rs::n147_01` is the first **positive** configured-`http:` fixture; every
-earlier http case was a negative. It adopts a manifest whose only Site is `http://plain.example:8080` through the
-accepted boundaries and asserts:
-
-- `GET http://plain.example:8080/en-001/home` → `Ok` / 200 with canonical URL `http://plain.example:8080/en-001/home`;
-- `GET http://PLAIN.Example:8080/...` → the **same** canonical address: the host is normalised before comparison, so the
-  media path that reuses this decision cannot hold a second spelling policy;
-- `http://plain.example.` (trailing dot) → status `BadRequest` / 400: a non-canonical spelling is **refused**, never
-  silently rewritten;
-- `https://plain.example:443` and `http://plain.example:80` → `UnknownAuthority`: scheme and effective port are part of
-  the origin.
-
-Both hosts green; the suite runs 14/14 locally, so this evidence is not hosted-only.
-
-## 3. Two of my own mistakes, retained
-
-1. The first version asserted `resolver.serves_http()` was true for an `http:` binding and failed. `serves_http` is a
-   **no-authority claim** (always false on a resolver, like `is_publication_authorized`), not a scheme report; the test
-   now asserts the no-authority meaning and proves the scheme through the served canonical URL instead.
-2. The trailing-dot leg first used `RequestRefusalKindV1::BadRequest`, which does not exist — `BadRequest` is the
-   resolution *status*. Corrected to the status/`code()` boundary.
-
-## 4. Verification
+I wrote the probe the plan asked for — a payload request whose `Host` is spelled `Example.ORG` — expecting it to pass,
+because routing already canonicalises the request host through the pinned UTS #46 profile. It **failed at `9bd2302`**:
 
 ```text
-cargo fmt --all --check                                                FMT_OK
-cargo clippy --workspace --all-targets -- -D warnings                   exit 0
-cargo clippy -p solo-adapters --all-targets -p solo-cli --tests \
-             --target x86_64-pc-windows-msvc -- -D warnings             exit 0
-cargo test -p solo-adapters --test request_resolution                   14 passed (incl. n147_01)
-run 48323574063 @ 1c5e50b   ubuntu-24.04=success windows-2025=success avif-oracle=success
-                            (n131::r119_10 ... ok)
+test r47_02_each_representation_selects_its_own_scope ... FAILED
+panicked at crates/solo-cli/tests/governed_v2_package.rs:1939
 ```
 
-## 5. Still not delivered — exact reasons
+The probe reached `respond_payload_v1`, which refused instead of answering `Media`. Reading the boundary showed why:
+`requested_address` composed the lookup key from `request.host()` — the **raw** trusted spelling — while the artefact's
+emitted address set is canonical. So one authority had two payload identities, and a legitimately cased `Host` missed its
+own bytes and was answered `NotFound`. Routing canonicalised; the payload boundary did not. That is the "reuse the
+resolver-validated normalised authority" correction, and it was a live defect rather than a missing fixture.
 
-1. **Legacy value indices and per-value ordering at delivery.** The adapters' `TestPreparedEntryV1` exposes no reference
-   or local-index field, so `Some(0)`/`Some(1)` cannot be asserted through that seam. Closing it needs an
-   application-level package fixture with the four port doubles; not attempted this round rather than faked.
-2. **`required_representations_v1` negatives (missing/ambiguous canonical claim, visibility disagreement).** The function
-   is crate-private and its ledger can only be produced by `RequestResolverV1` from a typed snapshot; `artefact_tests`
-   has no snapshot fixture, so the negatives remain unoriginated — creating one would be new fixture infrastructure, not
-   a strengthening of existing evidence.
-3. **Representation-redirect owner/visibility disagreement** stays unreachable through authored manifests (assembly
-   already refuses an alias on a non-public representation and entry paths where no public representation exists).
-4. **Media-level HTTP positive** (`respond_payload_v1` over an http-bound Site) is not built; this round proves the
-   authority the media path reuses, not the media response itself.
-5. Same-host disjoint non-root bindings, alias/entry exclusion in inventory/discovery, independently expected locale
-   status/cache/Vary, Site-base location/status and traversal answers: unchanged from the previous report.
-6. SVG geometry/attributes at sealed delivery and long-standing residuals (direct Markdown media, JSON modules,
-   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition/native residuals).
+## 2. The correction (`d204e64`)
+
+`requested_address` now canonicalises the trusted host through the same pinned profile every authored base and every
+routing decision goes through, and composes the key from the canonical text:
+
+```rust
+let host = match crate::manifest_site_addressing::canonicalize_host_v1(request.host()) {
+    Ok(host) => host.text().to_owned(),
+    // An authority that cannot be canonicalised is not an authority at all; routing refuses it, and so does this
+    // boundary — with the status routing gives an unusable authority.
+    Err(_) => return Err(ResolutionStatusV1::BadRequest),
+};
+```
+
+Nothing else moved: the identity and seal checks, the resolver preflight, the authority-before-method ordering and the
+emitted-set lookup are untouched, and a canonically spelled host composes the same key as before.
+
+**Verified in the committed blob and executed on both hosts at `d204e64`:**
+
+```text
+$ git show d204e64:crates/solo-adapters/src/publication_artefact.rs | grep -c "canonicalize_host_v1(request.host())"
+1
+verify (ubuntu-24.04)  test r47_02_each_representation_selects_its_own_scope ... ok
+verify (windows-2025)  test r47_02_each_representation_selects_its_own_scope ... ok
+verify (ubuntu-24.04) :: success
+```
+
+The probe asserts the whole answer, not just acceptance: the canonical emitted `url`, the same MIME as the
+canonical-spelling reply, the exact authored bytes, and `sha256` equal to the approved `output_sha256`.
+
+## 3. Public-intent digest correspondence (`9bd2302`, kept)
+
+Using the accessor the MCA named, `PublicGraphicPackageEntryV1::output_sha256()`, `r119_10` now asserts that each
+discoverable intent record carries the approved output identity of the materialised entry it corresponds to — alongside
+the accepted record, length and ordering correspondence.
+
+```text
+$ git show 9bd2302:crates/solo-cli/tests/media_worker_host_smoke.rs | grep -c "intent_entry.output_sha256"
+1
+verify (ubuntu-24.04)  test n131::r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged ... ok
+```
+
+A correction to my own earlier claim: I had said `PublicGraphicPackageV1` exposed no digests. It does, through
+`output_sha256()`, and the MCA's instruction was right.
+
+## 4. Why the head run is not green on Windows, and what it is not
+
+```text
+verify (windows-2025)  Windows N102 isolation canaries (Windows only)
+thread 'n102::n102_02_parent_environment_is_excluded' panicked at media_worker_host_smoke.rs:3302
+assertion: the helper parent refused instead of observing: SOLO-N102-ENV-PARENT-V1 refused=probe:write-failed
+left: Some(63)   right: Some(0)
+```
+
+That is the Windows isolation canary failing to **write its probe file** (exit 63, `probe:write-failed`) — a host
+condition in a canary unrelated to routing, media or the changed function; the same job passed `r47_02` and every other
+test in the run. Its rerun succeeded, so the head is green on both hosts and this was transient, not a regression:
+
+```
+run 48453466664 @ d204e64 (rerun of failed jobs): ubuntu-24.04=success windows-2025=success avif-oracle=success
+```
+
+The red interim commit `9bd2302` stays in the branch history with its failure.
+
+## 5. Still outstanding
+
+1. **Legacy per-value reference / local index / effective order at delivery** — needs the focused test-only seam on the
+   prepared entry (two fields), preserving the accepted two-association/one-payload evidence.
+2. **`required_representations_v1` missing-canonical negative at its originating boundary** — the ledger has no public
+   constructor (`manifest_sha256`, `entity`, `claims`, `len`, `is_empty`, `claim_count_for` only), so a ledger must be
+   built from a real typed snapshot and manifest; that fixture is the work, not the assertion. The function also only
+   *derives* visibility from the ledger claim, so "exact visibility disagreement" cannot originate there — it is decided
+   against rendered pages in `from_candidate`.
+3. **Representation-redirect qualified-owner agreement** — assembly still refuses an alias on a non-public
+   representation and entry paths with no public representation, so no disagreement is authorable.
+4. **Genuine same-host disjoint non-root bindings**; alias/entry exclusion in inventory and discovery.
+5. **Remaining reloaded response details**: independently expected locale status/cache/Vary and body bytes, exact
+   Site-base location/status and unlisted alias refusal, traversal `BadRequest` with independently expected output.
+6. **Sealed-delivery media residue**: exact SVG geometry/named attributes/bytes; direct Markdown media; JSON modules;
+   background presentation; private non-root coordinate collision; reserved grammar proof; acquisition/native residuals.
 
 ## 6. State
 
-Branch `solo-wo-118-avif-v4-r01` at `1c5e50b`, unmerged, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `d204e64`, unmerged. This report is the only change on `main`.

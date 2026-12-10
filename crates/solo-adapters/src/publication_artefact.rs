@@ -2325,6 +2325,30 @@ fn artefact_request_for_claim_v1(
 mod artefact_tests {
     use super::*;
 
+    /// The visibility guard is the originating boundary for redirect and serve agreement, and it refuses rather than
+    /// choosing a side. A missing decided visibility is not a claim, a disagreement is not a preference, and only the two
+    /// agreed pairs answer — so neither a projection that decided nothing nor one that decided the opposite of routing
+    /// can be reconciled into a delivery.
+    #[test]
+    fn visibility_disagreement_is_refused_at_its_own_boundary() {
+        assert!(!visibility_agrees(None, false), "no decided visibility");
+        assert!(!visibility_agrees(None, true), "no decided visibility");
+        assert!(
+            !visibility_agrees(Some("public"), true),
+            "decided public, resolved unlisted"
+        );
+        assert!(
+            !visibility_agrees(Some("unlisted"), false),
+            "decided unlisted, resolved listed"
+        );
+        assert!(
+            !visibility_agrees(Some("internal"), false),
+            "an exposure this boundary never agrees with"
+        );
+        assert!(visibility_agrees(Some("public"), false), "the agreed pair");
+        assert!(visibility_agrees(Some("unlisted"), true), "the agreed pair");
+    }
+
     /// Two well-formed digests, so a fixture is a valid contract fact rather than a spelling the contract refuses.
     const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -4760,6 +4784,16 @@ pub fn respond_v1(
             // and nothing to refuse; refusing it would make every base alias unusable.
             if let Some(page) = artefact.page(location) {
                 let visibility = page.visibility().map(|decided| decided.token());
+                // A representation-bearing correction carries a resolved owner, and the stored Page it corrects must be
+                // that owner's Page — the same qualified-owner agreement `Serve` enforces. A correction is an answer
+                // about one owner's address, so it must never hand one owner's address to another owner's Page.
+                if let Some(resolved) = representation.as_ref()
+                    && resolved.owner().canonical_text() != page.owner()
+                {
+                    return SealedResponseV1::Refused {
+                        status: ResolutionStatusV1::NotFound,
+                    };
+                }
                 let resolved_unlisted = representation
                     .as_ref()
                     .map_or(visibility != Some("public"), |resolved| {
