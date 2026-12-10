@@ -2259,4 +2259,64 @@ mod ordered_provenance_tests {
         ];
         assert!(check(&graphics, &items, &associations).is_err());
     }
+
+    /// The projection's own visibility decision, over a **real** integrated manifest — not a stamped constant.
+    ///
+    /// A rendered Page takes the visibility the validated ledger decided for its own canonical route, which is the same
+    /// claim the required inventory is built from, so the two cannot disagree about discovery. Proven with one public
+    /// and one unlisted representation: the unlisted Page keeps its route and becomes undiscoverable, and its neighbour
+    /// stays public. An owner the ledger never claims is not "unlisted" here — this function answers only the discovery
+    /// question, and delivery for an unclaimed owner is refused by its own guard (`required_representations_v1`),
+    /// which is exactly why the two boundaries are asserted separately.
+    #[test]
+    fn the_rendered_visibility_is_the_ledgers_own_decision() {
+        const MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
+      "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/home.en-001.json" } } ] },
+          { "id": "vault", "label": "Vault", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/vault" }, "visibility": "unlisted",
+              "sourceCandidates": { "json": "pages/vault.en-001.json" } } ] } ] } ] } ] }
+}"#;
+        let source =
+            crate::SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
+        let snapshot = source.integrate().expect("the fixture integrates");
+        let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
+        let owner = |page: &str| {
+            solo_domain::QualifiedOwnerV1::representation(
+                solo_domain::EntityIdV1::parse("acme").expect("an Entity identifier"),
+                solo_domain::FacetIdV1::parse("main").expect("a Facet identifier"),
+                solo_domain::SiteIdV1::parse("corporate").expect("a Site identifier"),
+                solo_domain::PageIdV1::parse(page).expect("a Page identifier"),
+                solo_domain::LocaleKeyV1::from_already_canonical("en-001").expect("a locale key"),
+            )
+        };
+
+        assert_eq!(
+            canonical_visibility_v1(resolver.ledger(), &owner("home")),
+            RepresentationVisibilityV1::Public,
+            "the rendered Page is as discoverable as the ledger decided"
+        );
+        assert_eq!(
+            canonical_visibility_v1(resolver.ledger(), &owner("vault")),
+            RepresentationVisibilityV1::Unlisted,
+            "an unlisted representation renders undiscoverable, not undiscoverable-and-absent"
+        );
+        assert_eq!(
+            canonical_visibility_v1(resolver.ledger(), &owner("absent")),
+            RepresentationVisibilityV1::Public,
+            "no claim is not an unlisted claim; delivery refuses an unclaimed owner on its own boundary"
+        );
+    }
 }

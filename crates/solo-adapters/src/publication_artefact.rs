@@ -2349,7 +2349,105 @@ mod artefact_tests {
         assert!(visibility_agrees(Some("unlisted"), true), "the agreed pair");
     }
 
-    /// The canonical-claim requirement at its originating boundary, asked with a **real** ledger.
+    /// The response boundary's own refusals, together with their positive control, over one **real** ledger.
+    ///
+    /// `respond_v1` resolves the request itself, then answers from what the artefact has stored. This reuses the
+    /// integrated manifest fixture from the canonical-claim case — the same real ledger, no fabricated claims — and
+    /// holds the artefact's stored Page against it three ways, so each refusal is attributable to its own guard rather
+    /// than to a boundary that refuses everything: the owner agrees and the Page answers, a **foreign owner** is
+    /// refused, and a **missing target** is refused.
+    #[test]
+    fn the_response_boundary_refuses_a_foreign_owner_and_a_missing_target() {
+        const MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
+      "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/home.en-001.json" } } ] } ] } ] } ] }
+}"#;
+        const HOME_URL: &str = "https://example.org/en-001/home";
+        /// The manifest's own qualified owner for that representation.
+        const MANIFEST_OWNER: &str =
+            "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+        /// Another qualified owner in the same Site: a real owner, simply not this destination's.
+        const FOREIGN_OWNER: &str =
+            "level=4;entity=acme;facet=main;site=corporate;page=notes;locale=en-001";
+
+        let source =
+            crate::SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
+        let snapshot = source.integrate().expect("the fixture integrates");
+        let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
+        let manifest_sha256 = resolver.ledger().manifest_sha256().to_owned();
+        let identity = SealedServingIdentityV1::new(manifest_sha256.as_str(), DIGEST_A);
+        let bytes = [9u8, 8, 7];
+        let key = key_for(&bytes);
+        let emitted = format!("https://example.org/_solo/media/{key}");
+        let stored = |owner: &str, url: &str| {
+            PublicationArtefactV1::assemble(
+                DIGEST_A,
+                manifest_sha256.as_str(),
+                "1.0.0",
+                APPROVED_CATALOGUE,
+                &[owner.to_owned()],
+                vec![ArtefactPageV1::addressed(
+                    owner,
+                    url,
+                    expected_origin_of_url(url),
+                    "",
+                    RepresentationVisibilityV1::Public,
+                    std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+                    vec![record(&key, &emitted, &bytes)],
+                )],
+                vec![payload(&key, &bytes)],
+            )
+            .expect("a stored Page assembles")
+        };
+        let request = crate::TrustedRequestV1::get("example.org", 443, "/en-001/home");
+
+        // Control: the same request, with the stored Page belonging to the destination's own owner, answers.
+        let agreeing = stored(MANIFEST_OWNER, HOME_URL);
+        match respond_v1(&agreeing, &resolver, &request, &identity) {
+            SealedResponseV1::Page(page) => {
+                assert_eq!(page.owner(), MANIFEST_OWNER, "the destination's own owner");
+                assert_eq!(page.url(), HOME_URL, "the artefact's own address");
+            }
+            other => panic!("the owner agrees, so the stored Page answers: {other:?}"),
+        }
+
+        // A stored Page that belongs to another owner is not this destination's Page, however deliverable it is.
+        assert_eq!(
+            respond_v1(
+                &stored(FOREIGN_OWNER, HOME_URL),
+                &resolver,
+                &request,
+                &identity
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "a correction or serve must not hand one owner's address to another owner's Page"
+        );
+
+        // Nothing stored at the resolved address is a missing target, not a delivery.
+        let elsewhere = stored(FOREIGN_OWNER, "https://example.org/en-001/notes");
+        assert_eq!(
+            respond_v1(&elsewhere, &resolver, &request, &identity),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "a resolved representation with no stored Page is a missing target"
+        );
+    }
+
     ///
     /// `required_representations_v1` trusts exactly one thing: the ledger's canonical route claim for the precise
     /// sealed owner. This builds that ledger through the real manifest source and integration — never a fabricated
