@@ -4487,17 +4487,22 @@ fn visibility_agrees(visibility: Option<&str>, resolved_unlisted: bool) -> bool 
 /// the artefact whether it delivers a payload at exactly that address, and a `Location` is never built from it.
 fn requested_address(request: &TrustedRequestV1) -> Result<String, ResolutionStatusV1> {
     let path = canonical_request_path_v1(request.raw_path())?;
+    // The host spelling arrives from the connection, so it is canonicalised through the same pinned profile every
+    // authored base and every routing decision goes through. Two spellings of one authority are one authority, and an
+    // emitted payload address must not be missed because the transport reported the host in other case.
+    let host = match crate::manifest_site_addressing::canonicalize_host_v1(request.host()) {
+        Ok(host) => host.text().to_owned(),
+        // An authority that cannot be canonicalised is not an authority at all; routing refuses it, and so does this
+        // boundary — with the status routing gives an unusable authority.
+        Err(_) => return Err(ResolutionStatusV1::BadRequest),
+    };
     let secure = request.scheme() == SiteAddressSchemeV1::Https;
     let scheme = if secure { "https" } else { "http" };
     let default_port = if secure { 443 } else { 80 };
     if request.port() == default_port {
-        Ok(format!("{scheme}://{}{path}", request.host()))
+        Ok(format!("{scheme}://{host}{path}"))
     } else {
-        Ok(format!(
-            "{scheme}://{}:{}{path}",
-            request.host(),
-            request.port()
-        ))
+        Ok(format!("{scheme}://{host}:{}{path}", request.port()))
     }
 }
 
