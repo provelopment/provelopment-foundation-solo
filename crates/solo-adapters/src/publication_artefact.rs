@@ -4784,6 +4784,17 @@ pub fn respond_v1(
             // and nothing to refuse; refusing it would make every base alias unusable.
             if let Some(page) = artefact.page(location) {
                 let visibility = page.visibility().map(|decided| decided.token());
+                // A correction is an answer about one qualified owner's destination: the resolver's redirect
+                // representation *is* the destination representation, so its owner and the stored Page's owner must be
+                // the same owner, exactly as `Serve` requires. A representation-free base relay carries no owner and
+                // stays untouched, and an alias or entry selection carries the selected representation's owner.
+                if let Some(resolved) = representation.as_ref()
+                    && resolved.owner().canonical_text() != page.owner()
+                {
+                    return SealedResponseV1::Refused {
+                        status: ResolutionStatusV1::NotFound,
+                    };
+                }
                 let resolved_unlisted = representation
                     .as_ref()
                     .map_or(visibility != Some("public"), |resolved| {

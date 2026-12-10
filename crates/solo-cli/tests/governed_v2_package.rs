@@ -1834,27 +1834,24 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     // A correction is published only when the artefact delivers a public Page there; an unlisted target is refused
     // with no `Location` at all.
-    for (path, may_correct) in [("/en-001/home/", true), ("/en-001/guide/", false)] {
+    // A trailing-slash spelling is not a route in this contract — for a public target and an unlisted one alike the
+    // resolver answers 404 NoRoute, and this boundary carries that verdict through unchanged. A correction is never
+    // invented for a target the contract does not route, so no `Location` is produced.
+    for path in ["/en-001/home/", "/en-001/guide/"] {
         let request = TrustedRequestV1::get("example.org", 443, path);
         let decision = router.resolve(&request);
-        match respond_v1(&reloaded, &router, &request, &verified) {
-            SealedResponseV1::Redirect {
-                status, location, ..
-            } => {
-                assert!(
-                    may_correct,
-                    "{path} names an unlisted Page and must not be corrected"
-                );
-                assert_eq!(status, decision.status());
-                assert_eq!(location, HOME_URL);
-            }
-            // Observed at R119 (run 48459867002): `/en-001/home/` answers Refused, not Redirect, so the correction
-            // branch above is not the evidence it appears to be and the proven correction is the configured entry
-            // path asserted below. The refusal itself is the resolver's, carried through unchanged — this boundary
-            // adds no status of its own, so no particular status is asserted here yet.
-            SealedResponseV1::Refused { .. } => {}
-            other => panic!("unexpected answer for {path}: {other:?}"),
-        }
+        assert_eq!(
+            decision.status(),
+            ResolutionStatusV1::NotFound,
+            "{path} is a trailing-slash spelling the resolver does not route"
+        );
+        assert_eq!(
+            respond_v1(&reloaded, &router, &request, &verified),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "{path} is refused as an unrouted target, with no Location"
+        );
     }
 
     // A configured public entry path is a correction the resolver authors, not one this layer invents.
