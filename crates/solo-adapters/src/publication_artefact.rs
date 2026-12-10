@@ -2349,6 +2349,70 @@ mod artefact_tests {
         assert!(visibility_agrees(Some("unlisted"), true), "the agreed pair");
     }
 
+    /// The canonical-claim requirement at its originating boundary, asked with a **real** ledger.
+    ///
+    /// `required_representations_v1` trusts exactly one thing: the ledger's canonical route claim for the precise
+    /// sealed owner. This builds that ledger through the real manifest source and integration — never a fabricated
+    /// claim set — and proves both sides of the requirement: an owner the ledger claims yields exactly that owner's
+    /// representation, and an owner it never claims canonically is `Incomplete`, naming the owner rather than being
+    /// dropped or matched to the first route that happens to fit.
+    #[test]
+    fn an_owner_without_a_canonical_claim_is_incomplete_at_its_own_boundary() {
+        const MANIFEST: &str = r#"{
+  "schemaVersion": "2.0.0",
+  "propertyRegistryVersion": "1.0.0",
+  "platformAssetLibraryVersion": "1.0.0",
+  "siteBindings": [
+    { "facetId": "main", "siteId": "corporate", "canonical": "https://example.org",
+      "landing": "home" }
+  ],
+  "entity": { "id": "acme", "label": "Acme", "facets": [
+    { "id": "main", "label": "Main", "sites": [
+      { "id": "corporate", "label": "Corporate", "defaultLocale": "en-001",
+        "pages": [
+          { "id": "home", "label": "Home", "representations": [
+            { "locale": "en-001", "route": { "path": "/en-001/home" },
+              "sourceCandidates": { "json": "pages/home.en-001.json" } } ] } ] } ] } ] }
+}"#;
+        let source =
+            crate::SiteManifestSourceV2::adopt(MANIFEST.as_bytes()).expect("the fixture parses");
+        let snapshot = source.integrate().expect("the fixture integrates");
+        let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
+        let owner = |page: &str| {
+            solo_domain::QualifiedOwnerV1::representation(
+                solo_domain::EntityIdV1::parse("acme").expect("an Entity identifier"),
+                solo_domain::FacetIdV1::parse("main").expect("a Facet identifier"),
+                solo_domain::SiteIdV1::parse("corporate").expect("a Site identifier"),
+                solo_domain::PageIdV1::parse(page).expect("a Page identifier"),
+                solo_domain::LocaleKeyV1::from_already_canonical("en-001").expect("a locale key"),
+            )
+        };
+
+        let claimed = owner("home");
+        let required =
+            required_representations_v1(std::slice::from_ref(&claimed), resolver.ledger())
+                .expect("the fixture's home representation has one canonical claim");
+        assert_eq!(required.len(), 1, "one sealed owner is one requirement");
+        assert_eq!(required[0].owner, claimed, "the sealed owner itself");
+
+        let unclaimed = owner("absent");
+        let refusal = match required_representations_v1(
+            std::slice::from_ref(&unclaimed),
+            resolver.ledger(),
+        ) {
+            Ok(required) => panic!(
+                "an owner no route claims canonically cannot be required, yet {} requirement(s) came back",
+                required.len()
+            ),
+            Err(refusal) => refusal,
+        };
+        assert_eq!(refusal.kind(), PublicationArtefactRefusalKindV1::Incomplete);
+        assert_eq!(
+            refusal.detail(),
+            format!("no-canonical-claim:{}", unclaimed.canonical_text())
+        );
+    }
+
     /// Two well-formed digests, so a fixture is a valid contract fact rather than a spelling the contract refuses.
     const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
