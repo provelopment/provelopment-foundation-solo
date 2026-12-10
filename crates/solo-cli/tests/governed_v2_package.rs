@@ -545,6 +545,21 @@ fn r40_01_mixed_v2_candidate_retains_real_media() {
         logo.output_sha256()
     );
     assert!(retained_vector.starts_with(b"<"), "a real SVG document");
+    // The retained vector is the approved document itself, not a re-encoded copy of it: sealing preserves the bytes,
+    // so the namespace and the geometry the file declares are still its own after approval and retention.
+    let vector = std::str::from_utf8(retained_vector).expect("an SVG document is UTF-8 text");
+    assert!(
+        vector.contains("xmlns=\"http://www.w3.org/2000/svg\""),
+        "the SVG namespace survives sealing: {vector}"
+    );
+    assert!(
+        vector.contains("viewBox") || (vector.contains("width=") && vector.contains("height=")),
+        "the sealed vector still declares its own geometry: {vector}"
+    );
+    assert!(
+        !vector.contains("<script") && !vector.contains("<!ENTITY"),
+        "the retained document carries no script and no entity declaration: {vector}"
+    );
 
     let total: u64 = delivery
         .payloads()
@@ -1948,7 +1963,42 @@ fn r47_02_each_representation_selects_its_own_scope() {
     assert_eq!(cased_reply.bytes(), png().as_slice());
     assert_eq!(cased_reply.sha256(), record.output_sha256());
 
-    // An authority no binding claims is the resolver's refusal, carrying its own status — not a lookup miss.
+    // The validated authority is a **coordinate**, not a host name: the scheme and the port the connection terminated
+    // are part of it, so the same host at another scheme or another port is a different authority and is refused by
+    // the resolver, before any address lookup. Only the exact coordinate this Site is bound to answers.
+    for (scheme, port, expected) in [
+        (
+            SiteAddressSchemeV1::Http,
+            80,
+            ResolutionStatusV1::MisdirectedRequest,
+        ),
+        (
+            SiteAddressSchemeV1::Https,
+            80,
+            ResolutionStatusV1::MisdirectedRequest,
+        ),
+        (
+            SiteAddressSchemeV1::Http,
+            443,
+            ResolutionStatusV1::MisdirectedRequest,
+        ),
+    ] {
+        let request = TrustedRequestV1::new(
+            scheme,
+            "example.org",
+            port,
+            RequestMethodV1::Get,
+            media_path,
+            None,
+            None,
+        );
+        assert_eq!(
+            respond_payload_v1(&reloaded, &router, &request, &verified),
+            SealedResponseV1::Refused { status: expected },
+            "a payload address names one scheme and one port, not merely a host"
+        );
+    }
+
     assert_eq!(
         respond_payload_v1(
             &reloaded,
