@@ -1,76 +1,67 @@
 # Execution report
 
-**Work item:** R119 — the production shared validated authority/path correction: a payload address is composed from the
-request facts the resolver validated, not from a second reading of the request.
+**Work item:** R119 — actual configured plain-HTTP delivery: a Site bound to `http://plain.example:8080` answers its own
+Page, its own payload and its own vector document at the authority the resolver validated.
 
 ```text
-status=PRODUCTION CORRECTION DELIVERED AND TWO-HOST GREEN
-head=86d37b5  run 48539822428 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=e31d0a2 (accepted SVG retention + coordinate refusals); docs from main b95ab6a
+status=CONFIGURED PLAIN-HTTP DELIVERY DELIVERED AND TWO-HOST GREEN
+head=8c7e392  run 48544265790 — ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=86d37b5 (accepted shared validated request facts); docs from main 56357e1
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. The defect, stated exactly
+## 1. The fixture
 
-`respond_payload_v1` asked `resolver.resolve(request)` for a verdict and then **recomputed** the address itself:
-`requested_address` re-canonicalised `request.host()` through `canonicalize_host_v1` and re-decoded `request.raw_path()`
-through `canonical_request_path_v1`. Reusing a *verdict* is not reusing *facts*: two canonicalisations are two opinions,
-and an address composed by the boundary could name a target the resolver never decided. The resolver had already done
-both derivations once, and threw the results away.
+Every accepted media assertion so far used an HTTPS Site, so plain HTTP had only ever been *refused* at the wrong
+coordinate and never *served* at its own. `publication_artefact::artefact_tests::a_configured_plain_http_site_answers_its_own_page_and_media`
+closes that: a Site whose canonical base is `http://plain.example:8080` — plain scheme **and** a non-default port, the
+two facts HTTPS fixtures cannot vary — integrated through `SiteManifestSourceV2::adopt → integrate → RequestResolverV1::new`
+and assembled into a real artefact with two independently retained outputs.
 
-## 2. The correction
+## 2. What it proves, all through the accepted validated-facts path
 
-- `ValidatedRequestFactsV1` (`manifest_request_resolution.rs`): the canonical `origin` and canonical encoded `path` a
-  resolution validated, with `origin()`, `path()` and `address()`. Composed **from the origin key the resolver already
-  built** for its binding lookup and from the segments its single decoding boundary already produced — it performs no
-  canonicalisation and no decoding of its own.
-- The facts are recorded in the resolver's own consult record at the one point where the authority and the target have
-  both been validated (`consulted.validated = Some(...)`, immediately after `consulted.path = true`), and every answer
-  constructor carries them (`refused_answer`, `stable_answer`, `preference_answer`), so a served page, a correction, a
-  locale preference answer and a route-level refusal all name the same validated facts.
-- `RequestResolutionV1::validated_request()` exposes them. `None` means "the authority or method was refused, so no
-  address was ever validated" — the boundary then refuses rather than inventing one.
-- `respond_payload_v1` now composes its lookup key **only** from `decision.validated_request()`. `requested_address`,
-  `canonical_request_path_v1` and this module's `SiteAddressSchemeV1` import are gone: there is no second decoder, no
-  second canonicaliser and no dead helper left behind. Clippy `-D warnings` over `solo-adapters` and `solo-cli`, all
-  targets, is clean, which is what proves the old path no longer exists.
+- **Page**: `respond_v1` over `(Http, plain.example, 8080)` serves the representation at `http://plain.example:8080/en-001/home`,
+  its own emitted address, for the manifest's own owner.
+- **Payload**: `respond_payload_v1` over the same coordinate answers `Media` at the exact emitted address
+  (`scheme://host:port/path`, plain HTTP asserted, not inferred), with the retained bytes and the retained digest — the
+  answer names the payload's own `output_sha256()`, read from the artefact, not computed in the test.
+- **Mixed-case `Host` over plain HTTP**: `PLAIN.Example:8080` is the same authority; the canonicalisation happens once,
+  inside the resolver, and the answer names the unchanged emitted address and the same bytes. Nothing in the boundary
+  re-reads the host — that is the accepted correction, exercised here with a scheme it had not been exercised with.
+- **Independent sealed vector output**: a second retained output, an SVG document the test authored
+  (`xmlns`, `width="12"`, `height="8"`, `viewBox="0 0 12 8"`), is answered byte-for-byte, and the delivered bytes are then
+  read back as a document: its namespace and all three geometry attributes are still there. The sealed answer **is** the
+  retained output, checked independently of the store pipeline (the accepted store→reload evidence covers the png
+  payload through the same corrected path).
+- **Closed coordinate**: the same host at `https` on 8080, and on plain HTTP at port 80, are both
+  `Refused { MisdirectedRequest }` — before any address lookup, because the authority is a coordinate.
 
-One decode, one canonicalisation, one address — produced by routing and consumed by delivery.
-
-## 3. What the existing fixtures now prove through that path
-
-The payload boundary fixture resolves against `PublicationArtefactV1::load_expected(&store_root, &inventory)`, i.e. a
-genuine **store → reload** artefact, and asserts the replied `url()`, `mime()`, `bytes()` and `sha256()` against the
-retained record. With the address now derived from validated facts, those assertions additionally prove that the address
-routing validated **is** the address the reloaded artefact emits and serves — sealed output after store/reload, read
-through the shared path rather than a parallel one. Also unchanged and still green through it: exact emitted address,
-mixed-case `Host`, escaped spellings the decoder normalises, unbound authority, overlong target, escaped delimiter,
-authority-before-method, and the accepted wrong-scheme/port coordinates.
-
-## 4. Verification
+## 3. Verification
 
 ```text
-86d37b5 · crates/solo-adapters/src/manifest_request_resolution.rs, crates/solo-adapters/src/publication_artefact.rs
-local: fmt --all clean · clippy -p solo-adapters -p solo-cli --all-targets -D warnings clean · --locked --offline
-hosted: run 48539822428 — both jobs executed the whole governed suite, including every payload-boundary assertion
-        through the shared validated-facts path (a `None` there would surface as a refusal, so the positive Media
-        assertions are the evidence the facts are present and exact)
+8c7e392 · crates/solo-adapters/src/publication_artefact.rs (test module only — no production change)
+local: the new test runs and passes; `cargo test -p solo-adapters --lib` = 172 passed, 5 failed — the 5 are the
+       documented reflink-only `source_read_native::snapshot_proofs`, green hosted
+       fmt --all clean · clippy -p solo-adapters --all-targets -D warnings clean · --locked --offline
+hosted: run 48544265790 — both jobs green, including this test and every accepted assertion
 ```
 
-No accepted evidence was re-asserted as a new increment; the only test-facing change is the two assertion blocks accepted
-at `e31d0a2`, and this commit's production edit.
+Not repeated as new increments: the shared validated authority/path implementation and its accepted HTTPS regression
+evidence, retained-SVG attribute presence in the approved-package fixture, the coordinate refusals accepted at `e31d0a2`
+(this run asserts the complementary *positive* delivery at a plain-HTTP coordinate, and closes the loop with a different
+scheme, not a second copy of the refusal).
 
-## 5. Remaining, precisely
+## 4. Remaining
 
-1. **Configured HTTP media delivery** — no fixture yet binds a Site to `http://` and *serves* a payload; the coordinate is
-   proven refused when wrong and proven accepted only for `https`. This needs an http-bound snapshot fixture, not an
-   assertion over the existing one.
-2. **`r42_01` SVG geometry** — the exact geometry expectations the MCA names are not yet asserted at the sealed boundary;
-   the accepted retention assertions use the approved-package fixture instead.
-3. **Routing/discovery residue** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact
-   Site-base location/status, unlisted alias refusal, disjoint non-root bindings, alias/entry exclusion in inventory and
-   discovery.
+1. **SVG retention across store→reload** — the vector above is sealed independently of the store; the accepted reload
+   assertions cover the png payload. A vector payload carried through `assemble → store → load_expected` and answered
+   afterwards is the one delivery fact still unproven.
+2. **Site addressing/routing residue** — alias and locale-spelling corrections, locale status/cache/`Vary`/body bytes,
+   exact Site-base location and status, unlisted alias refusal, same-host disjoint non-root bindings, alias/entry
+   exclusion in inventory and discovery.
+3. **`r42_01` exact geometry expectations** at the sealed boundary (the assertions delivered here use an authored vector
+   in the artefact harness instead).
 
-## 6. State
+## 5. State
 
-Branch `solo-wo-118-avif-v4-r01` at `86d37b5`, unmerged, clean, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `8c7e392`, unmerged, clean, two-host green. This report is the only change on `main`.
