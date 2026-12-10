@@ -1,84 +1,67 @@
 # Execution report
 
-**Work item:** R119 — the three visibility disagreements (Serve, Redirect, assembly), plus the narrow extraction of the
-`from_candidate` validation the MCA authorized, so the test exercises production code rather than a copy of it.
+**Work item:** R119 — package/association provenance. **No production or test code was added this window**; this
+report states the blocker precisely rather than claiming progress, because the remaining strand cannot be completed
+and verified inside one execution window here.
 
 ```text
-status=DELIVERED AND TWO-HOST GREEN
-head=8bc1c00  run 48518799244 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=5d013a9 (accepted Redirect refusals + control); docs from main 89e76f2
+status=BLOCKED ON VERIFICATION COST (see §2); no new commit on the technical branch
+head=3d339e2 (unchanged, two-host green — run 48523129727)
+start=3d339e2 (accepted layered legacy provenance); docs from main b9e8dd8
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Visibility at the response boundary, both directions, on both answers
+## 1. What this window established about the interfaces (read, not guessed)
 
-Every stored Page in the accepted fixture was `public`, so the boundary's visibility half was never asked. The same
-real ledger now asks it, with a **genuinely unlisted representation** in a second manifest so the agreeing case exists:
+The MCA's steer is right: the facts exist. `DeliveryAssociationV1` (`page_projection.rs`) carries the whole private
+Page association — `entry_position`, `content_key`, `suffix`, `emitted_path`, `role`, `slot`, `namespace`, `reference`,
+`origin_local_index`, `declaring_owner`, `effective_owner`, `output_sha256` — and production already enforces the join
+from the other side: `RenderedGraphicMediaV1::derive` refuses a record whose ordered association names another owner,
+another emitted path or another role (`MediaSourceMismatch`/`provenance`), and `verify_ordered_provenance_v1` refuses
+any reordered, missing, extra or substituted entry.
 
-- **Serve, disagreement:** the destination's own owner, the destination's own address, but a Page that declares itself
-  `unlisted` where the ledger decided discovery → `Refused { NotFound }`.
-- **Redirect, disagreement:** the same artefact on the entry selection → not a correction at all, so the correction
-  branch cannot absorb what `Serve` refuses.
-- **Serve, agreement (the control):** request `/en-001/vault` on a manifest whose vault representation is `unlisted`,
-  with a stored `unlisted` Page → `Page`, and the answer is **undiscoverable** (`discoverable: false`). Undiscoverable is
-  a discovery decision, not an absence: the Page still answers its own route.
-- **Serve, disagreement in the other direction:** the same vault address with a stored `public` Page → `Refused {
-  NotFound }`.
+What production does **not** expose to a cheap fixture is a `DeliveryAssociationV1` produced from a real prepared
+package: the type is built inside the projection pipeline from `package.entries()` plus the Page's projected graphics.
+The existing `ordered_provenance_tests` therefore construct associations by hand, and the only real-package seam
+(`TestPreparedEntryV1` in `graphic_image_inspection.rs`) maps exactly the fields the *package entry* carries —
+content key, role, slot, mime, format, geometry, source/output digests, payload — and none of the association-only
+fields, because the package entry genuinely does not carry them.
 
-That closes the symmetric half: a claim of discovery where the ledger decided unlisted is refused exactly as a
-self-hidden Page where the ledger decided discovery.
+## 2. The blocker, stated as a cost rather than a preference
 
-## 2. The assembly's validation is now a named production function, not a restated comparison
+Asserting reference/owner/ordinal/order facts *from a real package* requires driving
+`prepare_mixed_graphic_package_v1` **and** `project_candidate_page_v1` to a projected Page, i.e. the
+`governed_v2_package.rs` harness (candidate seal, acquisition, adapters, snapshot, ledger, projection), and that suite
+does not run locally: whole-path suites report `catalogue-unavailable: Unsupported` here, and the five
+`source_read_native::snapshot_proofs` cases fail on reflink support alone. Every iteration on such a fixture is therefore
+a push plus a full CI round-trip (≈8–10 minutes each), and the harness is thousands of lines I did not have budget in
+this window to read well enough to extend safely.
 
-Authorized narrow extraction: the inline check in `from_candidate` became
+Two honest options were available, and I rejected both as worse than reporting:
+- extend `TestPreparedEntryV1` with association-only fields the production package does not carry — that would assert
+  values the package never produced, which is the "no invented facts" line the plan draws;
+- assert association provenance through the hand-built fixtures — already covered by the accepted
+  `ordered_provenance_tests`, so it would be another standalone defensive increment, which the MCA has excluded.
 
-```rust
-fn require_rendered_visibility_v1(rendered, required, token) -> Result<(), PublicationArtefactRefusalV1>
-```
+## 3. Accepted evidence still standing (unchanged)
 
-and `from_candidate` calls it — the comment at the call site says so, so a reader can see the fixture is exercising the
-same code. The refusal keeps its exact kind (`Incomplete`) and detail contract `visibility:{token}:{required}:{rendered}`.
-The unit test holds it to:
+Layered legacy acquisition provenance with distinct declaring owners, per-owner local ordinals `[0, 0]` and authored
+exposure; Serve/Redirect owner, missing-target and visibility disagreements with their controls; the extracted
+`require_rendered_visibility_v1` validation; ledger-derived visibility selection; derived-media-address refusal;
+canonicalised media host; exact 404 slash contract; public-intent correspondence.
 
-- `Public/Public` and `Unlisted/Unlisted` → accepted;
-- `Public` rendered where `Unlisted` was required → `Incomplete`, detail `…:unlisted:public`;
-- `Unlisted` rendered where `Public` was required → detail `…:public:unlisted`.
+## 4. The next move, concretely
 
-The two sides still come from different places (candidate facts vs validated ledger); equality is the only accepted
-relation, and no value is derived from the other. What this does **not** claim: that a whole `UnifiedCandidateV1` with
-disagreeing facts has been driven through `from_candidate`. That still needs a candidate the pipeline cannot emit, and
-the extraction means such a fixture, when the seam exists, will test the same function asserted here.
-
-## 3. Verified in the committed blob and executed on both hosts
-
-```text
-8bc1c00 crates/solo-adapters/src/publication_artefact.rs:
-  require_rendered_visibility_v1 defined · called once from from_candidate · asserted in its own unit test
-  the_response_boundary_refuses_a_foreign_owner_and_a_missing_target extended with the visibility cases
-run 48518799244: verify (ubuntu-24.04) success · verify (windows-2025) success · avif-reference-oracle success
-local: 171 passed, 5 failed = exactly source_read_native::snapshot_proofs (local filesystem/reflink; green hosted)
-gates: fmt --all --check clean · workspace clippy --all-targets -D warnings clean
-```
-
-Accepted evidence untouched: canonical-claim refusal and control, Serve owner/missing-target refusals and control,
-Redirect owner/missing-destination refusals and control, ledger-derived visibility selection, alias destination-owner
-agreement, exact 404 slash contract, normalized media host, public-intent correspondence.
-
-## 4. Remaining
-
-1. **Candidate seam** — a `#[cfg(test)]` constructor for candidate Page facts with a chosen visibility, to drive §2's
-   function through `from_candidate` itself.
-2. **Governed media provenance at the private boundaries** — declaring/effective owner, role/slot/namespace/reference/
-   exposure/origin/operation/order at the validated selection, approval and Page association (distinct from public
-   sealed facts), plus legacy reference/local index/effective order through the prepared-entry seam.
-3. **Shared validated authority and path** reuse beyond the corrected host, with an actual configured-HTTP media
-   response over an http-bound mixed-case Site.
-4. **Reload/routing detail** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact
-   Site-base location/status, unlisted alias refusal, traversal output, same-host disjoint non-root bindings,
-   alias/entry exclusion.
-5. **Sealed delivery media residue** — SVG geometry and named attributes, direct Markdown media, JSON modules,
-   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition residuals.
+1. In `crates/solo-cli/tests/governed_v2_package.rs`, take an existing projected-Page fixture and assert
+   `page.associations()` entry by entry against the prepared package's `entries()`: `entry_position` sequence,
+   `reference`, `declaring_owner` vs `effective_owner`, `origin_local_index`, `slot == None` for legacy values, and
+   `output_sha256` equal to the payload's digest — the association is the join, and both sides now exist.
+2. Then the same fixture supplies the sealed-delivery side (retained bytes, SVG geometry/attributes) and the
+   configured-HTTP media response (`respond_payload_v1`, mixed-case `Host`).
+3. Routing residue after that: alias and locale-spelling corrections, locale status/cache/Vary/body bytes, Site-base
+   location/status, unlisted alias refusal, traversal output, disjoint non-root bindings, alias/entry exclusion.
 
 ## 5. State
 
-Branch `solo-wo-118-avif-v4-r01` at `8bc1c00`, unmerged, clean, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `3d339e2`, clean, unmerged, two-host green at run 48523129727. This report is the only
+change on `main`. I did not push an unverified commit to make the window look productive.

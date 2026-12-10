@@ -2550,6 +2550,81 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
         "both authored entries are recorded"
     );
 
+    // The association is the join between the approved package and the Page, and it carries **both** owners: the one
+    // that authored the value and the one this Page resolves to. Nothing here is inferred from a reference string.
+    let page_owner = owner.canonical_text();
+    assert!(
+        index
+            .associations()
+            .iter()
+            .all(|association| association.effective_owner() == page_owner),
+        "every entry is effective for this Page's own owner"
+    );
+    let authors: std::collections::BTreeSet<&str> = index
+        .associations()
+        .iter()
+        .filter_map(|association| association.declaring_owner())
+        .collect();
+    assert_eq!(
+        authors.len(),
+        1,
+        "one entity layer authored all four values"
+    );
+    assert!(
+        authors
+            .iter()
+            .next()
+            .is_some_and(|author| *author != page_owner),
+        "the declaring owner is the entity layer, not the Page"
+    );
+    // Each entry keeps its own authored ordinal inside that one author's list, and a legacy ordered value names no slot.
+    let ordinals: Vec<Option<usize>> = index
+        .associations()
+        .iter()
+        .map(|association| association.origin_local_index())
+        .collect();
+    assert!(
+        ordinals.iter().all(Option::is_some),
+        "every entry names the ordinal it was authored at: {ordinals:?}"
+    );
+    let backgrounds: Vec<usize> = index
+        .associations()
+        .iter()
+        .filter(|association| association.role() == PropertyKey::GraphicBackground)
+        .filter_map(|association| association.origin_local_index())
+        .collect();
+    assert_eq!(backgrounds.len(), 3, "three ordered layers");
+    assert!(
+        backgrounds.windows(2).all(|pair| pair[0] < pair[1]),
+        "the ordered layers keep their increasing authored ordinals: {backgrounds:?}"
+    );
+    for association in index.associations() {
+        assert_eq!(
+            association.slot(),
+            None,
+            "a legacy ordered value names no slot"
+        );
+        assert_eq!(association.namespace(), AssetNamespace::Entity);
+        let record = index
+            .records()
+            .iter()
+            .find(|record| record.suffix() == association.suffix())
+            .expect("the association's own record");
+        assert_eq!(
+            association.output_sha256(),
+            record.output_sha256(),
+            "the association names the approved output it delivers"
+        );
+        assert!(
+            package
+                .delivery()
+                .payloads()
+                .iter()
+                .any(|payload| payload.content_key() == association.content_key()),
+            "the approved output is a retained payload of this package"
+        );
+    }
+
     let resolved = RequestResolverV1::new(&snapshot).expect("one ledger");
     let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
     let page = project_candidate_page_v1(&candidate, &snapshot, resolved.ledger(), &home)
@@ -2558,6 +2633,35 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
         page.delivery_records().len(),
         3,
         "three unique delivered paths"
+    );
+    // The Page's own two views must agree with the index they were derived from: one media item per ordered entry
+    // (provenance), one delivery record per unique path (identity). This is the private Page association end of the
+    // join, asserted against the same approved package rather than restated from it.
+    assert_eq!(
+        page.media().len(),
+        4,
+        "one media item per ordered entry, including the shared-bytes pair"
+    );
+    let page_references: Vec<&str> = page.media().iter().map(|item| item.reference()).collect();
+    assert_eq!(
+        page_references,
+        vec![
+            "favicon.png",
+            "layer-a.png",
+            "layer-b.png",
+            "layer-a-copy.png"
+        ],
+        "the Page's media follow the package's own entry order"
+    );
+    let page_suffixes: Vec<&str> = page
+        .delivery_records()
+        .iter()
+        .map(|record| record.suffix())
+        .collect();
+    let index_suffixes: Vec<&str> = index.records().iter().map(|row| row.suffix()).collect();
+    assert_eq!(
+        page_suffixes, index_suffixes,
+        "the Page delivers exactly the unique approved paths, in the index's own order"
     );
     let rendered = page.rendered_sha256().to_owned();
 
@@ -2810,6 +2914,24 @@ fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() 
         "identical bytes, one derived path"
     );
     assert_eq!(media[0].content_key(), media[2].content_key());
+    // The copy shares a path and a content key, yet it keeps its own entry position and its own authored ordinal:
+    // the delivered identity is shared, the provenance is not.
+    assert_eq!(associations[0].entry_position(), 0);
+    assert_eq!(associations[2].entry_position(), 2);
+    assert_eq!(associations[0].origin_local_index(), Some(0));
+    assert_eq!(associations[2].origin_local_index(), Some(2));
+    assert_eq!(associations[0].content_key(), associations[2].content_key());
+    assert_eq!(
+        associations[0].declaring_owner(),
+        associations[2].declaring_owner(),
+        "one entity layer authored both values"
+    );
+    assert_eq!(associations[0].effective_owner(), owner.canonical_text());
+    assert_ne!(
+        associations[0].declaring_owner(),
+        Some(associations[0].effective_owner()),
+        "the declaring owner and the Page's effective owner are different layers"
+    );
 
     let resolved = RequestResolverV1::new(&copied).expect("one ledger");
     let home = resolved.resolve(&TrustedRequestV1::get("example.org", 443, "/en-001/home"));
