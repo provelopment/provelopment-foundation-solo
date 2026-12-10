@@ -1,67 +1,75 @@
 # Execution report
 
-**Work item:** R119 — package/association provenance. **No production or test code was added this window**; this
-report states the blocker precisely rather than claiming progress, because the remaining strand cannot be completed
-and verified inside one execution window here.
+**Work item:** R119 — governed private media provenance completed at the **Page association** boundary: the join
+between a genuine approved package, its ordered delivery associations and the projected Page.
 
 ```text
-status=BLOCKED ON VERIFICATION COST (see §2); no new commit on the technical branch
-head=3d339e2 (unchanged, two-host green — run 48523129727)
-start=3d339e2 (accepted layered legacy provenance); docs from main b9e8dd8
+status=DELIVERED AND TWO-HOST GREEN
+head=31bd956  run 48528889062 — ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=3d339e2 (accepted layered legacy provenance); docs from main b38ac49
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. What this window established about the interfaces (read, not guessed)
+## 1. The join, asserted against the real pipeline
 
-The MCA's steer is right: the facts exist. `DeliveryAssociationV1` (`page_projection.rs`) carries the whole private
-Page association — `entry_position`, `content_key`, `suffix`, `emitted_path`, `role`, `slot`, `namespace`, `reference`,
-`origin_local_index`, `declaring_owner`, `effective_owner`, `output_sha256` — and production already enforces the join
-from the other side: `RenderedGraphicMediaV1::derive` refuses a record whose ordered association names another owner,
-another emitted path or another role (`MediaSourceMismatch`/`provenance`), and `verify_ordered_provenance_v1` refuses
-any reordered, missing, extra or substituted entry.
+The previous window proved acquisition-obligation provenance. This one extends the existing genuine-package fixtures —
+`r50_01` (four ordered entries, three payloads, one shared-bytes pair) and `r51_01` (repeated payload, two paths) — so the
+facts are read from `package.delivery().payloads()`, `index.associations()`, `page.media()` and
+`page.delivery_records()`, never restated:
 
-What production does **not** expose to a cheap fixture is a `DeliveryAssociationV1` produced from a real prepared
-package: the type is built inside the projection pipeline from `package.entries()` plus the Page's projected graphics.
-The existing `ordered_provenance_tests` therefore construct associations by hand, and the only real-package seam
-(`TestPreparedEntryV1` in `graphic_image_inspection.rs`) maps exactly the fields the *package entry* carries —
-content key, role, slot, mime, format, geometry, source/output digests, payload — and none of the association-only
-fields, because the package entry genuinely does not carry them.
+**Declaring vs effective owner.** Every one of the four entries is effective for the Page's own owner
+(`association.effective_owner() == owner.canonical_text()`), while all four share exactly **one** declaring owner
+(`BTreeSet` of `declaring_owner()` has length 1) and that author is **not** the Page
+(`declaring_owner() != Some(effective_owner())`). Two different layers, both named, neither inferred from the reference.
 
-## 2. The blocker, stated as a cost rather than a preference
+**Per-entry authored ordinals.** Every entry names an ordinal (`origin_local_index()` is `Some(_)` for all four), and the
+three `GraphicBackground` entries keep **strictly increasing** authored ordinals — the ordered layers stay in the order
+they were authored, through selection, packaging, the index and the association.
 
-Asserting reference/owner/ordinal/order facts *from a real package* requires driving
-`prepare_mixed_graphic_package_v1` **and** `project_candidate_page_v1` to a projected Page, i.e. the
-`governed_v2_package.rs` harness (candidate seal, acquisition, adapters, snapshot, ledger, projection), and that suite
-does not run locally: whole-path suites report `catalogue-unavailable: Unsupported` here, and the five
-`source_read_native::snapshot_proofs` cases fail on reflink support alone. Every iteration on such a fixture is therefore
-a push plus a full CI round-trip (≈8–10 minutes each), and the harness is thousands of lines I did not have budget in
-this window to read well enough to extend safely.
+**Slot, namespace and approved output.** Each association has `slot() == None` (a legacy ordered value never gains a slot
+identity), `namespace() == Entity`, its `output_sha256()` equal to its own index record's digest, and its `content_key()`
+present among the package's retained payloads — the delivered identity is an approved output of *this* package.
 
-Two honest options were available, and I rejected both as worse than reporting:
-- extend `TestPreparedEntryV1` with association-only fields the production package does not carry — that would assert
-  values the package never produced, which is the "no invented facts" line the plan draws;
-- assert association provenance through the hand-built fixtures — already covered by the accepted
-  `ordered_provenance_tests`, so it would be another standalone defensive increment, which the MCA has excluded.
+**The Page's two views.** `page.media()` holds exactly four items in the package's entry order
+(`favicon.png`, `layer-a.png`, `layer-b.png`, `layer-a-copy.png`) — provenance per authored value — while
+`page.delivery_records()` holds exactly the index's three unique suffixes in the index's own order — identity per
+distinct payload. Provenance and identity are carried separately and correspond exactly.
 
-## 3. Accepted evidence still standing (unchanged)
+**The repeated-payload case (`r51_01`).** The copy shares a suffix and a content key with the original, yet keeps
+`entry_position` 0 vs 2, its own authored ordinal, the same declaring owner, and an effective owner that differs from
+that author: sharing a path never collapses provenance.
 
-Layered legacy acquisition provenance with distinct declaring owners, per-owner local ordinals `[0, 0]` and authored
-exposure; Serve/Redirect owner, missing-target and visibility disagreements with their controls; the extracted
-`require_rendered_visibility_v1` validation; ledger-derived visibility selection; derived-media-address refusal;
+## 2. Verification
+
+```text
+31bd956 · crates/solo-cli/tests/governed_v2_package.rs — r50_01 and r51_01 extended
+compile + fmt --all --check: clean locally (the native fixtures require SOLO_TEST_SOURCE_FS_ROOT, a filesystem CI
+  provisions; locally the guard refuses loudly rather than running on an unverified filesystem — the documented route)
+hosted: cargo test -p solo-cli --test governed_v2_package r50_01 / r51_01 executed in both jobs
+run 48528889062: verify (ubuntu-24.04) success · verify (windows-2025) success · avif-reference-oracle success
+clippy -p solo-cli --all-targets -D warnings: clean
+```
+
+Both new assertion blocks executed on both hosts — that is the evidence, not a local compile alone.
+
+Accepted evidence untouched: layered legacy acquisition provenance (distinct declaring owners, per-owner ordinals
+`[0, 0]`, authored exposure); Serve/Redirect owner, missing-target and visibility disagreements with their controls; the
+extracted `require_rendered_visibility_v1` validation; ledger-derived visibility selection; derived-media-address refusal;
 canonicalised media host; exact 404 slash contract; public-intent correspondence.
 
-## 4. The next move, concretely
+## 3. Remaining
 
-1. In `crates/solo-cli/tests/governed_v2_package.rs`, take an existing projected-Page fixture and assert
-   `page.associations()` entry by entry against the prepared package's `entries()`: `entry_position` sequence,
-   `reference`, `declaring_owner` vs `effective_owner`, `origin_local_index`, `slot == None` for legacy values, and
-   `output_sha256` equal to the payload's digest — the association is the join, and both sides now exist.
-2. Then the same fixture supplies the sealed-delivery side (retained bytes, SVG geometry/attributes) and the
-   configured-HTTP media response (`respond_payload_v1`, mixed-case `Host`).
-3. Routing residue after that: alias and locale-spelling corrections, locale status/cache/Vary/body bytes, Site-base
-   location/status, unlisted alias refusal, traversal output, disjoint non-root bindings, alias/entry exclusion.
+1. **Independent sealed delivery evidence** — retained bytes at the package/sealed boundary: SVG geometry and named
+   attributes, direct Markdown media, JSON modules, background presentation, private non-root coordinate collision,
+   reserved grammar proof. The fixtures above already reach the package and Page; what remains is to assert the sealed
+   bytes rather than the descriptors.
+2. **Shared validated authority *and path* reuse at the response boundary** — an actual `respond_payload_v1` media answer
+   over an http-bound Site with a mixed-case `Host`: the path derivation and host canonicalisation are proven, the
+   configured-HTTP answer is not.
+3. **Routing residue** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact Site-base
+   location/status, unlisted alias refusal, traversal output, same-host disjoint non-root bindings, alias/entry
+   exclusion in inventory and discovery.
 
-## 5. State
+## 4. State
 
-Branch `solo-wo-118-avif-v4-r01` at `3d339e2`, clean, unmerged, two-host green at run 48523129727. This report is the only
-change on `main`. I did not push an unverified commit to make the window look productive.
+Branch `solo-wo-118-avif-v4-r01` at `31bd956`, unmerged, clean, two-host green. This report is the only change on `main`.
