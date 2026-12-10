@@ -1,84 +1,80 @@
 # Execution report
 
-**Work item:** R119 — the three visibility disagreements (Serve, Redirect, assembly), plus the narrow extraction of the
-`from_candidate` validation the MCA authorized, so the test exercises production code rather than a copy of it.
+**Work item:** R119 — governed **private** media provenance: the legacy per-value association at the validated
+selection, across two declaring owners, with the graph's own effective order preserved.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-head=8bc1c00  run 48518799244 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=5d013a9 (accepted Redirect refusals + control); docs from main 89e76f2
+head=3d339e2  run 48523129727 — ubuntu-24.04=success windows-2025=success avif-oracle=success
+start=8bc1c00 (accepted Serve visibility + extracted projection validation); docs from main 7962231
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. Visibility at the response boundary, both directions, on both answers
+## 1. What was missing, and what the private selection now proves
 
-Every stored Page in the accepted fixture was `public`, so the boundary's visibility half was never asked. The same
-real ledger now asks it, with a **genuinely unlisted representation** in a second manifest so the agreeing case exists:
-
-- **Serve, disagreement:** the destination's own owner, the destination's own address, but a Page that declares itself
-  `unlisted` where the ledger decided discovery → `Refused { NotFound }`.
-- **Redirect, disagreement:** the same artefact on the entry selection → not a correction at all, so the correction
-  branch cannot absorb what `Serve` refuses.
-- **Serve, agreement (the control):** request `/en-001/vault` on a manifest whose vault representation is `unlisted`,
-  with a stored `unlisted` Page → `Page`, and the answer is **undiscoverable** (`discoverable: false`). Undiscoverable is
-  a discovery decision, not an absence: the Page still answers its own route.
-- **Serve, disagreement in the other direction:** the same vault address with a stored `public` Page → `Refused {
-  NotFound }`.
-
-That closes the symmetric half: a claim of discovery where the ledger decided unlisted is refused exactly as a
-self-hidden Page where the ledger decided discovery.
-
-## 2. The assembly's validation is now a named production function, not a restated comparison
-
-Authorized narrow extraction: the inline check in `from_candidate` became
-
-```rust
-fn require_rendered_visibility_v1(rendered, required, token) -> Result<(), PublicationArtefactRefusalV1>
-```
-
-and `from_candidate` calls it — the comment at the call site says so, so a reader can see the fixture is exercising the
-same code. The refusal keeps its exact kind (`Incomplete`) and detail contract `visibility:{token}:{required}:{rendered}`.
-The unit test holds it to:
-
-- `Public/Public` and `Unlisted/Unlisted` → accepted;
-- `Public` rendered where `Unlisted` was required → `Incomplete`, detail `…:unlisted:public`;
-- `Unlisted` rendered where `Public` was required → detail `…:public:unlisted`.
-
-The two sides still come from different places (candidate facts vs validated ledger); equality is the only accepted
-relation, and no value is derived from the other. What this does **not** claim: that a whole `UnifiedCandidateV1` with
-disagreeing facts has been driven through `from_candidate`. That still needs a candidate the pipeline cannot emit, and
-the extraction means such a fixture, when the seam exists, will test the same function asserted here.
-
-## 3. Verified in the committed blob and executed on both hosts
+`r119_09` already proved the shape of a legacy multi-value role at **one** owner (`slot = None`, `local_index ==
+enumerate index`, one obligation per authored value, references in authored order). The unproven part was the
+association the plan forbids flattening: two owners at **different levels** authoring the same role, where each value
+keeps its own declaring owner, its own authored ordinal and its own exposure, while the plan's own order stays the
+graph's order. That is now asserted against the real cascade, not against a description of it:
 
 ```text
-8bc1c00 crates/solo-adapters/src/publication_artefact.rs:
-  require_rendered_visibility_v1 defined · called once from from_candidate · asserted in its own unit test
-  the_response_boundary_refuses_a_foreign_owner_and_a_missing_target extended with the visibility cases
-run 48518799244: verify (ubuntu-24.04) success · verify (windows-2025) success · avif-reference-oracle success
-local: 171 passed, 5 failed = exactly source_read_native::snapshot_proofs (local filesystem/reflink; green hosted)
-gates: fmt --all --check clean · workspace clippy --all-targets -D warnings clean
+references        = ["bg/entity.png", "bg/locale.png"]   ← graph order: entity layer before locale layer
+declaring owners  = [entity owner, locale owner]        ← each value keeps its author, none is borrowed
+local ordinals    = [0, 0]                              ← per-owner ordinals, not one flattening counter
+exposure (internal)= [true, false]                      ← authored per value, not per role or per plan
+operation         = the same authored legacy operation for both
+slot              = None for both                       ← a legacy value never gains a slot from another layer
+namespace/role    = Entity / GraphicBackground for both
+len               = 2 · grants_publication_authority = false
 ```
 
-Accepted evidence untouched: canonical-claim refusal and control, Serve owner/missing-target refusals and control,
-Redirect owner/missing-destination refusals and control, ledger-derived visibility selection, alias destination-owner
-agreement, exact 404 slash contract, normalized media host, public-intent correspondence.
+Two details matter for the boundary this belongs to. First, the ordinals staying `[0, 0]` is the load-bearing fact: a
+single counter across owners would have produced `[0, 1]` and silently rewritten which authored value is which. Second,
+the whole list is the **private validated selection** — it carries references, owners and exposures, and carries no
+bytes, no path and no authority, which is exactly the distinction the architecture draws between private provenance and
+public sealed delivery facts.
 
-## 4. Remaining
+## 2. Verification
 
-1. **Candidate seam** — a `#[cfg(test)]` constructor for candidate Page facts with a chosen visibility, to drive §2's
-   function through `from_candidate` itself.
-2. **Governed media provenance at the private boundaries** — declaring/effective owner, role/slot/namespace/reference/
-   exposure/origin/operation/order at the validated selection, approval and Page association (distinct from public
-   sealed facts), plus legacy reference/local index/effective order through the prepared-entry seam.
-3. **Shared validated authority and path** reuse beyond the corrected host, with an actual configured-HTTP media
-   response over an http-bound mixed-case Site.
-4. **Reload/routing detail** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact
-   Site-base location/status, unlisted alias refusal, traversal output, same-host disjoint non-root bindings,
-   alias/entry exclusion.
-5. **Sealed delivery media residue** — SVG geometry and named attributes, direct Markdown media, JSON modules,
-   background presentation, private non-root coordinate collision, reserved grammar proof, acquisition residuals.
+```text
+3d339e2 crates/solo-application/tests/graphic_asset_inventory.rs — r119_09 extended (section 5, layered legacy)
+local: cargo test -p solo-application --test graphic_asset_inventory → 8 passed, 0 failed
+       fmt --all --check clean · workspace clippy --all-targets -D warnings clean
+run 48523129727: verify (ubuntu-24.04) success · verify (windows-2025) success · avif-reference-oracle success
+```
 
-## 5. State
+Accepted evidence untouched: canonical-claim refusal and control, Serve owner/missing-target and visibility
+disagreements, Redirect owner/missing-destination agreement and bounded visibility non-relay, extracted
+`require_rendered_visibility_v1` validation, ledger-derived visibility selection, alias destination-owner agreement,
+exact 404 slash contract, normalized media host, public-intent correspondence.
 
-Branch `solo-wo-118-avif-v4-r01` at `8bc1c00`, unmerged, clean, two-host green. This report is the only change on `main`.
+## 3. Remaining, stated plainly rather than implied
+
+The assignment asks for four further strands. One was completed above; the rest are named with what blocks them here,
+not deferred silently:
+
+1. **Approval and Page-association provenance** — the obligation list is proven; the association from those obligations
+   to the approved Platform output and to the Page that references them is the next seam, and it needs a real prepared
+   package (the `TestPreparedEntryV1` used by the delivery tests lacks a legacy reference, local index and effective
+   order field, so a truthful assertion there requires extending that test-only seam rather than reading values the
+   production struct does not carry).
+2. **Shared validated authority *and path* reuse** — the emitted media address is already refused unless derived
+   (`the_derived_media_address_is_the_only_one_accepted`), and the host is canonicalised; what remains is an actual
+   **configured-HTTP media response** (`respond_payload_v1` over an http-bound Site with a mixed-case `Host`), which is a
+   response-boundary fact rather than an assembly fact and belongs in the same fixture family as §1 of the previous
+   report.
+3. **Independent sealed delivery evidence** — retained bytes at the package/sealed boundary: SVG geometry and named
+   attributes, direct Markdown media, JSON modules, background presentation, private non-root coordinate collision,
+   reserved grammar proof.
+4. **Reload/routing detail** — alias and locale-spelling corrections, locale status/cache/Vary/body bytes, exact Site-base
+   location/status, unlisted alias refusal, traversal output, same-host disjoint non-root bindings, alias/entry exclusion.
+
+This run stopped after one complete strand rather than starting a second and leaving it unverified; the honest reason is
+the size of each strand relative to a single execution window in this environment, where whole-path suites run only in
+CI (locally, `catalogue-unavailable: Unsupported` blocks them and the five `source_read_native::snapshot_proofs` cases
+fail on reflink support alone).
+
+## 4. State
+
+Branch `solo-wo-118-avif-v4-r01` at `3d339e2`, unmerged, clean, two-host green. This report is the only change on `main`.
