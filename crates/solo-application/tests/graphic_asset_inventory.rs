@@ -1130,6 +1130,93 @@ fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_ca
     assert!(!plan.grants_publication_authority());
     assert!(!legacy_plan.grants_publication_authority());
 
+    // 5. Two owners at different levels, each authoring a legacy value for the same role: the private validated
+    //    selection keeps the graph's own effective order, every declaring owner, and **each owner's own** local
+    //    ordinal. Nothing is flattened into one list and no index is renumbered across owners.
+    let layered = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(
+            &graph(),
+            vec![
+                declared(
+                    bali_en_owner(),
+                    vec![(
+                        PropertyKey::GraphicBackground,
+                        inherit(vec![authored(
+                            entity_asset("bg/locale.png"),
+                            Exposure::Public,
+                        )]),
+                    )],
+                ),
+                declared(
+                    entity_owner(),
+                    vec![(
+                        PropertyKey::GraphicBackground,
+                        inherit(vec![authored(
+                            entity_asset("bg/entity.png"),
+                            Exposure::Internal,
+                        )]),
+                    )],
+                ),
+            ],
+        )
+        .expect("the layered declarations validate"),
+        PlatformGraphicBaselineV1::empty(binding()),
+        Vec::new(),
+    )
+    .expect("a valid layered parity candidate");
+    let layered_plan =
+        collect_mixed_graphic_obligations_v1(&layered).expect("the layered plan collects");
+    let mut references = Vec::new();
+    let mut owners = Vec::new();
+    let mut ordinals = Vec::new();
+    let mut internal = Vec::new();
+    let mut operations = Vec::new();
+    for obligation in layered_plan.obligations() {
+        references.push(obligation.reference().reference().to_owned());
+        owners.push(
+            obligation
+                .declaring_owner()
+                .cloned()
+                .expect("a legacy value is authored by an EFS owner"),
+        );
+        ordinals.push(obligation.local_index());
+        internal.push(obligation.is_internal());
+        operations.push(obligation.operation().as_str());
+        assert_eq!(
+            obligation.slot(),
+            None,
+            "a legacy value never gains a slot identity from another layer"
+        );
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.role(), PropertyKey::GraphicBackground);
+    }
+    assert_eq!(
+        references,
+        vec!["bg/entity.png".to_owned(), "bg/locale.png".to_owned()],
+        "the effective order is the graph's own: the entity layer before the locale layer"
+    );
+    assert_eq!(
+        owners,
+        vec![entity_owner(), bali_en_owner()],
+        "each value keeps the owner that authored it"
+    );
+    assert_eq!(
+        ordinals,
+        vec![0, 0],
+        "each owner's own authored ordinal, not one flattening counter"
+    );
+    assert_eq!(
+        internal,
+        vec![true, false],
+        "exposure is the authored per-value exposure"
+    );
+    assert_eq!(
+        operations[0], operations[1],
+        "both values are the same authored legacy operation"
+    );
+    assert_eq!(layered_plan.len(), 2, "one obligation per authored value");
+    assert!(!layered_plan.grants_publication_authority());
+
     println!(
         "r119_09 slot_obligations={} legacy_obligations={} mixed=refused",
         plan.len(),
