@@ -2533,23 +2533,45 @@ mod artefact_tests {
 
         // The same deliverable answer survives a real store and reload: the store is written, the expected inventory is
         // the one this artefact reports, and the reloaded artefact answers the identical typed output.
-        let store_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("target")
+        // The store adopts only a parent it can trust, so the root is placed inside a directory this test creates and
+        // restricts itself. `SOLO_TEST_STORE_BASE` lets the same code run against a real local filesystem, where the
+        // reload assertions below are exercised exactly as the hosted runners exercise them.
+        let base = std::env::var_os("SOLO_TEST_STORE_BASE").map_or_else(
+            || {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target")
+            },
+            std::path::PathBuf::from,
+        );
+        let store_root = base
             .join(format!("r119-store-{}", std::process::id()))
             .join("artefact");
-        let _ = std::fs::remove_dir_all(&store_root);
+        let _ = std::fs::remove_dir_all(store_root.parent().expect("a nested root"));
+        std::fs::create_dir_all(store_root.parent().expect("a nested root"))
+            .expect("the store parent is created");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(
+                store_root.parent().expect("a nested root"),
+                std::fs::Permissions::from_mode(0o700),
+            )
+            .expect("the store parent is restricted");
+        }
         let stored = artefact.store(&store_root);
         // A store adopts only a parent it can trust. On a mount whose directories are world-writable it refuses the root
-        // itself, so locally the reload evidence is unavailable rather than wrong. A hosted runner has a real filesystem,
-        // so there the store must be adopted and the assertions below are mandatory, not optional.
+        // itself, so locally the reload evidence is unavailable rather than wrong. A hosted Linux runner has a real
+        // filesystem, so there the store must be adopted and the assertions below are mandatory, not optional.
+        #[cfg(unix)]
         if std::env::var_os("CI").is_some() {
             stored.as_ref().expect("a hosted runner can host a store");
         }
         if stored.is_ok() {
-            let reloaded = PublicationArtefactV1::load_expected(&store_root, &artefact.inventory())
-                .expect("the stored artefact reloads");
+            let reloaded =
+                PublicationArtefactV1::load_expected(&store_root, &artefact.inventory_sha256())
+                    .expect("the stored artefact reloads");
             let SealedResponseV1::Media(reloaded_reply) = respond_payload_v1(
                 &reloaded,
                 &resolver,
