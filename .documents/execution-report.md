@@ -1,164 +1,214 @@
 # Execution report
 
-**Work item:** R119 final reconciliation — cross-level target-effective legacy selection with validated private
-exclusion, independently read source facts against the actual acquisition records, and truthful derived diagnostics.
-The substantive integration at `32e773f` was already accepted and is not repeated here.
+**Work item:** R119 consolidated milestone correction — the five findings of the three independent reviews (R1-01,
+R2-01, R2-02, R2-E1, R3-01), closed on `solo-wo-118-avif-v4-r01` from `814a687`.
 
 ```text
 status=DELIVERED AND TWO-HOST GREEN
-head=814a687  run 48708789596 (#910) — ubuntu-24.04=success windows-2025=success avif-oracle=success, attempt 1, no
+head=5e9f03b  run 48752205031 (#912) — ubuntu-24.04=success windows-2025=success avif-oracle=success, attempt 1, no
               rerun
-base=32e773f (accepted integration, run #908); docs from main df374fb
+base=814a687 (the candidate the reviews inspected, run #910)
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
-changed=crates/solo-application/tests/graphic_asset_inventory.rs, crates/solo-cli/tests/governed_v2_package.rs,
-        crates/solo-cli/tests/media_worker_host_smoke.rs. Test-only: no production behaviour changed, no schema or
-        framing change, no new public provenance, no new gate.
+changed=5 production modules, 1 workflow, 5 test files — 11 files, +1044 −253
+        .github/workflows/rust-verify.yml
+        crates/solo-adapters/src/{lib,manifest_request_resolution,manifest_route_ledger,
+                                   manifest_site_addressing,publication_artefact}.rs
+        crates/solo-adapters/tests/{request_resolution,route_ledger,site_addressing}.rs
+        crates/solo-cli/tests/{governed_v2_package,media_worker_host_smoke}.rs
+        No schema, framing, profile, pin or public-provenance change. No new dependency, package, target or file.
 ```
 
-## 1. Cross-level target-effective legacy selection (`r119_09`)
+Two commits on the branch: `54d1b72` is the five corrections; `5e9f03b` repairs a gate run I broke (section 6).
 
-The accepted layered evidence enumerated *authored* obligations. What was missing was the **effective** selection the
-nearest owner actually resolves, and the private exclusion that follows from it. Both now come from the accepted typed
-cascade over the same existing layered parity fixture — no new constructor, no test-only seam.
+## 1. R1-01 — serving authority by construction, not by convention
 
-- **Exact authored form, per obligation.** The layered and multi-value obligations each assert
-  `MixedGraphicOriginV1::LegacyEnvelopeValue` and `MixedGraphicOperationV1::LegacyAdd` directly. The previous
-  `operations[0] == operations[1]` equality is gone: two values agreeing with each other says nothing about what
-  either of them is.
-- **Target-effective slice.** `resolve_graphic_cascade_all_v1()` resolves the same candidate. For the nearest owner
-  (`bali`/`home`/`en-001`) the background role's legacy slice is exactly `[bg/entity.png, bg/locale.png]` in the graph's
-  own parent-first order, with each value's **declaring** owner (`entity`, then the representation itself), each owner's
-  own ordinal (`0`, `0`) and each value's authored exposure (`internal`, `public`).
-- **Declaring versus effective.** The record the slice belongs to is the nearest owner — the effective owner — while the
-  inherited value's declaring owner is the Entity layer. One level up, the Entity layer's own record holds exactly the
-  one value it authored, so declared and effective coincide there.
-- **Plan correspondence.** The private acquisition plan's background obligations are asserted **equal** to that
-  target-effective slice, position by position (reference, declaring owner, ordinal, exposure). The sources verified at
-  acquisition are exactly the ones the nearest owner resolves.
-- **Validated private exclusion.** The `internal` value is authored, planned and resolved — it is never omitted — and it
-  is excluded from the role's public subset, which is exactly `[bg/locale.png]`. Exclusion is selection decided from the
-  value's own typed exposure, the same rule the accepted package path applies when it stages only public values.
+`respond_v1` and `respond_payload_v1` no longer accept a bare artefact and a caller-built identity. Their first
+parameter is `VerifiedServingArtefactV1`, whose fields are private and whose **only** constructor is
+`VerifiedServingArtefactV1::verify(root, identity)`. That constructor:
 
-Executed evidence: `r119_09 slot_obligations=3 legacy_obligations=2 layered_effective=2 layered_public=1
-layered_declaring_owners=2 mixed=refused`.
+1. calls `PublicationArtefactV1::load_expected(root, identity.inventory_sha256())` — a **pinned** reload, not
+   `PublicationArtefactV1::load`, which merely checks a store against its own inventory;
+2. requires the reloaded artefact's own `manifest_sha256`, `candidate_digest` and `inventory_sha256` to be exactly the
+   three facts the caller held, refusing `CorruptRecord`/`expected-identity` otherwise.
 
-## 2. Independently read source facts against the acquisition records (`r74_01`)
+`SealedServingIdentityV1` gained the inventory digest as its third fact, so "the publication I verified" now means the
+manifest revision, the candidate and the seal a caller recorded out of band — not two of the three. The identity and the
+artefact travel together inside the authority, so the boundary cannot be handed one without the other, and a resolver
+built from another revision is still refused as `SealMismatch` before its verdict is consulted.
 
-The accepted vector evidence already derived the approved **output** from the approved file through `sanitize_svg_v1`
-and matched it to the retained payload after the mandatory store and reload. The source side was the residue, and it was
-proved by four assertions that compared a value with itself.
+What the tests prove (`r1_01_serving_authority_is_minted_only_by_a_verified_reload`, and the migrated response suite):
 
-- The authored Platform source is now read from disk once — 482 bytes, `cb742a3b1aa0007ec0c3f26f898e5833c6e67476e136b8eae3c52e2f2c751b5c` —
-  and compared with the candidate's **own** acquisition records for the approved identifier `icons/icon-home.svg`:
-  every such record must carry that exact length and that exact digest. The records are a separate account taken when
-  the whole plan was inspected, so this is a comparison of two independent observations, not a value checked against
-  its own recomputation.
-- The four self-comparing assertions are removed: the two that restated the source length and digest, and the two that
-  restated the output length and digest from the same accessors that computed them. The meaningful comparisons remain:
-  retained payload equal to the independently derived approved output, and delivered length and digest equal to it after
-  reload.
-- Measured on the executed run: `approved_source_bytes=482 approved_source_sha256=cb742a3b… approved_output_bytes=496
-  approved_output_sha256=ce9ea48a… retained_bytes=496 approved_geometry=24x24`. Two acquisition records name that one
-  approved source, one per declaring Facet, and both carry the source length and digest read here.
+- **In-memory cannot serve**, by type: `from_candidate` returns a `PublicationArtefactV1` and there is no conversion
+  from it — or from any artefact — to `VerifiedServingArtefactV1`. Two fixtures that served from memory before
+  (`r119_05`, `r119_06`) now store, reload and verify first; their old shape no longer compiles.
+- **Unpinned load cannot serve**: `load` still returns an artefact (and is used that way in the test), and that value
+  has no path to the authority.
+- **Mismatched identities mint nothing**: candidate digest, manifest digest and inventory digest are each varied on
+  their own; every attempt is `CorruptRecord` with `expected-identity` or `expected-inventory-digest`.
+- **A corrupted store mints nothing**: one flipped byte in `page-0.html` is refused naming that file.
+- **A pinned, matching reload serves the existing GET/HEAD cases**: the whole migrated response suite (Page GET/HEAD,
+  payload GET/HEAD, redirects, refusals, the plain-HTTP Site, the two-Site fixtures, unlisted delivery) now answers only
+  through the authority, and its assertions are unchanged.
 
-## 3. Truthful derived diagnostics (R47, N131, `r119_04`)
+Assembly, projection and in-memory inspection remain non-serving, and no listener, activation mechanism, deployment or
+format change was introduced for this.
 
-- **`r47_02`.** The printed `unlisted_refused=true` had no executed fact behind it. It is gone. The diagnostic now
-  reports the reloaded artefact's own typed visibility for the Guide, whether that exact address appears in its own
-  public discovery set — asserted false — and its discovery size. Executed:
-  `r47_02 projections=2 public_records=1 unlisted_records=1 unlisted_visibility=unlisted unlisted_discoverable=false
-  discovery=1`.
-- **`n131_01`.** The literal row, origin, isolation and authority claims are gone, but the gate's authentic tokens are
-  kept, because they are the gate's, not mine: `default=` is now the effective state of the row whose Page default was
-  omitted, `override=` the provenance that decided the two override rows, `unlisted_discoverable=` the discoverable
-  intent of the unlisted entries, `sibling_isolated=` the comparison of the two same-named Pages' owners,
-  `origin_page_default=`/`origin_override=` tallies over the ledger's own entries, and `publication=`/`route=` the
-  type's own answers. Executed: `n131_evidence case=01 rows=4 default=public override=win row1=public/page-default
-  row2=unlisted/representation-override row3=unlisted/page-default row4=public/representation-override
-  sibling_isolated=true origin_page_default=2 origin_override=2 unlisted_discoverable=false publication=false
-  route=false`.
-- **`r119_04`.** Five literals became counts taken from the reloaded artefact: Site count from the distinct authorities
-  its own Pages are addressed on, owners from its required set, payloads from its delivered media, addresses from its
-  emitted URLs, discovery from its public set. Executed:
-  `r119_04 sites=2 owners=4 payloads=1 addresses=2 discovery=2`. The literals it replaced were also **wrong**: they
-  claimed `owners=3` where the same case asserts four distinct qualified owners, and `discovery=1` where it asserts two
-  public addresses.
+## 2. R2-01 — one path bound, applied where each coordinate is authored
 
+The reviews found two different byte limits for one address space. There is now one: `MAX_REQUEST_TARGET_PATH_BYTES_V1 =
+2_048`, owned by the address authority (`manifest_site_addressing`), with the resolver's `MAX_REQUEST_PATH_BYTES_V1`
+defined **as** that value rather than as a second number. One measured predicate —
+`path_is_reachable_v1`/`encoded_path_bytes_v1`, the **request-target** length after percent-encoding, not the byte count
+of the decoded spelling — is applied by each authority that creates a coordinate:
 
-## 4. Verification
+| Coordinate | Authority | Refusal |
+|---|---|---|
+| canonical base and every migration alias, on their own | `validate_site_address_bindings_v1` | `base-unreachable` |
+| every route, entry and base claim, on its own base **and** under each alias of that Site | `build_route_claim_ledger_v1` | `claim-unreachable` |
+| every derived media address, once the real content key exists | `validate_declared_v1` (assembly, store and load) | `corrupt-record` naming the coordinate |
 
-Hosted: run [48708789596](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/48708789596)
-(rust-verify #910, attempt **1**, no rerun) — `verify (ubuntu-24.04)` success 03:50:34Z → 03:57:49Z,
-`verify (windows-2025)` success → 04:01:12Z, `avif-reference-oracle` success → 03:51:15Z. On that revision the format
-check, strict lint, the whole locked workspace test on **both** hosts, every focused Linux gate including the
-representation visibility preflight N131 gate, the architecture checker on the real checkout, the architecture refusal
-self-test and the test-failure tripwire are all green.
+A base is measured on its own account, so an alias no request can name is refused even when its canonical counterpart is
+short; a claim is measured under **every** base of its own Site, so a long alias cannot accept a route it could never
+answer; and the media suffix — which is derived, not authored — is measured where the key is known. Nothing is refused
+"merely at artefact assembly": the two authored classes are refused by the authorities that accept them.
 
-Local execution, and why it is described in this much detail: this checkout's Windows host has neither an MSVC linker
-nor a reflink-capable filesystem, and `source_read_native` requires `FICLONE` on the fixture root, so the native suite
-cannot run there and no local claim on it is made. The suite was executed on a **reflink-capable XFS loopback
-filesystem inside a privileged container** (`rust:1.99.1-bookworm`, the pinned toolchain) with a separate tmpfs as the
-non-reflink root — the same two-filesystem arrangement the workflow constructs with btrfs and tmpfs:
+Proved at the boundary in both directions, with no change to the 2,048 limit and no change to root/non-root ownership,
+collision, normalization or any existing request refusal:
+
+- `r2_01_a_base_no_request_can_name_is_refused_where_it_is_authored` — 2,047 bytes accepted, **2,048 accepted**,
+  2,049 refused as `base-unreachable` with the binding's structural location and no path in it; the same below/at/above
+  ladder for an alias, including a long alias under a short canonical base.
+- `r2_01_a_claim_must_be_reachable_under_every_base_of_its_own_site` — the same manifest is accepted with the canonical
+  base alone, accepted while the alias coordinate lands exactly on 2,048 bytes, and refused as `claim-unreachable` when
+  the alias is one byte longer, naming the authored route.
+- `r2_01_a_media_coordinate_no_request_can_name_is_refused` — a base inside the bound with a payload emitted one byte
+  over it is refused naming the emitted coordinate; one byte shorter, the same fixture is a delivery.
+
+**Behaviour change, stated plainly:** a manifest that was accepted before can now be refused if one of its coordinates
+exceeds 2,048 request-target bytes. That configuration could never have been requested — every such request is already
+refused `path-too-long` before decoding — so this converts a silent, unresolvable publication into an authored refusal.
+No existing fixture is affected.
+
+## 3. R2-02 — an entry that states its quality twice states none
+
+An `Accept-Language` entry carrying more than one `q` parameter is now dropped whole. Taking the last value, the first,
+or the largest would each be a reading the grammar does not have: `q=0;q=0.9` in particular could promote a tag the client
+first refused. Parameter names are compared case-insensitively and in any order, so `Q`/`q` and whitespace variants are
+the same duplicate. Everything else is untouched: other entries keep their own weights and authored order, `q=0` still
+means "not acceptable", a repeated *tag* is still two well-formed entries, malformed values still drop only their entry,
+and the bounds, Site-local fallback and cache/`Vary` behaviour are unchanged.
+
+`r2_02_a_duplicate_quality_parameter_drops_the_entry_and_keeps_the_ladder` pins nine spellings (last-wins, first-wins,
+zero-then-positive, positive-then-zero, identical values, mixed case in both orders, whitespace) to the Site default,
+with positive controls for a single stated quality, for a surviving sibling entry, and for a repeated tag. Under the old
+last-wins code, `fr;q=0.5;q=0.9`, `fr;q=0.9;q=0.5`, `fr;q=0;q=0.9`, the identical-value spelling and the three mixed-case
+and whitespace spellings selected `fr`; every one of them now answers the Site default, and `fr;q=0.9;q=0` — already the
+default by the other route — still does.
+
+## 4. R2-E1 — the whole media address, derived independently
+
+The same-host non-root reload fixture (`r119_10`) no longer reads the payload's key out of the reloaded artefact. It now
+derives the expected key from the fixture PNG bytes and the approved key grammar —
+`sha256/<digest of those bytes>.<extension the delivered MIME requires>` — and the two expected addresses from that key,
+the two Site bases and the reserved media prefix. The artefact is then compared with an expectation that never touched
+it, so a publication that moved its whole key/address set consistently can no longer agree with itself.
+
+The exact-byte, MIME, digest, response and prefix assertions are kept, and one is added: the delivered record must name
+*that* key, not merely some key. The unassigned-prefix case is now asked with the **valid** expected key at `/south` and
+is refused at the typed boundary as `NotFound` — previously it asked about `x.png`, which no publication could carry, so
+the refusal proved little.
+
+## 5. R3-01 — the gate's expectation is bound to the case that produces it
+
+N131 Case 01 already computed whether any unlisted ledger entry was discoverable, but printed the result without
+asserting it, while cases 02 and 05 printed `unlisted_discoverable=false` as literals — and both gates looked for that
+token anywhere in the five-case log. A log in which only Case 01 said `true` would still have been accepted.
+
+- Case 01 now asserts its own derived verdict, and the two provenance tallies it prints, before printing them. Cases 02
+  and 05 print the value they assert rather than a literal.
+- Both gate implementations require `unlisted_discoverable=false` **on the single Case 01 evidence line**, and both
+  mutation probes now alter only that line, failing loudly if the mutation changed nothing. The five-case count, test
+  names, status line, digest and negative controls are unchanged; nothing was relaxed.
+
+Verified against the real logs, not by inspection:
 
 ```text
-docker run -d --privileged -v <checkout>:/work -w /work rust:1.99.1-bookworm sleep infinity
-mkfs.xfs -q -m reflink=1 /solo.img ; mount -o loop /solo.img /solo-store
-mount -t tmpfs -o size=64m tmpfs /solo-unsupported
-SOLO_TEST_SOURCE_FS_ROOT=/solo-store/content SOLO_TEST_UNSUPPORTED_FS_ROOT=/solo-unsupported
-
-cargo fmt --all -- --check                                                  clean
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings   clean
-cargo test --workspace --all-targets --locked --no-fail-fast               959 passed, exactly 2 failed
-  both environment-only, unrelated to this change, green on the hosted runners:
-    source_set_staging::the_mandatory_btrfs_fixture_stages_anonymous_objects — asserts FSTYPE == "btrfs"; this
-      container kernel has no btrfs, so the supported root here is XFS-with-reflink
-    source_set_staging::a_real_permission_denial_refuses_as_permission_denied — the container runs as root, so a mode
-      change cannot deny
-cargo test -p solo-application --test graphic_asset_inventory r119_09      1 passed (exact evidence above)
-cargo test -p solo-cli --test governed_v2_package r74_01                    1 passed
-cargo test -p solo-cli --test governed_v2_package r119_04                   1 passed
-cargo test -p solo-cli --test governed_v2_package r47_02                    1 passed
-cargo test -p solo-cli --test media_worker_host_smoke n131_ -- --nocapture --test-threads=1
-                                                                            5 passed; the gate's authentic tokens
-                                                                            `rows=4 default=public override=win`
-                                                                            and `unlisted_discoverable=false` are
-                                                                            present with derived values
-cargo test -p solo-cli --test check-architecture        architecture=legal packages=4 targets=53 files=112 edges=222
-cargo test -p solo-cli --test check-architecture -- --self-test   self-check=passed cases=29
-SOLO_CI_INJECT_TEST_FAILURE=1 cargo test -p solo-cli --test ci_gate_tripwire   refused (as designed)
+Linux  check_n131 authentic log        -> accepted
+Linux  check_n131 case-01-only mutated -> rejected   (and `cmp` confirms the mutation applied)
+Linux  check_n131 missing case 05      -> rejected
+Windows Test-N131 authentic log        -> True
+Windows Test-N131 case-01-only mutated -> False
+old whole-log token check, same mutated log -> accepted   (the gap this closes)
 ```
 
-## 5. Failed attempts, stated plainly
+## 6. Failed attempts, stated plainly
 
-- The first push of the diagnostics work, `7a3fb79`, was **red**: run
-  [48707878329](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/48707878329) (#909) failed
-  `verify (ubuntu-24.04)` at step 46, the representation visibility preflight N131 gate — everything before it,
-  including the whole locked workspace test on both hosts, had passed. Cause: the gate matches the authentic tokens
-  `rows=4 default=public override=win` and `unlisted_discoverable=false` in the emitted log, and the rewritten `case=01`
-  line no longer contained them. The gate is not unrelated to this assignment — it guards the very diagnostic being
-  corrected — so it was **not** relaxed. It was repaired forward in `814a687` by keeping its tokens and deriving every
-  value behind them.
-- My first attempt at that repair used `let override = …`; `override` is a reserved keyword, so it did not compile. The
-  local format check and build caught it before anything was pushed, and the binding became `override_verdict`. No
-  broken revision reached the branch beyond `7a3fb79` itself.
-- The local full run reproduced exactly the two documented environment-only `source_set_staging` failures and nothing
-  else, on both the pre-repair and the final tree (959 passed each time).
-- The `n121_01` PID-reuse intermittency observed earlier was **not** touched, did not recur in run 48708789596, and no
-  unrelated gate was weakened in response to it.
+- The **first hosted run of this correction, `48750722390` (#911), was red**: `verify (ubuntu-24.04)` failed at step 52,
+  the N135 gate. Cause: that gate runs the whole `site_addressing` target while asserting exactly `ok. 11 passed` and
+  exactly eleven `n135_` lines, so adding one case to that file — a case about reachability, not about addresses —
+  broke a gate with nothing to say about it. The gate itself was right; my run was wrong. `5e9f03b` filters the run with
+  `n135_`, exactly as the N133 and N134 gates beside it already do, and changes **no** assertion: the same eleven names,
+  eleven evidence lines and exact tokens are still required, and the Windows job passes with the same filter. The
+  failure is kept here rather than rewritten: the earlier attempt was not green.
+- The Windows half of that gate is skipped on Linux and vice versa, so the repair is proved by the same run's other
+  host (step 54 on Windows = success) rather than by a rerun.
+- Local execution, and why it is described this carefully: this Windows host still has no MSVC linker, so the suite was
+  run on the pinned toolchain (`rust:1.99.1-bookworm`) in a **privileged container** with a real `btrfs` mount as the
+  supported source root and a separate `tmpfs` as the non-reflink root — the two-filesystem arrangement the workflow
+  constructs; `btrfs-progs` was installed inside that disposable container to build it, which touches no repository or
+  CI dependency. Result: `965 passed, 1 failed`. The one failure is
+  `a_real_permission_denial_refuses_as_permission_denied`: the container runs as root, so a mode change cannot deny, and
+  that case is green on both hosted runners. The btrfs staging case that failed in the previous run's environment passed
+  here, because the fixture root really is btrfs.
+- Nothing else was red locally: `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets
+  --all-features --locked -- -D warnings` clean, `architecture=legal packages=4 targets=53 files=112 edges=222`,
+  `self-check=passed cases=29`.
 
-## 6. Remaining
+## 7. Verification
 
-Nothing assigned to this outcome is outstanding: cross-level target-effective legacy selection with validated private
-exclusion, independent source facts against the acquisition records, and the three derived diagnostics are all
-delivered and verified. Deliberately not attempted and still absent: a second publication authority, a
-`solo.publication-artefact.v4` framing change, schema amendment, mutable-source fallback, listener, activation,
-deployment or release. `unlisted` remains a discovery decision and never privacy. The earlier delivery-plan entries
-(private non-root coordinate collision, reserved grammar, physical mapping and no-overwrite, independent candidate
-framing, retained catalogue/root/revision pins, acquisition causes and counters, native created-directory authority and
-parser hygiene, typed public locations, CommonMark/admitted GFM C1 evidence) are unchanged by this run.
+Hosted: run [48752205031](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/48752205031)
+(rust-verify #912, attempt **1**, no rerun) at `5e9f03b` — `verify (ubuntu-24.04)` success, `verify (windows-2025)`
+success, `avif-reference-oracle` success. On that revision: format check, strict lint, the whole locked workspace test on
+**both** hosts, every focused Linux gate including the representation visibility preflight N131 gate (Linux step 46 and
+Windows step 45, both success) and the concurrent Site addressing N135 gate (Linux step 52, Windows step 54), the
+architecture checker on the real checkout on both hosts, the architecture refusal self-test on both hosts, and the
+test-failure tripwire are green.
 
-## 7. State
+Local, in the container described above:
 
-Branch `solo-wo-118-avif-v4-r01` at `814a687`, unmerged, clean, two-host green on attempt 1, on the accepted base
-`32e773f`. This report is the only change on `main`.
+```text
+cargo fmt --all -- --check                                                  clean
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings   clean
+cargo test --workspace --all-targets --locked --no-fail-fast               965 passed, 1 failed (root-only case above)
+cargo test -p solo-adapters --test site_addressing --locked n135_ --      11 passed, 1 filtered out
+cargo test -p solo-adapters --lib r1_01                                    1 passed
+cargo test -p solo-adapters --lib r2_01                                    1 passed
+cargo test -p solo-adapters --test site_addressing r2_01                   1 passed
+cargo test -p solo-adapters --test route_ledger r2_01                      1 passed
+cargo test -p solo-adapters --test request_resolution r2_02                1 passed
+cargo test -p solo-cli --test governed_v2_package                          73 passed
+cargo test -p solo-cli --test media_worker_host_smoke n131_ --             5 passed, authentic tokens intact
+```
+
+The gate logic above was executed against the logs that run produced; the container log was also copied to the Windows
+host and fed to the workflow's own `Test-N131` function, which returned `True` for the authentic log and `False` for the
+Case-01-only mutation.
+
+## 8. Remaining
+
+Nothing assigned to this correction is outstanding. Not attempted, and still absent: a second publication authority, a
+`solo.publication-artefact.v4` framing change, a schema amendment, a mutable-source fallback, a listener, activation,
+deployment or release. `unlisted` remains a discovery decision and never privacy. The delivery-plan backlog — crawler
+robots, sitemap and alternates, remaining publication-engine work, install/upgrade/rollback and release — is unchanged by
+this run and is not commissioned here.
+
+Residual evidence limits, so they are not mistaken for proof: the "in-memory artefact cannot answer" property is enforced
+by the type and the absence of a constructor rather than by a runtime assertion; the media-coordinate refusal is
+reachable through assembly when the manifest authority has not already refused the same address; and the hosted Windows
+gates are proved by that host's job steps, not by a local Windows run, since this checkout cannot link.
+
+## 9. State
+
+Branch `solo-wo-118-avif-v4-r01` at `5e9f03b`, unmerged, clean, two-host green on attempt 1, on the reviewed candidate
+`814a687`. This report is the only change on `main`.
 
