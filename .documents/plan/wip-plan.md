@@ -1,12 +1,7 @@
-# Current run — R119 final reconciliation
+# Current run — independent R119 milestone review
 
-**Outcome:** Close the narrow residual evidence at 32e773f. All substantive same-host non-root routing/discovery, approved SVG output/reload and exact Site-specific HTML, ordered association provenance, shared validated authority and visibility corrections are accepted. Do not repeat them.
+**Outcome:** Independent local audit of the completed R119 technical assignment at `814a68709fb7f88a0b83aa47890babf62f5c076f` on `solo-wo-118-avif-v4-r01`. No active IA implementation assignment pending MCA disposition of the RA report.
 
-**Start:** `solo-wo-118-avif-v4-r01` at `32e773fd716ff220d1e9321a40cad4af402a22f8`.
+**Review scope:** Review the cumulative R119 implementation and evidence from the local checkout against architecture.md and site-addressing.md. First audit candidate/approved media provenance and immutable sealed artefact integrity, then resolver/response authority, addressing, visibility and discovery, then verification sufficiency and remaining risk. Distinguish actual production defects from evidence limitations and later delivery-plan scope. Report precise local file/line references, severity, concrete reproduction or reasoning, and exact inspected revision. Do not reimplement or repeat accepted tests as an obligation.
 
-**Remaining evidence**
-- Complete cross-level target-effective legacy selection and validated private exclusion, using existing typed cascade/package fixtures: exact declaring/effective owners, reference/local ordinal/effective order at applicable private boundaries, exact LegacyEnvelopeValue/LegacyAdd in r119_09 rather than operation equality. Preserve already accepted same-owner association evidence and distinct shared outputs.
-- Compare independently read Platform source length/digest with the actual acquisition facts in r74_01 or equivalent; approved canonical output and reload correspondence are accepted. No redundant source/output golden or new public provenance.
-- Correct remaining R47/N131/r119_04 diagnostics to derive truthful values from executed facts rather than hardcoded or misleading claims.
-
-**Verification and handoff:** Follow AGENTS.md; existing locked two-host gates, verified exact committed evidence, preserve failures, push assigned branch and replace execution report on main. No new architecture, schema/framing, listener, activation, deployment or release. No new unrelated gate changes.
+**Boundary:** RA only, Cline Plan mode, local read-only review; no GitHub access, network, writing/saving files, branch changes or implementation. Owner supplies the report in chat. No merge, listener, activation, deployment or release. MCA will reconcile findings and select the next IA outcome.
