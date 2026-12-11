@@ -207,13 +207,15 @@ pub use manifest_route_visibility_policy::{
     build_manifest_route_visibility_policy_v1,
 };
 pub use manifest_site_addressing::{
-    CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1, MAX_SITE_BINDING_ALIASES_V1,
-    MAX_SITE_PREFIX_SEGMENTS_V1, MigratedSiteAddressV1, RESERVED_PREFIX_NAMESPACES_V1,
-    SITE_ADDRESS_PROFILE_V1, SiteAddressMigrationRefusalKindV1, SiteAddressMigrationRefusalV1,
-    SiteAddressRefusalKindV1, SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1,
-    ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, canonicalize_host_v1,
-    canonicalize_site_base_v1, migrate_v1_single_site_address_v1,
-    validate_manifest_site_addresses_v1, validate_site_address_bindings_v1,
+    CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1,
+    MAX_REQUEST_TARGET_PATH_BYTES_V1, MAX_SITE_BINDING_ALIASES_V1, MAX_SITE_PREFIX_SEGMENTS_V1,
+    MigratedSiteAddressV1, RESERVED_PREFIX_NAMESPACES_V1, SITE_ADDRESS_PROFILE_V1,
+    SiteAddressMigrationRefusalKindV1, SiteAddressMigrationRefusalV1, SiteAddressRefusalKindV1,
+    SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBaseAddressV1, ValidatedSiteAddressIndexV1,
+    ValidatedSiteBindingV1, canonicalize_host_v1, canonicalize_site_base_v1,
+    coordinate_is_reachable_v1, coordinate_path_v1, encoded_path_bytes_v1,
+    migrate_v1_single_site_address_v1, path_is_reachable_v1, validate_manifest_site_addresses_v1,
+    validate_site_address_bindings_v1,
 };
 pub use manifest_site_snapshot::{
     IntegratedSiteSnapshotV1, IntegratedSiteV1, SITE_SNAPSHOT_PROFILE_V1, SiteManifestSourceV2,

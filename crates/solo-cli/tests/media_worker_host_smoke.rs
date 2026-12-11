@@ -12717,6 +12717,20 @@ mod n131 {
                 entry.origin() == RepresentationVisibilityOriginV1::RepresentationOverride
             })
             .count();
+        // The values this case prints are asserted here, before they are printed: the discovery verdict of every
+        // unlisted entry, and the two provenance tallies the log carries. A diagnostic that is only printed is a claim
+        // about a number nothing in this case ever checked.
+        assert!(
+            !unlisted_discoverable,
+            "no unlisted entry in this matrix may be discoverable: {unlisted_discoverable}"
+        );
+        assert_eq!(
+            (page_default, overridden),
+            (2, 2),
+            "two rows decided by the Page default and two by their own representation override"
+        );
+        assert!(!ledger.grants_publication_authority());
+        assert!(!ledger.routes_any_url());
         println!(
             "n131_evidence case=01 rows={} default={} override={} row1={}/{} row2={}/{} row3={}/{} row4={}/{} \
              sibling_isolated={} origin_page_default={} origin_override={} unlisted_discoverable={} \
@@ -12858,10 +12872,12 @@ mod n131 {
         }
 
         println!(
-            "n131_evidence case=02 visibility=public entries={} unlisted_discoverable=false \
-             robots=noindex,nofollow internal_representation=refused internal_hidden=true \
+            "n131_evidence case=02 visibility=public entries={} unlisted_discoverable={} \
+             robots={} internal_representation=refused internal_hidden=true \
              unlisted_not_private=true publication=false route=false",
-            view.len()
+            view.len(),
+            unlisted.is_discoverable_intent(),
+            unlisted.robots_intent()
         );
     }
 
@@ -13371,11 +13387,13 @@ mod n131 {
         assert!(refusal.package_refusal().is_none());
 
         println!(
-            "n131_evidence case=05 unlisted_delivery_payloads={} unlisted_discoverable=false \
-             robots=noindex,nofollow sibling_public_not_selected=true late_source_refusal=whole \
+            "n131_evidence case=05 unlisted_delivery_payloads={} unlisted_discoverable={} \
+             robots={} sibling_public_not_selected=true late_source_refusal=whole \
              zero_partial=true legacy_parity=true public_entries={} output_sha={} \
              favicon_output_sha={} publication=false route=false",
             unlisted_view.len(),
+            unlisted_view.is_discoverable_intent(),
+            unlisted_view.robots_intent(),
             public_view.len(),
             view_entry(&public_view, "logo").output_sha256(),
             view_entry(&public_view, "favicon").output_sha256()

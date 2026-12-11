@@ -89,6 +89,89 @@ pub const MAX_SITE_BINDING_ALIASES_V1: usize = 8;
 /// The most segments one canonical or alias prefix may carry (§6.2J.1).
 pub const MAX_SITE_PREFIX_SEGMENTS_V1: usize = 5;
 
+/// The most bytes one received request target's path may carry, before decoding.
+///
+/// The bound lives here because it is an **address** bound: it decides which authored coordinate a client can
+/// ever name. The request resolver applies it to the raw target it receives, and every authority that creates a
+/// coordinate — a Site base, a migration alias, a route or entry claim, a media address — applies this same
+/// number to the coordinate it creates. One number, one authority: an authored address that no request could
+/// reach is refused where it is authored, never accepted and then found unusable at the response boundary.
+pub const MAX_REQUEST_TARGET_PATH_BYTES_V1: usize = 2_048;
+
+/// The request-target byte length of one path coordinate once a conforming client encodes it.
+///
+/// A path character that may appear literally in a path costs one byte: the RFC 3986 `unreserved` and
+/// `sub-delims` sets, plus `:`, `@` and the `/` separator. Every other byte of the coordinate's UTF-8 encoding
+/// costs three, because it has to be percent-escaped. This is the shortest encoding a client can send, so it is
+/// the length that decides whether a coordinate is reachable at all — never the byte count of the decoded
+/// spelling, which would understate the target a client must actually send for a non-ASCII route.
+#[must_use]
+pub fn encoded_path_bytes_v1(path: &str) -> usize {
+    path.bytes()
+        .map(|byte| if is_literal_path_byte(byte) { 1 } else { 3 })
+        .sum()
+}
+
+/// Whether one path coordinate can be named by a request at all.
+#[must_use]
+pub fn path_is_reachable_v1(path: &str) -> bool {
+    encoded_path_bytes_v1(path) <= MAX_REQUEST_TARGET_PATH_BYTES_V1
+}
+
+/// The path of one coordinate, which may be a bare path or a whole absolute address.
+///
+/// A coordinate with no path at all is the origin root, so its path is the empty string — the same spelling a
+/// root base uses. `None` is returned only for text that is neither: no leading `/` and no `scheme://`.
+#[must_use]
+pub fn coordinate_path_v1(coordinate: &str) -> Option<&str> {
+    if coordinate.starts_with('/') {
+        return Some(coordinate);
+    }
+    let authority = coordinate.split_once("://")?.1;
+    Some(match authority.find('/') {
+        Some(index) => &authority[index..],
+        None => "",
+    })
+}
+
+/// Whether one coordinate — a bare path or a whole absolute address — can be named by a request at all.
+#[must_use]
+pub fn coordinate_is_reachable_v1(coordinate: &str) -> bool {
+    coordinate_path_v1(coordinate).is_some_and(path_is_reachable_v1)
+}
+
+/// Whether one byte may stand literally in a request path instead of being percent-escaped.
+///
+/// The two RFC 3986 sets a path admits literally, plus `:`, `@` and the separator itself. Bytes outside this set
+/// — control characters, spaces, the delimiters that mean something else, and every non-ASCII byte — must be
+/// escaped, so each costs three bytes of the target.
+const fn is_literal_path_byte(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b'!'
+            | b'$'
+            | b'&'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b'+'
+            | b','
+            | b';'
+            | b'='
+            | b':'
+            | b'@'
+            | b'/'
+    )
+}
+
 /// Prefix namespaces that are never an authored Site address.
 ///
 /// These are the product's §6.2C namespace roots. A Site prefix may not impersonate one, so
@@ -362,6 +445,8 @@ pub enum SiteAddressRefusalKindV1 {
     AliasEqualsCanonical,
     /// A browser would read the canonical host as a numeric IPv4 address that it does not spell.
     NumericHostAmbiguous,
+    /// A canonical base or a migration alias is longer than any request target may be.
+    BaseUnreachable,
 }
 
 impl SiteAddressRefusalKindV1 {
@@ -394,6 +479,7 @@ impl SiteAddressRefusalKindV1 {
             Self::UnboundDefaultSite => "unbound-default-site",
             Self::AliasEqualsCanonical => "alias-equals-canonical",
             Self::NumericHostAmbiguous => "numeric-host-ambiguous",
+            Self::BaseUnreachable => "base-unreachable",
         }
     }
 }
@@ -1041,10 +1127,12 @@ pub fn validate_site_address_bindings_v1(
     let mut validated: Vec<ValidatedSiteBindingV1> = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let owner = binding.owner();
-        let canonical = parse_base_address(
-            binding.canonical(),
-            &format!("{}.canonical", owner.location()),
-        )?;
+        let canonical_location = format!("{}.canonical", owner.location());
+        let canonical = parse_base_address(binding.canonical(), &canonical_location)?;
+        // The base region is a coordinate a client must be able to name: an entry request, an alias correction or a
+        // route under it all begin with this path. A prefix so long that the target itself exceeds the transport
+        // bound is refused here, where the binding is authored, and not left for a request to discover.
+        require_reachable_base_v1(&canonical, &canonical_location)?;
 
         let mut aliases: Vec<SiteBaseAddressV1> = Vec::with_capacity(binding.aliases().len());
         for (ordinal, authored) in binding.aliases().iter().enumerate() {
@@ -1057,6 +1145,9 @@ pub fn validate_site_address_bindings_v1(
                     location,
                 ));
             }
+            // An alias is reachable in its own right or it is not a migration alias at all: a short canonical base
+            // does not excuse an alias no request can name, because the client that holds the old address sends it.
+            require_reachable_base_v1(&address, &location)?;
             aliases.push(address);
         }
 
@@ -1096,6 +1187,24 @@ pub fn validate_site_address_bindings_v1(
         claim_count,
         origin_count: origins.len(),
     })
+}
+
+/// Whether one base can be named by a request at all.
+///
+/// The base region itself is the coordinate measured here — the prefix the client must send. A route under the base
+/// is measured by the ledger, which knows every relative suffix the manifest makes under each base; this function
+/// refuses the base that is already unreachable on its own account.
+fn require_reachable_base_v1(
+    address: &SiteBaseAddressV1,
+    location: &str,
+) -> Result<(), SiteAddressRefusalV1> {
+    if path_is_reachable_v1(&address.prefix()) {
+        return Ok(());
+    }
+    Err(SiteAddressRefusalV1::new(
+        SiteAddressRefusalKindV1::BaseUnreachable,
+        location.to_owned(),
+    ))
 }
 
 /// The whole-index collision pass.

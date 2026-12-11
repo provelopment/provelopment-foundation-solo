@@ -1780,23 +1780,27 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // The response path consumes the resolver's decision under the identity the caller verified independently. Every
     // answer below is produced from the **reloaded** artefact, with every authored source already deleted.
     use solo_adapters::publication_artefact::{
-        SealedResponseV1, SealedServingIdentityV1, respond_payload_v1, respond_v1,
+        SealedResponseV1, SealedServingIdentityV1, VerifiedServingArtefactV1, respond_payload_v1,
+        respond_v1,
     };
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
+    // Authority before any answer: the store is reloaded and held against the identity above, so every answer below
+    // is produced from verified stored bytes — the in-memory artefact cannot answer at all.
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the stored artefact is the verified serving authority");
     let media_path = url
         .strip_prefix("https://example.org")
         .expect("the payload is delivered on this Site");
 
     let home_request = TrustedRequestV1::get("example.org", 443, "/en-001/home");
     let home_decision = router.resolve(&home_request);
-    let SealedResponseV1::Page(public_page) =
-        respond_v1(&reloaded, &router, &home_request, &verified)
-    else {
+    let SealedResponseV1::Page(public_page) = respond_v1(&serving, &router, &home_request) else {
         panic!("the resolved public Home is served from the reloaded artefact")
     };
     assert_eq!(public_page.url(), HOME_URL);
@@ -1814,17 +1818,14 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     // `HEAD` resolves exactly like `GET` and carries no body, while keeping the sealed digest.
     let head_request = home_request.clone().with_method(RequestMethodV1::Head);
-    let SealedResponseV1::Page(head_page) =
-        respond_v1(&reloaded, &router, &head_request, &verified)
-    else {
+    let SealedResponseV1::Page(head_page) = respond_v1(&serving, &router, &head_request) else {
         panic!("a HEAD resolves like a GET")
     };
     assert!(head_page.body().is_empty(), "a HEAD carries no body");
     assert_eq!(head_page.body_sha256(), reloaded_home.html_sha256());
 
     let guide_request = TrustedRequestV1::get("example.org", 443, "/en-001/guide");
-    let SealedResponseV1::Page(unlisted_reply) =
-        respond_v1(&reloaded, &router, &guide_request, &verified)
+    let SealedResponseV1::Page(unlisted_reply) = respond_v1(&serving, &router, &guide_request)
     else {
         panic!("the resolved unlisted Guide is directly deliverable")
     };
@@ -1840,7 +1841,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     ] {
         let decision = router.resolve(&request);
         assert_eq!(
-            respond_v1(&reloaded, &router, &request, &verified),
+            respond_v1(&serving, &router, &request),
             SealedResponseV1::Refused {
                 status: decision.status(),
             }
@@ -1861,7 +1862,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
             "{path} is a trailing-slash spelling the resolver does not route"
         );
         assert_eq!(
-            respond_v1(&reloaded, &router, &request, &verified),
+            respond_v1(&serving, &router, &request),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
             },
@@ -1872,7 +1873,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // A configured public entry path is a correction the resolver authors, not one this layer invents.
     let entry_request = TrustedRequestV1::get("example.org", 443, "/home");
     let entry_decision = router.resolve(&entry_request);
-    match respond_v1(&reloaded, &router, &entry_request, &verified) {
+    match respond_v1(&serving, &router, &entry_request) {
         SealedResponseV1::Redirect {
             status, location, ..
         } => {
@@ -1890,7 +1891,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // Payload bytes answer under the same trusted request authority, at the artefact's own exact address.
     let media_request = TrustedRequestV1::get("example.org", 443, media_path);
     let SealedResponseV1::Media(payload_reply) =
-        respond_payload_v1(&reloaded, &router, &media_request, &verified)
+        respond_payload_v1(&serving, &router, &media_request)
     else {
         panic!("the retained payload answers at its exact address")
     };
@@ -1901,10 +1902,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // A target the routing boundary refuses is refused here with the same status, before any address lookup.
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 443, "/%2Ffavicon.png"),
-            &verified
+            &TrustedRequestV1::get("example.org", 443, "/%2Ffavicon.png")
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::BadRequest,
@@ -1929,10 +1929,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "the address carries a character that can be escaped"
     );
     let SealedResponseV1::Media(escaped_reply) = respond_payload_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 443, &encoded_spelling),
-        &verified,
     ) else {
         panic!("an escaped spelling of an emitted address is that address")
     };
@@ -1947,10 +1946,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
     // cased Host is the same authority through the same pinned canonicalisation — and the payload boundary answers it
     // with the artefact's own emitted address and bytes rather than inventing a second identity.
     let SealedResponseV1::Media(cased_reply) = respond_payload_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("Example.ORG", 443, media_path),
-        &verified,
     ) else {
         panic!("a differently cased host names the configured authority")
     };
@@ -1993,7 +1991,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
             None,
         );
         assert_eq!(
-            respond_payload_v1(&reloaded, &router, &request, &verified),
+            respond_payload_v1(&serving, &router, &request),
             SealedResponseV1::Refused { status: expected },
             "a payload address names one scheme and one port, not merely a host"
         );
@@ -2001,10 +1999,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("other.example", 443, media_path),
-            &verified
+            &TrustedRequestV1::get("other.example", 443, media_path)
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::MisdirectedRequest,
@@ -2016,10 +2013,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
     let overlong = format!("/{}", "a".repeat(5000));
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 443, overlong.as_str()),
-            &verified
+            &TrustedRequestV1::get("example.org", 443, overlong.as_str())
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::BadRequest,
@@ -2039,7 +2035,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
         None,
     );
     assert_eq!(
-        respond_payload_v1(&reloaded, &router, &wrong_authority_and_method, &verified),
+        respond_payload_v1(&serving, &router, &wrong_authority_and_method),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::MisdirectedRequest,
         },
@@ -2047,10 +2043,9 @@ fn r47_02_each_representation_selects_its_own_scope() {
     );
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png"),
-            &verified
+            &TrustedRequestV1::get("example.org", 443, "/_solo/media/sha256/other.png")
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,
@@ -2060,8 +2055,7 @@ fn r47_02_each_representation_selects_its_own_scope() {
 
     // Media `HEAD` resolves like `GET` and carries no body, and a media answer is bound to the same verified identity.
     let head_media = media_request.clone().with_method(RequestMethodV1::Head);
-    let SealedResponseV1::Media(head_payload) =
-        respond_payload_v1(&reloaded, &router, &head_media, &verified)
+    let SealedResponseV1::Media(head_payload) = respond_payload_v1(&serving, &router, &head_media)
     else {
         panic!("a payload HEAD resolves like a GET")
     };
@@ -2070,22 +2064,26 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "a HEAD carries no payload body"
     );
     assert_eq!(head_payload.sha256(), record.output_sha256());
-    assert_eq!(
-        respond_payload_v1(
-            &reloaded,
-            &router,
-            &media_request,
-            &SealedServingIdentityV1::new(candidate.manifest_sha256(), "0".repeat(64))
-        ),
-        SealedResponseV1::SealMismatch,
-        "a payload answer is bound to the verified candidate too"
+    // The payload answer is bound to the verified candidate too: a store held against another candidate mints no
+    // authority at all, so there is no answer to give.
+    assert!(
+        VerifiedServingArtefactV1::verify(
+            &store_root,
+            &SealedServingIdentityV1::new(
+                candidate.manifest_sha256(),
+                "0".repeat(64),
+                inventory.clone(),
+            )
+        )
+        .is_err(),
+        "a store held against another candidate cannot authorise a payload answer"
     );
 
     // A request whose spelling the resolver normalises to an unlisted route is served — and an unlisted Page is still
     // never corrected with a `Location`.
     let locale_case_request = TrustedRequestV1::get("example.org", 443, "/EN-001/guide");
     let SealedResponseV1::Page(locale_case_page) =
-        respond_v1(&reloaded, &router, &locale_case_request, &verified)
+        respond_v1(&serving, &router, &locale_case_request)
     else {
         panic!("a resolver-authorised spelling of an unlisted route is served")
     };
@@ -2099,28 +2097,31 @@ fn r47_02_each_representation_selects_its_own_scope() {
     let upper_request = TrustedRequestV1::get("example.org", 443, "/EN-001/GUIDE");
     let upper_status = router.resolve(&upper_request).status();
     assert_eq!(
-        respond_v1(&reloaded, &router, &upper_request, &verified),
+        respond_v1(&serving, &router, &upper_request),
         SealedResponseV1::Refused {
             status: upper_status,
         },
         "an upper-cased page path is not the authored route"
     );
 
-    // A matching manifest with a different candidate is not this sealed candidate, and neither is another revision.
-    assert_eq!(
-        respond_v1(
-            &reloaded,
-            &router,
-            &home_request,
-            &SealedServingIdentityV1::new(reloaded.manifest_sha256(), "0".repeat(64))
-        ),
-        SealedResponseV1::SealMismatch,
+    // A store reloaded against a different candidate digest mints no authority, and a resolver built from another
+    // revision is refused as a seal mismatch before its verdict is consulted.
+    assert!(
+        VerifiedServingArtefactV1::verify(
+            &store_root,
+            &SealedServingIdentityV1::new(
+                reloaded.manifest_sha256(),
+                "0".repeat(64),
+                inventory.clone()
+            )
+        )
+        .is_err(),
         "a manifest digest alone cannot authorise an artefact"
     );
     let renamed = self::snapshot(&text.replace("\"label\": \"Acme\"", "\"label\": \"Acme Two\""));
     let foreign_resolver = RequestResolverV1::new(&renamed).expect("one ledger");
     assert_eq!(
-        respond_v1(&reloaded, &foreign_resolver, &home_request, &verified),
+        respond_v1(&serving, &foreign_resolver, &home_request),
         SealedResponseV1::SealMismatch,
         "a resolver resolved from another revision cannot answer for this artefact"
     );
@@ -5411,8 +5412,8 @@ fn r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_arte
 #[test]
 fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
-        respond_payload_v1,
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1,
+        VerifiedServingArtefactV1, from_candidate, respond_payload_v1,
     };
     use solo_adapters::sanitize_svg_v1;
 
@@ -5642,8 +5643,11 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         })
         .collect();
     let router = RequestResolverV1::new(&snapshot).expect("one ledger for the response boundary");
-    let identity =
-        SealedServingIdentityV1::new(artefact.manifest_sha256(), artefact.candidate_digest());
+    let identity = SealedServingIdentityV1::new(
+        artefact.manifest_sha256(),
+        artefact.candidate_digest(),
+        expected_inventory.clone(),
+    );
 
     let store_root = private_store_root("solo-r74");
     artefact.store(&store_root).expect("the artefact stores");
@@ -5659,6 +5663,9 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
 
     let reloaded = PublicationArtefactV1::load_expected(&store_root, &expected_inventory)
         .unwrap_or_else(|refusal| panic!("the stored artefact must reload: {refusal}"));
+    // Every answer below comes from the reloaded store, verified against the identity above.
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &identity)
+        .expect("the reloaded store is the verified serving authority");
     assert_eq!(reloaded.pin_library(), expected_pin_library);
     assert_eq!(reloaded.inventory_sha256(), expected_inventory);
     for (url, html) in &pages {
@@ -5694,10 +5701,9 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         expected_vector_addresses.iter().zip(vector_requests.iter())
     {
         let SealedResponseV1::Media(vector_reply) = respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
             &TrustedRequestV1::get(*vector_host, *vector_port, vector_path.as_str()),
-            &identity,
         ) else {
             panic!("after the reload the approved vector answers at {vector_url}")
         };
@@ -9197,8 +9203,8 @@ fn two_facet_repeated_id_manifest(graphics: &str) -> String {
 #[test]
 fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
-        respond_payload_v1, respond_v1,
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1,
+        VerifiedServingArtefactV1, from_candidate, respond_payload_v1, respond_v1,
     };
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
     let text =
@@ -9381,7 +9387,10 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the reloaded store is the verified serving authority");
     for (host, path, expected_body) in [
         ("example.org", "/en-001/home", "The home body."),
         ("example.org", "/en-001/guide", "The main guide body."),
@@ -9397,7 +9406,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         ),
     ] {
         let request = TrustedRequestV1::get(host, 443, path);
-        let reply = respond_v1(&reloaded, &router, &request, &verified);
+        let reply = respond_v1(&serving, &router, &request);
         let SealedResponseV1::Page(page) = reply else {
             panic!("{host}{path} answers with its Page: {reply:?}")
         };
@@ -9408,10 +9417,9 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         .expect("the second Site address")
         .to_owned();
     let SealedResponseV1::Media(media_reply) = respond_payload_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("secondary.example.org", 443, &secondary_path),
-        &verified,
     ) else {
         panic!("the second Site answers its own media address")
     };
@@ -9425,7 +9433,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         let request = TrustedRequestV1::get(host, 443, path);
         let decision = router.resolve(&request);
         assert_eq!(
-            respond_v1(&reloaded, &router, &request, &verified),
+            respond_v1(&serving, &router, &request),
             SealedResponseV1::Refused {
                 status: decision.status(),
             },
@@ -9434,10 +9442,9 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     }
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 443, secondary_path.as_str()),
-            &verified
+            &TrustedRequestV1::get("example.org", 443, secondary_path.as_str())
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,
@@ -9456,7 +9463,7 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         None,
     );
     let insecure = router.resolve(&insecure_request);
-    match respond_v1(&reloaded, &router, &insecure_request, &verified) {
+    match respond_v1(&serving, &router, &insecure_request) {
         SealedResponseV1::Redirect {
             status, location, ..
         } => {
@@ -9501,7 +9508,8 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
 #[test]
 fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
     use solo_adapters::publication_artefact::{
-        SealedResponseV1, SealedServingIdentityV1, from_candidate, respond_v1,
+        SealedResponseV1, SealedServingIdentityV1, VerifiedServingArtefactV1, from_candidate,
+        respond_v1,
     };
     use solo_adapters::{RequestMethodV1, ResolutionStatusV1, SiteAddressSchemeV1};
 
@@ -9546,18 +9554,25 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
     std::fs::remove_file(entity.dir.join("assets/favicon.png")).expect("fixture removal");
 
     const HOME_URL: &str = "https://example.org:8443/en-001/home";
+    // The artefact is stored first and answered from the store only: this fixture served from memory before, which the
+    // boundary no longer permits.
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r119-port");
+    artefact.store(&store_root).expect("the artefact stores");
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the reloaded store is the verified serving authority");
 
     // 1. The canonical route is served at the configured non-default port.
     let served = respond_v1(
-        &artefact,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 8443, "/en-001/home"),
-        &verified,
     );
     let SealedResponseV1::Page(home_page) = served else {
         panic!("the canonical route is served at its configured port: {served:?}")
@@ -9573,7 +9588,7 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
         ResolutionStatusV1::PermanentRedirect
     );
     assert_eq!(alias_decision.location(), Some(HOME_URL));
-    let alias_reply = respond_v1(&artefact, &router, &alias_request, &verified);
+    let alias_reply = respond_v1(&serving, &router, &alias_request);
     let SealedResponseV1::Redirect {
         status,
         location,
@@ -9604,7 +9619,7 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
         alias_decision.status(),
         "alias and entry are separated by their own answers"
     );
-    let entry_reply = respond_v1(&artefact, &router, &entry_request, &verified);
+    let entry_reply = respond_v1(&serving, &router, &entry_request);
     let SealedResponseV1::Redirect {
         status: entry_status,
         location: entry_location,
@@ -9631,7 +9646,7 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
         ),
     ] {
         assert_eq!(
-            respond_v1(&artefact, &router, &wrong, &verified),
+            respond_v1(&serving, &router, &wrong),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::MisdirectedRequest,
             },
@@ -9642,10 +9657,9 @@ fn r119_05_a_public_alias_and_a_configured_port_correct_through_the_boundary() {
     // 5. An alias-shaped path that is not an alias is nothing: no redirect, no representation.
     assert_eq!(
         respond_v1(
-            &artefact,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 8443, "/en-001/reach-us-2"),
-            &verified
+            &TrustedRequestV1::get("example.org", 8443, "/en-001/reach-us-2")
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::NotFound,
@@ -9758,7 +9772,8 @@ fn r119_06_a_locale_preference_forks_the_entry_and_its_cache_intent() {
 #[test]
 fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_one() {
     use solo_adapters::publication_artefact::{
-        SealedResponseV1, SealedServingIdentityV1, from_candidate, respond_v1,
+        SealedResponseV1, SealedServingIdentityV1, VerifiedServingArtefactV1, from_candidate,
+        respond_v1,
     };
     use solo_adapters::{ResolutionStatusV1, TrustedRequestV1};
 
@@ -9845,22 +9860,26 @@ fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_o
     std::fs::remove_file(entity.dir.join("pages/home.fr-001.md")).expect("fixture removal");
     std::fs::remove_file(entity.dir.join("pages/guide.en-001.md")).expect("fixture removal");
 
+    // Stored first, answered from the store only: no in-memory artefact can mint serving authority.
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r119-locale");
+    artefact.store(&store_root).expect("the artefact stores");
     let router = RequestResolverV1::new(&snapshot).expect("one ledger");
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
-
-    // 1. Both locales of the reloaded artefact serve their own authored body.
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the reloaded store is the verified serving authority");
     for (path, expected) in [
         ("/en-001/home", "The home body."),
         ("/fr-001/home", "Le corps."),
     ] {
         let reply = respond_v1(
-            &artefact,
+            &serving,
             &router,
             &TrustedRequestV1::get("example.org", 8443, path),
-            &verified,
         );
         let SealedResponseV1::Page(page) = reply else {
             panic!("{path} serves its representation: {reply:?}")
@@ -9874,10 +9893,9 @@ fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_o
 
     // 2. The preference fork survives the boundary: the entry corrects to the authored locale it selected.
     let forked = respond_v1(
-        &artefact,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 8443, "/home").with_accept_language("fr-001"),
-        &verified,
     );
     let SealedResponseV1::Redirect {
         location, cache, ..
@@ -9906,7 +9924,7 @@ fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_o
         decided_location.starts_with("https://example.org:8443"),
         "the correction stays on the canonical base: {decided_location}"
     );
-    let base_reply = respond_v1(&artefact, &router, &base_request, &verified);
+    let base_reply = respond_v1(&serving, &router, &base_request);
     let SealedResponseV1::Redirect {
         status: base_status,
         location: base_location,
@@ -9937,8 +9955,8 @@ fn r119_07_two_locales_seal_in_one_candidate_and_a_base_alias_corrects_without_o
 #[test]
 fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
-        respond_payload_v1, respond_v1,
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1,
+        VerifiedServingArtefactV1, from_candidate, respond_payload_v1, respond_v1,
     };
     use solo_adapters::{ResolutionStatusV1, TrustedRequestV1};
 
@@ -10005,7 +10023,10 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the reloaded store is the verified serving authority");
 
     const ENGLISH: &str = "https://example.org:8443/en-001/home";
     const FRENCH: &str = "https://example.org:8443/fr-001/home";
@@ -10013,10 +10034,9 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
     // 1. Both authored locales, and the default locale, answer from the store alone.
     for (path, expected) in [("/en-001/home", ENGLISH), ("/fr-001/home", FRENCH)] {
         let reply = respond_v1(
-            &reloaded,
+            &serving,
             &router,
             &TrustedRequestV1::get("example.org", 8443, path),
-            &verified,
         );
         let SealedResponseV1::Page(page) = reply else {
             panic!("{path} serves after the sources are gone: {reply:?}")
@@ -10032,7 +10052,7 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
         if let Some(preference) = preference {
             request = request.with_accept_language(preference);
         }
-        let reply = respond_v1(&reloaded, &router, &request, &verified);
+        let reply = respond_v1(&serving, &router, &request);
         let SealedResponseV1::Redirect { location, .. } = reply else {
             panic!("the entry forks to {expected}: {reply:?}")
         };
@@ -10041,20 +10061,18 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
 
     // 2. The unlisted Guide is delivered but never corrected: no `Location` ever names it.
     let unlisted = respond_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 8443, "/en-001/guide/"),
-        &verified,
     );
     assert!(
         !matches!(unlisted, SealedResponseV1::Redirect { .. }),
         "an unlisted Page is never corrected: {unlisted:?}"
     );
     let delivered = respond_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 8443, "/en-001/guide"),
-        &verified,
     );
     let SealedResponseV1::Page(guide) = delivered else {
         panic!("the unlisted Guide is directly deliverable: {delivered:?}")
@@ -10077,7 +10095,7 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
         decided_location.starts_with("https://example.org:8443"),
         "the correction stays on the canonical base: {decided_location}"
     );
-    let base_reply = respond_v1(&reloaded, &router, &base_request, &verified);
+    let base_reply = respond_v1(&serving, &router, &base_request);
     let SealedResponseV1::Redirect { location, .. } = base_reply else {
         panic!("the base correction is relayed: {base_reply:?}")
     };
@@ -10095,7 +10113,7 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
         .strip_prefix("https://example.org:8443")
         .unwrap_or_else(|| panic!("the payload is emitted on this Site: {media_url}"));
     let media_request = TrustedRequestV1::get("example.org", 8443, media_path);
-    let media_reply = respond_payload_v1(&reloaded, &router, &media_request, &verified);
+    let media_reply = respond_payload_v1(&serving, &router, &media_request);
     let SealedResponseV1::Media(media) = media_reply else {
         panic!("the retained payload answers after the favicon is deleted: {media_reply:?}")
     };
@@ -10118,16 +10136,15 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
     let foreign_snapshot = snapshot(&other_text);
     let foreign = RequestResolverV1::new(&foreign_snapshot).expect("the foreign ledger builds");
     assert_eq!(
-        respond_payload_v1(&reloaded, &foreign, &media_request, &verified),
+        respond_payload_v1(&serving, &foreign, &media_request),
         SealedResponseV1::SealMismatch,
         "a foreign resolver cannot answer for this artefact's payload"
     );
     assert_eq!(
         respond_v1(
-            &reloaded,
+            &serving,
             &foreign,
-            &TrustedRequestV1::get("example.org", 8443, "/en-001/home"),
-            &verified
+            &TrustedRequestV1::get("example.org", 8443, "/en-001/home")
         ),
         SealedResponseV1::SealMismatch,
         "and it cannot answer for this artefact's Page either"
@@ -10135,10 +10152,9 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
 
     // 6. A raw path is refused with a status, never looked up.
     let raw = respond_payload_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 8443, "/en-001/../en-001/home"),
-        &verified,
     );
     let SealedResponseV1::Refused { status } = raw else {
         panic!("a raw traversal path is refused: {raw:?}")
@@ -10203,8 +10219,8 @@ fn same_host_disjoint_manifest_at(graphics: &str, first_base: &str, second_base:
 #[test]
 fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
     use solo_adapters::publication_artefact::{
-        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
-        respond_payload_v1, respond_v1,
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1,
+        VerifiedServingArtefactV1, from_candidate, respond_payload_v1, respond_v1,
     };
     use solo_adapters::{
         CacheKeyFieldV1, RequestMethodV1, RequestRefusalKindV1, ResolutionStatusV1,
@@ -10276,7 +10292,10 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
     let verified = SealedServingIdentityV1::new(
         candidate.manifest_sha256(),
         candidate.candidate_digest().to_owned(),
+        inventory.clone(),
     );
+    let serving = VerifiedServingArtefactV1::verify(&store_root, &verified)
+        .expect("the reloaded one-host store is the verified serving authority");
 
     // 1. Four representations of two Sites, each at the exact address its own prefix produces.
     let mut expected_pages = vec![
@@ -10368,7 +10387,7 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
         assert_eq!(decision.code(), expected_status.code(), "{label}");
         assert_eq!(decision.location(), expected_location, "{label}");
         // The boundary relays exactly the resolver's answer: it adds no policy and invents no address.
-        match respond_v1(&reloaded, &router, &request, &verified) {
+        match respond_v1(&serving, &router, &request) {
             SealedResponseV1::Redirect {
                 status,
                 location,
@@ -10392,10 +10411,9 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
     //    a Site base and a representation route, and neither becomes a second address for stored content.
     for path in ["/a/", "/a/en-001/home/", "/north/en-001/home/"] {
         let refused = respond_v1(
-            &reloaded,
+            &serving,
             &router,
             &TrustedRequestV1::get("example.org", 443, path),
-            &verified,
         );
         let SealedResponseV1::Refused { status } = refused else {
             panic!("{path} is not a Page, a redirect or a payload: {refused:?}")
@@ -10466,10 +10484,9 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
             .strip_prefix("https://example.org")
             .expect("a Site address");
         let reply = respond_v1(
-            &reloaded,
+            &serving,
             &router,
             &TrustedRequestV1::get("example.org", 443, path),
-            &verified,
         );
         let SealedResponseV1::Page(page) = reply else {
             panic!("{url} is served after the reload: {reply:?}")
@@ -10530,7 +10547,7 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
         );
         assert!(!fork.cache().is_shareable(), "a fork is never shareable");
         assert!(!fork.cache().is_permanent());
-        let relayed = respond_v1(&reloaded, &router, &request, &verified);
+        let relayed = respond_v1(&serving, &router, &request);
         let SealedResponseV1::Redirect {
             status,
             location,
@@ -10548,10 +10565,9 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
     //    through a `Debug` rendering. Its base alias may not advertise it either: a 308 would publish the unlisted
     //    canonical URL as a `Location`, so that request is refused as not-found before any redirect is built.
     let delivered = respond_v1(
-        &reloaded,
+        &serving,
         &router,
         &TrustedRequestV1::get("example.org", 443, "/north/en-001/guide"),
-        &verified,
     );
     let SealedResponseV1::Page(guide) = delivered else {
         panic!("the unlisted North Guide is directly deliverable: {delivered:?}")
@@ -10589,7 +10605,7 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
                 Some(RequestRefusalKindV1::UnlistedNotAdvertised),
                 "an unlisted representation is not advertised through an alias base"
             );
-            let reply = respond_v1(&reloaded, &router, &request, &verified);
+            let reply = respond_v1(&serving, &router, &request);
             assert!(
                 !matches!(reply, SealedResponseV1::Redirect { .. }),
                 "{aliased} never advertises a destination: {reply:?}"
@@ -10612,21 +10628,20 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
 
     // 8. One retained payload, two exact non-root Site addresses on the one host: identical bytes, two deliveries, and
     //    each address answers only itself at the typed boundary with its own digest.
-    let key = reloaded
-        .page(MAIN_HOME_EN)
-        .expect("the public representation")
-        .records()
-        .first()
-        .map(|record| record.content_key().to_owned())
-        .unwrap_or_else(|| panic!("the reloaded Page names its payload"));
-    assert_eq!(reloaded.media().len(), 1, "one shared payload");
+    //
+    //    The expected key and both expected addresses are derived here from the fixture PNG bytes and the approved key
+    //    grammar — `sha256/<digest>` with the extension the delivered MIME requires, emitted beneath the reserved media
+    //    prefix of each base — and from nothing the reloaded artefact says about them. Comparing the artefact with its
+    //    own records would agree even if the whole set moved together.
+    let expected_png_sha256 = sha256_media_worker_bytes_v1(&png()).to_hex();
+    let expected_key = format!("sha256/{expected_png_sha256}.png");
     let mut expected_media = vec![
-        format!("https://example.org/a/_solo/media/{key}"),
-        format!("https://example.org/north/_solo/media/{key}"),
+        format!("https://example.org/a{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{expected_key}"),
+        format!("https://example.org/north{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{expected_key}"),
     ];
     expected_media.sort();
     let mut observed_media: Vec<String> = reloaded
-        .emitted_urls(&key)
+        .emitted_urls(&expected_key)
         .into_iter()
         .map(str::to_owned)
         .collect();
@@ -10635,21 +10650,31 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
         observed_media, expected_media,
         "one payload, one address per non-root Site base"
     );
-    let expected_png_sha256 = sha256_media_worker_bytes_v1(&png()).to_hex();
+    assert_eq!(reloaded.media().len(), 1, "one shared payload");
+    assert_eq!(
+        reloaded
+            .page(MAIN_HOME_EN)
+            .expect("the public representation")
+            .records()
+            .first()
+            .map(|record| record.content_key().to_owned()),
+        Some(expected_key.clone()),
+        "the delivered record names the key these bytes address, not merely some key"
+    );
     for url in &expected_media {
         let media = reloaded
             .payload_at_url(url)
             .unwrap_or_else(|| panic!("the exact address {url} resolves"));
         assert_eq!(media.bytes(), png().as_slice(), "{url}");
         assert_eq!(media.output_sha256(), expected_png_sha256, "{url}");
+        assert_eq!(media.mime(), "image/png", "{url}");
         let path = url
             .strip_prefix("https://example.org")
             .unwrap_or_else(|| panic!("the address is on this Site: {url}"));
         let reply = respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
             &TrustedRequestV1::get("example.org", 443, path),
-            &verified,
         );
         let SealedResponseV1::Media(reply) = reply else {
             panic!("{url} answers its payload after the reload: {reply:?}")
@@ -10659,10 +10684,30 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
         assert_eq!(reply.bytes(), png().as_slice());
         assert_eq!(reply.sha256(), expected_png_sha256);
     }
+    // An unassigned prefix on the same host answers nothing — and it is asked with the **valid** expected key, so the
+    // refusal cannot be explained by a key that no publication could carry. The typed boundary is where that is
+    // proved, not the artefact's own lookup table.
+    let unassigned =
+        format!("https://example.org/south{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{expected_key}");
     assert_eq!(
-        reloaded.payload_at_url("https://example.org/south/_solo/media/x.png"),
+        reloaded.payload_at_url(&unassigned),
         None,
         "a third prefix on this host is bound to nothing"
+    );
+    assert_eq!(
+        respond_payload_v1(
+            &serving,
+            &router,
+            &TrustedRequestV1::get(
+                "example.org",
+                443,
+                format!("/south{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{expected_key}")
+            )
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::NotFound
+        },
+        "the exact bytes at an unassigned prefix are refused, with no address invented for them"
     );
 
     // 9. The validated request facts are the resolver's own single validation, and they are present exactly when an
@@ -10719,10 +10764,9 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
     );
     assert_eq!(
         respond_payload_v1(
-            &reloaded,
+            &serving,
             &router,
-            &TrustedRequestV1::get("example.org", 443, "/a/%2e%2e/home"),
-            &verified
+            &TrustedRequestV1::get("example.org", 443, "/a/%2e%2e/home")
         ),
         SealedResponseV1::Refused {
             status: ResolutionStatusV1::BadRequest

@@ -62,7 +62,9 @@ use solo_domain::{EntityIdV1, QualifiedOwnerV1};
 use crate::manifest_route_bidi::bidi_skeleton_v1;
 use crate::manifest_route_confusables::internal_skeleton_v1;
 use crate::manifest_route_visibility_policy::RouteComparisonIntentV1;
-use crate::manifest_site_addressing::{RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1};
+use crate::manifest_site_addressing::{
+    RESERVED_PREFIX_NAMESPACES_V1, SiteBaseAddressV1, path_is_reachable_v1,
+};
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
 use crate::manifest_unicode_route_literals::{
     RouteLiteralKindV1, ValidatedRouteLiteralV1, pinned_fold_key_v1,
@@ -677,6 +679,9 @@ pub enum RouteLedgerRefusalKindV1 {
     /// A publicly reachable claim is confusable with a claim of a different visibility, or impersonates
     /// a reserved product namespace under the pinned UTS #39 skeleton.
     ConfusableAmbiguity,
+    /// A claim's final path — on its own base, or the same suffix under one of the Site's aliases — is longer
+    /// than any request target may be.
+    ClaimUnreachable,
 }
 
 impl RouteLedgerRefusalKindV1 {
@@ -690,6 +695,7 @@ impl RouteLedgerRefusalKindV1 {
             Self::RouteCollision => "route-collision",
             Self::BaseRegionConflict => "base-region-conflict",
             Self::ConfusableAmbiguity => "confusable-ambiguity",
+            Self::ClaimUnreachable => "claim-unreachable",
         }
     }
 }
@@ -924,9 +930,10 @@ fn is_strict_segment_prefix(prefix: &[String], path: &[String]) -> bool {
 /// # Errors
 ///
 /// Returns one [`RouteLedgerRefusalV1`] when the derived parts belong to different revisions, a claim's
-/// Site has no accepted binding, a claim occupies a reserved product namespace, two claims describe one
-/// reachable path, or a claim reaches into another Site's base region. Each refusal names a fixed token
-/// and a structural location, never an authored path.
+/// Site has no accepted binding, a claim occupies a reserved product namespace, a claim could not be named
+/// by any request — on its own base or under one of the Site's aliases — two claims describe one reachable
+/// path, or a claim reaches into another Site's base region. Each refusal names a fixed token and a
+/// structural location, never an authored path.
 pub fn build_route_claim_ledger_v1(
     snapshot: &IntegratedSiteSnapshotV1,
 ) -> Result<RouteClaimLedgerV1, RouteLedgerRefusalV1> {
@@ -1009,6 +1016,7 @@ pub fn build_route_claim_ledger_v1(
         }
     }
 
+    check_reachability(&claims, snapshot)?;
     check_collisions(&claims)?;
     let confusable_warnings = check_confusables(&claims)?;
 
@@ -1018,6 +1026,68 @@ pub fn build_route_claim_ledger_v1(
         claims,
         confusable_warnings,
     })
+}
+
+/// Refuses the first claim no request could name, in the ledger's deterministic structural order.
+///
+/// A claim is reachable when its final path fits the transport bound of the address authority. It must also be
+/// reachable under **every** base its own Site answers on: a migration alias serves the same relative suffix from
+/// another origin and prefix, so an alias longer than the canonical base would accept a route on the canonical base
+/// that the old address could never answer. The suffix is therefore measured against the canonical base it was
+/// authored under and again under each alias, with the base's own prefix applied exactly once.
+fn check_reachability(
+    claims: &[RouteClaimV1],
+    snapshot: &IntegratedSiteSnapshotV1,
+) -> Result<(), RouteLedgerRefusalV1> {
+    use RouteLedgerRefusalKindV1 as Kind;
+
+    let mut site_bases: BTreeMap<(String, String), Vec<&SiteBaseAddressV1>> = BTreeMap::new();
+    for binding in snapshot.addresses().bindings() {
+        let key = (
+            binding.owner().facet().as_str().to_owned(),
+            binding.owner().site().as_str().to_owned(),
+        );
+        let entry = site_bases.entry(key).or_default();
+        entry.push(binding.canonical());
+        entry.extend(binding.aliases().iter());
+    }
+
+    for claim in claims {
+        if !path_is_reachable_v1(claim.exact_path()) {
+            return Err(RouteLedgerRefusalV1::at(
+                Kind::ClaimUnreachable,
+                claim.location(),
+            ));
+        }
+        let (Some(facet), Some(site)) = (claim.owner().facet_id(), claim.owner().site_id()) else {
+            continue;
+        };
+        let Some(all_bases) =
+            site_bases.get(&(facet.as_str().to_owned(), site.as_str().to_owned()))
+        else {
+            continue;
+        };
+        // The claim's segments already carry the canonical prefix exactly once, so what remains is the relative
+        // suffix that every other base of this Site must also be able to carry.
+        let canonical = claim.base().segments().len();
+        let Some(relative) = claim.segments().get(canonical..) else {
+            continue;
+        };
+        for base in all_bases {
+            let mut coordinate = base.prefix();
+            for segment in relative {
+                coordinate.push('/');
+                coordinate.push_str(segment);
+            }
+            if !path_is_reachable_v1(&coordinate) {
+                return Err(RouteLedgerRefusalV1::at(
+                    Kind::ClaimUnreachable,
+                    claim.location(),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuses the first conflicting claim pair, in the ledger's deterministic structural order.

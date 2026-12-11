@@ -1876,6 +1876,12 @@ jobs:
           function Test-N131([string] $path) {
             $text = Get-Content -Raw -LiteralPath $path
             foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            # The discovery verdict is **Case 01's own** verdict, so it is required on that case's evidence line. A log
+            # in which only some other case carries the token says nothing about the matrix this gate exists for, and a
+            # mutation of the Case 01 verdict alone must not survive on another case's copy of the same token.
+            $case01 = @($text -split "`r?`n" | Where-Object { $_.Contains('n131_evidence case=01') })
+            if ($case01.Count -ne 1) { return $false }
+            if (-not $case01[0].Contains('unlisted_discoverable=false')) { return $false }
             if (([regex]::Matches($text, 'n131_evidence case=')).Count -ne 5) { return $false }
             if (([regex]::Matches($text, '^test n131::n131_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 5) { return $false }
             if (([regex]::Matches($text, 'output_sha=[0-9a-f]{64}')).Count -lt 4) { return $false }
@@ -1898,7 +1904,10 @@ jobs:
           $missing = [regex]::Replace($authentic, '(?m)^.*n131_05_whole_candidate_privacy_and_legacy_parity.*$\r?\n', '')
           Set-Content -LiteralPath $probe -NoNewline -Value $missing
           if (Test-N131 $probe) { throw 'missing N131 case accepted' }
-          $discoverable = $authentic.Replace('unlisted_discoverable=false', 'unlisted_discoverable=true')
+          # The mutation changes **only** Case 01's verdict: every other case keeps its authentic line, exactly the
+          # shape a gate that merely grepped the whole log would accept.
+          $discoverable = [regex]::Replace($authentic, '(?m)^(.*n131_evidence case=01.*)unlisted_discoverable=false(.*)$', '${1}unlisted_discoverable=true${2}')
+          if ($discoverable -eq $authentic) { throw 'the discoverable-verdict mutation changed nothing to reject' }
           Set-Content -LiteralPath $probe -NoNewline -Value $discoverable
           if (Test-N131 $probe) { throw 'forced discoverable claim accepted' }
           $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route=false', 'route=true')
@@ -1933,6 +1942,12 @@ jobs:
             done
             grep -qF 'rows=4 default=public override=win' "$log" || return 1
             grep -qF 'sibling_isolated=true' "$log" || return 1
+            # The discovery verdict is **Case 01's own** verdict, required on that case's evidence line: a log where
+            # only another case carries the token says nothing about this matrix, and a mutation of Case 01 alone must
+            # not survive on a sibling case's copy of the same token.
+            [ "$(grep -c -F 'n131_evidence case=01' "$log" || true)" -eq 1 ] || return 1
+            case01="$(grep -F 'n131_evidence case=01' "$log" || true)"
+            case "$case01" in *'unlisted_discoverable=false'*) ;; *) return 1 ;; esac
             grep -qF 'unlisted_discoverable=false' "$log" || return 1
             grep -qF 'robots=noindex,nofollow' "$log" || return 1
             grep -qF 'internal_representation=refused' "$log" || return 1
@@ -1962,7 +1977,9 @@ jobs:
           sed -i '/n131_05_whole_candidate_privacy_and_legacy_parity/d' "$probe"
           if check_n131 "$probe"; then echo 'missing N131 case accepted'; exit 1; fi
           cp "$log" "$probe"
-          sed -i 's/unlisted_discoverable=false/unlisted_discoverable=true/' "$probe"
+          # Only Case 01's verdict changes; every other case keeps its authentic line.
+          sed -i '/n131_evidence case=01/ s/unlisted_discoverable=false/unlisted_discoverable=true/' "$probe"
+          cmp -s "$log" "$probe" && { echo 'the discoverable-verdict mutation changed nothing to reject'; exit 1; }
           if check_n131 "$probe"; then echo 'forced discoverable claim accepted'; exit 1; fi
           cp "$log" "$probe"
           sed -i 's/publication=false/publication=true/; s/route=false/route=true/' "$probe"

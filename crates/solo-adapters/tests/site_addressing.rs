@@ -4,10 +4,11 @@
 //! content tree, because neither the parser nor the address boundary performs any I/O.
 
 use solo_adapters::{
-    CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1, ManifestErrorKind,
-    ParsedManifestV2, SiteAddressMigrationRefusalKindV1, SiteAddressRefusalKindV1,
-    SiteAddressRefusalV1, SiteAddressSchemeV1, SiteBindingOwnerV2, SiteManifestSourceV2,
-    SiteSnapshotRefusalKindV1, ValidatedSiteAddressIndexV1, migrate_v1_single_site_address_v1,
+    CanonicalHostV1, IDNA_ADAPTER_VERSION_V1, IDNA_CRATE_VERSION_V1, MAX_REQUEST_PATH_BYTES_V1,
+    MAX_REQUEST_TARGET_PATH_BYTES_V1, ManifestErrorKind, ParsedManifestV2,
+    SiteAddressMigrationRefusalKindV1, SiteAddressRefusalKindV1, SiteAddressRefusalV1,
+    SiteAddressSchemeV1, SiteBindingOwnerV2, SiteManifestSourceV2, SiteSnapshotRefusalKindV1,
+    ValidatedSiteAddressIndexV1, encoded_path_bytes_v1, migrate_v1_single_site_address_v1,
     parse_manifest_bytes, parse_manifest_v2_bytes, validate_manifest_site_addresses_v1,
 };
 
@@ -1623,4 +1624,104 @@ fn n135_11_one_source_binds_address_visibility_and_route_literals() {
     println!("n135_facet_isolated_counts=true");
     println!("n135_v1_evidence_preserved=true");
     println!("n135_evidence case=11");
+}
+
+// ---------------------------------------------------------------------------
+// R2-01 — one byte bound, applied where the coordinate is authored.
+// ---------------------------------------------------------------------------
+
+/// A prefix path of exactly `bytes` bytes: `/` followed by one segment.
+///
+/// The prefix alphabet is `[a-z0-9-]`, every byte of which stands literally in a request path, so this coordinate's
+/// request-target length is its own byte length — the one case where the two measures coincide exactly.
+fn prefix_of(bytes: usize) -> String {
+    format!("/{}", "a".repeat(bytes - 1))
+}
+
+#[test]
+fn r2_01_a_base_no_request_can_name_is_refused_where_it_is_authored() {
+    let bound = MAX_REQUEST_TARGET_PATH_BYTES_V1;
+    // One number, not two: the resolver's transport bound *is* the address authority's bound.
+    assert_eq!(MAX_REQUEST_PATH_BYTES_V1, bound);
+    assert_eq!(encoded_path_bytes_v1(&prefix_of(bound)), bound);
+    assert_eq!(encoded_path_bytes_v1(&prefix_of(bound + 1)), bound + 1);
+
+    let with_prefix = |prefix: &str| {
+        manifest_v2(
+            &corporate(),
+            &[binding(
+                "main",
+                "corporate",
+                &format!("https://example.org{prefix}"),
+                &[],
+                None,
+            )],
+            "",
+        )
+    };
+
+    // One byte below the bound: accepted, and the accepted prefix is the one authored.
+    let below = prefix_of(bound - 1);
+    let index = accepts(&with_prefix(&below));
+    assert_eq!(index.bindings()[0].canonical().prefix(), below);
+
+    // Exactly at the bound: accepted. The resolver refuses a target longer than the bound, so a base the size of the
+    // bound is still a coordinate a request can name — which is why the refusal below is at `bound + 1`, not here.
+    let at = prefix_of(bound);
+    let index = accepts(&with_prefix(&at));
+    assert_eq!(index.bindings()[0].canonical().prefix(), at);
+
+    // One byte above it: refused as an authored base, with its own token and a structural location that names no
+    // path.
+    let above = prefix_of(bound + 1);
+    let refusal = address_refusal(&with_prefix(&above));
+    assert_eq!(refusal.kind(), SiteAddressRefusalKindV1::BaseUnreachable);
+    assert_eq!(refusal.token(), "base-unreachable");
+    assert!(
+        refusal.location().contains("facet=main,site=corporate"),
+        "the location names the binding, not the path: {}",
+        refusal.location()
+    );
+    assert!(refusal.location().ends_with(".canonical"));
+
+    // A migration alias is measured on its own account. The canonical base here is a short sibling prefix, so nothing
+    // about it is long; the alias is the unreachable coordinate, and it is refused rather than accepted because its
+    // canonical counterpart happens to be short.
+    let long_alias = format!("https://example.org{}", prefix_of(bound + 1));
+    let refusal = address_refusal(&manifest_v2(
+        &corporate(),
+        &[binding(
+            "main",
+            "corporate",
+            "https://example.org/main",
+            &[long_alias.as_str()],
+            None,
+        )],
+        "",
+    ));
+    assert_eq!(refusal.kind(), SiteAddressRefusalKindV1::BaseUnreachable);
+    assert!(
+        refusal.location().ends_with(".aliases[0]"),
+        "the refused coordinate is the alias: {}",
+        refusal.location()
+    );
+
+    // And an alias at the bound is still an address a request can name, so the pair below/at/above holds for the
+    // alias direction too.
+    let alias_at_bound = format!("https://example.org{}", prefix_of(bound));
+    let index = accepts(&manifest_v2(
+        &corporate(),
+        &[binding(
+            "main",
+            "corporate",
+            "https://example.org/main",
+            &[alias_at_bound.as_str()],
+            None,
+        )],
+        "",
+    ));
+    assert_eq!(index.bindings()[0].aliases().len(), 1);
+    assert_eq!(index.bindings()[0].aliases()[0].prefix(), prefix_of(bound));
+
+    println!("r2_01_bound={bound} below=accepted at=accepted above=refused alias=measured");
 }

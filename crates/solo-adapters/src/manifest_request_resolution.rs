@@ -97,8 +97,8 @@ use crate::manifest_route_ledger::{
     build_route_claim_ledger_v1,
 };
 use crate::manifest_site_addressing::{
-    CanonicalHostV1, SiteAddressSchemeV1, SiteBaseAddressV1, ValidatedSiteAddressIndexV1,
-    ValidatedSiteBindingV1, canonicalize_host_v1,
+    CanonicalHostV1, MAX_REQUEST_TARGET_PATH_BYTES_V1, SiteAddressSchemeV1, SiteBaseAddressV1,
+    ValidatedSiteAddressIndexV1, ValidatedSiteBindingV1, canonicalize_host_v1,
 };
 use crate::manifest_site_snapshot::IntegratedSiteSnapshotV1;
 use crate::manifest_unicode_route_literals::{MAX_PAGE_SEGMENTS_V1, pinned_fold_key_v1};
@@ -119,7 +119,11 @@ pub const MAX_REQUEST_SEGMENTS_V1: usize =
 /// The widest resolvable path is a handful of ASCII segments; this bound is deliberately far above it and far
 /// below anything that would make one request expensive to examine. A longer target is refused before it is
 /// decoded at all, so no input can make this boundary do unbounded work.
-pub const MAX_REQUEST_PATH_BYTES_V1: usize = 2_048;
+///
+/// The number is the **address** authority's ([`MAX_REQUEST_TARGET_PATH_BYTES_V1`]), not a second opinion: the
+/// authorities that accept an authored base, route or media coordinate measure the identical bound, so a
+/// coordinate that is accepted here can be requested, and one that cannot be requested is never accepted.
+pub const MAX_REQUEST_PATH_BYTES_V1: usize = MAX_REQUEST_TARGET_PATH_BYTES_V1;
 
 /// The most `Accept-Language` entries one request may offer, and the most bytes the field may carry.
 ///
@@ -1444,6 +1448,11 @@ fn is_canonical_spelling(path: &str, actual: &[String]) -> bool {
 /// is dropped rather than promoted to the default weight of 1. `q=0` means "not acceptable" and is dropped
 /// too, but as a stated preference rather than a malformed one.
 ///
+/// A parameter may appear at most once, so an entry that states `q` more than once — in any case, in any
+/// order, whether the two values agree or one of them is zero — has no quality to apply and is dropped whole.
+/// Picking one of the two would let the last or the strongest spelling decide, which is exactly the reading
+/// the grammar does not have.
+///
 /// A field longer than [`MAX_ACCEPT_LANGUAGE_BYTES_V1`], or one offering more than
 /// [`MAX_ACCEPT_LANGUAGE_ENTRIES_V1`] entries, is treated as **no preference at all**: a junk header degrades
 /// to the Site default instead of becoming a client error, and no input can make the ladder unbounded.
@@ -1474,6 +1483,12 @@ fn ordered_language_tags(field: &str) -> Vec<String> {
                 None => (parameter, None),
             };
             if !name.eq_ignore_ascii_case("q") {
+                continue;
+            }
+            // A second `q` parameter on the same entry: the entry states two qualities for one tag, so it
+            // states none this boundary may apply.
+            if quality.is_some() {
+                malformed = true;
                 continue;
             }
             // A `q` parameter is a quality or it is malformed — there is no third reading in which a bare

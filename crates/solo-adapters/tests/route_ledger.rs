@@ -793,3 +793,90 @@ fn n136_09_reserved_namespace_folding_and_siblings() {
     println!("n136_reserved_folded=7 n136_reserved_siblings=6 n136_prefix_unchanged=true");
     println!("n136_evidence case=09");
 }
+
+// ---------------------------------------------------------------------------
+// R2-01 — a claim must be nameable under every base its own Site answers on.
+// ---------------------------------------------------------------------------
+
+/// One prefix segment of `length` bytes, so the coordinate `/` + segment is `length` bytes long.
+fn long_prefix(length: usize) -> String {
+    format!("/{}", "a".repeat(length - 1))
+}
+
+#[test]
+fn r2_01_a_claim_must_be_reachable_under_every_base_of_its_own_site() {
+    use solo_adapters::MAX_REQUEST_TARGET_PATH_BYTES_V1;
+    // The relative suffix this fixture claims under every base of its Site: `/en-001/home`.
+    const SUFFIX: usize = "/en-001/home".len();
+    let bound = MAX_REQUEST_TARGET_PATH_BYTES_V1;
+
+    let manifest_with_alias = |prefix_len: usize| {
+        let alias = format!("https://example.org{}", long_prefix(prefix_len));
+        manifest_v2(
+            &[facet(
+                "main",
+                &[site(
+                    "corporate",
+                    "en-001",
+                    &[localized_page("home", "en-001", "/en-001/home", "home")],
+                )],
+            )],
+            &[binding(
+                "main",
+                "corporate",
+                "https://example.org/c",
+                &[alias.as_str()],
+                None,
+            )],
+            "",
+        )
+    };
+
+    // The canonical coordinate is far inside the bound in every case below, so nothing here is refused for the
+    // canonical base's own account: what changes is only the length of the alias.
+    let canonical_only = manifest_v2(
+        &[facet(
+            "main",
+            &[site(
+                "corporate",
+                "en-001",
+                &[localized_page("home", "en-001", "/en-001/home", "home")],
+            )],
+        )],
+        &[binding(
+            "main",
+            "corporate",
+            "https://example.org/c",
+            &[],
+            None,
+        )],
+        "",
+    );
+    assert!(paths(&ledger_of(&canonical_only)).contains(&"/c/en-001/home"));
+
+    // One byte below the bound under the alias: accepted, and the claim is the authored one.
+    let below = bound - SUFFIX - 1;
+    let ledger = ledger_of(&manifest_with_alias(below));
+    assert!(paths(&ledger).contains(&"/c/en-001/home"));
+
+    // Exactly at the bound under the alias: still a coordinate a request can name, so still accepted.
+    let at = bound - SUFFIX;
+    let ledger = ledger_of(&manifest_with_alias(at));
+    assert!(paths(&ledger).contains(&"/c/en-001/home"));
+
+    // One byte above the bound under the alias: the whole candidate is refused, and the refusal names the claim. The
+    // canonical coordinate for the same claim is eight bytes long, so only the alias could have produced this.
+    let above = bound - SUFFIX + 1;
+    let refusal = refusal_of(&manifest_with_alias(above));
+    assert_eq!(refusal.kind(), RouteLedgerRefusalKindV1::ClaimUnreachable);
+    assert_eq!(refusal.token(), "claim-unreachable");
+    assert!(
+        refusal.location().ends_with(".route.path"),
+        "the refusal names the authored route, not the alias: {}",
+        refusal.location()
+    );
+
+    println!(
+        "r2_01 alias_suffix={SUFFIX} below={below} at={at} above={above} canonical=reachable alias=measured"
+    );
+}

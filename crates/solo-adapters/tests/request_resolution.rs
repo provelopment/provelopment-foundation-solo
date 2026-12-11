@@ -1254,3 +1254,72 @@ fn n147_01_a_configured_http_site_resolves_at_its_normalised_origin() {
 
     println!("n147_evidence case=01 scheme=http port=8080 status=200");
 }
+
+/// `R2-02` — an entry that states its quality twice states none, and the rest of the ladder still decides.
+///
+/// A parameter may appear at most once, so `fr;q=0.5;q=0.9` has no single quality: taking the last, the first or the
+/// largest would be a reading the grammar does not have. The entry is dropped whole — in every case, order and
+/// spelling — and the tags around it keep their own weights, so a duplicate never promotes a tag *and* never removes
+/// a sibling preference.
+#[test]
+fn r2_02_a_duplicate_quality_parameter_drops_the_entry_and_keeps_the_ladder() {
+    let resolver = resolver();
+    let entry = |field: &str| {
+        resolver
+            .resolve(&get("/").with_accept_language(field))
+            .location()
+            .map(str::to_owned)
+    };
+    const FR: &str = "https://example.org/fr-001/home";
+    const DEFAULT: &str = "https://example.org/en-001/home";
+
+    // The positive control: one stated quality per entry still selects the tag it names.
+    assert_eq!(entry("fr;q=0.9").as_deref(), Some(FR));
+
+    // Two qualities on one entry: the entry is dropped, so the Site default answers. Each spelling is its own case,
+    // and none of them may reach `fr` — not by taking the later value, nor the earlier one, nor the larger one.
+    for field in [
+        "fr;q=0.5;q=0.9",    // a later, stronger value would win under a last-wins reading
+        "fr;q=0.9;q=0.5",    // a later, weaker value would win under a last-wins reading
+        "fr;q=0;q=0.9",      // zero then positive: a last-wins reading would promote a refused tag
+        "fr;q=0.9;q=0",      // positive then zero
+        "fr;q=0.5;q=0.5",    // identical values agree, and still state the parameter twice
+        "fr;Q=0.9;q=0.2",    // the parameter name is case-insensitive
+        "fr;q=0.9;Q=0.2",    // in either order
+        "fr; Q=0.9 ; q=0.2", // and through surrounding whitespace
+    ] {
+        assert_eq!(
+            entry(field).as_deref(),
+            Some(DEFAULT),
+            "{field} states two qualities for one tag, so it selects nothing"
+        );
+    }
+
+    // The other entries of the same field keep their own weights: dropping the duplicate neither cancels the field
+    // nor reorders what remains.
+    assert_eq!(
+        entry("fr;q=0.5;q=0.9, de-DE;q=0.6").as_deref(),
+        Some(DEFAULT),
+        "the dropped `fr` entry leaves `de-DE`, and this Page has no German representation"
+    );
+    assert_eq!(
+        entry("fr;q=0.5;q=0.9, en-001;q=0.2").as_deref(),
+        Some(DEFAULT),
+        "the surviving entry is selected on its own weight"
+    );
+    // Two *entries* naming one tag are not a duplicate parameter: each is well formed, and the stronger one orders the
+    // ladder exactly as it always did.
+    assert_eq!(
+        entry("fr;q=0.2, fr;q=0.9").as_deref(),
+        Some(FR),
+        "a repeated tag is not a repeated parameter"
+    );
+    // A malformed second parameter is still a dropped entry, and it does not damage its neighbours.
+    assert_eq!(
+        entry("fr;q=0.9;q=bogus, de-DE;q=0.1").as_deref(),
+        Some(DEFAULT),
+        "an unparseable duplicate is a dropped entry, not a promoted tag"
+    );
+
+    println!("r2_02 duplicate_q=dropped ladder=preserved");
+}

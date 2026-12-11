@@ -13,6 +13,8 @@ use std::path::Path;
 
 use solo_domain::RepresentationVisibilityV1;
 
+use crate::manifest_site_addressing::{coordinate_is_reachable_v1, path_is_reachable_v1};
+
 /// The artefact profile this build writes and the only one it reads.
 pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v4";
 
@@ -666,6 +668,17 @@ fn validate_declared_v1(
                     PublicationArtefactRefusalV1::of(Kind::CorruptRecord, record.content_key())
                 })?;
             if record.emitted_path() != expected {
+                return Err(PublicationArtefactRefusalV1::of(
+                    Kind::CorruptRecord,
+                    record.emitted_path().to_owned(),
+                ));
+            }
+            // The media coordinate is a request target like any other, and it is the one coordinate derived rather
+            // than authored, so it is measured here, where the real content key is known, against the same bound the
+            // resolver applies. A payload emitted at an address no request can name is not a delivery.
+            if !path_is_reachable_v1(&expected)
+                || !coordinate_is_reachable_v1(record.emitted_path())
+            {
                 return Err(PublicationArtefactRefusalV1::of(
                     Kind::CorruptRecord,
                     record.emitted_path().to_owned(),
@@ -2415,7 +2428,6 @@ mod artefact_tests {
         let snapshot = source.integrate().expect("the fixture integrates");
         let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
         let manifest_sha256 = resolver.ledger().manifest_sha256().to_owned();
-        let identity = SealedServingIdentityV1::new(manifest_sha256.as_str(), DIGEST_A);
         let bytes = [7u8, 7, 7, 7];
         let key = key_for(&bytes);
         let emitted = format!("http://plain.example:8080/_solo/media/{key}");
@@ -2449,6 +2461,8 @@ mod artefact_tests {
             ],
         )
         .expect("a stored Page assembles");
+        // From here the answer can only come from the store: the fixture is written, reloaded and verified first.
+        let served = serving(&artefact, "plain-http");
 
         let plain = |host: &'static str, path: &str| {
             crate::TrustedRequestV1::new(
@@ -2464,7 +2478,7 @@ mod artefact_tests {
 
         // The representation answers at the configured plain-HTTP authority, at its own emitted address.
         let page_request = plain("plain.example", "/en-001/home");
-        match respond_v1(&artefact, &resolver, &page_request, &identity) {
+        match respond_v1(&served, &resolver, &page_request) {
             SealedResponseV1::Page(page) => {
                 assert_eq!(
                     page.url(),
@@ -2478,12 +2492,9 @@ mod artefact_tests {
 
         // And the payload answers over the same plain-HTTP authority, in full, at its exact emitted address.
         let media_path = format!("/_solo/media/{key}");
-        let SealedResponseV1::Media(reply) = respond_payload_v1(
-            &artefact,
-            &resolver,
-            &plain("plain.example", &media_path),
-            &identity,
-        ) else {
+        let SealedResponseV1::Media(reply) =
+            respond_payload_v1(&served, &resolver, &plain("plain.example", &media_path))
+        else {
             panic!("the retained payload answers at its exact plain-HTTP address")
         };
         assert_eq!(reply.url(), emitted, "scheme, port and path, exactly");
@@ -2500,12 +2511,9 @@ mod artefact_tests {
 
         // The host spelling comes from the terminated connection, so a differently cased Host is the same authority:
         // the facts the resolver validated canonicalise it once, and the answer names the emitted address unchanged.
-        let SealedResponseV1::Media(cased) = respond_payload_v1(
-            &artefact,
-            &resolver,
-            &plain("PLAIN.Example", &media_path),
-            &identity,
-        ) else {
+        let SealedResponseV1::Media(cased) =
+            respond_payload_v1(&served, &resolver, &plain("PLAIN.Example", &media_path))
+        else {
             panic!("a differently cased plain-HTTP host names the configured authority")
         };
         assert_eq!(cased.url(), emitted);
@@ -2515,12 +2523,9 @@ mod artefact_tests {
         // against a value computed here from the authored bytes — an independent expectation, not the artefact's own
         // word for itself.
         let vector_path = format!("/_solo/media/{vector_key}");
-        let SealedResponseV1::Media(svg_reply) = respond_payload_v1(
-            &artefact,
-            &resolver,
-            &plain("plain.example", &vector_path),
-            &identity,
-        ) else {
+        let SealedResponseV1::Media(svg_reply) =
+            respond_payload_v1(&served, &resolver, &plain("plain.example", &vector_path))
+        else {
             panic!("the retained vector answers at its exact plain-HTTP address")
         };
         assert_eq!(svg_reply.url(), vector_url);
@@ -2558,7 +2563,7 @@ mod artefact_tests {
                 None,
             );
             assert_eq!(
-                respond_payload_v1(&artefact, &resolver, &request, &identity),
+                respond_payload_v1(&served, &resolver, &request),
                 SealedResponseV1::Refused {
                     status: ResolutionStatusV1::MisdirectedRequest
                 },
@@ -2598,7 +2603,6 @@ mod artefact_tests {
         let snapshot = source.integrate().expect("the fixture integrates");
         let resolver = crate::RequestResolverV1::new(&snapshot).expect("one ledger");
         let manifest_sha256 = resolver.ledger().manifest_sha256().to_owned();
-        let identity = SealedServingIdentityV1::new(manifest_sha256.as_str(), DIGEST_A);
         let bytes = [9u8, 8, 7];
         let key = key_for(&bytes);
         let emitted = format!("https://example.org/_solo/media/{key}");
@@ -2628,7 +2632,7 @@ mod artefact_tests {
 
         // Control: the same request, with the stored Page belonging to the destination's own owner, answers.
         let agreeing = stored(MANIFEST_OWNER, HOME_URL);
-        match respond_v1(&agreeing, &resolver, &request, &identity) {
+        match respond_v1(&serving(&agreeing, "agreeing"), &resolver, &request) {
             SealedResponseV1::Page(page) => {
                 assert_eq!(page.owner(), MANIFEST_OWNER, "the destination's own owner");
                 assert_eq!(page.url(), HOME_URL, "the artefact's own address");
@@ -2639,10 +2643,9 @@ mod artefact_tests {
         // A stored Page that belongs to another owner is not this destination's Page, however deliverable it is.
         assert_eq!(
             respond_v1(
-                &stored(FOREIGN_OWNER, HOME_URL),
+                &serving(&stored(FOREIGN_OWNER, HOME_URL), "foreign-owner"),
                 &resolver,
-                &request,
-                &identity
+                &request
             ),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
@@ -2651,9 +2654,12 @@ mod artefact_tests {
         );
 
         // Nothing stored at the resolved address is a missing target, not a delivery.
-        let elsewhere = stored(FOREIGN_OWNER, "https://example.org/en-001/notes");
+        let elsewhere = serving(
+            &stored(FOREIGN_OWNER, "https://example.org/en-001/notes"),
+            "elsewhere",
+        );
         assert_eq!(
-            respond_v1(&elsewhere, &resolver, &request, &identity),
+            respond_v1(&elsewhere, &resolver, &request),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
             },
@@ -2663,32 +2669,30 @@ mod artefact_tests {
         // The **Redirect** branch is a different answer with the same question: an entry selection resolves to the
         // destination representation, so the stored Page at that destination is what a correction answers from.
         let entry = crate::TrustedRequestV1::get("example.org", 443, "/");
-        let redirect_of = |artefact: &PublicationArtefactV1| match respond_v1(
-            artefact, &resolver, &entry, &identity,
-        ) {
-            SealedResponseV1::Redirect {
-                status,
-                location,
-                cache: _,
-            } => Some((status, location)),
-            _ => None,
-        };
+        let redirect_of =
+            |served: &VerifiedServingArtefactV1| match respond_v1(served, &resolver, &entry) {
+                SealedResponseV1::Redirect {
+                    status,
+                    location,
+                    cache: _,
+                } => Some((status, location)),
+                _ => None,
+            };
         assert_eq!(
-            redirect_of(&stored(MANIFEST_OWNER, HOME_URL)),
+            redirect_of(&serving(&stored(MANIFEST_OWNER, HOME_URL), "entry-owner")),
             Some((ResolutionStatusV1::TemporaryRedirect, HOME_URL.to_owned())),
             "the control: an entry selection to a Page of its own owner is a correction"
         );
         assert_eq!(
-            redirect_of(&stored(FOREIGN_OWNER, HOME_URL)),
+            redirect_of(&serving(&stored(FOREIGN_OWNER, HOME_URL), "entry-foreign")),
             None,
             "a correction must not resolve one owner's entry to another owner's Page"
         );
         assert_eq!(
             respond_v1(
-                &stored(FOREIGN_OWNER, HOME_URL),
+                &serving(&stored(FOREIGN_OWNER, HOME_URL), "entry-foreign-direct"),
                 &resolver,
-                &entry,
-                &identity
+                &entry
             ),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
@@ -2701,7 +2705,7 @@ mod artefact_tests {
             "a selected representation with nothing stored at its address is never a redirect"
         );
         assert_eq!(
-            respond_v1(&elsewhere, &resolver, &entry, &identity),
+            respond_v1(&elsewhere, &resolver, &entry),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
             },
@@ -2712,14 +2716,16 @@ mod artefact_tests {
         // declares itself undiscoverable where the ledger decided discovery is not that representation's delivery:
         assert_eq!(
             respond_v1(
-                &stored_with(
-                    MANIFEST_OWNER,
-                    HOME_URL,
-                    RepresentationVisibilityV1::Unlisted
+                &serving(
+                    &stored_with(
+                        MANIFEST_OWNER,
+                        HOME_URL,
+                        RepresentationVisibilityV1::Unlisted
+                    ),
+                    "self-hidden"
                 ),
                 &resolver,
-                &request,
-                &identity
+                &request
             ),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
@@ -2728,10 +2734,13 @@ mod artefact_tests {
         );
         // And the correction branch must not absorb it either:
         assert_eq!(
-            redirect_of(&stored_with(
-                MANIFEST_OWNER,
-                HOME_URL,
-                RepresentationVisibilityV1::Unlisted
+            redirect_of(&serving(
+                &stored_with(
+                    MANIFEST_OWNER,
+                    HOME_URL,
+                    RepresentationVisibilityV1::Unlisted
+                ),
+                "self-hidden-redirect"
             )),
             None,
             "a correction to a self-hidden Page is not a correction"
@@ -2742,14 +2751,16 @@ mod artefact_tests {
         // here rather than inferred from the absence of a redirect.
         assert_eq!(
             respond_v1(
-                &stored_with(
-                    MANIFEST_OWNER,
-                    HOME_URL,
-                    RepresentationVisibilityV1::Unlisted
+                &serving(
+                    &stored_with(
+                        MANIFEST_OWNER,
+                        HOME_URL,
+                        RepresentationVisibilityV1::Unlisted
+                    ),
+                    "self-hidden-entry"
                 ),
                 &resolver,
-                &entry,
-                &identity
+                &entry
             ),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
@@ -2789,7 +2800,6 @@ mod artefact_tests {
         let vault_resolver =
             crate::RequestResolverV1::new(&vault_snapshot).expect("one unlisted ledger");
         let vault_digest = vault_resolver.ledger().manifest_sha256().to_owned();
-        let vault_identity = SealedServingIdentityV1::new(vault_digest.as_str(), DIGEST_A);
         let vault_stored = |visibility: RepresentationVisibilityV1| {
             PublicationArtefactV1::assemble(
                 DIGEST_A,
@@ -2812,10 +2822,12 @@ mod artefact_tests {
         };
         let vault_request = crate::TrustedRequestV1::get("example.org", 443, "/en-001/vault");
         match respond_v1(
-            &vault_stored(RepresentationVisibilityV1::Unlisted),
+            &serving(
+                &vault_stored(RepresentationVisibilityV1::Unlisted),
+                "vault-unlisted",
+            ),
             &vault_resolver,
             &vault_request,
-            &vault_identity,
         ) {
             SealedResponseV1::Page(page) => {
                 let rendered = format!("{page:?}");
@@ -2828,10 +2840,12 @@ mod artefact_tests {
         }
         assert_eq!(
             respond_v1(
-                &vault_stored(RepresentationVisibilityV1::Public),
+                &serving(
+                    &vault_stored(RepresentationVisibilityV1::Public),
+                    "vault-public",
+                ),
                 &vault_resolver,
-                &vault_request,
-                &vault_identity
+                &vault_request
             ),
             SealedResponseV1::Refused {
                 status: ResolutionStatusV1::NotFound
@@ -3009,6 +3023,26 @@ mod artefact_tests {
                 .expect("a private base");
         }
         base.join("artefact")
+    }
+
+    /// The one serving authority a fixture can answer through: store the artefact, then reload it against the identity
+    /// a sealing caller would hold.
+    ///
+    /// The third identity fact is the inventory digest the store itself wrote, which is exactly the value a caller
+    /// records out of band when it seals. Nothing here is a shortcut past the boundary: the bytes are written, read
+    /// back and compared before an authority exists, because an in-memory artefact cannot answer at all.
+    fn serving(artefact: &PublicationArtefactV1, name: &str) -> VerifiedServingArtefactV1 {
+        let root = store_root(name);
+        artefact.store(&root).expect("the fixture stores");
+        let identity = SealedServingIdentityV1::new(
+            artefact.manifest_sha256(),
+            artefact.candidate_digest(),
+            artefact.inventory_sha256(),
+        );
+        let authority = VerifiedServingArtefactV1::verify(&root, &identity)
+            .expect("the fixture reloads against its own sealed identity");
+        let _ = std::fs::remove_dir_all(&root);
+        authority
     }
 
     #[test]
@@ -5027,6 +5061,161 @@ mod artefact_tests {
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// `R2-01` — the media coordinate is measured at the one place the real content key is known.
+    ///
+    /// A Site base may be inside the transport bound while a payload emitted under it is not: the base is the
+    /// coordinate the binding authority measures, and the reserved media suffix is the one this boundary adds. Nothing
+    /// authored here is long, so the only coordinate over the bound is the derived one.
+    #[test]
+    fn r2_01_a_media_coordinate_no_request_can_name_is_refused() {
+        let bound = crate::manifest_site_addressing::MAX_REQUEST_TARGET_PATH_BYTES_V1;
+        let bytes = [4u8, 1, 5, 9];
+        let key = key_for(&bytes);
+        let suffix = crate::page_projection::media_path("", &key)
+            .expect("the key is an addressable identity");
+        // One byte over: the base alone is inside the bound, the base plus the derived suffix is not.
+        let base = format!("/{}", "a".repeat(bound - suffix.len()));
+        assert!(
+            path_is_reachable_v1(&base),
+            "the base itself is a coordinate a request can name"
+        );
+        let coordinate = format!("{base}{suffix}");
+        assert!(
+            !path_is_reachable_v1(&coordinate),
+            "the derived coordinate is one byte over the bound"
+        );
+        let emitted = format!("https://example.org{coordinate}");
+        // The Page itself sits inside that base, so the addressing authority accepts the pair; only the derived media
+        // coordinate is over the bound.
+        let page_url = format!("https://example.org{base}/en-001/home");
+        let refused = PublicationArtefactV1::assemble(
+            DIGEST_A,
+            DIGEST_B,
+            "1.0.0",
+            APPROVED_CATALOGUE,
+            &[String::from(OWNER)],
+            vec![ArtefactPageV1::addressed(
+                OWNER,
+                &page_url,
+                "https://example.org",
+                &base,
+                RepresentationVisibilityV1::Public,
+                std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+                vec![record(&key, &emitted, &bytes)],
+            )],
+            vec![payload(&key, &bytes)],
+        )
+        .expect_err("a payload emitted where no request can name it is not a delivery");
+        assert_eq!(
+            refused.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(
+            refused.detail(),
+            emitted,
+            "the refusal names the coordinate it measured, not the base"
+        );
+        println!(
+            "r2_01_media bound={bound} suffix={} over=refused",
+            suffix.len()
+        );
+    }
+
+    /// `R1-01` — serving authority is minted by a verified reload and by nothing else.
+    ///
+    /// An in-memory artefact and an ordinary unpinned `load` cannot produce the authority type at all, and another
+    /// publication's identity or a corrupted store is refused by the one constructor that can. That constructor is the
+    /// only path to [`respond_v1`] and [`respond_payload_v1`], so no caller convention can stand in for the reload.
+    #[test]
+    fn r1_01_serving_authority_is_minted_only_by_a_verified_reload() {
+        let artefact = artefact();
+        let root = store_root("authority");
+        artefact.store(&root).expect("the fixture stores");
+        let identity = SealedServingIdentityV1::new(
+            artefact.manifest_sha256(),
+            artefact.candidate_digest(),
+            artefact.inventory_sha256(),
+        );
+
+        // The pinned reload mints the authority, carrying the artefact and the identity it was verified against.
+        let served = VerifiedServingArtefactV1::verify(&root, &identity)
+            .expect("the sealed store verifies against the identity a caller holds");
+        assert_eq!(served.identity(), &identity);
+        assert_eq!(
+            served.artefact().inventory_sha256(),
+            identity.inventory_sha256()
+        );
+        assert_eq!(
+            served.artefact().candidate_digest(),
+            identity.candidate_digest()
+        );
+        assert_eq!(
+            served.artefact().page("https://example.org/en-001/home"),
+            artefact.page("https://example.org/en-001/home"),
+            "the authority holds the stored bytes, and they are the assembled ones"
+        );
+
+        // An unpinned load verifies the store against its own inventory and returns an artefact — never the authority.
+        // There is no conversion between the two types, which is what makes an unpinned reload unusable at the
+        // boundary rather than merely discouraged there.
+        let unpinned =
+            PublicationArtefactV1::load(&root).expect("the store is intact by its own account");
+        assert_eq!(unpinned.inventory_sha256(), artefact.inventory_sha256());
+
+        // Another publication, intact by its own account, mints nothing: the expected identity decides, not the
+        // store's self-check. Each of the three facts is exercised on its own.
+        for wrong in [
+            SealedServingIdentityV1::new(
+                artefact.manifest_sha256(),
+                DIGEST_B,
+                artefact.inventory_sha256(),
+            ),
+            SealedServingIdentityV1::new(
+                DIGEST_A,
+                artefact.candidate_digest(),
+                artefact.inventory_sha256(),
+            ),
+            SealedServingIdentityV1::new(
+                artefact.manifest_sha256(),
+                artefact.candidate_digest(),
+                DIGEST_B,
+            ),
+        ] {
+            let refusal = VerifiedServingArtefactV1::verify(&root, &wrong)
+                .expect_err("another publication mints no serving authority");
+            assert_eq!(
+                refusal.kind(),
+                PublicationArtefactRefusalKindV1::CorruptRecord,
+                "a mismatch is refused as corruption of the identity, not a best guess: {refusal}"
+            );
+            assert!(
+                matches!(
+                    refusal.detail(),
+                    "expected-identity" | "expected-inventory-digest"
+                ),
+                "the refusal names the identity fact it compared: {refusal}"
+            );
+        }
+        // A corrupted store mints nothing either: every stored byte is verified against the inventory before any
+        // identity is compared, so one flipped Page byte is refused with the file it names.
+        let corrupt_root = store_root("authority-corrupt");
+        artefact.store(&corrupt_root).expect("the fixture stores");
+        let page_file = corrupt_root.join(page_file_v1(0));
+        let mut tampered = std::fs::read(&page_file).expect("the stored Page reads");
+        tampered[0] ^= 0xFF;
+        std::fs::write(&page_file, &tampered).expect("the stored Page is rewritten");
+        let refusal = VerifiedServingArtefactV1::verify(&corrupt_root, &identity)
+            .expect_err("a corrupted store mints no serving authority");
+        assert_eq!(
+            refusal.kind(),
+            PublicationArtefactRefusalKindV1::CorruptRecord
+        );
+        assert_eq!(refusal.detail(), page_file_v1(0));
+        let _ = std::fs::remove_dir_all(&corrupt_root);
+        let _ = std::fs::remove_dir_all(&root);
+        println!("r1_01 authority=reload-only unpinned=none mismatch=refused corrupt=refused");
+    }
 }
 
 //
@@ -5041,22 +5230,29 @@ use crate::manifest_request_resolution::{
 
 /// The sealed identity a caller must hold independently of the artefact it is serving.
 ///
-/// It is read from the verified candidate seal, not from the artefact, so a manifest digest alone can never make an
-/// artefact acceptable: the candidate a caller intended to publish and the artefact in front of this function must be
-/// the same candidate, by both its manifest revision and its own candidate digest.
+/// It is taken from the verified candidate and from the store operation that wrote the artefact — never from the
+/// artefact in front of this boundary — so no manifest digest alone can make an artefact acceptable: the candidate
+/// a caller intended to publish, the inventory it sealed and the artefact being served must be one publication, by
+/// the manifest revision, the candidate digest **and** the inventory digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedServingIdentityV1 {
     manifest_sha256: String,
     candidate_digest: String,
+    inventory_sha256: String,
 }
 
 impl SealedServingIdentityV1 {
     /// The identity a caller verified independently.
     #[must_use]
-    pub fn new(manifest_sha256: impl Into<String>, candidate_digest: impl Into<String>) -> Self {
+    pub fn new(
+        manifest_sha256: impl Into<String>,
+        candidate_digest: impl Into<String>,
+        inventory_sha256: impl Into<String>,
+    ) -> Self {
         Self {
             manifest_sha256: manifest_sha256.into(),
             candidate_digest: candidate_digest.into(),
+            inventory_sha256: inventory_sha256.into(),
         }
     }
 
@@ -5070,6 +5266,73 @@ impl SealedServingIdentityV1 {
     #[must_use]
     pub fn candidate_digest(&self) -> &str {
         &self.candidate_digest
+    }
+
+    /// The inventory digest the caller recorded when it sealed this store.
+    #[must_use]
+    pub fn inventory_sha256(&self) -> &str {
+        &self.inventory_sha256
+    }
+}
+
+/// The one serving authority this crate mints: a store that was reloaded and verified against a trusted identity.
+///
+/// It is deliberately the **only** way to reach [`respond_v1`] or [`respond_payload_v1`]. Its fields are private and
+/// its single constructor performs the reload, the expected-inventory comparison and the manifest/candidate/inventory
+/// comparison before it returns, so no in-memory artefact, no public constructor and no ordinary unpinned
+/// [`PublicationArtefactV1::load`] can mint an equivalent authority, and no caller convention decides it: holding
+/// this value means exactly one thing — the bytes a transport would answer with came back, byte for byte, from the
+/// store this publication sealed, and that store is the candidate a caller verified.
+///
+/// Assembly, projection and an in-memory artefact stay non-serving: they are how a candidate is inspected, not how it
+/// is answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedServingArtefactV1 {
+    artefact: PublicationArtefactV1,
+    identity: SealedServingIdentityV1,
+}
+
+impl VerifiedServingArtefactV1 {
+    /// Reloads the store at `root` and verifies it against `identity`.
+    ///
+    /// # Errors
+    ///
+    /// Every refusal [`PublicationArtefactV1::load_expected`] makes — the inventory digest is not the expected one, a
+    /// Page or payload does not match the bytes its record names, an expected record is missing or a foreign one is
+    /// present — plus `CorruptRecord` with `expected-identity` when the store is intact but is not the candidate the
+    /// caller verified.
+    pub fn verify(
+        root: &Path,
+        identity: &SealedServingIdentityV1,
+    ) -> Result<Self, PublicationArtefactRefusalV1> {
+        // The expected inventory digest is what makes this a *pinned* reload: an unpinned load verifies the store
+        // against its own inventory, which any well-formed rewrite can satisfy.
+        let artefact = PublicationArtefactV1::load_expected(root, identity.inventory_sha256())?;
+        if artefact.manifest_sha256() != identity.manifest_sha256()
+            || artefact.candidate_digest() != identity.candidate_digest()
+            || artefact.inventory_sha256() != identity.inventory_sha256()
+        {
+            return Err(PublicationArtefactRefusalV1::of(
+                PublicationArtefactRefusalKindV1::CorruptRecord,
+                "expected-identity",
+            ));
+        }
+        Ok(Self {
+            artefact,
+            identity: identity.clone(),
+        })
+    }
+
+    /// The verified, reloaded artefact. Reading it is not serving it.
+    #[must_use]
+    pub const fn artefact(&self) -> &PublicationArtefactV1 {
+        &self.artefact
+    }
+
+    /// The identity this store was verified against.
+    #[must_use]
+    pub const fn identity(&self) -> &SealedServingIdentityV1 {
+        &self.identity
     }
 }
 
@@ -5114,24 +5377,22 @@ fn require_rendered_visibility_v1(
 /// emitted address set. The key is the address this resolution **validated** — its canonical origin and canonical path,
 /// carried in the answer — never a caller-supplied URL and never a second reading of the request; it is matched whole:
 /// an address the artefact does not emit is `NotFound`. `HEAD` resolves like `GET` and carries no body.
+///
+/// The artefact is only reachable through [`VerifiedServingArtefactV1`], so the bytes answered here are always the
+/// bytes of a verified reload; the one reconciliation left to make is that the **resolver** deciding this address is
+/// the ledger of the same revision.
 #[must_use]
 pub fn respond_payload_v1(
-    artefact: &PublicationArtefactV1,
+    authority: &VerifiedServingArtefactV1,
     resolver: &RequestResolverV1,
     request: &TrustedRequestV1,
-    identity: &SealedServingIdentityV1,
 ) -> SealedResponseV1 {
-    // The identity is checked before anything else: authority before method, exactly as the Page path does it.
-    if artefact.manifest_sha256() != identity.manifest_sha256()
-        || artefact.candidate_digest() != identity.candidate_digest()
-    {
-        return SealedResponseV1::SealMismatch;
-    }
+    let artefact = authority.artefact();
     // The resolver that preflights this address must be the ledger of the very revision the caller verified. A resolver
     // built over another revision would decide an address this artefact never emitted, so it is refused as a seal
     // mismatch before its verdict is consulted — the same binding the Page path proves with `decision.source_digest()`.
     let decision = resolver.resolve(request);
-    if decision.source_digest() != identity.manifest_sha256() {
+    if decision.source_digest() != authority.identity().manifest_sha256() {
         return SealedResponseV1::SealMismatch;
     }
     // The preflight is the resolver's, not this boundary's: a malformed or unbound authority, an unsupported method
@@ -5295,31 +5556,29 @@ pub enum SealedResponseV1 {
     SealMismatch,
 }
 
-/// Answer one Page request by consuming the resolver's decision, the sealed artefact and the caller's verified identity.
+/// Answer one Page request by consuming the resolver's decision and the verified serving authority.
 ///
 /// The resolver decided the status, the intent, the representation, its qualified owner, its unlisted state and the
-/// cache semantics; the artefact supplies the body, the digest and its own decided visibility; the caller supplies the
-/// identity it verified independently. This function reconciles the three and refuses whenever they disagree:
+/// cache semantics; the verified authority supplies the reloaded artefact — its body, the digest and its own decided
+/// visibility — and the identity that reload was verified against. This function reconciles them and refuses whenever
+/// they disagree:
 ///
-/// * a decision or identity from another revision or another candidate is a `SealMismatch`, never a best guess;
+/// * a resolver built over another revision than the verified manifest is a `SealMismatch`, never a best guess;
 /// * a served representation the artefact does not deliver, or whose qualified owner or unlisted state does not match
 ///   the artefact's Page, is `NotFound` — so a missing or mismatched canonical claim refuses instead of defaulting;
 /// * a correction is published only when its target is a Page the artefact delivers **and** that Page is public;
 /// * every refusal keeps the resolver's own status, and `HEAD` resolves like `GET` with no body.
 #[must_use]
 pub fn respond_v1(
-    artefact: &PublicationArtefactV1,
+    authority: &VerifiedServingArtefactV1,
     resolver: &RequestResolverV1,
     request: &TrustedRequestV1,
-    identity: &SealedServingIdentityV1,
 ) -> SealedResponseV1 {
+    let artefact = authority.artefact();
     // The request is resolved **here**, by the authority that owns routing. A caller cannot hand in a decision of its
     // own, so a substituted `Serve`, `Redirect` or `Refuse` cannot be expressed through this API at all.
     let decision = resolver.resolve(request);
-    if decision.source_digest() != identity.manifest_sha256()
-        || artefact.manifest_sha256() != identity.manifest_sha256()
-        || artefact.candidate_digest() != identity.candidate_digest()
-    {
+    if decision.source_digest() != authority.identity().manifest_sha256() {
         return SealedResponseV1::SealMismatch;
     }
     let carries_body = request.method() == RequestMethodV1::Get;
