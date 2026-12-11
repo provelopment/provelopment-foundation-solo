@@ -5353,7 +5353,8 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
     let retained_document =
         std::str::from_utf8(&retained_vector).expect("the retained vector is UTF-8");
     let declared = |document: &str, attribute: &str| {
-        let needle = format!("{attribute}=\"");
+        // The leading space anchors the attribute: `stroke-width="2"` also contains `width="` and is not geometry.
+        let needle = format!(" {attribute}=\"");
         let start = document
             .find(&needle)
             .unwrap_or_else(|| panic!("the document declares {attribute}"))
