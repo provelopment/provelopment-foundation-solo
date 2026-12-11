@@ -14,12 +14,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{
-    ContentRootCapability, PlatformRootCapabilityV1, RESERVED_MEDIA_ROUTE_PREFIX_V1,
-    RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2, TrustedRequestV1,
-    acquire_candidate_assets_v1, observe_whole_entity_v1, open_asset_observation_v1,
-    parse_platform_asset_catalogue_v1, prepare_v2_graphic_package_from_roots_v1,
-    project_candidate_page_v1, settle_asset_observation_v1, settle_whole_entity_v1,
-    unify_candidate_over_ports_v1, unify_candidate_v1, verify_inspection_against_observation_v1,
+    ContentRootCapability, MAX_REQUEST_TARGET_PATH_BYTES_V1, PlatformRootCapabilityV1,
+    RESERVED_MEDIA_ROUTE_PREFIX_V1, RequestResolverV1, RootProvenanceV1, SiteManifestSourceV2,
+    TrustedRequestV1, acquire_candidate_assets_v1, encoded_path_bytes_v1, observe_whole_entity_v1,
+    open_asset_observation_v1, parse_platform_asset_catalogue_v1,
+    prepare_v2_graphic_package_from_roots_v1, project_candidate_page_v1,
+    settle_asset_observation_v1, settle_whole_entity_v1, unify_candidate_over_ports_v1,
+    unify_candidate_v1, verify_inspection_against_observation_v1,
 };
 use solo_application::preflight_domain::{
     AssetNamespace, EntityIdV1, LocaleKeyV1, PropertyKey, QualifiedOwnerV1,
@@ -10866,4 +10867,180 @@ fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
         observed_media.len()
     );
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// `R2-01` — the derived media coordinate is measured on the request path, so a media address a client can name is
+/// delivered by a verified reload, and a derived coordinate one byte over is refused at assembly.
+///
+/// A real manifest, a real Entity root, the installed catalogue and the confined worker produce the candidate; the
+/// artefact is then stored and proven through the same expected-identity reload a serving host performs. The Site is
+/// non-root, so its prefix is part of the measured path. At 2,047 and 2,048 path bytes the typed response answers with
+/// the exact address, bytes, MIME and digest, and each of those addresses is longer than 2,048 as an absolute URL —
+/// which is what an origin-counting measurement refused. At 2,049 the authored coordinate is still reachable but the
+/// derived media coordinate is not, so publication authority refuses it by name; and the resolver's own bound refuses
+/// a target one byte over before any lookup is attempted.
+#[test]
+fn r2_01_a_media_path_at_the_request_bound_serves_and_one_byte_over_is_refused() {
+    use solo_adapters::ResolutionStatusV1;
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactRefusalKindV1, PublicationArtefactV1, SealedResponseV1,
+        SealedServingIdentityV1, VerifiedServingArtefactV1, from_candidate, respond_payload_v1,
+    };
+
+    let bound = MAX_REQUEST_TARGET_PATH_BYTES_V1;
+    let png_bytes = png();
+    let key = format!(
+        "sha256/{}.png",
+        sha256_media_worker_bytes_v1(&png_bytes).to_hex()
+    );
+    let suffix = format!("{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+    let digest = key
+        .strip_prefix("sha256/")
+        .and_then(|rest| rest.strip_suffix(".png"))
+        .expect("the key is the approved `sha256/<digest>.png` shape")
+        .to_owned();
+    assert!(suffix.len() < bound, "the suffix fits inside the bound");
+
+    // `/` + prefix + suffix is exactly `path_length` request-path bytes; every byte of it stands literally in the
+    // target, so the encoded length and the byte length are one number here.
+    let prefix_for = |path_length: usize| "a".repeat(path_length - suffix.len() - 1);
+
+    for path_length in [bound - 1, bound] {
+        let prefix = prefix_for(path_length);
+        let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]))
+            .replace(
+                "\"canonical\": \"https://example.org\"",
+                &format!("\"canonical\": \"https://example.org/{prefix}\""),
+            );
+        let entity = Root::new(
+            &format!("r2-bound-{path_length}"),
+            &[("favicon.png", &png_bytes)],
+        );
+        entity.write("pages/home.en-001.md", b"# Home\n\nBody.\n");
+        entity.write("pages/guide.en-001.md", b"# Guide\n\nBody.\n");
+        let platform_root = PlatformRoot::new(&format!("r2-bound-{path_length}"));
+        let catalogue = Catalogue::load();
+
+        let integrated = snapshot(&text);
+        let target = target_of(&integrated);
+        let candidate = unify_candidate_v1(
+            &integrated,
+            &target,
+            GraphicPackageLimitsV1::hard(),
+            catalogue.request(),
+            &entity.capability(),
+            &platform_root.capability(),
+            Path::new(BIN),
+        )
+        .unwrap_or_else(|refusal| panic!("the {path_length}-byte fixture unifies: {refusal}"));
+
+        let artefact = from_candidate(&candidate, &integrated).unwrap_or_else(|refusal| {
+            panic!("a {path_length}-byte media path is a delivery: {refusal}")
+        });
+        let inventory = artefact.inventory_sha256().to_owned();
+        let store = private_store_root(&format!("solo-r2-bound-{path_length}"));
+        artefact.store(&store).expect("the artefact stores");
+        // The identity is held outside the store, and both the reload and the serving authority are pinned to it.
+        let serving = VerifiedServingArtefactV1::verify(
+            &store,
+            &SealedServingIdentityV1::new(
+                candidate.manifest_sha256(),
+                candidate.candidate_digest().to_owned(),
+                inventory.clone(),
+            ),
+        )
+        .expect("the stored artefact verifies against the identity held outside it");
+        let reloaded =
+            PublicationArtefactV1::load_expected(&store, &inventory).expect("the pinned reload");
+        assert_eq!(reloaded.inventory_sha256(), inventory.as_str());
+
+        let path = format!("/{prefix}{suffix}");
+        assert_eq!(
+            encoded_path_bytes_v1(&path),
+            path_length,
+            "the request path is exactly the length this case is about"
+        );
+        let url = format!("https://example.org{path}");
+        assert!(
+            url.len() > bound,
+            "the absolute address is longer than the bound, so counting the origin would refuse it"
+        );
+
+        let router = RequestResolverV1::new(&integrated).expect("one ledger");
+        let reply = respond_payload_v1(
+            &serving,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, &path),
+        );
+        let SealedResponseV1::Media(media) = reply else {
+            panic!("the {path_length}-byte media path answers after a pinned reload: {reply:?}")
+        };
+        assert_eq!(media.url(), url.as_str());
+        assert_eq!(media.bytes(), png_bytes.as_slice());
+        assert_eq!(media.sha256(), digest.as_str());
+        assert_eq!(media.mime(), "image/png");
+
+        // The resolver's own bound is unchanged: one byte over is refused before any lookup is attempted.
+        let too_long = format!("/{}{suffix}", "a".repeat(bound - suffix.len()));
+        assert_eq!(encoded_path_bytes_v1(&too_long), bound + 1);
+        assert_eq!(
+            respond_payload_v1(
+                &serving,
+                &router,
+                &TrustedRequestV1::get("example.org", 443, &too_long),
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::BadRequest
+            },
+            "a request target over the bound is refused by the resolver itself"
+        );
+
+        println!(
+            "r2_01_media_path bound={bound} path={path_length} absolute={} delivered",
+            url.len()
+        );
+        let _ = std::fs::remove_dir_all(&store);
+    }
+
+    // One byte over: the authored coordinate is still reachable, so the manifest unifies; only the derived media
+    // coordinate is not, and publication authority refuses it naming the address it measured.
+    let over = bound + 1;
+    let prefix = prefix_for(over);
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")])).replace(
+        "\"canonical\": \"https://example.org\"",
+        &format!("\"canonical\": \"https://example.org/{prefix}\""),
+    );
+    let entity = Root::new("r2-bound-over", &[("favicon.png", &png_bytes)]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nBody.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nBody.\n");
+    let platform_root = PlatformRoot::new("r2-bound-over");
+    let catalogue = Catalogue::load();
+    let integrated = snapshot(&text);
+    let target = target_of(&integrated);
+    let candidate = unify_candidate_v1(
+        &integrated,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .expect("the authored coordinate of the over-limit fixture is still reachable");
+
+    let path = format!("/{prefix}{suffix}");
+    assert_eq!(encoded_path_bytes_v1(&path), over);
+    let emitted = format!("https://example.org{path}");
+    let refusal = from_candidate(&candidate, &integrated)
+        .expect_err("a media coordinate no request can name is not a delivery");
+    assert_eq!(
+        refusal.kind(),
+        PublicationArtefactRefusalKindV1::CorruptRecord
+    );
+    assert_eq!(
+        refusal.detail(),
+        emitted.as_str(),
+        "the refusal names the derived coordinate it measured"
+    );
+    println!("r2_01_media_path bound={bound} path={over} refused");
 }

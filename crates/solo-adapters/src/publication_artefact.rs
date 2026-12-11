@@ -13,7 +13,7 @@ use std::path::Path;
 
 use solo_domain::RepresentationVisibilityV1;
 
-use crate::manifest_site_addressing::{coordinate_is_reachable_v1, path_is_reachable_v1};
+use crate::manifest_site_addressing::{coordinate_path_v1, path_is_reachable_v1};
 
 /// The artefact profile this build writes and the only one it reads.
 pub const PUBLICATION_ARTEFACT_PROFILE_V1: &str = "solo.publication-artefact.v4";
@@ -662,11 +662,11 @@ fn validate_declared_v1(
                     record.content_key(),
                 ));
             };
-            let expected = crate::page_projection::media_path("", record.content_key())
-                .map(|path| route.emitted(&path))
-                .ok_or_else(|| {
+            let path =
+                crate::page_projection::media_path("", record.content_key()).ok_or_else(|| {
                     PublicationArtefactRefusalV1::of(Kind::CorruptRecord, record.content_key())
                 })?;
+            let expected = route.emitted(&path);
             if record.emitted_path() != expected {
                 return Err(PublicationArtefactRefusalV1::of(
                     Kind::CorruptRecord,
@@ -675,9 +675,13 @@ fn validate_declared_v1(
             }
             // The media coordinate is a request target like any other, and it is the one coordinate derived rather
             // than authored, so it is measured here, where the real content key is known, against the same bound the
-            // resolver applies. A payload emitted at an address no request can name is not a delivery.
-            if !path_is_reachable_v1(&expected)
-                || !coordinate_is_reachable_v1(record.emitted_path())
+            // resolver applies. The measurement is of the **request path** — the Site prefix and the derived suffix —
+            // and never of the origin: no request target carries a scheme or an authority, so charging those bytes to
+            // the bound would refuse a coordinate that a request can name. The path measured here is the path the
+            // stored absolute address carries, so the two describe one coordinate rather than two.
+            let coordinate = route.path_coordinate(&path);
+            if !path_is_reachable_v1(&coordinate)
+                || coordinate_path_v1(record.emitted_path()) != Some(coordinate.as_str())
             {
                 return Err(PublicationArtefactRefusalV1::of(
                     Kind::CorruptRecord,
@@ -5120,6 +5124,79 @@ mod artefact_tests {
             "r2_01_media bound={bound} suffix={} over=refused",
             suffix.len()
         );
+    }
+
+    /// `R2-01` — the bound is measured on the request path, so a media coordinate a request can name stays a
+    /// delivery even though its absolute address is longer than the bound.
+    ///
+    /// The absolute address carries a scheme and an authority that no request target carries. Measuring that whole
+    /// string against a request-path bound refuses coordinates a client can send, which is the defect this case pins:
+    /// the two accepted paths are one byte below and exactly at the bound, and the address each is emitted under is
+    /// longer than the bound — so a measurement that counted the origin would refuse both. Each is then stored and
+    /// reloaded against the identity held outside the store, because a coordinate only counts as delivered when the
+    /// store answers it.
+    #[test]
+    fn r2_01_a_media_coordinate_inside_the_bound_is_a_delivery_without_its_origin() {
+        let bound = crate::manifest_site_addressing::MAX_REQUEST_TARGET_PATH_BYTES_V1;
+        let bytes = [4u8, 1, 5, 9];
+        let key = key_for(&bytes);
+        let digest = publication_artefact_sha256_v1(&bytes);
+        let suffix = crate::page_projection::media_path("", &key)
+            .expect("the key is an addressable identity");
+
+        for path_length in [bound - 1, bound] {
+            let base_length = path_length - suffix.len();
+            let base = format!("/{}", "a".repeat(base_length - 1));
+            let page_url = format!("https://example.org{base}/en-001/home");
+            let emitted = format!("https://example.org{base}{suffix}");
+            assert_eq!(base.len() + suffix.len(), path_length);
+            assert!(
+                path_is_reachable_v1(&format!("{base}{suffix}")),
+                "a {path_length}-byte request path is one a request can name"
+            );
+            assert!(
+                emitted.len() > bound,
+                "the absolute address is longer than the bound, so counting the origin would refuse it"
+            );
+
+            let artefact = PublicationArtefactV1::assemble(
+                DIGEST_A,
+                DIGEST_B,
+                "1.0.0",
+                APPROVED_CATALOGUE,
+                &[String::from(OWNER)],
+                vec![ArtefactPageV1::addressed(
+                    OWNER,
+                    &page_url,
+                    "https://example.org",
+                    &base,
+                    RepresentationVisibilityV1::Public,
+                    std::sync::Arc::<[u8]>::from(b"<!DOCTYPE html><p>hi</p>".to_vec()),
+                    vec![record(&key, &emitted, &bytes)],
+                )],
+                vec![payload(&key, &bytes)],
+            )
+            .unwrap_or_else(|refusal| {
+                panic!("a {path_length}-byte media path is a delivery: {refusal}")
+            });
+
+            let root = store_root(&format!("media-bound-{path_length}"));
+            let inventory = artefact.inventory_sha256().to_owned();
+            artefact.store(&root).expect("the artefact stores");
+            let reloaded = PublicationArtefactV1::load_expected(&root, &inventory)
+                .expect("the stored artefact reloads against the identity held outside it");
+            let media = reloaded.payload_at_url(&emitted).unwrap_or_else(|| {
+                panic!("the {path_length}-byte coordinate answers after the reload")
+            });
+            assert_eq!(media.bytes(), bytes.as_slice());
+            assert_eq!(media.mime(), "image/png");
+            assert_eq!(media.output_sha256(), digest.as_str());
+            let _ = std::fs::remove_dir_all(&root);
+            println!(
+                "r2_01_media_path bound={bound} path={path_length} absolute={} delivered",
+                emitted.len()
+            );
+        }
     }
 
     /// `R1-01` — serving authority is minted by a verified reload and by nothing else.
