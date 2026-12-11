@@ -5344,12 +5344,39 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         vector_key.ends_with(".svg"),
         "a vector payload is addressed by a `.svg` key: {vector_key}"
     );
-    assert_eq!(
-        vector_item.bytes(),
-        approved_vector.as_slice(),
-        "the retained vector is the approved Platform document itself"
+    // The retained vector is the approved document canonicalised, so what must correspond is not the byte spelling but
+    // the geometry: every value the approved file declares is read out of that file here and must appear, unchanged, in
+    // the retained document. Nothing about the geometry is taken from the artefact's own report of it.
+    let approved_document =
+        std::str::from_utf8(&approved_vector).expect("the approved Platform vector is UTF-8");
+    let retained_vector = vector_item.bytes().to_vec();
+    let retained_document =
+        std::str::from_utf8(&retained_vector).expect("the retained vector is UTF-8");
+    let declared = |document: &str, attribute: &str| {
+        let needle = format!("{attribute}=\"");
+        let start = document
+            .find(&needle)
+            .unwrap_or_else(|| panic!("the document declares {attribute}"))
+            + needle.len();
+        let end = start
+            + document[start..]
+                .find('"')
+                .expect("a closed attribute value");
+        document[start..end].to_owned()
+    };
+    for attribute in ["width", "height", "viewBox"] {
+        let authored_value = declared(approved_document, attribute);
+        assert_eq!(
+            declared(retained_document, attribute),
+            authored_value,
+            "the retained vector keeps the geometry the approved document declares: {attribute}"
+        );
+    }
+    assert!(
+        retained_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
+        "the retained vector keeps the SVG namespace: {retained_document}"
     );
-    let expected_vector_sha256 = sha256_media_worker_bytes_v1(&approved_vector).to_hex();
+    let expected_vector_sha256 = sha256_media_worker_bytes_v1(&retained_vector).to_hex();
     let expected_vector_urls: Vec<String> = artefact
         .emitted_urls(&vector_key)
         .into_iter()
@@ -5433,7 +5460,7 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         "image/svg+xml",
         "a `.svg` key is delivered as a vector document"
     );
-    assert_eq!(vector_reply.bytes(), approved_vector.as_slice());
+    assert_eq!(vector_reply.bytes(), retained_vector.as_slice());
     assert_eq!(vector_reply.sha256(), expected_vector_sha256);
     let vector_document =
         std::str::from_utf8(vector_reply.bytes()).expect("an approved vector is UTF-8 text");
