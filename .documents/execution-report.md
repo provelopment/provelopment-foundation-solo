@@ -1,72 +1,67 @@
 # Execution report
 
-**Work item:** R119 — the vector fixture's content key and MIME correspondence corrected, and genuine typed SVG delivery
-proven through store, reload and response against independently computed expected facts.
+**Work item:** R119 — the approved Platform vector, delivered typed and geometry-exact after a mandatory successful
+store and reload, at each of its bound Site addresses; the filesystem refusal is no longer accepted as evidence.
 
 ```text
-status=CORRECTED AND TWO-HOST GREEN
-head=810cc82  run 48555433417 — ubuntu-24.04=success windows-2025=success avif-oracle=success
-start=8c7e392 (accepted configured plain-HTTP delivery); docs from main 7db3f89
+status=DELIVERED AND TWO-HOST GREEN
+head=d505cd4  run 48690177290 — ubuntu-24.04=success windows-2025=success avif-oracle=success (after rerunning an
+              unrelated Windows-only flake, `n121_01`, which asserts four distinct child PIDs and saw a reused one)
+start=810cc82 (accepted corrected SVG key/MIME); docs from main c7826e7
 branch=solo-wo-118-avif-v4-r01 (unmerged); no merge, deployment, activation, listener or release
 ```
 
-## 1. The defect the MCA found, and the correction
+## 1. The escape hatch is gone
 
-The accepted fixture addressed its vector with `key_for`, whose key always ends `.png`, and built both the record and the
-retained payload through helpers that hardcode `image/png`. The SVG bytes were therefore *addressed and labelled as a
-PNG*: byte equality proved only that the same bytes came back, not that they came back **as the document they are**.
+The controlled in-crate fixture no longer contains any store attempt, any `SOLO_TEST_STORE_BASE` knob, or the generic
+`Io` refusal assertion. A filesystem refusal no longer discharges anything: the only store/reload evidence in this work is
+the real integration fixture, where a successful reload is **mandatory**.
 
-Test-only helpers now make key and MIME one fact:
+## 2. `r74_01` extended — the genuine approved vector, after deletion and reload
 
-- `key_for_extension(bytes, extension)` — the content key carries the extension the bytes deserve (`sha256/<digest>.svg`);
-- `payload_typed(key, mime, bytes)` and `record_typed(key, emitted, mime, bytes)` — retained output and delivered record
-  typed by their own key.
+The existing fixture (authored Entity PNG + approved Platform SVG, both sources deleted, `private_store_root`) now also
+establishes:
 
-No production validation policy was introduced or relaxed: the helpers are fixture code, and the artefact's own
-`image/png` helpers are untouched.
+- **Independent expectations from the approved file.** The Platform source is read from disk *before* deletion, and the
+  geometry it declares (`width`, `height`, `viewBox`) is extracted from that document. Nothing about geometry is taken
+  from the artefact's report.
+- **Finding, and why the expectation is shaped this way.** The retained vector is not the authored byte spelling: it is
+  the canonical document the SVG inspection produces (attributes sorted, `stroke="currentColor"` resolved, whitespace
+  normalised). Byte equality with the authored file would therefore be a false expectation — an earlier attempt asserted
+  it and failed on both hosts. What must correspond is the *geometry*, and it does: every declared value survives
+  canonicalisation unchanged. The attribute match is anchored (` width="`), because `stroke-width="2"` also contains
+  `width="` and is not geometry — a second failure this fixture found and fixed.
+- **Key and type.** The payload is addressed by a `.svg` key and carries `image/svg+xml`.
+- **Two bound Site addresses, written out in the test.** One retained vector, emitted at
+  `https://example.org/_solo/media/<key>.svg` and `https://secondary.example.org/s/_solo/media/<key>.svg` — an origin-root
+  Site and a `/s` base Site on a different host, asserted as an exact set rather than "at least one address".
+- **Mandatory reload, then typed delivery at each address.** After `store` → `load_expected` (both `.expect`), each
+  address is answered through `respond_payload_v1`: `Media` at that exact address, `image/svg+xml`, the pre-reload
+  retained bytes, the digest of those bytes, and the same declared geometry and namespace.
+- **HTML correspondence.** A reloaded Page names one of those two exact emitted addresses.
 
-## 2. What the fixture now asserts
-
-- the vector answers `Media` at its exact plain-HTTP emitted address, with `mime() == "image/svg+xml"` — the
-  correspondence that was missing;
-- `bytes()` equals the authored document and `sha256()` equals a digest computed **in the test** from those authored
-  bytes, an independent expectation rather than the artefact's own word for itself;
-- the delivered bytes are re-read as a document after reload: `xmlns`, `width="12"`, `height="8"`, `viewBox="0 0 12 8"`;
-- **store → reload → response**: `artefact.store(root)`, `load_expected(root, artefact.inventory_sha256())`, then
-  `respond_payload_v1` against the **reloaded** artefact yields the same address, the same `image/svg+xml` type, the same
-  bytes and the same independently computed digest.
-
-## 3. Execution evidence, stated exactly
+## 3. Verification
 
 ```text
-local, sandbox (repo target on a shared mount): test passes; the store refuses the parent chain (`adopt-parent:Unsafe`)
-        and the test asserts that refusal is an `Io` refusal of the filesystem — not a silent skip. This matches the
-        crate's existing in-crate precedent, which asserts the same `adopt-parent:` refusals (lines 4400 and 4459).
-local, real filesystem (SOLO_TEST_STORE_BASE=$HOME/solo-store-base, ext4): the store is adopted, the reload branch runs,
-        and the typed vector is answered from the reloaded artefact — the whole path above executes and passes.
-hosted: run 48555433417 — both jobs green. The ubuntu job failed on exactly this reload branch twice while it was being
-        made to work (`adopt-parent:Unsafe`, then `expected-inventory-digest`), which is how the correct root handling
-        and the inventory-digest argument were found; at 810cc82 the suite passes.
-local: fmt clean · clippy -p solo-adapters --all-targets -D warnings clean · --locked --offline
+d505cd4 · crates/solo-cli/tests/governed_v2_package.rs (test only) · crates/solo-adapters/src/publication_artefact.rs
+  (the in-crate store block and its escape hatch removed; the accepted typed-delivery assertions remain)
+local: fmt clean · clippy -p solo-cli -p solo-adapters --all-targets -D warnings clean · --locked --offline
+hosted: run 48690177290 — ubuntu-24.04 success, windows-2025 success (after the unrelated `n121_01` PID-reuse flake was
+  rerun), avif-reference-oracle success. `r74_01` reported `... ok` on the Windows job in the same run.
+run history, stated plainly: `ada2db8` did not compile (a `&&str` in the new loop) and was fixed in `d505cd4`; the first
+  Windows attempt at `d505cd4` failed only on the unrelated `n121_01` PID assertion.
 ```
 
-## 4. Not claimed
+No accepted evidence was re-asserted as a new increment: the configured plain-HTTP coordinate, its mixed-case host and
+its wrong-coordinate refusals are untouched, and the controlled typed-SVG response assertions remain as accepted.
 
-- The hosted runner's `target/` chain is not adopted by the store, so the reload assertions there take the asserted-refusal
-  path. The store path is proven on a real local filesystem and by the accepted CLI `assemble → store → load_expected`
-  evidence, which is where a store is genuinely hosted.
-- No accepted evidence was re-asserted as a new increment: the configured plain-HTTP coordinate, its mixed-case host and
-  its wrong-coordinate refusals are unchanged from `8c7e392`, and no new production behaviour was added.
+## 4. Remaining
 
-## 5. Remaining
+1. **Same-host non-root Site addressing** — two Sites on one host with disjoint non-root bases, base-relative
+   corrections, and the exact status/cache/`Vary` of a base answer.
+2. **Routing residue** — alias and locale-spelling corrections, unlisted alias refusal, traversal output.
+3. **Discovery** — alias and entry exclusion from inventory and discovery.
 
-1. **Non-root Site addressing** — same-host disjoint non-root bindings, alias and locale-spelling corrections, locale
-   status/cache/`Vary`/body bytes, exact Site-base location and status, unlisted alias refusal.
-2. **Discovery** — alias and entry exclusion from inventory and discovery, unlisted reachability through its canonical
-   address only.
-3. **`r42_01` exact geometry expectations** at the sealed boundary (the delivered assertions use an authored vector in the
-   artefact harness).
+## 5. State
 
-## 6. State
-
-Branch `solo-wo-118-avif-v4-r01` at `810cc82`, unmerged, clean, two-host green. This report is the only change on `main`.
+Branch `solo-wo-118-avif-v4-r01` at `d505cd4`, unmerged, clean, two-host green. This report is the only change on `main`.
