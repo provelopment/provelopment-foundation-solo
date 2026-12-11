@@ -5469,7 +5469,7 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         let SealedResponseV1::Media(vector_reply) = respond_payload_v1(
             &reloaded,
             &router,
-            &TrustedRequestV1::get(vector_host, *vector_port, vector_path.as_str()),
+            &TrustedRequestV1::get(*vector_host, *vector_port, vector_path.as_str()),
             &identity,
         ) else {
             panic!("after the reload the approved vector answers at {vector_url}")
