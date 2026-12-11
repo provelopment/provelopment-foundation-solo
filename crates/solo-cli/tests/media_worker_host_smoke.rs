@@ -12687,9 +12687,24 @@ mod n131 {
             RepresentationVisibilityV1::Unlisted
         );
 
-        // Every value below is counted from the ledger the build actually produced: two origin tallies over its own
-        // entries, the discoverable-intent count, the isolation fact from the two owners themselves, and the two
-        // authority answers from the type. None of them is a literal claim.
+        // The gate's own tokens are kept, but every value behind them is now read from the ledger the build produced:
+        // the effective state of the row whose Page default was omitted, the provenance that decided the two override
+        // rows, the isolation of the same-named Pages, the discoverable intent of the unlisted rows, and the two
+        // authority answers. A changed fact changes this log, so the log cannot outlive the behaviour it describes.
+        let omitted_default = row1.effective().token();
+        let override_decides = [row2.origin(), row4.origin()]
+            .iter()
+            .all(|origin| *origin == RepresentationVisibilityOriginV1::RepresentationOverride);
+        let override_verdict = if override_decides {
+            "win"
+        } else {
+            "page-default"
+        };
+        let unlisted_discoverable = ledger
+            .entries()
+            .iter()
+            .filter(|entry| entry.effective() == RepresentationVisibilityV1::Unlisted)
+            .any(|entry| entry.is_discoverable_intent());
         let page_default = ledger
             .entries()
             .iter()
@@ -12702,15 +12717,13 @@ mod n131 {
                 entry.origin() == RepresentationVisibilityOriginV1::RepresentationOverride
             })
             .count();
-        let discoverable = ledger
-            .entries()
-            .iter()
-            .filter(|entry| entry.is_discoverable_intent())
-            .count();
         println!(
-            "n131_evidence case=01 rows={} row1={}/{} row2={}/{} row3={}/{} row4={}/{} sibling_isolated={} \
-             origin_page_default={} origin_override={} discoverable={} publication={} route={}",
+            "n131_evidence case=01 rows={} default={} override={} row1={}/{} row2={}/{} row3={}/{} row4={}/{} \
+             sibling_isolated={} origin_page_default={} origin_override={} unlisted_discoverable={} \
+             publication={} route={}",
             ledger.len(),
+            omitted_default,
+            override_verdict,
             row1.effective().token(),
             row1.origin().token(),
             row2.effective().token(),
@@ -12722,7 +12735,7 @@ mod n131 {
             row1.owner() != row3.owner(),
             page_default,
             overridden,
-            discoverable,
+            unlisted_discoverable,
             ledger.grants_publication_authority(),
             ledger.routes_any_url()
         );
