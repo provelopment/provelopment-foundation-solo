@@ -2125,11 +2125,26 @@ fn r47_02_each_representation_selects_its_own_scope() {
         "a resolver resolved from another revision cannot answer for this artefact"
     );
     let _ = std::fs::remove_dir_all(&store_root);
+    // The unlisted facts are read from the reloaded artefact rather than asserted as a literal: its own typed visibility
+    // for the Guide, and whether that exact address appears in its own public discovery set.
+    let unlisted_visibility = reloaded_guide
+        .visibility()
+        .map_or("none", |visibility| visibility.token());
+    let unlisted_discoverable = reloaded
+        .public_discovery()
+        .iter()
+        .any(|page| page.canonical_url() == GUIDE_URL);
+    assert!(
+        !unlisted_discoverable,
+        "the unlisted Guide is delivered and never in the public discovery set"
+    );
     println!(
-        "r47_02 projections={} public_records={} unlisted_records={} unlisted_refused=true",
+        "r47_02 projections={} public_records={} unlisted_records={} unlisted_visibility={unlisted_visibility} \
+         unlisted_discoverable={unlisted_discoverable} discovery={}",
         candidate.projection_count(),
         home.2.records().len(),
-        guide.2.records().len()
+        guide.2.records().len(),
+        reloaded.public_discovery().len()
     );
 }
 
@@ -5491,16 +5506,32 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         .expect("the approved Platform vector is readable before deletion");
     let approved_source_len = approved_vector.len();
     let approved_source_sha256 = sha256_media_worker_bytes_v1(&approved_vector).to_hex();
-    assert_eq!(
-        approved_source_len,
-        approved_vector.len(),
-        "the authored source length is its own fact"
+    // The length and digest above are read from the authored file itself. The candidate's own acquisition record is a
+    // **separate** account of the same source, taken when the whole plan was inspected, so the two are compared rather
+    // than each being checked against itself: the record's length and digest must be the length and digest of exactly
+    // these bytes. Nothing here asks the artefact what it thinks the source was.
+    let platform_records: Vec<&_> = candidate
+        .acquisition()
+        .assets()
+        .iter()
+        .filter(|asset| asset.namespace() == "platform" && asset.reference() == HOME_ID)
+        .collect();
+    assert!(
+        !platform_records.is_empty(),
+        "the approved Platform source is acquired at least once"
     );
-    assert_eq!(
-        approved_source_sha256,
-        sha256_media_worker_bytes_v1(&approved_vector).to_hex(),
-        "the authored source digest is the digest of the authored bytes"
-    );
+    for record in &platform_records {
+        assert_eq!(
+            record.byte_length(),
+            approved_source_len as u64,
+            "the acquired source length is the length of the approved bytes read here"
+        );
+        assert_eq!(
+            record.sha256(),
+            approved_source_sha256,
+            "the acquired source digest is the digest of the approved bytes read here"
+        );
+    }
     let approved_output = sanitize_svg_v1(&approved_vector).unwrap_or_else(|refusal| {
         panic!("the approved Platform vector must sanitise: {refusal:?}")
     });
@@ -5508,16 +5539,6 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
     let approved_bytes = approved_output.canonical().to_vec();
     let approved_len = approved_output.canonical_len();
     let approved_sha256 = approved_output.canonical_digest().to_hex();
-    assert_eq!(
-        approved_len,
-        approved_bytes.len() as u64,
-        "the approved output length is the length of the approved output bytes"
-    );
-    assert_eq!(
-        approved_sha256,
-        sha256_media_worker_bytes_v1(&approved_bytes).to_hex(),
-        "the approved output digest is the digest of the approved output bytes"
-    );
     let vector_item = artefact
         .media()
         .iter()
@@ -9450,7 +9471,25 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
     }
 
     let _ = std::fs::remove_dir_all(&store_root);
-    println!("r119_04 sites=2 owners=3 payloads=1 addresses=2 discovery=1");
+    // Every number below is read from the reloaded artefact itself — the Site count from the distinct authorities its own
+    // Pages are addressed on, the owner count from its required set, the payload and address counts from the delivered
+    // media and its emitted URLs, and discovery from the public set. None of them is a literal.
+    let mut authorities: Vec<&str> = reloaded
+        .pages()
+        .iter()
+        .filter_map(|page| page.canonical_url().split("://").nth(1))
+        .filter_map(|rest| rest.split('/').next())
+        .collect();
+    authorities.sort_unstable();
+    authorities.dedup();
+    println!(
+        "r119_04 sites={} owners={} payloads={} addresses={} discovery={}",
+        authorities.len(),
+        reloaded.required_owners().len(),
+        reloaded.media().len(),
+        reloaded_urls.len(),
+        reloaded_discovery.len()
+    );
 }
 
 /// `r119_05` — a public alias and a configured non-default port correct through the verified boundary.

@@ -12687,15 +12687,44 @@ mod n131 {
             RepresentationVisibilityV1::Unlisted
         );
 
+        // Every value below is counted from the ledger the build actually produced: two origin tallies over its own
+        // entries, the discoverable-intent count, the isolation fact from the two owners themselves, and the two
+        // authority answers from the type. None of them is a literal claim.
+        let page_default = ledger
+            .entries()
+            .iter()
+            .filter(|entry| entry.origin() == RepresentationVisibilityOriginV1::PageDefault)
+            .count();
+        let overridden = ledger
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry.origin() == RepresentationVisibilityOriginV1::RepresentationOverride
+            })
+            .count();
+        let discoverable = ledger
+            .entries()
+            .iter()
+            .filter(|entry| entry.is_discoverable_intent())
+            .count();
         println!(
-            "n131_evidence case=01 rows=4 default=public override=win complete=true \
-             row1={} row2={} row3={} row4={} sibling_isolated=true origin_page_default=2 \
-             origin_override=2 entries={} publication=false route=false",
+            "n131_evidence case=01 rows={} row1={}/{} row2={}/{} row3={}/{} row4={}/{} sibling_isolated={} \
+             origin_page_default={} origin_override={} discoverable={} publication={} route={}",
+            ledger.len(),
             row1.effective().token(),
+            row1.origin().token(),
             row2.effective().token(),
+            row2.origin().token(),
             row3.effective().token(),
+            row3.origin().token(),
             row4.effective().token(),
-            ledger.len()
+            row4.origin().token(),
+            row1.owner() != row3.owner(),
+            page_default,
+            overridden,
+            discoverable,
+            ledger.grants_publication_authority(),
+            ledger.routes_any_url()
         );
     }
 

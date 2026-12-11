@@ -929,7 +929,8 @@ fn r03c1_10_inventory_is_nonpublishing_repeatable_and_empty_safe() {
 #[test]
 fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_candidates() {
     use solo_application::{
-        MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1, collect_mixed_graphic_obligations_v1,
+        MixedGraphicOperationV1, MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1,
+        collect_mixed_graphic_obligations_v1,
     };
     use solo_domain::{
         ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, GraphicCascadeInputV1,
@@ -1088,6 +1089,18 @@ fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_ca
         assert_eq!(obligation.namespace(), AssetNamespace::Entity);
         assert_eq!(obligation.exposure(), Exposure::Public);
         assert!(!obligation.is_internal());
+        // The exact authored form of every one of these values, stated per obligation rather than inferred from the
+        // fact that two of them agree with each other.
+        assert_eq!(
+            obligation.origin(),
+            MixedGraphicOriginV1::LegacyEnvelopeValue,
+            "a parity value is an accepted legacy envelope value"
+        );
+        assert_eq!(
+            obligation.operation(),
+            MixedGraphicOperationV1::LegacyAdd,
+            "its authored operation is the legacy add"
+        );
     }
     let references: Vec<&str> = legacy_plan
         .obligations()
@@ -1170,7 +1183,6 @@ fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_ca
     let mut owners = Vec::new();
     let mut ordinals = Vec::new();
     let mut internal = Vec::new();
-    let mut operations = Vec::new();
     for obligation in layered_plan.obligations() {
         references.push(obligation.reference().reference().to_owned());
         owners.push(
@@ -1181,7 +1193,18 @@ fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_ca
         );
         ordinals.push(obligation.local_index());
         internal.push(obligation.is_internal());
-        operations.push(obligation.operation().as_str());
+        // Both values are the same authored legacy form, stated per obligation: a legacy envelope value added by the
+        // accepted legacy operation. Nothing about one obligation is inferred from another's value.
+        assert_eq!(
+            obligation.origin(),
+            MixedGraphicOriginV1::LegacyEnvelopeValue,
+            "each layered value is an accepted legacy envelope value"
+        );
+        assert_eq!(
+            obligation.operation(),
+            MixedGraphicOperationV1::LegacyAdd,
+            "each layered value is authored by the legacy add operation"
+        );
         assert_eq!(
             obligation.slot(),
             None,
@@ -1210,16 +1233,158 @@ fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_ca
         vec![true, false],
         "exposure is the authored per-value exposure"
     );
-    assert_eq!(
-        operations[0], operations[1],
-        "both values are the same authored legacy operation"
-    );
     assert_eq!(layered_plan.len(), 2, "one obligation per authored value");
     assert!(!layered_plan.grants_publication_authority());
 
+    // 6. The same layered candidate resolved by the accepted typed cascade. The plan above enumerates the authored
+    //    values; this resolves them, and the two must be the same selection. For the **nearest** owner the
+    //    target-effective legacy slice is the graph's own order, every value keeps the owner that declared it and that
+    //    owner's own ordinal, and the record the slice belongs to is the effective owner — so an inherited value is
+    //    effective here while it was declared one level up.
+    let cascade = layered
+        .resolve_graphic_cascade_all_v1()
+        .unwrap_or_else(|failure| panic!("the layered cascade resolves: {failure}"));
+    let target_record = cascade
+        .for_owner(&bali_en_owner())
+        .expect("the locale representation is a resolved owner");
+    assert_eq!(
+        target_record.owner(),
+        &bali_en_owner(),
+        "the effective owner of this slice is the nearest owner"
+    );
+    let target_role = target_record
+        .role(PropertyKey::GraphicBackground)
+        .expect("the nearest owner carries the background role");
+    assert!(
+        target_role.slots().is_empty(),
+        "a parity role never invents a slot identity"
+    );
+    assert_eq!(
+        target_role.suppressed_at(),
+        None,
+        "no layer suppressed the role, so the slice is the authored cascade itself"
+    );
+    let mut effective = Vec::new();
+    for value in target_role.legacy() {
+        let PropertyValueV1::Graphic(reference) = value.data() else {
+            panic!("every effective background value is a graphic reference");
+        };
+        effective.push((
+            reference.reference().to_owned(),
+            value.origin_owner().clone(),
+            value.origin_local_index(),
+            value.exposure(),
+        ));
+    }
+    assert_eq!(
+        effective,
+        vec![
+            (
+                "bg/entity.png".to_owned(),
+                entity_owner(),
+                0,
+                Exposure::Internal
+            ),
+            (
+                "bg/locale.png".to_owned(),
+                bali_en_owner(),
+                0,
+                Exposure::Public
+            ),
+        ],
+        "the target-effective slice is the graph's order, with each value's own declaring owner, ordinal and exposure"
+    );
+    assert_eq!(
+        target_role.legacy()[0].origin_owner(),
+        &entity_owner(),
+        "the inherited value is effective at the representation but declared by the Entity layer"
+    );
+    // The Entity layer's own record holds only what that layer authored: one level up, declared and effective coincide.
+    let entity_role = cascade
+        .for_owner(&entity_owner())
+        .expect("the Entity layer is a resolved owner")
+        .role(PropertyKey::GraphicBackground)
+        .expect("the Entity layer carries the background role");
+    let entity_effective: Vec<(&str, usize)> = entity_role
+        .legacy()
+        .iter()
+        .map(|value| {
+            (
+                value
+                    .data()
+                    .asset_reference()
+                    .expect("a graphic value")
+                    .reference(),
+                value.origin_local_index(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        entity_effective,
+        vec![("bg/entity.png", 0)],
+        "the Entity layer's own slice holds exactly the one value it authored"
+    );
+
+    // The plan enumerates exactly that target-effective slice, in that order, so the sources verified at acquisition
+    // are the ones the nearest owner actually resolves — no more, and no fewer.
+    let planned: Vec<(String, QualifiedOwnerV1, usize, Exposure)> = layered_plan
+        .obligations()
+        .iter()
+        .filter(|obligation| obligation.role() == PropertyKey::GraphicBackground)
+        .map(|obligation| {
+            (
+                obligation.reference().reference().to_owned(),
+                obligation
+                    .declaring_owner()
+                    .cloned()
+                    .expect("a legacy value has a declaring owner"),
+                obligation.local_index(),
+                obligation.exposure(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        planned, effective,
+        "the private acquisition plan enumerates exactly the target-effective legacy selection"
+    );
+
+    // Validated private exclusion: the `internal` value is authored, planned, acquired and resolved — it is never
+    // omitted — and the public subset of the same role is exactly the public value. Exclusion is selection, and it is
+    // decided from the value's own typed exposure.
+    let public: Vec<&str> = target_role
+        .legacy()
+        .iter()
+        .filter(|value| value.exposure().is_public())
+        .map(|value| {
+            value
+                .data()
+                .asset_reference()
+                .expect("a graphic value")
+                .reference()
+        })
+        .collect();
+    assert_eq!(
+        public,
+        vec!["bg/locale.png"],
+        "the internal inherited value is excluded from the public subset of the role"
+    );
+    assert_eq!(
+        target_role
+            .legacy()
+            .iter()
+            .filter(|value| value.exposure().is_public())
+            .count(),
+        target_role.legacy().len() - 1,
+        "one of the two effective values is private, and the private one is still present"
+    );
+
     println!(
-        "r119_09 slot_obligations={} legacy_obligations={} mixed=refused",
+        "r119_09 slot_obligations={} legacy_obligations={} layered_effective={} layered_public={} \
+         layered_declaring_owners={} mixed=refused",
         plan.len(),
-        legacy_plan.len()
+        legacy_plan.len(),
+        effective.len(),
+        public.len(),
+        owners.len()
     );
 }
