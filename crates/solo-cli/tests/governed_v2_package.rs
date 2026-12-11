@@ -5385,19 +5385,35 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         .collect();
     assert_eq!(
         expected_vector_urls.len(),
-        1,
-        "the approved vector is emitted at one exact Site address: {expected_vector_urls:?}"
+        2,
+        "one retained vector, one qualified address per bound Site: {expected_vector_urls:?}"
     );
-    let vector_url = expected_vector_urls[0].clone();
-    // The request that must reach it, spelled from the emitted address itself.
-    let (vector_host, vector_port, vector_path) =
-        if let Some(rest) = vector_url.strip_prefix("https://example.org") {
-            ("example.org", 443, rest.to_owned())
-        } else if let Some(rest) = vector_url.strip_prefix("https://secondary.example.org") {
-            ("secondary.example.org", 443, rest.to_owned())
-        } else {
-            panic!("the emitted vector address names a bound Site: {vector_url}");
-        };
+    // The two addresses are the ones the manifests bind — the origin-root Site and the `/s` base Site — written here, not
+    // read back out of the artefact. One document, delivered under two different Site bases on two hosts.
+    let expected_vector_addresses = [
+        format!("https://example.org/_solo/media/{vector_key}"),
+        format!("https://secondary.example.org/s/_solo/media/{vector_key}"),
+    ];
+    let mut emitted_sorted = expected_vector_urls.clone();
+    emitted_sorted.sort();
+    let mut expected_sorted = expected_vector_addresses.to_vec();
+    expected_sorted.sort();
+    assert_eq!(
+        emitted_sorted, expected_sorted,
+        "the approved vector is emitted at exactly its bound Site addresses"
+    );
+    let vector_requests: Vec<(&str, u16, String)> = expected_vector_addresses
+        .iter()
+        .map(|url| {
+            if let Some(rest) = url.strip_prefix("https://example.org") {
+                ("example.org", 443, rest.to_owned())
+            } else if let Some(rest) = url.strip_prefix("https://secondary.example.org") {
+                ("secondary.example.org", 443, rest.to_owned())
+            } else {
+                panic!("the emitted vector address names a bound Site: {url}");
+            }
+        })
+        .collect();
     let router = RequestResolverV1::new(&snapshot).expect("one ledger for the response boundary");
     let identity =
         SealedServingIdentityV1::new(artefact.manifest_sha256(), artefact.candidate_digest());
@@ -5447,42 +5463,51 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
     // The reloaded artefact answers the approved vector at its exact address through the response boundary — typed by
     // the key it is addressed by, byte-exact, digest-checked against the approved file, and still declaring the geometry
     // that document authored. A reloaded Page that references it names that same exact address.
-    let SealedResponseV1::Media(vector_reply) = respond_payload_v1(
-        &reloaded,
-        &router,
-        &TrustedRequestV1::get(vector_host, vector_port, vector_path.as_str()),
-        &identity,
-    ) else {
-        panic!("after the reload the approved vector answers at {vector_url}")
-    };
-    assert_eq!(vector_reply.url(), vector_url);
-    assert_eq!(
-        vector_reply.mime(),
-        "image/svg+xml",
-        "a `.svg` key is delivered as a vector document"
-    );
-    assert_eq!(vector_reply.bytes(), retained_vector.as_slice());
-    assert_eq!(vector_reply.sha256(), expected_vector_sha256);
-    let vector_document =
-        std::str::from_utf8(vector_reply.bytes()).expect("an approved vector is UTF-8 text");
-    assert!(
-        vector_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
-        "the delivered document keeps its SVG namespace"
-    );
-    for attribute in ["width=\"", "height=\"", "viewBox=\""] {
-        assert!(
-            vector_document.contains(attribute),
-            "the delivered document still declares {attribute}…: {vector_document}"
+    for (vector_url, (vector_host, vector_port, vector_path)) in
+        expected_vector_addresses.iter().zip(vector_requests.iter())
+    {
+        let SealedResponseV1::Media(vector_reply) = respond_payload_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get(vector_host, *vector_port, vector_path.as_str()),
+            &identity,
+        ) else {
+            panic!("after the reload the approved vector answers at {vector_url}")
+        };
+        assert_eq!(vector_reply.url(), *vector_url);
+        assert_eq!(
+            vector_reply.mime(),
+            "image/svg+xml",
+            "a `.svg` key is delivered as a vector document"
         );
+        assert_eq!(vector_reply.bytes(), retained_vector.as_slice());
+        assert_eq!(vector_reply.sha256(), expected_vector_sha256);
+        let vector_document =
+            std::str::from_utf8(vector_reply.bytes()).expect("an approved vector is UTF-8 text");
+        assert!(
+            vector_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
+            "the delivered document keeps its SVG namespace"
+        );
+        for attribute in ["width=\"", "height=\"", "viewBox=\""] {
+            assert!(
+                vector_document.contains(attribute),
+                "the delivered document still declares {attribute}…: {vector_document}"
+            );
+        }
     }
     let referencing = reloaded
         .pages()
         .iter()
-        .filter(|page| String::from_utf8_lossy(page.html()).contains(vector_url.as_str()))
+        .filter(|page| {
+            let html = String::from_utf8_lossy(page.html()).to_string();
+            expected_vector_addresses
+                .iter()
+                .any(|url| html.contains(url.as_str()))
+        })
         .count();
     assert!(
         referencing >= 1,
-        "a reloaded Page names the vector at its exact emitted address: {vector_url}"
+        "a reloaded Page names the vector at one of its exact emitted addresses: {expected_vector_addresses:?}"
     );
 
     assert!(
