@@ -2367,7 +2367,7 @@ jobs:
             grep -qF 'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false' "$log" || return 1
           }
           log="$RUNNER_TEMP/n135-nine.txt"
-          cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cargo test -p solo-adapters --test site_addressing --locked n135_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
           cat "$log"
           check_n135 "$log" || { echo 'authentic N135 11/11 run rejected'; exit 1; }
           echo 'n135_gate authentic=accepted'
@@ -2527,7 +2527,7 @@ jobs:
             return $true
           }
           $log = Join-Path $env:RUNNER_TEMP 'n135-nine.txt'
-          cargo test -p solo-adapters --test site_addressing --locked -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          cargo test -p solo-adapters --test site_addressing --locked n135_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
           if ($LASTEXITCODE -ne 0) { throw 'n135 eleven-case run failed' }
           if (-not (Test-N135 $log)) { throw 'authentic N135 11/11 run rejected' }
           Write-Output 'n135_gate authentic=accepted'
