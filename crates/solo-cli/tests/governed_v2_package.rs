@@ -5243,7 +5243,10 @@ fn r72_01_a_nonpreferred_required_page_that_cannot_render_refuses_the_whole_arte
 /// released, and every exact emitted URL of a shared payload is looked up afterwards.
 #[test]
 fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_reloads() {
-    use solo_adapters::publication_artefact::{PublicationArtefactV1, from_candidate};
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
+        respond_payload_v1,
+    };
 
     let graphics = properties(&[
         public_entity("favicon", "favicon.png"),
@@ -5326,6 +5329,51 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         .collect();
     let expected_pin_library = artefact.pin_library().to_owned();
 
+    // The Platform graphic is an approved vector and its authored source is still on disk here, so the expectation for
+    // the vector is taken from the approved file itself: its bytes, its digest and the geometry it declares are read
+    // from the document before anything is deleted, and never from the artefact's own account of it.
+    let approved_vector = std::fs::read(platform_root.source_of(HOME_ID))
+        .expect("the approved Platform vector is readable before deletion");
+    let vector_item = artefact
+        .media()
+        .iter()
+        .find(|item| item.mime() == "image/svg+xml")
+        .expect("the approved Platform vector is a retained payload");
+    let vector_key = vector_item.content_key().to_owned();
+    assert!(
+        vector_key.ends_with(".svg"),
+        "a vector payload is addressed by a `.svg` key: {vector_key}"
+    );
+    assert_eq!(
+        vector_item.bytes(),
+        approved_vector.as_slice(),
+        "the retained vector is the approved Platform document itself"
+    );
+    let expected_vector_sha256 = sha256_media_worker_bytes_v1(&approved_vector).to_hex();
+    let expected_vector_urls: Vec<String> = artefact
+        .emitted_urls(&vector_key)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        expected_vector_urls.len(),
+        1,
+        "the approved vector is emitted at one exact Site address: {expected_vector_urls:?}"
+    );
+    let vector_url = expected_vector_urls[0].clone();
+    // The request that must reach it, spelled from the emitted address itself.
+    let (vector_host, vector_port, vector_path) =
+        if let Some(rest) = vector_url.strip_prefix("https://example.org") {
+            ("example.org", 443, rest.to_owned())
+        } else if let Some(rest) = vector_url.strip_prefix("https://secondary.example.org") {
+            ("secondary.example.org", 443, rest.to_owned())
+        } else {
+            panic!("the emitted vector address names a bound Site: {vector_url}");
+        };
+    let router = RequestResolverV1::new(&snapshot).expect("one ledger for the response boundary");
+    let identity =
+        SealedServingIdentityV1::new(artefact.manifest_sha256(), artefact.candidate_digest());
+
     let store_root = private_store_root("solo-r74");
     artefact.store(&store_root).expect("the artefact stores");
     drop(artefact);
@@ -5368,6 +5416,47 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
             );
         }
     }
+    // The reloaded artefact answers the approved vector at its exact address through the response boundary — typed by
+    // the key it is addressed by, byte-exact, digest-checked against the approved file, and still declaring the geometry
+    // that document authored. A reloaded Page that references it names that same exact address.
+    let SealedResponseV1::Media(vector_reply) = respond_payload_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get(vector_host, vector_port, vector_path.as_str()),
+        &identity,
+    ) else {
+        panic!("after the reload the approved vector answers at {vector_url}")
+    };
+    assert_eq!(vector_reply.url(), vector_url);
+    assert_eq!(
+        vector_reply.mime(),
+        "image/svg+xml",
+        "a `.svg` key is delivered as a vector document"
+    );
+    assert_eq!(vector_reply.bytes(), approved_vector.as_slice());
+    assert_eq!(vector_reply.sha256(), expected_vector_sha256);
+    let vector_document =
+        std::str::from_utf8(vector_reply.bytes()).expect("an approved vector is UTF-8 text");
+    assert!(
+        vector_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
+        "the delivered document keeps its SVG namespace"
+    );
+    for attribute in ["width=\"", "height=\"", "viewBox=\""] {
+        assert!(
+            vector_document.contains(attribute),
+            "the delivered document still declares {attribute}…: {vector_document}"
+        );
+    }
+    let referencing = reloaded
+        .pages()
+        .iter()
+        .filter(|page| String::from_utf8_lossy(page.html()).contains(vector_url.as_str()))
+        .count();
+    assert!(
+        referencing >= 1,
+        "a reloaded Page names the vector at its exact emitted address: {vector_url}"
+    );
+
     assert!(
         reloaded
             .payload_at_url("https://example.org/_solo/media/sha256/0000000000000000000000000000000000000000000000000000000000000000.png")
