@@ -2627,15 +2627,36 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
             .is_some_and(|author| *author != page_owner),
         "the declaring owner is the entity layer, not the Page"
     );
+    // "one non-Page author among the `Some` values" is not the accepted fact: `filter_map` cannot see an **absent**
+    // owner, and any non-Page layer would satisfy it. The declaring owner of every entry is the exact Entity layer.
+    let entity_owner =
+        QualifiedOwnerV1::entity(snapshot.candidate().entity().id().clone()).canonical_text();
+    assert_ne!(
+        entity_owner, page_owner,
+        "the declaring and effective owners are different layers"
+    );
+    let declared_owners: Vec<Option<&str>> = index
+        .associations()
+        .iter()
+        .map(|association| association.declaring_owner())
+        .collect();
+    assert_eq!(
+        declared_owners,
+        vec![Some(entity_owner.as_str()); 4],
+        "every entry's declaring owner is exactly the Entity owner"
+    );
     // Each entry keeps its own authored ordinal inside that one author's list, and a legacy ordered value names no slot.
     let ordinals: Vec<Option<usize>> = index
         .associations()
         .iter()
         .map(|association| association.origin_local_index())
         .collect();
-    assert!(
-        ordinals.iter().all(Option::is_some),
-        "every entry names the ordinal it was authored at: {ordinals:?}"
+    // The favicon occupies local index 0 of `graphic.favicon`; the three backgrounds occupy 0, 1 and 2 of
+    // `graphic.background`. The ordinal is per authored value list, so the expected sequence is exact, not "present".
+    assert_eq!(
+        ordinals,
+        vec![Some(0), Some(0), Some(1), Some(2)],
+        "every entry names the exact ordinal it was authored at"
     );
     let backgrounds: Vec<usize> = index
         .associations()
@@ -2702,6 +2723,80 @@ fn r50_01_ordered_layers_keep_every_value_and_dedup_only_bytes() {
             "layer-a-copy.png"
         ],
         "the Page's media follow the package's own entry order"
+    );
+    // Positional approved payload/association/Page correspondence. The approved media slice, the delivery index's
+    // ordered association list and the projected Page's own media are three views of the same four ordered values, and
+    // they are compared **positionally** rather than restated from one another. Each association also reports the
+    // package entry it came from, so the fourth view is checked at that same position.
+    assert_eq!(media.len(), index.associations().len());
+    for (position, association) in index.associations().iter().enumerate() {
+        assert_eq!(
+            association.entry_position(),
+            position,
+            "association {position} names the approved entry it came from"
+        );
+        let item = &media[position];
+        assert_eq!(
+            item.reference(),
+            association.reference(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.origin_local_index(),
+            association.origin_local_index(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.declaring_owner(),
+            association.declaring_owner(),
+            "position {position}"
+        );
+        assert_eq!(item.declaring_owner(), Some(entity_owner.as_str()));
+        assert_eq!(item.effective_owner(), page_owner, "position {position}");
+        assert_eq!(
+            item.content_key(),
+            association.content_key(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.output_sha256(),
+            association.output_sha256(),
+            "position {position}"
+        );
+        assert_eq!(
+            page.media()[position].reference(),
+            item.reference(),
+            "the Page's media follow the approved payloads positionally: {position}"
+        );
+        // The approved payload is retained by the package the Page was rendered from: one allocation, no re-read.
+        assert_eq!(
+            package
+                .delivery()
+                .retained_of(item.content_key())
+                .expect("the approved package retains this identity"),
+            item.bytes(),
+            "position {position}"
+        );
+    }
+    let page_local_indices: Vec<Option<usize>> = page
+        .media()
+        .iter()
+        .map(|item| item.origin_local_index())
+        .collect();
+    assert_eq!(
+        page_local_indices,
+        vec![Some(0), Some(0), Some(1), Some(2)],
+        "the Page carries the same exact authored ordinals as the approved entries"
+    );
+    let page_declared: Vec<Option<&str>> = page
+        .media()
+        .iter()
+        .map(|item| item.declaring_owner())
+        .collect();
+    assert_eq!(
+        page_declared,
+        vec![Some(entity_owner.as_str()); 4],
+        "the Page carries the same exact declaring owner as the approved entries"
     );
     let page_suffixes: Vec<&str> = page
         .delivery_records()
@@ -2976,6 +3071,63 @@ fn r51_01_repeated_source_is_refused_but_repeated_payload_is_associated_twice() 
         associations[2].declaring_owner(),
         "one entity layer authored both values"
     );
+    // Exact declaring owner, not merely "non-Page and equal": every entry names the Entity layer itself.
+    let entity_owner =
+        QualifiedOwnerV1::entity(copied.candidate().entity().id().clone()).canonical_text();
+    assert_eq!(
+        associations
+            .iter()
+            .map(|association| association.declaring_owner())
+            .collect::<Vec<_>>(),
+        vec![Some(entity_owner.as_str()); 3],
+        "every entry's declaring owner is exactly the Entity owner"
+    );
+    // The three layers occupy local indices 0, 1 and 2 of the one authored `graphic.background` list.
+    assert_eq!(
+        associations
+            .iter()
+            .map(|association| association.origin_local_index())
+            .collect::<Vec<_>>(),
+        vec![Some(0), Some(1), Some(2)],
+        "every entry names the exact ordinal it was authored at"
+    );
+    // The approved payload view carries the same exact provenance, positionally, and points at the same retained bytes.
+    for (position, association) in associations.iter().enumerate() {
+        let item = &media[position];
+        assert_eq!(
+            item.reference(),
+            association.reference(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.origin_local_index(),
+            association.origin_local_index(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.declaring_owner(),
+            Some(entity_owner.as_str()),
+            "position {position}"
+        );
+        assert_eq!(
+            item.effective_owner(),
+            owner.canonical_text(),
+            "position {position}"
+        );
+        assert_eq!(
+            item.content_key(),
+            association.content_key(),
+            "position {position}"
+        );
+        assert_eq!(
+            package
+                .delivery()
+                .retained_of(item.content_key())
+                .expect("the approved package retains this identity"),
+            item.bytes(),
+            "position {position}"
+        );
+    }
     assert_eq!(associations[0].effective_owner(), owner.canonical_text());
     assert_ne!(
         associations[0].declaring_owner(),
@@ -5247,6 +5399,7 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
         respond_payload_v1,
     };
+    use solo_adapters::sanitize_svg_v1;
 
     let graphics = properties(&[
         public_entity("favicon", "favicon.png"),
@@ -5330,10 +5483,41 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
     let expected_pin_library = artefact.pin_library().to_owned();
 
     // The Platform graphic is an approved vector and its authored source is still on disk here, so the expectation for
-    // the vector is taken from the approved file itself: its bytes, its digest and the geometry it declares are read
-    // from the document before anything is deleted, and never from the artefact's own account of it.
+    // the vector is taken from the approved file itself and from the transformation contract that governs it — never
+    // from the artefact's own account of it. `sanitize_svg_v1` *is* that contract: the approved authored document goes
+    // in, one canonical document comes out. Running it here derives the exact approved **output** — its length, its
+    // digest and its bytes — which is what the delivery has to reproduce.
     let approved_vector = std::fs::read(platform_root.source_of(HOME_ID))
         .expect("the approved Platform vector is readable before deletion");
+    let approved_source_len = approved_vector.len();
+    let approved_source_sha256 = sha256_media_worker_bytes_v1(&approved_vector).to_hex();
+    assert_eq!(
+        approved_source_len,
+        approved_vector.len(),
+        "the authored source length is its own fact"
+    );
+    assert_eq!(
+        approved_source_sha256,
+        sha256_media_worker_bytes_v1(&approved_vector).to_hex(),
+        "the authored source digest is the digest of the authored bytes"
+    );
+    let approved_output = sanitize_svg_v1(&approved_vector).unwrap_or_else(|refusal| {
+        panic!("the approved Platform vector must sanitise: {refusal:?}")
+    });
+    let approved_facts = approved_output.facts();
+    let approved_bytes = approved_output.canonical().to_vec();
+    let approved_len = approved_output.canonical_len();
+    let approved_sha256 = approved_output.canonical_digest().to_hex();
+    assert_eq!(
+        approved_len,
+        approved_bytes.len() as u64,
+        "the approved output length is the length of the approved output bytes"
+    );
+    assert_eq!(
+        approved_sha256,
+        sha256_media_worker_bytes_v1(&approved_bytes).to_hex(),
+        "the approved output digest is the digest of the approved output bytes"
+    );
     let vector_item = artefact
         .media()
         .iter()
@@ -5344,14 +5528,38 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
         vector_key.ends_with(".svg"),
         "a vector payload is addressed by a `.svg` key: {vector_key}"
     );
-    // The retained vector is the approved document canonicalised, so what must correspond is not the byte spelling but
-    // the geometry: every value the approved file declares is read out of that file here and must appear, unchanged, in
-    // the retained document. Nothing about the geometry is taken from the artefact's own report of it.
-    let approved_document =
-        std::str::from_utf8(&approved_vector).expect("the approved Platform vector is UTF-8");
+    // The retained payload is exactly the approved output of the approved source. The authored spelling and the
+    // canonical document are separately identified facts: the source digest above is the authored file's own, and this
+    // equality is the transformation contract's result, not an assumption that the two spellings coincide.
     let retained_vector = vector_item.bytes().to_vec();
+    println!(
+        "r74_01 approved_source_bytes={approved_source_len} approved_source_sha256={approved_source_sha256} \
+         approved_output_bytes={approved_len} approved_output_sha256={approved_sha256} retained_bytes={} \
+         approved_geometry={}x{}",
+        retained_vector.len(),
+        approved_facts.width(),
+        approved_facts.height()
+    );
+    assert_eq!(
+        retained_vector, approved_bytes,
+        "the retained payload is exactly the approved output the transformation contract produces"
+    );
+    // Geometry is now asserted from the approved output's own inspected facts, as exact named attribute values — never
+    // by scanning for an attribute *name*, which `stroke-width` would also satisfy.
     let retained_document =
         std::str::from_utf8(&retained_vector).expect("the retained vector is UTF-8");
+    for (attribute, expected) in [
+        ("width", approved_facts.width()),
+        ("height", approved_facts.height()),
+    ] {
+        // The leading space anchors the attribute, so `stroke-width="2"` cannot satisfy this.
+        let needle = format!(" {attribute}=\"{expected}\"");
+        assert!(
+            retained_document.contains(&needle),
+            "the retained vector declares the approved geometry as `{needle}`: {retained_document}"
+        );
+    }
+    // `viewBox` is not rewritten by canonicalisation, so the approved document's own declaration must survive intact.
     let declared = |document: &str, attribute: &str| {
         // The leading space anchors the attribute: `stroke-width="2"` also contains `width="` and is not geometry.
         let needle = format!(" {attribute}=\"");
@@ -5365,19 +5573,17 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
                 .expect("a closed attribute value");
         document[start..end].to_owned()
     };
-    for attribute in ["width", "height", "viewBox"] {
-        let authored_value = declared(approved_document, attribute);
-        assert_eq!(
-            declared(retained_document, attribute),
-            authored_value,
-            "the retained vector keeps the geometry the approved document declares: {attribute}"
-        );
-    }
+    let authored_document =
+        std::str::from_utf8(&approved_vector).expect("the approved Platform vector is UTF-8");
+    assert_eq!(
+        declared(retained_document, "viewBox"),
+        declared(authored_document, "viewBox"),
+        "the retained vector keeps the viewBox the approved document declares"
+    );
     assert!(
         retained_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
         "the retained vector keeps the SVG namespace: {retained_document}"
     );
-    let expected_vector_sha256 = sha256_media_worker_bytes_v1(&retained_vector).to_hex();
     let expected_vector_urls: Vec<String> = artefact
         .emitted_urls(&vector_key)
         .into_iter()
@@ -5480,34 +5686,93 @@ fn r74_01_mixed_entity_and_platform_sources_are_deleted_and_the_artefact_still_r
             "image/svg+xml",
             "a `.svg` key is delivered as a vector document"
         );
-        assert_eq!(vector_reply.bytes(), retained_vector.as_slice());
-        assert_eq!(vector_reply.sha256(), expected_vector_sha256);
+        assert_eq!(
+            vector_reply.bytes(),
+            approved_bytes.as_slice(),
+            "the delivered bytes are the independently derived approved output: {vector_url}"
+        );
+        assert_eq!(
+            vector_reply.bytes().len() as u64,
+            approved_len,
+            "the delivered length is the approved output length: {vector_url}"
+        );
+        assert_eq!(
+            vector_reply.sha256(),
+            approved_sha256,
+            "the delivered digest is the approved output digest: {vector_url}"
+        );
         let vector_document =
             std::str::from_utf8(vector_reply.bytes()).expect("an approved vector is UTF-8 text");
         assert!(
             vector_document.contains("xmlns=\"http://www.w3.org/2000/svg\""),
             "the delivered document keeps its SVG namespace"
         );
-        for attribute in ["width=\"", "height=\"", "viewBox=\""] {
+        for (attribute, expected) in [
+            ("width", approved_facts.width()),
+            ("height", approved_facts.height()),
+        ] {
+            let needle = format!(" {attribute}=\"{expected}\"");
             assert!(
-                vector_document.contains(attribute),
-                "the delivered document still declares {attribute}…: {vector_document}"
+                vector_document.contains(&needle),
+                "the delivered document still declares `{needle}`: {vector_document}"
             );
         }
+        assert_eq!(
+            declared(vector_document, "viewBox"),
+            declared(authored_document, "viewBox"),
+            "the delivered document keeps the approved viewBox"
+        );
     }
-    let referencing = reloaded
-        .pages()
-        .iter()
-        .filter(|page| {
-            let html = String::from_utf8_lossy(page.html()).to_string();
-            expected_vector_addresses
-                .iter()
-                .any(|url| html.contains(url.as_str()))
-        })
-        .count();
-    assert!(
-        referencing >= 1,
-        "a reloaded Page names the vector at one of its exact emitted addresses: {expected_vector_addresses:?}"
+
+    // Each reloaded Page names the vector at **its own** Site address, in one exact element carrying the approved
+    // document's named geometry. The manifests bind two different hosts, so a Page that named the other Site's
+    // address would be cross-Site leakage — and "some Page contains some URL" would not have seen it.
+    const MAIN_LABEL: &str = "Corporate";
+    const SECONDARY_LABEL: &str = "Corporate Secondary";
+    let mut per_site = 0usize;
+    for page in reloaded.pages() {
+        let html = String::from_utf8_lossy(page.html()).to_string();
+        let base = page.site_base().unwrap_or_else(|| {
+            panic!(
+                "a reloaded Page carries its Site base: {}",
+                page.canonical_url()
+            )
+        });
+        let expected_own = if base.is_empty() {
+            format!("https://example.org/_solo/media/{vector_key}")
+        } else {
+            format!("https://secondary.example.org{base}/_solo/media/{vector_key}")
+        };
+        let expected_element = format!(
+            "<img src=\"{expected_own}\" alt=\"{}\" width=\"{}\" height=\"{}\">",
+            if base.is_empty() {
+                MAIN_LABEL
+            } else {
+                SECONDARY_LABEL
+            },
+            approved_facts.width(),
+            approved_facts.height()
+        );
+        let own: Vec<&str> = expected_vector_addresses
+            .iter()
+            .map(String::as_str)
+            .filter(|url| html.contains(url))
+            .collect();
+        assert_eq!(
+            own,
+            vec![expected_own.as_str()],
+            "the reloaded Page at base `{base}` names exactly its own Site's vector address: {html}"
+        );
+        assert!(
+            html.contains(&expected_element),
+            "the reloaded Page carries the exact approved image element `{expected_element}`: {html}"
+        );
+        per_site += 1;
+    }
+    assert_eq!(
+        per_site,
+        reloaded.pages().len(),
+        "every reloaded Page references the approved vector at its own address"
     );
 
     assert!(
@@ -8931,7 +9196,10 @@ fn r119_04_two_sites_deliver_one_payload_under_a_repeated_local_id() {
         "pages/secondary-guide.en-001.md",
         b"# Guide\n\nThe secondary guide body.\n",
     );
-    let platform_root = PlatformRoot::new("repeated");
+    // The disposable Platform root is label-isolated from every other case. `r51_01` also copies a Platform root, and
+    // a shared label would let one case's cleanup delete the other's catalogue mid-read — a fixture collision, not a
+    // product behaviour, so the labels are distinct.
+    let platform_root = PlatformRoot::new("r119-repeated-platform");
     let catalogue = Catalogue::load();
     let snapshot = snapshot(&text);
     let owner = target_of(&snapshot);
@@ -9841,6 +10109,678 @@ fn r119_08_the_stored_artefact_answers_after_every_source_is_deleted() {
     println!(
         "r119_08 reloaded locales=2 unlisted={:?} base={decided_location} media={media_path} raw={status:?}",
         guide.visibility()
+    );
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+/// Two Sites bound to **disjoint non-root prefixes on one host**, plus one explicit migration alias base for the second.
+///
+/// The accepted addressing contract allows sibling disjoint prefixes on one normalized authority and forbids a root
+/// prefix that overlaps another, so this is the shape a real single-host deployment with path-mounted Sites takes. Both
+/// Sites reuse the local Page id `home`, which is legal because a local id is an identity inside its own Site: the two
+/// Pages are distinct qualified owners at distinct addresses, and neither Site's prefix can name the other's routes.
+fn same_host_disjoint_manifest_at(graphics: &str, first_base: &str, second_base: &str) -> String {
+    format!(
+        "{{\n\
+  \"schemaVersion\": \"2.0.0\",\n\
+  \"propertyRegistryVersion\": \"1.0.0\",\n\
+  \"platformAssetLibraryVersion\": \"1.0.0\",\n\
+  \"siteBindings\": [ {{ \"facetId\": \"main\", \"siteId\": \"corporate\",\n    \"canonical\": \"{first_base}\", \"landing\": \"home\" }},\n\
+    {{ \"facetId\": \"regional\", \"siteId\": \"corporate-regional\",\n    \"canonical\": \"{second_base}\", \"aliases\": [ \"https://example.org/north-legacy\" ], \"landing\": \"home\" }} ],\n\
+  \"entity\": {{ \"id\": \"acme\", \"label\": \"Acme\",\n\
+    \"facets\": [\n\
+      {{ \"id\": \"main\", \"label\": \"Main\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [ {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+            \"representations\": [\n\
+              {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\", \"aliases\": [ {{ \"path\": \"/en-001/reach-us\" }} ] }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/home.en-001.md\" }} }},\n\
+              {{ \"locale\": \"fr-001\", \"route\": {{ \"path\": \"/fr-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/home.fr-001.md\" }} }} ] }} ] }} ] }},\n\
+      {{ \"id\": \"regional\", \"label\": \"Regional\",{graphics}\n\
+        \"sites\": [ {{ \"id\": \"corporate-regional\", \"label\": \"Corporate Regional\", \"defaultLocale\": \"en-001\",\n\
+          \"pages\": [\n\
+            {{ \"id\": \"home\", \"label\": \"Home\", \"entryPaths\": [\"/home\"],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/home\" }},\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/regional-home.en-001.md\" }} }} ] }},\n\
+            {{ \"id\": \"guide\", \"label\": \"Guide\", \"entryPaths\": [],\n\
+              \"representations\": [ {{ \"locale\": \"en-001\", \"route\": {{ \"path\": \"/en-001/guide\" }},\n\
+                \"visibility\": \"unlisted\",\n\
+                \"sourceCandidates\": {{ \"markdown\": \"pages/regional-guide.en-001.md\" }} }} ] }} ] }} ] }} ] }}\n\
+}}\n"
+    )
+}
+
+/// `r119_10` — two genuine Sites on **one host** under disjoint non-root prefixes answer the whole reloaded routing
+/// surface, and nothing an alias or an entry names becomes a Page.
+///
+/// This is the same-host residue the different-host fixtures could not reach. One authority (`example.org`) carries two
+/// sibling prefixes (`/a` and `/north`), a third prefix that is a **base alias** of the second, and two Sites that reuse
+/// the local Page id `home`. Everything is asserted on the artefact reloaded from the private store after **every**
+/// authored source — both Page bodies of both locales, the remaining bodies and the favicon — has been deleted.
+///
+/// The expectations are written out here, not read back out of the artefact: the canonical addresses, each Site's own
+/// base, the statuses, the cache intent, the `Vary` field, the body bytes and the media addresses are all independent.
+#[test]
+fn r119_10_one_host_disjoint_non_root_sites_route_exactly_after_reload() {
+    use solo_adapters::publication_artefact::{
+        PublicationArtefactV1, SealedResponseV1, SealedServingIdentityV1, from_candidate,
+        respond_payload_v1, respond_v1,
+    };
+    use solo_adapters::{
+        CacheKeyFieldV1, RequestMethodV1, RequestRefusalKindV1, ResolutionStatusV1,
+        SiteAddressSchemeV1,
+    };
+
+    const BASE_A: &str = "/a";
+    const BASE_B: &str = "/north";
+    const ALIAS_B: &str = "/north-legacy";
+    const MAIN_HOME_EN: &str = "https://example.org/a/en-001/home";
+    const MAIN_HOME_FR: &str = "https://example.org/a/fr-001/home";
+    const NORTH_HOME: &str = "https://example.org/north/en-001/home";
+    const NORTH_GUIDE: &str = "https://example.org/north/en-001/guide";
+
+    let text = same_host_disjoint_manifest_at(
+        &properties(&[public_entity("favicon", "favicon.png")]),
+        "https://example.org/a",
+        "https://example.org/north",
+    );
+    let entity = Root::new("r119-one-host", &[("favicon.png", &png())]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe home body.\n");
+    entity.write("pages/home.fr-001.md", b"# Accueil\n\nLe corps.\n");
+    entity.write(
+        "pages/regional-home.en-001.md",
+        b"# North home\n\nThe north home body.\n",
+    );
+    entity.write(
+        "pages/regional-guide.en-001.md",
+        b"# North guide\n\nThe north guide body.\n",
+    );
+    let platform_root = PlatformRoot::new("one-host");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let target = target_of(&snapshot);
+    let held = entity.capability();
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &target,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &held,
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("the one-host two-prefix candidate must unify: {refusal}"));
+
+    let artefact = from_candidate(&candidate, &snapshot).expect("every representation projects");
+    let inventory = artefact.inventory_sha256();
+    let store_root = private_store_root("solo-r119-one-host");
+    artefact.store(&store_root).expect("the artefact stores");
+    drop(artefact);
+
+    // Every authored source leaves the disk, including the favicon the media addresses come from.
+    for relative in [
+        "pages/home.en-001.md",
+        "pages/home.fr-001.md",
+        "pages/regional-home.en-001.md",
+        "pages/regional-guide.en-001.md",
+        "assets/favicon.png",
+    ] {
+        std::fs::remove_file(entity.dir.join(relative))
+            .unwrap_or_else(|error| panic!("fixture removal of {relative}: {error}"));
+    }
+
+    let reloaded = PublicationArtefactV1::load_expected(&store_root, &inventory)
+        .unwrap_or_else(|refusal| panic!("the stored one-host artefact must reload: {refusal}"));
+    let router = RequestResolverV1::new(&snapshot).expect("one ledger");
+    let verified = SealedServingIdentityV1::new(
+        candidate.manifest_sha256(),
+        candidate.candidate_digest().to_owned(),
+    );
+
+    // 1. Four representations of two Sites, each at the exact address its own prefix produces.
+    let mut expected_pages = vec![
+        MAIN_HOME_EN.to_owned(),
+        MAIN_HOME_FR.to_owned(),
+        NORTH_HOME.to_owned(),
+        NORTH_GUIDE.to_owned(),
+    ];
+    expected_pages.sort();
+    let mut observed_pages: Vec<String> = reloaded
+        .pages()
+        .iter()
+        .map(|page| page.canonical_url().to_owned())
+        .collect();
+    observed_pages.sort();
+    assert_eq!(
+        observed_pages, expected_pages,
+        "each Site applies its own prefix exactly once"
+    );
+    assert_eq!(reloaded.required_owners().len(), 4);
+    for (url, base) in [
+        (MAIN_HOME_EN, BASE_A),
+        (MAIN_HOME_FR, BASE_A),
+        (NORTH_HOME, BASE_B),
+        (NORTH_GUIDE, BASE_B),
+    ] {
+        let page = reloaded.page(url).expect("the reloaded Page");
+        assert_eq!(page.origin(), Some("https://example.org"), "{url}");
+        assert_eq!(page.site_base(), Some(base), "{url}");
+    }
+
+    // 2. The whole reloaded routing surface, request by request. Each row is one exact verdict this authority must give:
+    //    the root belongs to no binding, each base answers its own Site's entry, the Site-local entry path is corrected
+    //    with the prefix applied once, the alias base relays a representation-free correction, and both the
+    //    representation alias and a non-canonical locale spelling correct to the canonical representation.
+    let routing: [(&str, &str, ResolutionStatusV1, Option<&str>); 8] = [
+        ("/", "/", ResolutionStatusV1::NotFound, None),
+        (
+            BASE_A,
+            "/a",
+            ResolutionStatusV1::TemporaryRedirect,
+            Some(MAIN_HOME_EN),
+        ),
+        (
+            BASE_B,
+            "/north",
+            ResolutionStatusV1::TemporaryRedirect,
+            Some(NORTH_HOME),
+        ),
+        (
+            "/a/home",
+            "/a/home",
+            ResolutionStatusV1::TemporaryRedirect,
+            Some(MAIN_HOME_EN),
+        ),
+        (
+            "/north/home",
+            "/north/home",
+            ResolutionStatusV1::TemporaryRedirect,
+            Some(NORTH_HOME),
+        ),
+        (
+            "/north-legacy",
+            "/north-legacy",
+            ResolutionStatusV1::PermanentRedirect,
+            Some("https://example.org/north"),
+        ),
+        (
+            "/a/en-001/reach-us",
+            "/a/en-001/reach-us",
+            ResolutionStatusV1::PermanentRedirect,
+            Some(MAIN_HOME_EN),
+        ),
+        (
+            "/a/EN-001/home",
+            "/a/EN-001/home",
+            ResolutionStatusV1::PermanentRedirect,
+            Some(MAIN_HOME_EN),
+        ),
+    ];
+    for (label, path, expected_status, expected_location) in routing {
+        let request = TrustedRequestV1::get("example.org", 443, path);
+        let decision = router.resolve(&request);
+        assert_eq!(
+            decision.status(),
+            expected_status,
+            "{label} is answered with its own status"
+        );
+        assert_eq!(decision.code(), expected_status.code(), "{label}");
+        assert_eq!(decision.location(), expected_location, "{label}");
+        // The boundary relays exactly the resolver's answer: it adds no policy and invents no address.
+        match respond_v1(&reloaded, &router, &request, &verified) {
+            SealedResponseV1::Redirect {
+                status,
+                location,
+                cache,
+            } => {
+                assert_eq!(status, expected_status, "{label}");
+                assert_eq!(Some(location.as_str()), expected_location, "{label}");
+                assert_eq!(cache, decision.cache().clone(), "{label}");
+            }
+            other => assert_eq!(
+                other,
+                SealedResponseV1::Refused {
+                    status: expected_status
+                },
+                "{label} is refused, not redirected"
+            ),
+        }
+    }
+
+    // 3. A trailing slash is a different path, never the same Page: the accepted slash contract is preserved on both
+    //    a Site base and a representation route, and neither becomes a second address for stored content.
+    for path in ["/a/", "/a/en-001/home/", "/north/en-001/home/"] {
+        let refused = respond_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, path),
+            &verified,
+        );
+        let SealedResponseV1::Refused { status } = refused else {
+            panic!("{path} is not a Page, a redirect or a payload: {refused:?}")
+        };
+        assert_ne!(status, ResolutionStatusV1::Ok, "{path}");
+        assert_eq!(
+            status,
+            ResolutionStatusV1::NotFound,
+            "{path} names no route of either Site"
+        );
+    }
+    assert_eq!(
+        reloaded.page("https://example.org/a/"),
+        None,
+        "a base is not a stored Page"
+    );
+    assert_eq!(
+        reloaded.payload_at_url("https://example.org/a/"),
+        None,
+        "a base is not a stored payload either"
+    );
+
+    // 4. Neither prefix can reach the other Site's routes: the same local route string is two different addresses.
+    for path in ["/a/en-001/guide", "/north/en-001/reach-us"] {
+        assert_eq!(
+            router
+                .resolve(&TrustedRequestV1::get("example.org", 443, path))
+                .status(),
+            ResolutionStatusV1::NotFound,
+            "{path} belongs to no Site"
+        );
+    }
+
+    // 5. Locale status, cache intent, `Vary` and body bytes, for both authored locales of the first Site. A served
+    //    representation carries no `Vary` and may be shared; the two locales are two different bodies, so a shared
+    //    cache keyed on authority+path can never merge them.
+    let english = router.resolve(&TrustedRequestV1::get("example.org", 443, "/a/en-001/home"));
+    assert_eq!(english.status(), ResolutionStatusV1::Ok);
+    assert_eq!(english.code(), 200);
+    assert!(english.cache().is_shareable());
+    assert!(!english.cache().is_permanent());
+    assert!(!english.cache().varies_on_accept_language());
+    assert!(english.cache().vary_headers().is_empty());
+    assert!(!english.cache().consulted_saved_preference());
+    assert_eq!(
+        english.cache().cache_key().to_vec(),
+        vec![CacheKeyFieldV1::Authority, CacheKeyFieldV1::Path],
+        "the resource identity is the authority and the path, never a header"
+    );
+    let english_facts = english
+        .validated_request()
+        .expect("a served answer carries the facts it validated");
+    assert_eq!(english_facts.origin(), "https://example.org");
+    assert_eq!(english_facts.path(), "/a/en-001/home");
+    assert_eq!(english_facts.address(), MAIN_HOME_EN);
+
+    let french = router.resolve(&TrustedRequestV1::get("example.org", 443, "/a/fr-001/home"));
+    assert_eq!(french.status(), ResolutionStatusV1::Ok);
+    assert_eq!(french.cache(), english.cache());
+    assert_eq!(french.location(), Some(MAIN_HOME_FR));
+
+    for (url, marker) in [
+        (MAIN_HOME_EN, "The home body."),
+        (MAIN_HOME_FR, "Le corps."),
+    ] {
+        let stored = reloaded.page(url).expect("the reloaded representation");
+        let path = url
+            .strip_prefix("https://example.org")
+            .expect("a Site address");
+        let reply = respond_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, path),
+            &verified,
+        );
+        let SealedResponseV1::Page(page) = reply else {
+            panic!("{url} is served after the reload: {reply:?}")
+        };
+        assert_eq!(page.url(), url);
+        assert_eq!(page.content_type(), "text/html; charset=utf-8");
+        assert_eq!(
+            page.body(),
+            stored.html(),
+            "the served body is exactly the stored Page bytes for {url}"
+        );
+        assert_eq!(page.body_sha256(), stored.html_sha256());
+        assert!(
+            String::from_utf8_lossy(page.body()).contains(marker),
+            "{url}"
+        );
+        assert!(!page.cache().varies_on_accept_language(), "{url}");
+        assert!(page.cache().is_shareable(), "{url}");
+    }
+    assert_ne!(
+        reloaded
+            .page(MAIN_HOME_EN)
+            .expect("the English representation")
+            .html_sha256(),
+        reloaded
+            .page(MAIN_HOME_FR)
+            .expect("the French representation")
+            .html_sha256(),
+        "the two locales are two bodies, not one body with two addresses"
+    );
+
+    // 6. The locale entry is a preference-dependent fork: a 302 that varies on the header it consulted and is never
+    //    shareable, whichever locale it happens to select.
+    for (preference, expected) in [
+        (None, MAIN_HOME_EN),
+        (Some("en-001"), MAIN_HOME_EN),
+        (Some("fr-001"), MAIN_HOME_FR),
+    ] {
+        let mut request = TrustedRequestV1::get("example.org", 443, "/a/home");
+        if let Some(preference) = preference {
+            request = request.with_accept_language(preference);
+        }
+        let fork = router.resolve(&request);
+        assert_eq!(
+            fork.status(),
+            ResolutionStatusV1::TemporaryRedirect,
+            "preference={preference:?}"
+        );
+        assert_eq!(fork.code(), 302);
+        assert_eq!(fork.location(), Some(expected), "preference={preference:?}");
+        // The `Vary` field records a header that was **actually consulted**, so it is present only when the request
+        // carried one. Shareability is a policy of the outcome, not an observation, so a fork is never shareable —
+        // including the request that carried no preference at all, because the next one may.
+        assert_eq!(
+            fork.cache().varies_on_accept_language(),
+            preference.is_some(),
+            "the fork varies on the header only when one was consulted: preference={preference:?}"
+        );
+        assert!(!fork.cache().is_shareable(), "a fork is never shareable");
+        assert!(!fork.cache().is_permanent());
+        let relayed = respond_v1(&reloaded, &router, &request, &verified);
+        let SealedResponseV1::Redirect {
+            status,
+            location,
+            cache,
+        } = relayed
+        else {
+            panic!("the fork is relayed, not refused: {relayed:?}")
+        };
+        assert_eq!(status, ResolutionStatusV1::TemporaryRedirect);
+        assert_eq!(location, expected);
+        assert_eq!(cache, fork.cache().clone());
+    }
+
+    // 7. The unlisted Page is delivered and is emphatically not discoverable, through the typed accessors rather than
+    //    through a `Debug` rendering. Its base alias may not advertise it either: a 308 would publish the unlisted
+    //    canonical URL as a `Location`, so that request is refused as not-found before any redirect is built.
+    let delivered = respond_v1(
+        &reloaded,
+        &router,
+        &TrustedRequestV1::get("example.org", 443, "/north/en-001/guide"),
+        &verified,
+    );
+    let SealedResponseV1::Page(guide) = delivered else {
+        panic!("the unlisted North Guide is directly deliverable: {delivered:?}")
+    };
+    assert_eq!(guide.url(), NORTH_GUIDE);
+    assert_eq!(guide.visibility(), Some("unlisted"));
+    assert!(!guide.discoverable(), "unlisted is not discoverable");
+    assert!(
+        reloaded
+            .public_discovery()
+            .iter()
+            .any(|page| page.canonical_url() == MAIN_HOME_EN),
+        "the public representation participates in discovery"
+    );
+    assert!(
+        !reloaded
+            .public_discovery()
+            .iter()
+            .any(|page| page.canonical_url() == NORTH_GUIDE),
+        "the unlisted representation does not"
+    );
+    for aliased in ["/north-legacy/en-001/guide", "/north-legacy/en-001/home"] {
+        let request = TrustedRequestV1::get("example.org", 443, aliased);
+        let decision = router.resolve(&request);
+        // A public representation *is* corrected off an alias base; an unlisted one never is, because a 308 would
+        // publish the address the visibility contract forbids advertising.
+        if aliased.ends_with("guide") {
+            assert_eq!(
+                decision.status(),
+                ResolutionStatusV1::NotFound,
+                "{aliased} is not advertised"
+            );
+            assert_eq!(
+                decision.refusal(),
+                Some(RequestRefusalKindV1::UnlistedNotAdvertised),
+                "an unlisted representation is not advertised through an alias base"
+            );
+            let reply = respond_v1(&reloaded, &router, &request, &verified);
+            assert!(
+                !matches!(reply, SealedResponseV1::Redirect { .. }),
+                "{aliased} never advertises a destination: {reply:?}"
+            );
+            assert_eq!(
+                reply,
+                SealedResponseV1::Refused {
+                    status: ResolutionStatusV1::NotFound
+                }
+            );
+        } else {
+            assert_eq!(
+                decision.status(),
+                ResolutionStatusV1::PermanentRedirect,
+                "{aliased} is a public representation on an alias base"
+            );
+            assert_eq!(decision.location(), Some(NORTH_HOME));
+        }
+    }
+
+    // 8. One retained payload, two exact non-root Site addresses on the one host: identical bytes, two deliveries, and
+    //    each address answers only itself at the typed boundary with its own digest.
+    let key = reloaded
+        .page(MAIN_HOME_EN)
+        .expect("the public representation")
+        .records()
+        .first()
+        .map(|record| record.content_key().to_owned())
+        .unwrap_or_else(|| panic!("the reloaded Page names its payload"));
+    assert_eq!(reloaded.media().len(), 1, "one shared payload");
+    let mut expected_media = vec![
+        format!("https://example.org/a/_solo/media/{key}"),
+        format!("https://example.org/north/_solo/media/{key}"),
+    ];
+    expected_media.sort();
+    let mut observed_media: Vec<String> = reloaded
+        .emitted_urls(&key)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    observed_media.sort();
+    assert_eq!(
+        observed_media, expected_media,
+        "one payload, one address per non-root Site base"
+    );
+    let expected_png_sha256 = sha256_media_worker_bytes_v1(&png()).to_hex();
+    for url in &expected_media {
+        let media = reloaded
+            .payload_at_url(url)
+            .unwrap_or_else(|| panic!("the exact address {url} resolves"));
+        assert_eq!(media.bytes(), png().as_slice(), "{url}");
+        assert_eq!(media.output_sha256(), expected_png_sha256, "{url}");
+        let path = url
+            .strip_prefix("https://example.org")
+            .unwrap_or_else(|| panic!("the address is on this Site: {url}"));
+        let reply = respond_payload_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, path),
+            &verified,
+        );
+        let SealedResponseV1::Media(reply) = reply else {
+            panic!("{url} answers its payload after the reload: {reply:?}")
+        };
+        assert_eq!(reply.url(), url.as_str());
+        assert_eq!(reply.mime(), "image/png");
+        assert_eq!(reply.bytes(), png().as_slice());
+        assert_eq!(reply.sha256(), expected_png_sha256);
+    }
+    assert_eq!(
+        reloaded.payload_at_url("https://example.org/south/_solo/media/x.png"),
+        None,
+        "a third prefix on this host is bound to nothing"
+    );
+
+    // 9. The validated request facts are the resolver's own single validation, and they are present exactly when an
+    //    address was validated: absent for an early authority or method refusal, present for a route-level refusal.
+    let elsewhere = router.resolve(&TrustedRequestV1::get(
+        "other.example.org",
+        443,
+        "/a/en-001/home",
+    ));
+    assert_eq!(elsewhere.status(), ResolutionStatusV1::MisdirectedRequest);
+    assert_eq!(
+        elsewhere.refusal(),
+        Some(RequestRefusalKindV1::UnknownAuthority)
+    );
+    assert!(
+        elsewhere.validated_request().is_none(),
+        "an unbound authority learns nothing: no address was validated"
+    );
+    let posted = router.resolve(&TrustedRequestV1::new(
+        SiteAddressSchemeV1::Https,
+        "example.org",
+        443,
+        RequestMethodV1::Other,
+        "/a/en-001/home",
+        None,
+        None,
+    ));
+    assert_eq!(posted.status(), ResolutionStatusV1::MethodNotAllowed);
+    assert!(
+        posted.validated_request().is_none(),
+        "the method is decided before any path is examined"
+    );
+    let unrouted = router.resolve(&TrustedRequestV1::get("example.org", 443, "/a/en-001/nope"));
+    assert_eq!(unrouted.status(), ResolutionStatusV1::NotFound);
+    assert_eq!(unrouted.refusal(), Some(RequestRefusalKindV1::NoRoute));
+    let facts = unrouted
+        .validated_request()
+        .expect("a route-level refusal still carries the validated coordinate");
+    assert_eq!(facts.origin(), "https://example.org");
+    assert_eq!(facts.path(), "/a/en-001/nope");
+    assert_eq!(facts.address(), "https://example.org/a/en-001/nope");
+
+    // 10. A decoded dot segment is malformed, not missing: the traversal is refused as a bad request before matching,
+    //     and the payload boundary relays that same status instead of inventing a not-found for it.
+    assert_eq!(
+        router
+            .resolve(&TrustedRequestV1::get(
+                "example.org",
+                443,
+                "/a/en-001/../home"
+            ))
+            .status(),
+        ResolutionStatusV1::BadRequest
+    );
+    assert_eq!(
+        respond_payload_v1(
+            &reloaded,
+            &router,
+            &TrustedRequestV1::get("example.org", 443, "/a/%2e%2e/home"),
+            &verified
+        ),
+        SealedResponseV1::Refused {
+            status: ResolutionStatusV1::BadRequest
+        },
+        "a percent-encoded dot segment is refused the same way"
+    );
+
+    // 11. Discovery and the inventory hold Pages only. No base, no alias base and no entry path is inventored as a Page,
+    //     so nothing an alias or an entry names can be mistaken for stored content — the aliases and entries this
+    //     fixture authored are exactly the ones asserted absent below.
+    let mut discovery: Vec<&str> = reloaded
+        .public_discovery()
+        .iter()
+        .map(|page| page.canonical_url())
+        .collect();
+    discovery.sort();
+    let mut expected_discovery = vec![MAIN_HOME_EN, MAIN_HOME_FR, NORTH_HOME];
+    expected_discovery.sort();
+    assert_eq!(
+        discovery, expected_discovery,
+        "public discovery is the three public representations of the two Sites"
+    );
+    assert!(
+        !discovery.contains(&NORTH_GUIDE),
+        "the unlisted representation is never discovered"
+    );
+    let inventory = reloaded.inventory();
+    let page_lines: Vec<&str> = inventory
+        .lines()
+        .filter(|line| line.starts_with("page\t"))
+        .collect();
+    assert_eq!(
+        page_lines.len(),
+        4,
+        "one inventory entry per delivered Page"
+    );
+    let mut inventory_urls: Vec<&str> = page_lines
+        .iter()
+        .map(|line| {
+            line.split('\t')
+                .nth(3)
+                .unwrap_or_else(|| panic!("the canonical URL column: {line}"))
+        })
+        .collect();
+    inventory_urls.sort();
+    assert_eq!(
+        inventory_urls,
+        expected_pages
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        "the inventory holds exactly the delivered addresses"
+    );
+    let inventory_bases: Vec<&str> = page_lines
+        .iter()
+        .map(|line| {
+            line.split('\t')
+                .nth(5)
+                .unwrap_or_else(|| panic!("the Site base column: {line}"))
+        })
+        .collect();
+    assert_eq!(
+        inventory_bases
+            .iter()
+            .filter(|base| **base == BASE_A)
+            .count(),
+        2,
+        "the first Site's two representations persist its own non-root base"
+    );
+    assert_eq!(
+        inventory_bases
+            .iter()
+            .filter(|base| **base == BASE_B)
+            .count(),
+        2,
+        "the second Site's two representations persist its own non-root base"
+    );
+    for absent in [
+        "https://example.org/a\t",
+        "https://example.org/north\t",
+        "north-legacy",
+        "https://example.org/a/home",
+        "https://example.org/north/home",
+        "https://example.org/a/en-001/reach-us",
+    ] {
+        assert!(
+            !inventory.contains(absent),
+            "`{absent}` is an alias or an entry, never an inventored Page"
+        );
+    }
+
+    println!(
+        "r119_10 pages={} public={} payloads={} media_addresses={} bases={BASE_A},{BASE_B} alias={ALIAS_B}",
+        reloaded.pages().len(),
+        discovery.len(),
+        reloaded.media().len(),
+        observed_media.len()
     );
     let _ = std::fs::remove_dir_all(&store_root);
 }

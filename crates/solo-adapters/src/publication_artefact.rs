@@ -2369,6 +2369,11 @@ mod artefact_tests {
         let hides_itself = require_rendered_visibility_v1(Unlisted, Public, OWNER)
             .expect_err("a self-hidden Page where the inventory required public is refused");
         assert_eq!(
+            hides_itself.kind(),
+            PublicationArtefactRefusalKindV1::Incomplete,
+            "the second projection mismatch is the same refusal kind, not a different one"
+        );
+        assert_eq!(
             hides_itself.detail(),
             format!("visibility:{OWNER}:public:unlisted"),
             "the same fixed order in the other direction"
@@ -2730,6 +2735,26 @@ mod artefact_tests {
             )),
             None,
             "a correction to a self-hidden Page is not a correction"
+        );
+        // `not a redirect` is not the whole fact: the answer is the boundary's own exact refusal. The stored Page
+        // matches the resolved destination's owner **and** its address, so the owner and the missing-target guards
+        // both pass and only the visibility disagreement can produce this answer — which is why the status is stated
+        // here rather than inferred from the absence of a redirect.
+        assert_eq!(
+            respond_v1(
+                &stored_with(
+                    MANIFEST_OWNER,
+                    HOME_URL,
+                    RepresentationVisibilityV1::Unlisted
+                ),
+                &resolver,
+                &entry,
+                &identity
+            ),
+            SealedResponseV1::Refused {
+                status: ResolutionStatusV1::NotFound
+            },
+            "a correction to a self-hidden Page is refused as not-found, with no `Location`"
         );
 
         // The other direction needs a genuinely unlisted representation. Its Page must still answer — undiscoverable
