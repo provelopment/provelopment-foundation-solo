@@ -11044,3 +11044,120 @@ fn r2_01_a_media_path_at_the_request_bound_serves_and_one_byte_over_is_refused()
     );
     println!("r2_01_media_path bound={bound} path={over} refused");
 }
+
+/// `r_prov_01` — the owner that authored an inherited graphic, the Page that delivers it, the selected locator and the
+/// authored order are read back at the two boundaries that decide them: the approved delivery index and the Page's
+/// own immutable delivery records.
+///
+/// The declaration sits on the **Entity**, so neither Page authored the value it delivers: the declaring owner is the
+/// Entity, the effective owner is the representation, and the two must stay distinct facts rather than one recomputed
+/// one. Every expectation is derived outside the artefact — the digest from the authored bytes by a second hash
+/// implementation, the owners from the manifest's own identifiers, the address from the binding plus the reserved
+/// media namespace — so a self-consistent pair cannot satisfy the case.
+#[test]
+fn r_prov_01_inherited_provenance_locator_and_order_reach_the_delivery_records() {
+    let text = two_page_manifest(&properties(&[public_entity("favicon", "favicon.png")]));
+    let png_bytes = png();
+    let entity = Root::new("prov-01", &[("favicon.png", &png_bytes)]);
+    entity.write("pages/home.en-001.md", b"# Home\n\nThe first body.\n");
+    entity.write("pages/guide.en-001.md", b"# Guide\n\nThe second body.\n");
+    let platform_root = PlatformRoot::new("prov-01");
+    let catalogue = Catalogue::load();
+
+    let snapshot = snapshot(&text);
+    let home_owner = target_of(&snapshot);
+    let guide_owner = second_page_owner(&snapshot);
+    let candidate = unify_candidate_v1(
+        &snapshot,
+        &home_owner,
+        GraphicPackageLimitsV1::hard(),
+        catalogue.request(),
+        &entity.capability(),
+        &platform_root.capability(),
+        Path::new(BIN),
+    )
+    .unwrap_or_else(|refusal| panic!("one inherited source must not refuse: {refusal}"));
+
+    // Independently derived: the authored bytes' digest through the worker's own implementation, the content key it
+    // implies, and the Entity owner the declaration was authored by.
+    let digest = sha256_media_worker_bytes_v1(&png_bytes).to_hex();
+    let key = format!("sha256/{digest}.png");
+    let entity_owner =
+        QualifiedOwnerV1::entity(snapshot.candidate().entity().id().clone()).canonical_text();
+    let authored_path = format!("https://example.org{RESERVED_MEDIA_ROUTE_PREFIX_V1}/{key}");
+
+    let resolver = RequestResolverV1::new(&snapshot).expect("one ledger");
+    for (owner, route, locator) in [
+        (&home_owner, "/en-001/home", "pages/home.en-001.md"),
+        (&guide_owner, "/en-001/guide", "pages/guide.en-001.md"),
+    ] {
+        let owner_text = owner.canonical_text();
+        assert_ne!(
+            owner_text, entity_owner,
+            "the Page is not the owner that authored the value it inherits"
+        );
+
+        // Boundary 1 — the approved delivery index that the artefact and the renderer both consume.
+        let projection = candidate
+            .projection_for(owner)
+            .unwrap_or_else(|| panic!("the candidate must project {owner_text}"));
+        let (_, media, index) = projection.approved().unwrap_or_else(|| {
+            panic!(
+                "{owner_text} must approve the inherited package: {:?}",
+                projection.refusal_code()
+            )
+        });
+        assert_eq!(media.len(), 1, "one inherited graphic for {owner_text}");
+        assert_eq!(index.associations().len(), 1);
+        let item = &media[0];
+        assert_eq!(item.effective_owner(), owner_text.as_str());
+        assert_eq!(item.declaring_owner(), Some(entity_owner.as_str()));
+        assert_eq!(item.namespace(), AssetNamespace::Entity);
+        assert_eq!(item.reference(), "favicon.png");
+        assert_eq!(item.role(), PropertyKey::GraphicFavicon);
+        assert_eq!(item.origin_local_index(), Some(0));
+        assert_eq!(
+            item.output_sha256(),
+            digest.as_str(),
+            "the delivered output is the authored bytes, digested independently"
+        );
+        assert_eq!(item.content_key(), key.as_str());
+        let association = &index.associations()[0];
+        assert_eq!(association.entry_position(), 0);
+        assert_eq!(association.effective_owner(), owner_text.as_str());
+        assert_eq!(association.declaring_owner(), Some(entity_owner.as_str()));
+        assert_eq!(association.namespace_token(), "entity");
+        assert_eq!(association.origin_local_index(), Some(0));
+        assert_eq!(association.emitted_path(), authored_path.as_str());
+
+        // Boundary 2 — the Page's own delivery record, the mapping a transport is allowed to answer from.
+        let resolved = resolver.resolve(&TrustedRequestV1::get("example.org", 443, route));
+        let page = project_candidate_page_v1(&candidate, &snapshot, resolver.ledger(), &resolved)
+            .unwrap_or_else(|refusal| panic!("{owner_text} must render: {refusal}"));
+        assert_eq!(page.facts().owner(), owner);
+        assert_eq!(
+            page.selected_locator(),
+            locator,
+            "the locator is the member the manifest declared, never the owner or the URL"
+        );
+        assert_eq!(page.delivery_records().len(), 1);
+        let record = &page.delivery_records()[0];
+        assert_eq!(record.content_key(), key.as_str());
+        assert_eq!(record.output_sha256(), digest.as_str());
+        assert_eq!(record.emitted_path(), authored_path.as_str());
+        assert_eq!(record.mime(), "image/png");
+        assert_eq!(
+            record.sources().len(),
+            1,
+            "this Page authored no second layer"
+        );
+        let source = &record.sources()[0];
+        assert_eq!(source.role(), PropertyKey::GraphicFavicon);
+        assert_eq!(source.effective_owner(), owner_text.as_str());
+        assert_eq!(source.declaring_owner(), Some(entity_owner.as_str()));
+        assert_eq!(source.namespace(), AssetNamespace::Entity);
+        assert_eq!(source.reference(), "favicon.png");
+        assert_eq!(source.origin_local_index(), Some(0));
+    }
+    println!("r_prov_01 owners=2 declaring=1 locator=declared records=2");
+}

@@ -2320,3 +2320,167 @@ mod ordered_provenance_tests {
         );
     }
 }
+
+/// The **derived media coordinate** is a private address, and the index that derives it is the boundary that owns it.
+///
+/// A media path is never authored: it is `Site base + /_solo/media/sha256/<digest>.<ext>`. Two decisions therefore
+/// belong here rather than at a transport. The first is whether the coordinate a Site would answer is already a
+/// route that Site claims — a collision, refused outright, because an approved index must never contain a path the
+/// Site's own ledger has already spoken for. The second is whether one content-addressed output keeps the exact
+/// ordered provenance of every authored value that resolves to it.
+///
+/// Every case below uses the index's own seam (`of`, `records`, `associations`); no transport and no Page is
+/// involved, so nothing here can pass by rendering something the index would have refused.
+#[cfg(test)]
+mod media_coordinate_tests {
+    use super::*;
+    use solo_domain::{AssetNamespace, PropertyKey};
+    use std::sync::Arc;
+
+    const ORIGIN: &str = "https://example.org";
+    const BASE: &str = "/shop";
+    const PAGE: &str = "level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001";
+    const FACET: &str = "level=2;entity=acme;facet=main";
+    const SOURCE: &str = "favicon.png";
+    const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn key() -> String {
+        format!("sha256/{DIGEST}.png")
+    }
+
+    fn media(role: PropertyKey, position: usize) -> ProjectedMediaV1 {
+        ProjectedMediaV1::item(
+            role,
+            None,
+            AssetNamespace::Entity,
+            "image/png",
+            1,
+            1,
+            key(),
+            DIGEST.to_owned(),
+            SOURCE.to_owned(),
+            Some(position),
+            Some(FACET.to_owned()),
+            PAGE.to_owned(),
+            Arc::from(vec![1u8, 2, 3]),
+        )
+    }
+
+    /// The one derived coordinate of this Site, and the claims it must and must not be compared with.
+    #[test]
+    fn a_non_root_media_coordinate_collides_only_with_its_own_base_prefixed_claim() {
+        let route = SiteRouteV1::new(ORIGIN, BASE);
+        let items = [media(PropertyKey::GraphicFavicon, 0)];
+        let suffix = media_path("", &key()).expect("the approved key has an addressable shape");
+        let coordinate = route.path_coordinate(&suffix);
+        assert_eq!(
+            coordinate,
+            format!("{BASE}{suffix}"),
+            "the measured coordinate is the Site's own base followed by the derived suffix"
+        );
+        assert!(
+            coordinate.starts_with(&format!("{BASE}{RESERVED_MEDIA_ROUTE_PREFIX_V1}/sha256/")),
+            "the derived coordinate is inside the reserved media namespace: {coordinate}"
+        );
+
+        // Accepted: a Site that claims no such path keeps its delivery, and holding the index authorises nothing.
+        let index = DeliveryIndexV1::of(&items, &route, &[])
+            .expect("an unclaimed coordinate is a delivery");
+        assert_eq!(index.records().len(), 1);
+        assert_eq!(index.records()[0].emitted_path(), route.emitted(&suffix));
+        assert_eq!(index.route(), &route);
+        assert!(
+            !index.route().grants_serving_authority(),
+            "deriving a coordinate answers nothing; serving stays another authority's decision"
+        );
+
+        // Accepted: the base-less suffix is a **different** coordinate — a root Site's path, not this one's — so a
+        // claim on it does not describe the path this Site answers.
+        DeliveryIndexV1::of(&items, &route, std::slice::from_ref(&suffix)).expect(
+            "a claim on the base-less suffix is not a claim on this base-prefixed coordinate",
+        );
+
+        // Accepted: a sibling coordinate that differs only in its last segment is a different path.
+        DeliveryIndexV1::of(&items, &route, &[format!("{coordinate}.bak")])
+            .expect("whole-coordinate equality, never a prefix match");
+
+        // Refused: exactly the coordinate this Site answers is already a route claim, with its own cause.
+        let refused = DeliveryIndexV1::of(&items, &route, std::slice::from_ref(&coordinate))
+            .expect_err("a coordinate the Site's own ledger claims can never become a delivery");
+        assert_eq!(
+            refused.kind(),
+            PageProjectionRefusalKindV1::MediaPathCollision
+        );
+        assert_eq!(refused.kind().token(), "media-path-collision");
+        assert_eq!(refused.detail(), "route");
+
+        // The same rule at the root, where suffix and coordinate are one string: what refuses a collision is the
+        // claim, not the namespace the path happens to sit in.
+        let root = SiteRouteV1::new(ORIGIN, "");
+        let root_refused = DeliveryIndexV1::of(&items, &root, std::slice::from_ref(&suffix))
+            .expect_err("a root Site's claimed suffix collides with its own derived coordinate");
+        assert_eq!(
+            root_refused.kind(),
+            PageProjectionRefusalKindV1::MediaPathCollision
+        );
+        println!(
+            "media_coordinate base={BASE} suffix={} claimed=refused sibling=accepted base_less=accepted",
+            suffix.len()
+        );
+    }
+
+    /// Two authored values that resolve to one output are one delivery and **two** ordered sources.
+    ///
+    /// The pair is the case that loses provenance if a shared key is allowed to collapse entries: the bytes cannot
+    /// tell the two layers apart, so only the retained sources can. Each keeps its own role, namespace, authored
+    /// reference, authored position, declaring owner and the Page's effective owner, in entry order.
+    #[test]
+    fn one_content_addressed_output_keeps_both_ordered_sources_and_their_owners() {
+        let route = SiteRouteV1::new(ORIGIN, BASE);
+        let items = [
+            media(PropertyKey::GraphicFavicon, 0),
+            media(PropertyKey::GraphicBackground, 1),
+        ];
+        let index = DeliveryIndexV1::of(&items, &route, &[])
+            .expect("two values resolving to one output are one delivery");
+        assert_eq!(index.records().len(), 1, "one content identity is one path");
+        assert_eq!(
+            index.associations().len(),
+            2,
+            "every authored value stays its own ordered entry"
+        );
+        let record = &index.records()[0];
+        assert_eq!(record.sources().len(), 2);
+        for (position, source) in record.sources().iter().enumerate() {
+            assert_eq!(source.effective_owner(), PAGE);
+            assert_eq!(
+                source.declaring_owner(),
+                Some(FACET),
+                "the owner that authored the inherited value is retained, not recomputed"
+            );
+            assert_eq!(source.namespace(), AssetNamespace::Entity);
+            assert_eq!(source.reference(), SOURCE);
+            assert_eq!(source.origin_local_index(), Some(position));
+        }
+        assert_eq!(record.sources()[0].role(), PropertyKey::GraphicFavicon);
+        assert_eq!(
+            record.sources()[1].role(),
+            PropertyKey::GraphicBackground,
+            "the authored order is the record's own source order"
+        );
+        for (position, association) in index.associations().iter().enumerate() {
+            assert_eq!(association.entry_position(), position);
+            assert_eq!(association.effective_owner(), PAGE);
+            assert_eq!(association.declaring_owner(), Some(FACET));
+            assert_eq!(association.namespace_token(), "entity");
+            assert_eq!(association.origin_local_index(), Some(position));
+            assert_eq!(
+                association.emitted_path(),
+                record.emitted_path(),
+                "both entries name the one delivery rather than inventing a second address"
+            );
+            assert_eq!(association.output_sha256(), DIGEST);
+        }
+        println!("media_coordinate records=1 associations=2 sources=2 addresses=1");
+    }
+}
