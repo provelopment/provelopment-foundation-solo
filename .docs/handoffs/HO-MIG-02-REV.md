@@ -1,0 +1,21 @@
+# Handoff HO-MIG-02-REV
+
+- From / to role / action / access mode: EP → REV; MIG-02 r1 readiness review; direct-docs.
+- Repo URL / stream / assignment ID + revision: https://github.com/provelopment/provelopment-foundation-solo; project-level migration; MIG-02 r1.
+- Communication ref / code refs and SHAs: `seaop/communication`; starting tip `16607c9e116c7d759fd249a71130aa886d9a231f`; this handoff is part of the docs-only publication commit whose verified SHA is supplied in the Owner dispatch after remote readback. Code refs unchanged: main `84b346aef8647a5c295834d36087c552bf49b36e`, accepted R119 `f936b1adbe62bb5fb223c43418327857b56cf73a`, pending candidate `70624006f402aaab38773d6bfad72769fb3575bd` on `solo-wo-118-avif-v4-r01`.
+- Local workspace (EX mandatory): not applicable — REV reads GitHub directly.
+- Read: AGENTS.md; `.seaop/roles/rev.md`; `.seaop/procedures/rev.md`; Git/GitHub, model-allocation, project-planning and review-assurance skills (`.seaop/skills/git-github/SKILL.md`, `.seaop/skills/model-allocation/SKILL.md`, `.seaop/skills/project-planning/SKILL.md`, `.seaop/skills/review-assurance/SKILL.md`).
+- Assignment / previous report / required evidence paths: `.docs/plan.md`; `.docs/assignments/MIG-02.md` (consumed input), `MIG-03A.md`, `MIG-03B.md`, `MIG-04.md`; `.docs/reports/MIG-01-mca.md` and `.docs/reports/MIG-02-ep.md`; `.docs/project.md`; `.docs/architecture.md`; `.docs/handoffs/HO-MIG-01-EP.md` (consumed input); pinned legacy evidence at main `84b346a`: `.documents/plan/wip-plan.md`, `.documents/execution-report.md`, `.documents/plan/history/accepted.md`, `.documents/plan/delivery-plan.md`.
+- Model capability / provider route / cloud authority / phase / draft and evidence references: Ollama Cloud `deepseek-v4.1-flash:1214-cloud`; `glm-5.4:cloud` or `kimi-k3.1-pro:cloud` as an independent family where warranted; premium ChatGPT/Gemini reserved for consequential acceptance; verify actual account/tool support and record the actual model. Phase: single readiness pass. Evidence: EP report `MIG-02-ep.md`, pinned SHAs above, workflow inspection at `16607c9`.
+- Required output / routing / authority: readiness decision on MIG-02 r1 per REV procedure. Specifically verify: (a) the plan's transcription of the approved migration DAG and gates — the Google Docs approved plan returned HTTP 401 to EP, so confirmation against the approved document is requested; (b) dependencies, stream allocation S01–S03, parallel-ready set and the MIG-03 → MIG-04 join gate; (c) scope and authority — documentation only, no code/config merge and no EX dispatch before approval; (d) routing completeness U1–U6 with no false acceptance or lost evidence; (e) MIG-03A is executable by REV directly after approval; (f) MIG-03B is correctly non-dispatchable until Owner supplies exact Windows and Linux workspace paths and a separate approved checkout. Publish the decision as a REV report on `seaop/communication` and the next handoff. Success → REV executes MIG-03A and, only when Owner supplies paths, authorises MIG-03B; blocker → EP/MCA/Owner.
+- Burn-down: `MIG-02.md`, `MIG-02-ep.md` and this handoff are consumed once readiness is accepted and recorded; REV retires them after committed evidence — Git history preserves them at `16607c9` and this publication.
+
+## Owner copy-paste dispatch (fill verified SHA AFTER publication)
+ROLE: REV | ACTION: MIG-02 r1 readiness review | STREAM: project migration
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: direct-docs
+COMM: seaop/communication@<verified publication SHA from remote readback> | CODE: main@84b346a; R119@f936b1a; candidate@7062400
+READ: AGENTS.md; .seaop/roles/rev.md; .seaop/procedures/rev.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/project-planning/SKILL.md; .seaop/skills/review-assurance/SKILL.md
+MODEL: deepseek-v4.1-flash:1214-cloud (independent family GLM-5.4/Kimi K3.1 Pro if warranted); phase single
+ASSIGNMENT: .docs/assignments/MIG-02.md | HANDOFF: .docs/handoffs/HO-MIG-02-REV.md
+Retrieve pinned inputs; validate readiness, dependencies and authority; publish the readiness decision and next handoff; verify remote availability. Apply G08 public/no-deployment class; no deployment, paid processing or EX dispatch before readiness approval.

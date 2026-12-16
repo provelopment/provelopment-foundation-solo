@@ -1,0 +1,18 @@
+# Assignment MIG-04 r1 — draft (pending MIG-03 join gate)
+
+- Role / class / milestone / stream: EP (reconciliation and planning), with REV decision on security remediation; EX only under a separate bounded follow-up order; standard; MIG-04; stream S03.
+- Authority decision / status: `draft`; not actionable until MIG-03A decision and MIG-03B report are both published and verified on `seaop/communication`. Any dependency upgrade, workflow/config change or paid/deployment effect requires its own Owner/MCA authority and is not granted here.
+- Required model capability / provider + tag / cloud authority / phase: Ollama Cloud `deepseek-v4.1-flash:1214-cloud`; `glm-5.4:cloud` or `kimi-k3.1-pro:cloud` for independent review of a security remediation if warranted; verify actual account/tool support and record the actual model.
+- Objective / purpose: reconcile open dependency-security and CI trigger constraints so integration (MIG-05) can proceed without weakening any gate, and disposition the residual N102 reliability issue.
+- Pinned input paths / revisions: [MIG-03A report](../reports/MIG-03A-rev.md); [MIG-03B report](../reports/MIG-03B-ex.md) (both to exist at execution); [MIG-01 report](../reports/MIG-01-mca.md); scheduled main failure [run 49683782484](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/49683782484) (cargo-deny on both hosts; serde_json 1.0.154 RUSTSEC-2026-0649/0650/0659; serde/serde_core 1.0.229 yanked); `.github/workflows/rust-verify.yml` at the pinned migration SHA; main `84b346a`; candidate `7062400`; [plan](../plan.md); [architecture](../architecture.md).
+- Scope / exclusions / mandatory constraints: re-verify actual current advisory state at the exact main and candidate lockfile revisions using authoritative RustSec/cargo-deny data; propose the smallest bounded remediation with explicit authority routing and verification requirements; verify CI trigger and path-filter behaviour for migration (U5) — `push`/`pull_request` on `main` ignore `.documents/**` but not `.docs/**` or `.seaop/**`, so docs-only commits merged to `main` would run full technical CI — and confirm no deployment or paid trigger exists; disposition U3 N102 with either a bounded investigation requirement or a recorded accepted limitation with rationale. Preserve every gate body and security check; no deployment, release, activation or provider work.
+- Predecessors / gates: join gate — MIG-03A decision **and** MIG-03B report both published and verified.
+- Acceptance criteria (observable IDs):
+  - AC1: exact advisory state recorded for each relevant revision with source and yanked status, distinguishing main from candidate.
+  - AC2: a bounded security remediation outcome is routed to MCA/REV with exact required verification; EP/REV perform no dependency change themselves.
+  - AC3: CI trigger/path-filter decision recorded: either verified safe as-is for docs-only main commits, or a bounded workflow change specified with exact scope, gate-body preservation and the authority it requires.
+  - AC4: N102 (U3) disposition recorded — bounded investigation requirement or accepted limitation with rationale; no gate weakening.
+  - AC5: all unresolved items carried in the previous plan are closed, routed or explicitly retained; none dropped.
+- Verification / environment / evidence: cite exact SHAs, advisory identifiers and observed data; state unverified items; verify remote availability of report and handoff.
+- Required output paths: updated [plan](../plan.md) and any follow-up assignment; `.docs/reports/MIG-04-*.md` for the executing role; next handoff.
+- Route: success → MIG-05 preparation; blocker → MCA/Owner.
