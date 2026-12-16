@@ -1,8 +1,8 @@
 # MCA bootstrap — Owner-created repository
 
-Prerequisite: Owner supplies repository URL, objectives, approved SEAOP version, available model capabilities and access. This pilot pack is documentation and non-executable schema data; no source, workflow or deployment code is installed by MCA.
+Prerequisite: Owner supplies repository URL, objectives, approved SEAOP version, available cloud model capabilities and access. This pilot pack is documentation and non-executable schema data; no source, workflow or deployment code is installed by MCA.
 
-1. Confirm repo identity, CI class (G08), approved ref, runner cost and deployment trigger policy. If empty, use authorised documentation-only initialisation; if unavailable or triggers cannot be verified, stop and ask Owner to resolve. Record the current model capability profile and Ollama-first allocation policy; no invented model inventory. Establish `seaop/communication` and designated integration target. Do not modify workflow/deployment configuration.
+1. Confirm repo identity, CI class (G08), approved ref, runner cost and deployment trigger policy. If empty, use authorised documentation-only initialisation; if unavailable or triggers cannot be verified, stop and ask Owner to resolve. Record the current model capability profile and Ollama Cloud-first allocation policy; no invented model inventory. Establish `seaop/communication` and designated integration target. Do not modify workflow/deployment configuration.
 2. Publish AGENTS.md and `.seaop/` reusable documents to communication ref directly. Create only needed `.docs/project.md`, `.docs/architecture.md`, `.docs/plan.md` from templates; populate actual objectives, constraints and strategic outcomes. No empty placeholders in live `.docs/`.
 3. Publish planning assignment and EP handoff. Verify remote SHA and paths. Return concise dispatch to Owner. EP elaborates work/dependencies; REV validates initial plan before EX starts.
 

@@ -2,7 +2,7 @@
 
 - Role / class / milestone / stream:
 - Authority decision / status:
-- Required model capability / suggested route / cloud authority if applicable:
+- Required model capability / provider + tag / cloud authority / phase (single, first-pass, challenge):
 - Objective / purpose:
 - Pinned input paths / revisions:
 - Scope / exclusions / mandatory constraints:

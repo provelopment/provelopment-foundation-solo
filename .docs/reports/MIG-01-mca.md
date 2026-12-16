@@ -13,4 +13,6 @@ Staged payload is not GitHub publication. On resolution: MCA recheck heads/ref i
 
 Owner revised G08: public free CI may run pragmatically; publication is not blocked merely because free Actions could run. Cost-bearing deployment/integration safety and legacy writer freeze still apply.
 
-Owner approved revised G08 and instructed migration to proceed; model-allocation policy adopted in SEAOP v0.4. Branch heads rechecked unchanged. External cost/deployment trigger inventory and explicit legacy-writer freeze remain unconfirmed; no ref mutation or successful handoff claimed.
+Owner approved revised G08 and instructed migration to proceed; model-allocation policy adopted in SEAOP v0.5. Branch heads rechecked unchanged. External cost/deployment trigger inventory and explicit legacy-writer freeze remain unconfirmed; no ref mutation or successful handoff claimed.
+
+Owner approved Ollama Cloud-first and hybrid MCA/AUD approach. Prior detached docs commit 004a06c2b2fd153332ddfee36045042b3f53907d. Updated framework still staged, not active; no legacy freeze or paid-trigger fact inferred from approval.

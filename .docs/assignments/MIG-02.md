@@ -9,4 +9,4 @@
 - AC3: REV readiness handoff with pinned paths, role/procedure/skills, authority and exact publication SHA after successful remote readback.
 - Outputs: updated remaining plan, required assignments and REV handoff. Route success → REV; blocker → MCA/Owner. Do not dispatch until MIG-01 is resolved and actual publication verified.
 
-- Model route: qualified local planning/reasoning model preferred; record actual capability profile and recommend cloud only for consequential unresolved decisions. Do not assume installed Ollama models.
+- Model route: qualified Ollama Cloud planning/reasoning model preferred (DeepSeek V4.1 Flash); record actual capability profile and recommend cloud only for consequential unresolved decisions. Verify cloud account access and tool qualification.

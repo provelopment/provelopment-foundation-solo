@@ -1,17 +1,17 @@
 {
-  "version": "0.4-pilot",
+  "version": "0.5-pilot",
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
-      "sha256": "67a74a6aeeaf8b402b6a700c40902f715ffd3e7cb64df9716faa64d3a5b707b4"
+      "sha256": "eae6338ad6fdf4cb9bf4319e61fe087ced9f2633552af6eb20dfc5df96101cc7"
     },
     {
       "path": ".seaop/procedures/aud.md",
-      "sha256": "0817688acc58b47e1d1858a4f49ad61bdb42cef78846ce5b60bdbab900d49fb0"
+      "sha256": "19df9bf8e229747c245c2a0dbb760c5bef31d5bd6bee13642f61acc569f3da40"
     },
     {
       "path": ".seaop/procedures/ep.md",
-      "sha256": "5e9dc44c72ab6a168bfafe864216c757b500842e6cb5924b2c3f7deb28de7823"
+      "sha256": "5dede46728f10b5dda978ad10bea95713cf93ba73ed323b6c2cb6b04f8c986c3"
     },
     {
       "path": ".seaop/procedures/ex.md",
@@ -19,7 +19,7 @@
     },
     {
       "path": ".seaop/procedures/mca.md",
-      "sha256": "2c643cb36bec2e85b042e4aad84c699c40b40c99e951b923ab2ee0fbeb249558"
+      "sha256": "ff5a9f02126a07b1e5da296125407b7c5d7f539e69494b18a801d3efa3ae4c83"
     },
     {
       "path": ".seaop/procedures/rev.md",
@@ -59,7 +59,7 @@
     },
     {
       "path": ".seaop/skills/model-allocation/SKILL.md",
-      "sha256": "e6567e258d153206c22742761cf441e4cc593ecaed27fd521ea5fc41ded43bcd"
+      "sha256": "eea2a07e16a20b9c404199ce0e04aaa8eb630ace02d204930b944c12b4df1600"
     },
     {
       "path": ".seaop/skills/project-planning/SKILL.md",
@@ -83,7 +83,7 @@
     },
     {
       "path": ".seaop/templates/assignment.md",
-      "sha256": "7f92be21a0bf35d30b4c9a417bb1a432d1f255122a66d0d30f5c2e7947d81557"
+      "sha256": "37aaef20277a45a45059bd81f4aee863e8a42072fdd4cd1d334a83c4868623e2"
     },
     {
       "path": ".seaop/templates/finding.md",
@@ -91,7 +91,7 @@
     },
     {
       "path": ".seaop/templates/handoff.md",
-      "sha256": "aaa8d496b639774c947d5e15dbc4b5cf9829dbbc3cdf7726fb41d972fc265f84"
+      "sha256": "d027a68179452a9b626022ca1cfe8d5fe018eb6301ac468964b26d541db07340"
     },
     {
       "path": ".seaop/templates/plan.md",
@@ -99,7 +99,7 @@
     },
     {
       "path": ".seaop/templates/project.md",
-      "sha256": "2971310e0c07def59a7de1951880fd77678f1e7f53f8026366b74c2567a30536"
+      "sha256": "05c0976cd4b22e9d6de59a3bc4923d3c77d9d36ec5fa3111cf273287ac33f370"
     },
     {
       "path": ".seaop/templates/remediation.md",
@@ -107,7 +107,7 @@
     },
     {
       "path": ".seaop/templates/report.md",
-      "sha256": "33e618ed690b1e79cff8a48f891bf639ec37a4934ff522378b768e8ec360ded3"
+      "sha256": "655eee36f04b371c41e3d9182f3e824205d6c0ee56bceaa0dfa6a53efe7acf79"
     },
     {
       "path": ".seaop/templates/stream.yaml",
@@ -119,8 +119,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "5874c04f1e87f74e201d6beaae520c41818ae141b8670b018d75c22a7e82a46d"
+      "sha256": "5db0e39cec51e3d812bfa2e10c2b16c2e733f9f8eb385db49a4e7652e258a3db"
     }
   ],
-  "validation": "ZIP integrity, manifest hashes and stream-template schema validated; no live GitHub/CI, Ollama inventory or Windows/Linux pilot performed"
+  "validation": "ZIP integrity, manifest hashes and stream schema example validated; cloud catalogue/pricing checked 2026-12-16; account and model qualification, live CI and Windows/Linux pilot pending"
 }

@@ -8,6 +8,6 @@
 - Resolve design issues against approved intent; propose solution and optional code examples in Markdown. Obtain Owner approval for reserved changes.
 - Publish current project/architecture/plan and handoff to EP; at later gates update remaining plan, preserve required evidence, route next work.
 
-Record model capability profile and cloud authority; apply model-allocation skill.
+Record cloud model capability profile and authority; apply model-allocation skill. For high-impact architecture, publish Ollama Cloud first-pass draft and hand off to independent ChatGPT or Gemini MCA refinement; finalise only after evidence challenge. No progression on draft.
 
 **Output:** concise approved/reviewable baseline or remediation report; exact next assignment and verified dispatch. No implementation writes.

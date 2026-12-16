@@ -13,7 +13,7 @@ MIG-01 → MIG-02 → [MIG-03A, MIG-03B] → MIG-04 → MIG-05 → MIG-06 → MI
 | MIG-03A | Independently decide pending candidate | REV | MIG-02, actual diff/evidence |
 | MIG-03B | Local environment/hygiene and exact Windows/Linux verification | EX | MIG-02, explicit local paths and authorised assignment |
 | MIG-04 | Security and CI trigger reconciliation | EP/REV/EX | Both MIG-03 gates; preserve gate bodies |
-| MIG-05 | Non-rewriting technical integration | MCA/EP/REV/EX | Accepted candidate disposition, MIG-04, local dual-platform/security proof, Owner approvals |
+| MIG-05 | Non-rewriting technical integration | MCA/EP/REV/EX | Accepted candidate disposition, MIG-04, exact-revision dual-platform/security evidence (local or free hosted under G08), Owner approvals |
 | MIG-06 | Sole SEAOP authority; retire legacy docs | MCA/REV/EX | Verified integration and Owner cutover |
 | MIG-07 | Independent migration audit | AUD/Owner | MIG-06, closure evidence |
 

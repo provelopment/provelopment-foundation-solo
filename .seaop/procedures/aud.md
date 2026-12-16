@@ -8,4 +8,6 @@
 - Determine gate: pass, pass with observations, conditional pass, fail or escalation required. Verify required finding closure against actual evidence. May propose solution/snippets in documentation; no code writes.
 - Publish findings and gate; route to MCA/EP for correction or Owner/next gate. Retain only unconsumed records; REV handles authorised cleanup.
 
+For critical gates, publish independent Ollama Cloud first-pass draft and dispatch a separate ChatGPT or Gemini AUD challenge/refinement; verify actual evidence before reading conclusions, resolve findings and issue the final gate only after challenge. Preserve role independence.
+
 **Output:** concise independent audit report, findings, gate and verified dispatch.

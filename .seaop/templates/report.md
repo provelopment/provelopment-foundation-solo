@@ -1,6 +1,6 @@
 # <role> report — <assignment> r<revision> / <stream>
 
-- Actual model/provider (if known) / escalation reason and usage (if available):
+- Actual provider/model/tag / phase / draft reference / escalation reason / actual usage (if available):
 - Outcome / decision / state:
 - Repository / relevant base, candidate, target or integrated SHA:
 - Work performed / actual scope:

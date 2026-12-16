@@ -6,7 +6,7 @@
 - Local workspace (EX mandatory):
 - Read: AGENTS.md; role; procedure; Git/GitHub + model-allocation + relevant skills:
 - Assignment / previous report / required evidence paths:
-- Model capability / suggested provider route / cloud approval if applicable:
+- Model capability / provider route / cloud authority / phase / draft and evidence references:
 - Required output / routing / authority:
 
 ## Owner copy-paste dispatch (fill verified SHA AFTER publication)
@@ -15,6 +15,6 @@ REPO: <explicit GitHub URL> | MODE: <direct-docs|local-only> | LOCAL: <path if E
 COMM: <ref>@<verified publication SHA> | CODE: <candidate/base/target if needed>
 READ: AGENTS.md; <role path>; <procedure path>
 SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; <relevant paths>
-MODEL: <capability / suggested route>
+MODEL: <capability / provider+tag / phase>
 ASSIGNMENT: <path> | HANDOFF: <path>
 Retrieve pinned inputs (EX locally); validate authority; execute; publish report and next handoff; verify remote availability. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.
