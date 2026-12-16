@@ -1,6 +1,6 @@
 # SEAOP — Universal bootstrap
 
-Framework: SEAOP v0.5 pilot pack. Authority: Owner-approved SEAOP-01–07; operational paths and schemas in SEAOP-08. Treat this as a fresh session. MUST is binding; SHOULD is guidance; MAY is discretion.
+Framework: SEAOP v0.6 pilot pack. Authority: Owner-approved SEAOP-01–07; operational paths and schemas in SEAOP-08. Treat this as a fresh session. MUST is binding; SHOULD is guidance; MAY is discretion.
 
 ## Start
 1. Validate dispatch: role, repository URL, access mode, stream/order/revision, communication ref + publication SHA, assignment and handoff paths. EX also validates explicit local workspace, candidate/base/target refs. Reject stale or superseded assignments.

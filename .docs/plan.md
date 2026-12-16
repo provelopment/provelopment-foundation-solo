@@ -1,6 +1,6 @@
 # Foundation Solo — remaining plan
 
-Status: staged; no operational cutover or EX dispatch authorised by this file. Owner approved migration plan; REV readiness remains required. Current detailed residuals: [delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md); [prior technical acceptance roadmap](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/plan-roadmap.md). Do not discard unconsumed obligations or reopen accepted work gratuitously.
+Status: migration communication active on publication; Owner authorised MIG-01 preflight resolution and EP planning. Product cutover and EX dispatch remain gated by REV and applicable acceptance. Current detailed residuals: [delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md); [prior technical acceptance roadmap](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/plan-roadmap.md). Do not discard unconsumed obligations or reopen accepted work gratuitously.
 
 ## Migration dependency DAG
 
@@ -8,8 +8,8 @@ MIG-01 → MIG-02 → [MIG-03A, MIG-03B] → MIG-04 → MIG-05 → MIG-06 → MI
 
 | ID | Outcome | Responsible role | Gate |
 |---|---|---|---|
-| MIG-01 | Preserve baseline and prove safe publication | MCA/EP/REV | Blocked: webhook/integration and freeze check outstanding |
-| MIG-02 | Bootstrap communication ref and validate extracted records | MCA/EP/REV | MIG-01; docs only, staged until cutover |
+| MIG-01 | Preserve baseline and prove safe publication | MCA/EP/REV | Owner confirmed no other agents/work and no blocker; pinned baseline preserved; REV validates inventory |
+| MIG-02 | Bootstrap communication ref and validate extracted records | MCA/EP/REV | MIG-01 publication preflight; EP planning authorised, then REV readiness; product cutover remains gated |
 | MIG-03A | Independently decide pending candidate | REV | MIG-02, actual diff/evidence |
 | MIG-03B | Local environment/hygiene and exact Windows/Linux verification | EX | MIG-02, explicit local paths and authorised assignment |
 | MIG-04 | Security and CI trigger reconciliation | EP/REV/EX | Both MIG-03 gates; preserve gate bodies |

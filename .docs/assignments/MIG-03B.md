@@ -7,4 +7,4 @@
 
 - Apply G08 public/no-deployment policy: local checks preferred; free hosted CI may provide unavailable host/fixture evidence once deployment/cost safety is confirmed. Record actual limitations; do not claim hosted proof as local.
 
-- Model route: qualified Ollama Cloud coding/tool-use model (DeepSeek V4.1 Flash; GLM-5.3 Flash alternative); escalate bounded blockers to higher actor with precise evidence.
+- Model route: Ollama Cloud `deepseek-v4.1-flash:1214-cloud`; GLM-5.4 if task evidence warrants. Local-only engineering; escalate bounded blockers with actual evidence.

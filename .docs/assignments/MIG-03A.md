@@ -5,4 +5,4 @@
 - Criteria: actual two-file diff and discriminating tests satisfy pending exact private provenance and non-root coordinate requirements; record limitations, current security and local Windows/Linux evidence gaps. Hosted green alone is not acceptance. No implementation or merge; documentation only. Request bounded EX remediation or verification if necessary.
 - Outputs: concise review decision, exact evidence and next assignment/handoff. No new CI. Dependency: MIG-02 approved readiness. Coordinate with MIG-03B; do not close before required evidence.
 
-- Model route: independent qualified Ollama Cloud reasoning/review model (GLM-5.3 Flash or GPT-OSS 120B); a separate ChatGPT/Gemini challenge may be justified for the high-impact migration acceptance decision, under Owner dispatch.
+- Model route: current qualified independent cloud model, preferably GLM-5.4 or Kimi K3.1 Pro when different family is needed; DeepSeek V4.1 Flash 1214 otherwise. Premium ChatGPT/Gemini challenge for consequential migration acceptance. Remains draft until readiness.

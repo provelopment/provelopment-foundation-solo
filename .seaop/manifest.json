@@ -1,5 +1,5 @@
 {
-  "version": "0.5-pilot",
+  "version": "0.6-pilot",
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
@@ -59,7 +59,7 @@
     },
     {
       "path": ".seaop/skills/model-allocation/SKILL.md",
-      "sha256": "eea2a07e16a20b9c404199ce0e04aaa8eb630ace02d204930b944c12b4df1600"
+      "sha256": "27403a2037f9155abd0c0ab9180f5ed72e303d4c7f98f8c30d76af6e7dec4921"
     },
     {
       "path": ".seaop/skills/project-planning/SKILL.md",
@@ -119,8 +119,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "5db0e39cec51e3d812bfa2e10c2b16c2e733f9f8eb385db49a4e7652e258a3db"
+      "sha256": "d41ee0bdf5b2e22691afc677774753e1f5a50f0d3d7e05978973367fb1ee104a"
     }
   ],
-  "validation": "ZIP integrity, manifest hashes and stream schema example validated; cloud catalogue/pricing checked 2026-12-16; account and model qualification, live CI and Windows/Linux pilot pending"
+  "validation": "Prior pack manifest preserved; changed framework hashes verified; current cloud catalogue/benchmark snapshot 2026-12-16; account qualification and local/CI pilot pending."
 }
