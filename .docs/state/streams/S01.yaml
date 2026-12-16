@@ -1,0 +1,17 @@
+stream_id: S01
+assignment: MIG-03A
+revision: 1
+milestone: MIG-03A
+predecessors:
+  - "MIG-02-REV r1 readiness approval (.docs/reports/MIG-02-rev.md on seaop/communication)"
+gate: "readiness approved; MIG-02-REV r1 decision and this S01 record published on seaop/communication"
+status: authorised
+candidate_ref: "read-only review of solo-wo-118-avif-v4-r01; no candidate branch is created or modified"
+base_sha: f936b1adbe62bb5fb223c43418327857b56cf73a
+candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
+target_ref: "seaop/communication (documentation only; no code target)"
+workspace: null
+actor: REV
+attempt: 1
+next_action: "REV executes MIG-03A r1 in a separate direct-docs invocation and publishes .docs/reports/MIG-03A-rev.md; update this record at each transition"
+record_revision: 1
