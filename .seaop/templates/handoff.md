@@ -1,0 +1,20 @@
+# Handoff <id>
+
+- From / to role / action / access mode:
+- Repo URL / stream / assignment ID + revision:
+- Communication ref / code refs and SHAs:
+- Local workspace (EX mandatory):
+- Read: AGENTS.md; role; procedure; Git/GitHub + model-allocation + relevant skills:
+- Assignment / previous report / required evidence paths:
+- Model capability / suggested provider route / cloud approval if applicable:
+- Required output / routing / authority:
+
+## Owner copy-paste dispatch (fill verified SHA AFTER publication)
+ROLE: <role> | ACTION: <assignment/action> | STREAM: <id or project>
+REPO: <explicit GitHub URL> | MODE: <direct-docs|local-only> | LOCAL: <path if EX>
+COMM: <ref>@<verified publication SHA> | CODE: <candidate/base/target if needed>
+READ: AGENTS.md; <role path>; <procedure path>
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; <relevant paths>
+MODEL: <capability / suggested route>
+ASSIGNMENT: <path> | HANDOFF: <path>
+Retrieve pinned inputs (EX locally); validate authority; execute; publish report and next handoff; verify remote availability. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.

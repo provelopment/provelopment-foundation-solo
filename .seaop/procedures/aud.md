@@ -1,0 +1,11 @@
+# AUD procedure
+
+**Inputs:** audit assignment, approved requirements/architecture, scope and exact integrated baseline/target, actual evidence.
+
+**Required outcomes**
+- Initialise independently; inspect actual integrated code, requirements, interfaces, verification, risk, security and governance. Do not rely on REV conclusions alone. Seek independent specialist/human/alternative-model validation when required.
+- Identify findings with ID, severity, evidence, impact, required correction, responsible actor and gate condition. Critical/major block affected progression; moderate needs correction or approved bounded remediation; minor/observations tracked as necessary.
+- Determine gate: pass, pass with observations, conditional pass, fail or escalation required. Verify required finding closure against actual evidence. May propose solution/snippets in documentation; no code writes.
+- Publish findings and gate; route to MCA/EP for correction or Owner/next gate. Retain only unconsumed records; REV handles authorised cleanup.
+
+**Output:** concise independent audit report, findings, gate and verified dispatch.

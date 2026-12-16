@@ -1,0 +1,8 @@
+# Assignment MIG-03A r1 — draft
+
+- Role: REV; authority: pending readiness after MIG-02. Objective: independently adjudicate unaccepted final increment without reopening accepted R119 gratuitously.
+- Base `f936b1adbe62bb5fb223c43418327857b56cf73a`; candidate `70624006f402aaab38773d6bfad72769fb3575bd` on `solo-wo-118-avif-v4-r01`; [actual comparison](https://github.com/provelopment/provelopment-foundation-solo/compare/f936b1adbe62bb5fb223c43418327857b56cf73a...70624006f402aaab38773d6bfad72769fb3575bd), [report](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/execution-report.md), [run 914](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/48779579102), [accepted R119 evidence](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/history/accepted.md).
+- Criteria: actual two-file diff and discriminating tests satisfy pending exact private provenance and non-root coordinate requirements; record limitations, current security and local Windows/Linux evidence gaps. Hosted green alone is not acceptance. No implementation or merge; documentation only. Request bounded EX remediation or verification if necessary.
+- Outputs: concise review decision, exact evidence and next assignment/handoff. No new CI. Dependency: MIG-02 approved readiness. Coordinate with MIG-03B; do not close before required evidence.
+
+- Model route: independent qualified reasoning/review model; ChatGPT/Gemini may be justified for the high-impact migration acceptance decision, under Owner dispatch.

@@ -1,0 +1,13 @@
+---
+name: model-allocation
+description: Choose qualified models by capability, risk, independence and total cost.
+---
+# Model allocation — Ollama first
+
+- Owner controls provider access, paid usage and cloud disclosure. Prefer qualified Ollama models for routine work, planning, coding, review, documentation and verification. ChatGPT/Gemini are scarce high-impact resources, not automatic role assignments.
+- Assess task complexity, risk, language/domain, context fit, tool-call reliability, instruction adherence and required independence. Select the least-cost qualified available model; account for local hardware, latency, power, rework and cloud usage. No fixed vendor/model-to-role mapping or unsupported model capability claims.
+- Maintain a compact current project capability profile: available provider/model/tag, context/tool support, local hardware/concurrency limit and representative qualification evidence. Verify actual availability; never invent inventory. Use local evaluation on relevant bounded tasks (correctness, tool use, verification, scope adherence). Retire obsolete profiles into Git history.
+- Routine: qualified local model. Complex: stronger qualified local model first where practical. High-impact architecture, critical security, independent high-risk assurance or persistent blocker: reserve ChatGPT/Gemini when material benefit justifies usage; Owner dispatches/authorises cloud use. Independence is role/session based; use a distinct model or human for high-risk assurance under project risk policy.
+- Escalate immediately when capability, safety or complexity warrants; do not exhaust the rework allowance unnecessarily. Provide only the exact failing criteria, relevant paths/diff, evidence and question. Higher actor diagnoses, proposes solution/snippets in documentation; EX alone implements locally. Return routine work to qualified local models. No silent provider fallback, credential sharing or unauthorised source disclosure.
+- Load pinned mandatory instructions and only relevant skills/context; use focused diffs, precise references and compact reports. Never truncate acceptance-critical evidence. Prefer deterministic tools for checks; do not use a large model to repeat verified mechanical tasks.
+- Assignment/dispatch identifies capability requirement and suggested local/provider route; Owner may substitute an equally qualified model. Report actual provider/model identifier when available, outcome, escalation reason and usage when available. Do not invent token counts or assume unlimited subscription/API credits. Review quality, first-pass acceptance, rework, elapsed time and actual usage to refine allocation.

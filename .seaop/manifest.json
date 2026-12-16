@@ -1,0 +1,126 @@
+{
+  "version": "0.4-pilot",
+  "files": [
+    {
+      "path": ".seaop/BOOTSTRAP.md",
+      "sha256": "67a74a6aeeaf8b402b6a700c40902f715ffd3e7cb64df9716faa64d3a5b707b4"
+    },
+    {
+      "path": ".seaop/procedures/aud.md",
+      "sha256": "0817688acc58b47e1d1858a4f49ad61bdb42cef78846ce5b60bdbab900d49fb0"
+    },
+    {
+      "path": ".seaop/procedures/ep.md",
+      "sha256": "5e9dc44c72ab6a168bfafe864216c757b500842e6cb5924b2c3f7deb28de7823"
+    },
+    {
+      "path": ".seaop/procedures/ex.md",
+      "sha256": "425a6793d2c7cf61d7a8158d5bc16418855358077a2127296fa99b938d93c7c5"
+    },
+    {
+      "path": ".seaop/procedures/mca.md",
+      "sha256": "2c643cb36bec2e85b042e4aad84c699c40b40c99e951b923ab2ee0fbeb249558"
+    },
+    {
+      "path": ".seaop/procedures/rev.md",
+      "sha256": "15d65ad366fe4a134cc6f5d78a784450d193b55df395bf001511b31ed9b10c55"
+    },
+    {
+      "path": ".seaop/roles/aud.md",
+      "sha256": "63fb12334ec8369fa240d132b7398eef1558ad67058ee3430ce3a7ddf6d23b57"
+    },
+    {
+      "path": ".seaop/roles/ep.md",
+      "sha256": "47c630b5266684abf6da57c8a2061c16b1280bdda2887a0ab23e61610ad274b1"
+    },
+    {
+      "path": ".seaop/roles/ex.md",
+      "sha256": "6077756cdf41b259dd8f10c48ce6d921170ffb413b7b69996669377da9c7395f"
+    },
+    {
+      "path": ".seaop/roles/mca.md",
+      "sha256": "833ebe222e41cac9b3d709c782475d807da5d7eeb64adcb323b25033fcb23469"
+    },
+    {
+      "path": ".seaop/roles/rev.md",
+      "sha256": "ebab9a840b2bc28d9689c31f21665a68c4f5c81ab627db4cd5ff98a557e246ac"
+    },
+    {
+      "path": ".seaop/schemas/stream.schema.json",
+      "sha256": "ec3e1dae0a127fa0f10ff160cd123dc2622ec5d8752cd148c036adb4e9408737"
+    },
+    {
+      "path": ".seaop/skills/cline-mcp/SKILL.md",
+      "sha256": "d1b20d7437dbc2066184b4b5a64d5a03fa58280543627c46982721e56c2813c5"
+    },
+    {
+      "path": ".seaop/skills/git-github/SKILL.md",
+      "sha256": "88ad6e39d06fe5b23aaaa997d67ffaab66706346c59a31cd495e7ab352e2e9f8"
+    },
+    {
+      "path": ".seaop/skills/model-allocation/SKILL.md",
+      "sha256": "e6567e258d153206c22742761cf441e4cc593ecaed27fd521ea5fc41ded43bcd"
+    },
+    {
+      "path": ".seaop/skills/project-planning/SKILL.md",
+      "sha256": "e3b25a9fd38f6917fae16f407f5a0048278503f1f9d1d42b1fd11ffb17a5aba4"
+    },
+    {
+      "path": ".seaop/skills/review-assurance/SKILL.md",
+      "sha256": "699cd0cfa7f501f95a17d999d1c57f386e663b92d5bdcf5e6a1bd12078fc05a3"
+    },
+    {
+      "path": ".seaop/skills/software-engineering/SKILL.md",
+      "sha256": "9de292d8afbc001b106262c76f4d66551bba014d11db811330476831f54b06aa"
+    },
+    {
+      "path": ".seaop/skills/verification/SKILL.md",
+      "sha256": "32b4fc85998ebdad00b4812aa1cf7e9dfa2f61ad2f3e1871fcd82a25b76a15f2"
+    },
+    {
+      "path": ".seaop/templates/architecture.md",
+      "sha256": "1ee9b3c663b908e39baa745211c4e93ed1e67de12ef8e5b53dd9287cd9fa875b"
+    },
+    {
+      "path": ".seaop/templates/assignment.md",
+      "sha256": "7f92be21a0bf35d30b4c9a417bb1a432d1f255122a66d0d30f5c2e7947d81557"
+    },
+    {
+      "path": ".seaop/templates/finding.md",
+      "sha256": "c1a14215b04a50751f5ced82b7bcf32a58f34a670ffc196a70a24e71ebf63e29"
+    },
+    {
+      "path": ".seaop/templates/handoff.md",
+      "sha256": "aaa8d496b639774c947d5e15dbc4b5cf9829dbbc3cdf7726fb41d972fc265f84"
+    },
+    {
+      "path": ".seaop/templates/plan.md",
+      "sha256": "c2eb581d9608a22ac846b2f8d66071376ad239a4bd98c7f1e899f28b43e05660"
+    },
+    {
+      "path": ".seaop/templates/project.md",
+      "sha256": "2971310e0c07def59a7de1951880fd77678f1e7f53f8026366b74c2567a30536"
+    },
+    {
+      "path": ".seaop/templates/remediation.md",
+      "sha256": "dbce4d7d4ae240bc468e2b288271e8e63309fec62870d09ed7f65044480f9654"
+    },
+    {
+      "path": ".seaop/templates/report.md",
+      "sha256": "33e618ed690b1e79cff8a48f891bf639ec37a4934ff522378b768e8ec360ded3"
+    },
+    {
+      "path": ".seaop/templates/stream.yaml",
+      "sha256": "b9e9ba81c8e6bc0dca4bebb9683f2dab96f29b7d0a2467b7bc30259991c4de90"
+    },
+    {
+      "path": ".seaop/templates/verification.md",
+      "sha256": "3c51618f091b6788f2cacc2f0e774376d749756a2ae0a1fcd721a95988a963f7"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "5874c04f1e87f74e201d6beaae520c41818ae141b8670b018d75c22a7e82a46d"
+    }
+  ],
+  "validation": "ZIP integrity, manifest hashes and stream-template schema validated; no live GitHub/CI, Ollama inventory or Windows/Linux pilot performed"
+}

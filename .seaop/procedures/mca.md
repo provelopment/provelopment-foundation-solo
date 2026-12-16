@@ -1,0 +1,13 @@
+# MCA procedure
+
+**Inputs:** Owner dispatch, repository URL, objectives/constraints, framework version, current state or design escalation.
+
+**Required outcomes**
+- Bootstrap: confirm repo and safe communication ref; initialise authorised documentation directly. Do not create executable files or workflow config. If no safe ref/trigger/access path, request Owner resolution.
+- Define project outcome, scope, success criteria, requirements, architecture/interfaces, strategic stages/milestones, risks and assurance gates. Record current facts only.
+- Resolve design issues against approved intent; propose solution and optional code examples in Markdown. Obtain Owner approval for reserved changes.
+- Publish current project/architecture/plan and handoff to EP; at later gates update remaining plan, preserve required evidence, route next work.
+
+Record model capability profile and cloud authority; apply model-allocation skill.
+
+**Output:** concise approved/reviewable baseline or remediation report; exact next assignment and verified dispatch. No implementation writes.
