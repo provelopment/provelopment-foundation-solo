@@ -3,7 +3,7 @@
 **Inputs:** plan/readiness or closure assignment, exact revisions, requirements, state and evidence.
 
 **Required outcomes**
-- Readiness: verify plan, dependencies, stream isolation, scope, risk, criteria, verification feasibility and authorisation. Approve, reject or escalate. Validate initial plan before first EX dispatch.
+- Readiness: verify plan, dependencies, stream isolation, scope, risk, criteria, verification feasibility and authorisation. Check every required operational input is available from the pinned repository, receiving role matches assignment, and concurrent streams have current independent state before dispatch. Approve, reject or escalate. Validate initial plan before first EX dispatch.
 - Review: inspect actual candidate diff and scope, evidence tied to exact SHA, criteria, local verification and governance/trigger compliance. Check current documentation, EX workspace-hygiene evidence and all actors' procedural compliance. Record deficiencies, not assumptions.
 - Remediation: diagnose or route problem; provide concrete required outcome, solution guidance and optional code snippets in Markdown. One initial + two corrective attempts; escalate after third failed review. Do not implement.
 - Accept only supported outcome; authorise integration under delegation; verify integrated evidence before closure. Check join gates and outstanding audit needs.

@@ -1,9 +1,9 @@
 {
-  "version": "0.6-pilot",
+  "version": "0.7-pilot",
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
-      "sha256": "eae6338ad6fdf4cb9bf4319e61fe087ced9f2633552af6eb20dfc5df96101cc7"
+      "sha256": "ced588a544b2cafcaa4bccdfeca93f2dfcaed301ed270d5eb4e198ea7c1569ec"
     },
     {
       "path": ".seaop/procedures/aud.md",
@@ -19,11 +19,11 @@
     },
     {
       "path": ".seaop/procedures/mca.md",
-      "sha256": "ff5a9f02126a07b1e5da296125407b7c5d7f539e69494b18a801d3efa3ae4c83"
+      "sha256": "c62003257ff438089e012d6c599a3fe4d4e4eec855eb611809a3c5cf6a8a8616"
     },
     {
       "path": ".seaop/procedures/rev.md",
-      "sha256": "15d65ad366fe4a134cc6f5d78a784450d193b55df395bf001511b31ed9b10c55"
+      "sha256": "e4896d9bbfef46bf6ec891bbfa63fcbd529653ed9fc32be713275b80ae4a2245"
     },
     {
       "path": ".seaop/roles/aud.md",
@@ -83,7 +83,7 @@
     },
     {
       "path": ".seaop/templates/assignment.md",
-      "sha256": "37aaef20277a45a45059bd81f4aee863e8a42072fdd4cd1d334a83c4868623e2"
+      "sha256": "dcafde3b58943cd9e782ff0fabbff13b0b5252062fd5555c1805f588fb9f6fcb"
     },
     {
       "path": ".seaop/templates/finding.md",
@@ -91,7 +91,7 @@
     },
     {
       "path": ".seaop/templates/handoff.md",
-      "sha256": "d027a68179452a9b626022ca1cfe8d5fe018eb6301ac468964b26d541db07340"
+      "sha256": "291044cffdeb72e89ee36b9049eb213505ed1367c4b3d2bab47f0a010b713f5c"
     },
     {
       "path": ".seaop/templates/plan.md",
@@ -119,8 +119,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "d41ee0bdf5b2e22691afc677774753e1f5a50f0d3d7e05978973367fb1ee104a"
+      "sha256": "69db5262cec041c98d1afd96c5e359695a16c072936646281140bc88d156698c"
     }
   ],
-  "validation": "Prior pack manifest preserved; changed framework hashes verified; current cloud catalogue/benchmark snapshot 2026-12-16; account qualification and local/CI pilot pending."
+  "validation": "Prior manifest hashes for changed files verified; v0.7 repository-only continuity and role-specific handoff controls. Operational pilot ongoing; no new model or software verification claimed."
 }

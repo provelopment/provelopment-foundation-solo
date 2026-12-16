@@ -5,7 +5,7 @@
 - Communication ref / code refs and SHAs:
 - Local workspace (EX mandatory):
 - Read: AGENTS.md; role; procedure; Git/GitHub + model-allocation + relevant skills:
-- Assignment / previous report / required evidence paths:
+- Receiving-role assignment / previous report / required pinned repository evidence paths (no external document-store links):
 - Model capability / provider route / cloud authority / phase / draft and evidence references:
 - Required output / routing / authority:
 

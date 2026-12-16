@@ -4,7 +4,7 @@
 - Authority decision / status:
 - Required model capability / provider + tag / cloud authority / phase (single, first-pass, challenge):
 - Objective / purpose:
-- Pinned input paths / revisions:
+- Pinned repository input paths / revisions (no external document-store references):
 - Scope / exclusions / mandatory constraints:
 - Predecessors / gates:
 - Base / candidate / target / local workspace (if EX):

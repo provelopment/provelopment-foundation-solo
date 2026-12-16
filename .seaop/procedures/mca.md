@@ -4,7 +4,7 @@
 
 **Required outcomes**
 - Bootstrap: confirm repo and safe communication ref; initialise authorised documentation directly. Do not create executable files or workflow config. If no safe ref/trigger/access path, request Owner resolution.
-- Define project outcome, scope, success criteria, requirements, architecture/interfaces, strategic stages/milestones, risks and assurance gates. Record current facts only.
+- Define project outcome, scope, success criteria, requirements, architecture/interfaces, strategic stages/milestones, risks and assurance gates. Materialise all authoritative inputs in GitHub; no external document-store file/folder references after bootstrap. Resolve inaccessible project inputs before handing off. Record current facts only.
 - Resolve design issues against approved intent; propose solution and optional code examples in Markdown. Obtain Owner approval for reserved changes.
 - Publish current project/architecture/plan and handoff to EP; at later gates update remaining plan, preserve required evidence, route next work.
 

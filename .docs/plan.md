@@ -1,12 +1,12 @@
 # Foundation Solo — remaining plan
 
-Status: MIG-02 r1 EP planning published on `seaop/communication`; awaiting REV readiness decision. MIG-03A and MIG-03B are prepared and parallel-ready but not started; no EX workspace has been dispatched. Product cutover and product orders remain gated through MIG-05–MIG-07.
+Status: MIG-02 r1 EP planning published on `seaop/communication`; awaiting REV readiness decision. MIG-03A and MIG-03B are prepared, not authorised or started; no EX workspace has been dispatched. Product cutover and product orders remain gated through MIG-05–MIG-07.
 
-Authority: SEAOP v0.6 (`AGENTS.md`, `.seaop/`); Owner authorised publication and project-level migration on 16 December 2026. This plan elaborates the migration DAG published in the MIG-02 inputs; the linked Google Docs approved plan returned HTTP 401 in the EP direct-GitHub access mode (`docs.google.com/document/d/1QHxurN2q5tcs3nbI0Ti54gq7mgqSxtvYO3-UfdTNkss`), so [HO-MIG-02-REV](handoffs/HO-MIG-02-REV.md) asks REV readiness to confirm this transcription against the approved document. Current detailed product residuals remain in the pinned [delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md); do not discard unconsumed obligations or reopen accepted work gratuitously.
+Authority: SEAOP v0.7 (`AGENTS.md`, `.seaop/`); Owner authorised migration on 16 December 2026. MCA compared the EP plan with the approved migration baseline and confirmed the DAG. Binding migration constraints are reproduced below; REV requires only repository inputs. Current detailed product residuals remain in the pinned [delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md); preserve unconsumed obligations and do not reopen accepted work gratuitously.
 
 ## Current stage
 
-MIG-02 — communication ref and extracted records validated. EP outcome: [report](reports/MIG-02-ep.md). Next gate: REV readiness approval of this plan and the prepared assignments, delivered by [HO-MIG-02-REV](handoffs/HO-MIG-02-REV.md).
+MIG-02 — communication ref published; extraction and readiness remain subject to REV validation. EP outcome: [report](reports/MIG-02-ep.md). Next gate: REV readiness approval of this plan and the prepared assignments, delivered by [HO-MIG-02-REV](handoffs/HO-MIG-02-REV.md).
 
 ## Migration dependency DAG (remaining)
 
@@ -16,8 +16,8 @@ MIG-02 — communication ref and extracted records validated. EP outcome: [repor
 |---|---|---|---|---|---|
 | MIG-02 r1 | — | EP → REV | MIG-01 preflight satisfied → REV readiness approval | Plan, assignments, report and REV handoff published | [assignment](assignments/MIG-02.md) · [report](reports/MIG-02-ep.md) · [handoff](handoffs/HO-MIG-02-REV.md) |
 | MIG-03A r1 | S01 | REV | MIG-02 readiness approved and published | Independent accept / bounded-remediation / reject decision on pending candidate `7062400` with exact evidence | [MIG-03A](assignments/MIG-03A.md) |
-| MIG-03B r1 | S02 | EX | MIG-02 readiness approved **and** Owner supplies exact Windows and Linux local workspace paths | Local environment, hygiene and exact-revision verification findings; no source changes | [MIG-03B](assignments/MIG-03B.md) |
-| MIG-04 r1 | S03 | EP, with REV decision; EX only under a separate bounded order | Join: MIG-03A decision **and** MIG-03B report both published | Security advisory and CI trigger reconciliation; N102 disposition | [MIG-04](assignments/MIG-04.md) |
+| MIG-03B r1 | S02 | EX | MIG-02 readiness approved **and** Owner allocates exact local workspace(s); unavailable host evidence may use free hosted CI under G08 | Local environment, hygiene and exact-revision verification findings; no source changes | [MIG-03B](assignments/MIG-03B.md) |
+| MIG-04 r1 | S03 | EP, with REV decision; EX only under a separate bounded order | Join: usable MIG-03A disposition and MIG-03B evidence both published | Security advisory and CI trigger reconciliation; N102 disposition | [MIG-04](assignments/MIG-04.md) |
 | MIG-05 | S04 (reserved) | MCA/EP/REV/EX | Accepted candidate disposition, MIG-04 outcome, exact-revision dual-platform/security evidence, Owner approvals | Non-rewriting technical integration to `main` | To be assigned after MIG-04 |
 | MIG-06 | — | MCA/REV/EX | Verified integration and Owner cutover | Sole SEAOP authority; retire legacy `.documents` documentation | To be assigned at MIG-05 closure |
 | MIG-07 | — | AUD/Owner | MIG-06 and closure evidence | Independent migration audit | To be assigned after MIG-06 |
@@ -25,13 +25,13 @@ MIG-02 — communication ref and extracted records validated. EP outcome: [repor
 ### Parallel-ready set (only after REV readiness approval)
 
 - **S01 / MIG-03A (REV, direct docs):** independent review of the pending candidate; no workspace, no candidate branch, no code writes.
-- **S02 / MIG-03B (EX, local read-only plus docs report):** no candidate branch and no source edits; requires Owner-allocated exact Windows and Linux paths, a separate approved local checkout and workspace for report publication to `seaop/communication`. Not dispatchable until those paths exist.
+- **S02 / MIG-03B (EX, local read-only plus docs report):** no candidate branch and no source edits; requires Owner-allocated exact local workspace path(s), isolated communication materialisation/report publication and available host inventory. Missing local platform is recorded; free hosted CI may supply evidence within scope under G08.
 
-The two orders may overlap: both are read-only for product source and write disjoint records (`.docs/reports/MIG-03A-rev.md` and `.docs/reports/MIG-03B-ex.md`). Neither starts before REV readiness approval. No other EX order may open until Owner confirms MIG-03B's workspace allocation.
+The two orders may overlap: both are read-only for product source and write disjoint records (`.docs/reports/MIG-03A-rev.md` and `.docs/reports/MIG-03B-ex.md`). Neither starts before REV readiness approval. Any concurrent EX order requires its own authorised workspace, non-overlapping scope and explicit dependency gate.
 
 ### Join gate MIG-03 → MIG-04
 
-Both sides are required and verified on `seaop/communication`: the MIG-03A decision report and the MIG-03B evidence report. A missing or incomplete side blocks MIG-04 and is reported, not assumed.
+Both usable reports are required and verified on `seaop/communication`: MIG-03A disposition and MIG-03B evidence. MIG-03A may record a bounded evidence gap or remediation instead of acceptance; it must not wait indefinitely for MIG-04. MIG-04 reconciles outstanding issues; any missing acceptance evidence remains a gate before MIG-05. A missing report blocks the join; no fabricated closure.
 
 ## Unresolved technical and security issue routing
 
@@ -41,7 +41,7 @@ Both sides are required and verified on `seaop/communication`: the MIG-03A decis
 | U2 | Scheduled `main` failure: cargo-deny on both hosts; serde_json 1.0.154 advisories RUSTSEC-2026-0649, -0650, -0659; serde/serde_core 1.0.229 yanked; main and candidate lockfiles differ — current advisory state must be re-verified at exact revisions | [scheduled run 49683782484](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/49683782484), [MIG-01 report](reports/MIG-01-mca.md) | MIG-03B records exact lockfile state; MIG-04 reconciles remediation and authority |
 | U3 | N102 intermittent probe-write cause unconfirmed; earlier candidate Windows isolation canaries failed intermittently; no gate weakening permitted | accepted history, [execution report](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/execution-report.md), [run 914](https://github.com/provelopment/provelopment-foundation-solo/actions/runs/48779579102) | MIG-03B reproduces where locally possible; MIG-04 dispositions the residual |
 | U4 | Local environments unverified from EP/MCA: Windows and Linux toolchains, linker, Btrfs/reflink fixtures, native harness, AVIF oracle, confined CLI; earlier reports of 175/5 reflink prerequisites, missing Windows linker and unavailable confined CLI | [MIG-01 report](reports/MIG-01-mca.md), accepted history | MIG-03B (EX local verification) |
-| U5 | CI trigger safety for migration: workflow `push`/`pull_request` triggers only on `main`, and its path filters ignore `.documents/**` but not `.docs/**` or `.seaop/**`, so documentation-only commits merged to `main` in MIG-05/06 would trigger full technical CI; confirm no deployment or paid trigger exists | `.github/workflows/rust-verify.yml` at pinned `16607c9`; [MIG-01 report](reports/MIG-01-mca.md) | MIG-04 (trigger reconciliation; gate bodies preserved) |
+| U5 | CI trigger safety for migration: main-based workflow `push`/`pull_request` targets `main`; scheduled/manual triggers also exist, and the technical branch additionally triggers its named branch. Main path filters ignore `.documents/**` but not `.docs/**` or `.seaop/**`, so documentation-only commits merged to `main` in MIG-05/06 would trigger full technical CI; confirm no deployment or paid trigger exists | `.github/workflows/rust-verify.yml` at pinned `16607c9`; [MIG-01 report](reports/MIG-01-mca.md) | MIG-04 (trigger reconciliation; gate bodies preserved) |
 | U6 | Actual Ollama Cloud account, client and tool qualification for the pinned model route is unverified; no inference or qualification is claimed | model-allocation skill; [project](project.md) | Each actor validates in its own dispatch; standing constraint, not a migration gate |
 
 ## Stream allocation and isolation
@@ -49,23 +49,31 @@ Both sides are required and verified on `seaop/communication`: the MIG-03A decis
 | Stream | Order | Actor | Candidate branch | Target | Workspace / isolation |
 |---|---|---|---|---|---|
 | S01 | MIG-03A | REV | None — read-only review; docs-only writes on `seaop/communication` | None | No local workspace required |
-| S02 | MIG-03B | EX | None — no source changes; report published docs-only to `seaop/communication` via local Git with expected-tip check | None | Owner-supplied exact Windows and Linux paths plus separate approved local checkout |
+| S02 | MIG-03B | EX | None — no source changes; report published docs-only to `seaop/communication` via local Git with expected-tip check | None | Owner-supplied exact available local path(s), isolated communication materialisation/report checkout |
 | S03 | MIG-04 | EP → REV; EX only under a separate bounded order | None at planning; any change is a separately authorised order | None | Assigned at MIG-04 start |
 | S04 | MIG-05 | MCA/EP/REV/EX | Allocated at MIG-05; integration to `main` only under recorded authority | `main` | Separate approved EX checkout |
 
-No candidate-writing stream exists yet, so `.docs/state/streams/` records are not instantiated; instantiate them when the first candidate branch is authorised (expected at MIG-05 or the first product order).
+No stream has started yet. Before dispatching S01/S02, REV creates independent current stream records using the schema; non-code orders reference the existing candidate read-only and communication target, not a new implementation branch. Record actual authority, dependencies, next action and revisions; keep shared publication serial/conflict-safe. Instantiate later streams when authorised, not before.
 
 ## Blocking risks and decisions
 
-- REV readiness approval is the only gate before REV may execute MIG-03A; MIG-03B additionally waits on Owner workspace paths. No EX dispatch occurs before both exist.
-- The approved migration plan Google Doc was not directly retrievable from the EP access mode (HTTP 401); transcription confirmation is requested in [HO-MIG-02-REV](handoffs/HO-MIG-02-REV.md).
+- REV readiness approval and current stream record precede MIG-03A. MIG-03B additionally requires an exact Owner-allocated local workspace. No EX dispatch before readiness and allocation. Missing local platform is not a blanket CI blocker for this public project.
+- MCA resolved the inaccessible bootstrap input by checking the approved baseline and incorporating its binding constraints below; no external project document access required.
 - Dependency remediation, workflow changes, merges, deployment, paid runners, release and activation each require their own authority; none is granted by this plan.
 
 ## Required audit and Owner gates
 
-- Owner: S02 workspace allocation; approvals for MIG-05 integration, MIG-06 cutover and MIG-07 closure; release authority remains separate.
+- Owner: S02 workspace allocation; approvals for MIG-05 integration, MIG-06 cutover and MIG-07 closure; release authority remains separate. Previously approved migration may proceed within scope; do not seek duplicate plan approval.
 - REV: readiness of MIG-02 r1 (initial plan validation before any EX dispatch); independent MIG-03A decision; review of every report.
 - AUD: independent migration audit at MIG-07.
+
+## Binding migration constraints — MCA reconciliation (16 Dec 2026)
+
+- MIG-01/02: preserve both original histories, exact R119 and pending candidate, all accepted technical contracts, unfinished work and security/verification obligations; REV checks actual inventory and source references, not just the EP summary. Communication is operational for migration only; no competing product SOP after cutover.
+- MIG-03/04: inspect exact candidate and prior evidence; independently adjudicate the pending increment without gratuitously reopening R119. Record current exact-lockfile security state, N102 limitations, host/tooling and hygiene. Free public Windows/Linux/AVIF CI permitted under G08; scheduled security checks remain. No gate weakening, silent advisory suppression or gratuitous workflow rewrite; separate bounded EX order for any justified dependency/config change. Dependabot PRs remain separate.
+- MIG-05: compare endpoint trees (not only merge-base diff); preserve main-only technical/config changes and accepted implementation; both histories reachable. Choose exact accepted base/increment, plan non-rewriting integration; EX integrates locally under recorded authority, resolves conflicts explicitly, obtains re-review for material changes. Require exact integrated Windows/Linux, AVIF and applicable architecture, security, N102/N131/N135, deterministic build/release smoke evidence; no forced reset or blind merge.
+- MIG-06: on verified integration and Owner cutover, retire old SOP, WIP/report and accepted-history files into Git history, not a new archive. Consolidate architecture/addressing and remaining obligations first; preserve LICENSE, product README, security/conduct/contributing documentation, fixtures and provenance. Root AGENTS on technical refs points to pinned communication authority; correct README/CONTRIBUTING and other stale links. EX alone repairs scoped technical/config comments (Cargo.toml, dependabot.yml, ignore rules as needed); scan active refs and nested rules; no deletion until replacement validated, evidence consumed and historical refs reachable.
+- MIG-07: independent AUD verifies accepted code/history, remaining obligations, exact integration/security/platform evidence, compliance, local-only EX, hygiene and cost/deployment policy; exercise independent parallel lanes/join on genuinely non-conflicting work, not fabricated busywork. Owner accepts migration; retire consumed migration records into Git history. Release remains separately reserved. Recovery via authorised non-destructive revert or preserved verified ref; no history rewrite.
 
 ## Product delivery after migration
 
