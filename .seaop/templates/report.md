@@ -5,7 +5,9 @@
 - Repository / relevant base, candidate, target or integrated SHA:
 - Work performed / actual scope:
 - Criteria and evidence (check, environment, command, result, reference):
-- EX only: `.temp/` and working-directory hygiene; removed/retained items and blockers:
+- All actors: scratch locations, unavoidable external temp paths (redacted if public), cleanup and zero run-owned residue evidence or blocker:
+- EX only: detailed work and actual commands/results; persistent final local root/branch/HEAD/upstream/status, on-disk file/folder inventory and communication SHA parity, legacy procedure absence, source/config scope; recheck after cleanup and any branch change:
+- EX only: `.temp/` and working-directory audit before/after counts/bytes, path-level or logical-group provenance/purpose, promoted destinations, deleted items/reasons, retained/unknown items and blockers:
 - Deviations / blockers / failed or not-run checks:
 - REV only: plan/scope, documentation currency, compliance and integration/cleanup decision:
 - AUD only: scope, findings and gate:

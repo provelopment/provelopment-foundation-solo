@@ -1,9 +1,9 @@
 {
-  "version": "0.7-pilot",
+  "version": "0.8-pilot",
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
-      "sha256": "ced588a544b2cafcaa4bccdfeca93f2dfcaed301ed270d5eb4e198ea7c1569ec"
+      "sha256": "f708a841b7025c29204b5779d844c16998b38ce1c6d3915783b839ad4d583b93"
     },
     {
       "path": ".seaop/procedures/aud.md",
@@ -15,7 +15,7 @@
     },
     {
       "path": ".seaop/procedures/ex.md",
-      "sha256": "425a6793d2c7cf61d7a8158d5bc16418855358077a2127296fa99b938d93c7c5"
+      "sha256": "7553638a1c27916d5c928771162689e968665457cbd8f3640727da2082d05dcf"
     },
     {
       "path": ".seaop/procedures/mca.md",
@@ -23,7 +23,7 @@
     },
     {
       "path": ".seaop/procedures/rev.md",
-      "sha256": "e4896d9bbfef46bf6ec891bbfa63fcbd529653ed9fc32be713275b80ae4a2245"
+      "sha256": "0483e7b96558f4e832a83ebffeefd0ee419ee80561cdaa03af53cde5b3be9c5e"
     },
     {
       "path": ".seaop/roles/aud.md",
@@ -71,7 +71,7 @@
     },
     {
       "path": ".seaop/skills/software-engineering/SKILL.md",
-      "sha256": "9de292d8afbc001b106262c76f4d66551bba014d11db811330476831f54b06aa"
+      "sha256": "a7bd04694fd34151b928afb8feecedc1bf3ac707f98c544730c635930f115b7b"
     },
     {
       "path": ".seaop/skills/verification/SKILL.md",
@@ -107,7 +107,7 @@
     },
     {
       "path": ".seaop/templates/report.md",
-      "sha256": "655eee36f04b371c41e3d9182f3e824205d6c0ee56bceaa0dfa6a53efe7acf79"
+      "sha256": "b8ffcbbeb2ea690fef51aabd594aadb5f997a606f35c6c477418666e20d9799d"
     },
     {
       "path": ".seaop/templates/stream.yaml",
@@ -119,8 +119,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "69db5262cec041c98d1afd96c5e359695a16c072936646281140bc88d156698c"
+      "sha256": "c0268b0c5cf8fdf6e284ac5b514981f43029eac5be3cef92d904ccce2849b958"
     }
   ],
-  "validation": "Prior manifest hashes for changed files verified; v0.7 repository-only continuity and role-specific handoff controls. Operational pilot ongoing; no new model or software verification claimed."
+  "validation": "Changed prior framework hashes verified; persistent local state and per-run scratch rules added. Actual local pilot and cleanup proof pending EX/REV."
 }

@@ -19,3 +19,6 @@
 - REV only: plan/scope, documentation currency, compliance and integration/cleanup decision: readiness approved as above. S02 stays blocked. No integration authority is granted. Consumed records — the EP assignment, the EP report, HO-MIG-01-EP, HO-MIG-02-REV and assignment MIG-02-REV — are retired in the commit after this report and remain reachable at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44`.
 - Next assignment / handoff / authority: [HO-MIG-03A](../handoffs/HO-MIG-03A.md) → REV, S01, in a separate direct-docs invocation. S02 receives a handoff only after the Owner allocates its workspace. MIG-04 starts after both MIG-03 reports are published.
 
+
+## MCA follow-up to Owner observation
+Readiness approval is retained for prior scope. F1's conclusion that the checkout switch had no material effect was too narrow: Owner observed no persistent local SEAOP files and excessive `.temp/` content. Local persistence/cleanup is not established; reopened as corrective MIG-03B r2 (Owner-directed). Reviewer reported system-temp cleanup but no path-level residue evidence; do not treat this as independently verified. F2 correction and historical burn-down accepted as observed. Actual model unknown. Future REV checks detailed local evidence, not clean status alone.

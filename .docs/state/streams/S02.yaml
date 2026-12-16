@@ -1,18 +1,17 @@
 stream_id: S02
 assignment: MIG-03B
-revision: 1
+revision: 2
 milestone: MIG-03B
 predecessors:
-  - "MIG-02-REV r1 readiness approval (.docs/reports/MIG-02-rev.md on seaop/communication)"
-  - "Owner allocation of exact local workspace path(s) and a separate approved checkout (pending)"
-gate: "readiness approved; blocked until the Owner allocates the exact local workspace, after which the MIG-03B handoff is published"
-status: blocked
-candidate_ref: "read-only inspection of accepted R119 and pending candidate 7062400; no candidate branch is created or modified"
+  - "MIG-02-REV r1 readiness approval; Owner-directed local correction"
+gate: "Owner-authorised local documentation migration and hygiene; exact existing root/origin and safe preservation entry check; REV outcome review before technical progression"
+status: authorised
+candidate_ref: "solo-wo-118-avif-v4-r01 (read-only evidence)"
 base_sha: f936b1adbe62bb5fb223c43418327857b56cf73a
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
-target_ref: "seaop/communication (documentation only; no code target)"
-workspace: null
+target_ref: seaop/communication
+workspace: "Owner's existing 00.foundation-solo project; EX resolves actual absolute root from current workspace at entry, no guessed path or new checkout"
 actor: EX
 attempt: 1
-next_action: "Owner allocates the exact local workspace path(s); no EX dispatch and no guessed path before then"
-record_revision: 1
+next_action: "EX MIG-03B r2 persistent local migration and temp audit; publish detailed report then REV"
+record_revision: 2

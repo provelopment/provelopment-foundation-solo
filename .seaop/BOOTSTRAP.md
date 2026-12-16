@@ -8,6 +8,6 @@ Prerequisite: Owner supplies repository URL, objectives, approved SEAOP version,
 
 Live paths: `.docs/state/streams/<stream>.yaml`, `.docs/assignments/<id>.md`, `.docs/reports/<assignment>-<role>.md`, `.docs/handoffs/<id>.md`, `.docs/findings/<id>.md`. Instantiate only when needed. Candidate refs `wo/<stream>/<order>`; separate approved EX local checkouts; coordinate state publication and target integration. No live archive. Final project closure leaves `.docs/` empty; Git history retains all committed records.
 
-EX maintains `.temp/` and its assigned working directories throughout execution; preserve active evidence and other streams.
+EX establishes persistent local SEAOP docs and verifies parity with the approved communication revision; no temporary branch switch that restores obsolete authority. All actors comply with G05 per-run scratch isolation and system-temp cleanup. EX audits `.temp/`, promotes durable project outputs to appropriate approved paths, removes obsolete scratch and reports before/after inventory and persistent local end-state. No bootstrap/migration closure until local and remote evidence verified.
 
 Pilot limitations: actual credentials, docs-only permissions, class-appropriate trigger configuration, local isolation/materialisation, Windows/Linux evidence and remote readback must be validated for the project. Framework version and schema changes require Owner approval.
