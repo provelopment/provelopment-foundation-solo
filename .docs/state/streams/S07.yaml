@@ -1,0 +1,17 @@
+stream_id: S07
+assignment: MIG-CLOSE-EX
+revision: 1
+milestone: process-only migration closure
+predecessors:
+  - "Owner scope clarification 17 Dec 2026; prior technical integration cancelled; governance pointers published"
+gate: "Safe local documentation sync and authorised migration scratch removal; one independent final process-only audit; no technical verification"
+status: authorised
+candidate_ref: "N/A governance only"
+base_sha: null
+candidate_sha: null
+target_ref: seaop/communication
+workspace: "existing Owner project only; absolute root supplied privately"
+actor: EX
+attempt: 1
+next_action: "EX final sync/cleanup/report then direct MIG-CLOSE-AUD; no development"
+record_revision: 1
