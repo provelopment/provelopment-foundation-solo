@@ -4,8 +4,8 @@ revision: 1
 milestone: MIG-03A
 predecessors:
   - "MIG-02-REV r1 readiness approval (.docs/reports/MIG-02-rev.md on seaop/communication)"
-gate: "readiness approved; MIG-02-REV r1 decision and this S01 record published on seaop/communication"
-status: authorised
+gate: "readiness approved and published; REV independent technical assessment of the exact candidate diff and its evidence completed and published on seaop/communication"
+status: accepted
 candidate_ref: "read-only review of solo-wo-118-avif-v4-r01; no candidate branch is created or modified"
 base_sha: f936b1adbe62bb5fb223c43418327857b56cf73a
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
@@ -13,5 +13,5 @@ target_ref: "seaop/communication (documentation only; no code target)"
 workspace: null
 actor: REV
 attempt: 1
-next_action: "REV executes MIG-03A r1 in a separate direct-docs invocation and publishes .docs/reports/MIG-03A-rev.md; update this record at each transition"
-record_revision: 1
+next_action: "Accepted for the pending increment only (.docs/reports/MIG-03A-rev.md); the MIG-03 join gate to MIG-04 is satisfied; U2 security advisory state, U3 N102 cause, U4 local-environment gaps and exact evidence on the integrated revision are carried to MIG-04 and MIG-05; no integration or release follows from this stream; consumed order records are retired in the commit after the decision and remain reachable at ed9bd68a19a93986900f39e61b08b703403a9e7a"
+record_revision: 2
