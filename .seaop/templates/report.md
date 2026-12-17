@@ -12,3 +12,5 @@
 - REV only: plan/scope, documentation currency, compliance and integration/cleanup decision:
 - AUD only: scope, findings and gate:
 - Next assignment / handoff / authority:
+
+Separate observed / supplied / pending / not run. Identify subject, attempt, state revision, decision scope and unsatisfied conditions. Record only completed checks here; return post-publication and retirement readback separately per AGENTS.md.

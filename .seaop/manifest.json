@@ -15,7 +15,7 @@
     },
     {
       "path": ".seaop/procedures/ex.md",
-      "sha256": "5045fa5da8db075cbb48c2573ac977ec71e7b701837c26f253b98fd8cea8f069"
+      "sha256": "6ce1ea4af33503cde6b1dfb770bae0d094441f2843180f40412ea3cdf380263b"
     },
     {
       "path": ".seaop/procedures/mca.md",
@@ -23,7 +23,7 @@
     },
     {
       "path": ".seaop/procedures/rev.md",
-      "sha256": "ae3cec8c7f5cc5541d5ed0aeb731a84a84928f7d3ded7501f9f1a0112b141f7f"
+      "sha256": "8f5df261bafad3dc548488584b426060be04d2e42b58d978f41a30a2c320d833"
     },
     {
       "path": ".seaop/roles/aud.md",
@@ -83,11 +83,11 @@
     },
     {
       "path": ".seaop/templates/assignment.md",
-      "sha256": "dcafde3b58943cd9e782ff0fabbff13b0b5252062fd5555c1805f588fb9f6fcb"
+      "sha256": "393d12c460eb692fb9ef809cb0f5f8b482694737787f673ba9f2a1b06552cf20"
     },
     {
       "path": ".seaop/templates/execution-plan.md",
-      "sha256": "5e7346854ff324fe3945057a8f1292b6f432532a96e7d4f0e31a04f19983fbd0"
+      "sha256": "ecf8fdfd37a6eefb718ba0e63552949657df420d030871fce53729cc15c1a5fc"
     },
     {
       "path": ".seaop/templates/finding.md",
@@ -95,7 +95,7 @@
     },
     {
       "path": ".seaop/templates/handoff.md",
-      "sha256": "291044cffdeb72e89ee36b9049eb213505ed1367c4b3d2bab47f0a010b713f5c"
+      "sha256": "0b8a54941b14b0a05d0040aa3867444d15ce08447498ae4316f4703baccb7753"
     },
     {
       "path": ".seaop/templates/plan.md",
@@ -111,7 +111,7 @@
     },
     {
       "path": ".seaop/templates/report.md",
-      "sha256": "b8ffcbbeb2ea690fef51aabd594aadb5f997a606f35c6c477418666e20d9799d"
+      "sha256": "b8dc67a2fa19b489c82452ff8d24782d5477a4e3f2b47aa689169948a3626317"
     },
     {
       "path": ".seaop/templates/stream.yaml",
@@ -123,8 +123,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "9a6ca57620e369036118146499bdf6260234b004fe2b8a0dfc37d7701bd91c1e"
+      "sha256": "d93d818cd20943f3247b47e606e2e09647bb82256995cda4b97fb6cb9afdcd73"
     }
   ],
-  "validation": "Changed framework hashes recomputed; mandatory master/execution plan, live-only burn-down and protocol dispatch correction; local parity pending final EX."
+  "validation": "Verify raw bytes per AGENTS.md; inventory is not approval or local parity."
 }

@@ -13,4 +13,4 @@
 - Required output paths:
 - Route: success / blocker / rework:
 
-Do not prescribe technique without a genuine constraint. Omit non-applicable fields.
+Do not prescribe technique without a genuine constraint. Identify subject order separately from receiving assignment; give state path/revision, attempt, allowed writes, stop/resume conditions and delegation proof. Explain inapplicable controls; never omit required dispatch data.

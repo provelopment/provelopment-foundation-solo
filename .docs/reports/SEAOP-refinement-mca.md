@@ -1,0 +1,17 @@
+# SEAOP refinement | MCA | 17 December 2026
+
+Owner-directed governance review of provelopment/provelopment-foundation-solo, seaop/communication at 25fd0622ea28564a5b2ba532b0231327d0ff6ea9. Proposed for independent assessment, not adoption or self-approval. Dispatched gpt-6.3-astra; serving tag and usage unverified. Memory only; no scratch requested; final residue and publication checks belong in Owner return.
+
+Windows PowerShell: Git ls-tree, binary cat-file and disk SHA-256 matched 31/31 unique framework entries. Read entry, bootstrap, five role/procedure pairs, seven skills, schema, eleven templates, manifest and four live documents. All 14 pinned blob references in live Markdown resolved locally (not fragment or technical certification). P01–P15 remain proposed. b3b1442 cancelled promotion; 66990eb audited process only before 9116b8f. No product inspection for acceptance, builds, tests, integration or CI.
+
+## Findings and document walkthroughs (not runtime trials)
+
+- Major | Start and handoff: technical entry links pin b3b1442; role case and private root handling ambiguous. Fresh EX must use dispatched pack, lowercase paths, public alias and private root. Reject stale pin or wrong receiving assignment. Technical pointers outside scope; do not follow as current authority.
+- Major | MIG-05-REV at 3e5ecaf used accepted for conditional readiness without dispatch. Schema allows null base and 41-character IDs. Require decision scope, resolved pins and state cross-checks. Hold conditional work; reject missing base. No schema/version change without Owner.
+- Major | Git skill lacks shared record conflict and partial submission rules. Two isolated EX writers may race. Preserve unrelated descendant, reject stale record, reconcile partial push before dispatch. P10–12 cannot unlock P13 on individual passes; require join proof and renewed authority on target drift.
+- Major | REV retry limit lacked revision continuity. Third failed submission despite revised order escalates; no fourth attempt. Unsafe work blocks immediately. Critical audit defect holds affected gate until independent verification.
+- Major | REV cleanup overlaps EP ownership; execution template conflates acceptance with closure. Restrict mechanical retirement, pin surviving dependency proof, retain needed audit inputs. No integration by implication; empty project records only at final Owner closure.
+- Major | 11fbd37 reports subsequent push and retirement yet contains eight records; child 25fd062 contains four. Separate later readback from committed observations. Correct stale project and manifest status. Current four-file disk and tip corroborate outcome, not historical timing.
+- Operational | MIG-04A-REV F2/D4: prevent pager stalls before first Git call; avoid unnecessary scratch. Tool containment exception remains. Rust push targets main here; PR to main may run for .docs or .seaop. No open communication PR observed. No workflow edit.
+
+Optional: improve technical pointers under separate authority. Owner retains adoption, schema/version, expenditure, technical baseline and resumption. Independent reviewer should challenge these cases against published diff, hashes and EX parity. Keep report through Owner and reviewer consumption then retire per G11. No successor authorised here.
