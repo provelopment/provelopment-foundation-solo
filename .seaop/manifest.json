@@ -1,29 +1,29 @@
 {
-  "version": "0.8-pilot",
+  "version": "0.9-pilot",
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
-      "sha256": "f708a841b7025c29204b5779d844c16998b38ce1c6d3915783b839ad4d583b93"
+      "sha256": "985c2f3f386b9d12b3716e0bffa99269ed99d19203d7cdf07a299433988d4b0c"
     },
     {
       "path": ".seaop/procedures/aud.md",
-      "sha256": "19df9bf8e229747c245c2a0dbb760c5bef31d5bd6bee13642f61acc569f3da40"
+      "sha256": "728bd9f87543a255eb5d1960fdf648c3c09a5f6b600c4bf9293b6fe5ec45683d"
     },
     {
       "path": ".seaop/procedures/ep.md",
-      "sha256": "5dede46728f10b5dda978ad10bea95713cf93ba73ed323b6c2cb6b04f8c986c3"
+      "sha256": "0567492f9597c34bca60f43d5bcf118bf0bd39fa60ac51d6902ee963d8dbbc7b"
     },
     {
       "path": ".seaop/procedures/ex.md",
-      "sha256": "7553638a1c27916d5c928771162689e968665457cbd8f3640727da2082d05dcf"
+      "sha256": "5045fa5da8db075cbb48c2573ac977ec71e7b701837c26f253b98fd8cea8f069"
     },
     {
       "path": ".seaop/procedures/mca.md",
-      "sha256": "c62003257ff438089e012d6c599a3fe4d4e4eec855eb611809a3c5cf6a8a8616"
+      "sha256": "b6d09d18c2c022fc0d00760b336cae72b295795205141f2eb9c7013496bd63c9"
     },
     {
       "path": ".seaop/procedures/rev.md",
-      "sha256": "0483e7b96558f4e832a83ebffeefd0ee419ee80561cdaa03af53cde5b3be9c5e"
+      "sha256": "ae3cec8c7f5cc5541d5ed0aeb731a84a84928f7d3ded7501f9f1a0112b141f7f"
     },
     {
       "path": ".seaop/roles/aud.md",
@@ -31,7 +31,7 @@
     },
     {
       "path": ".seaop/roles/ep.md",
-      "sha256": "47c630b5266684abf6da57c8a2061c16b1280bdda2887a0ab23e61610ad274b1"
+      "sha256": "142a9016dba8e0fe7bb61e320e2f251e6a97f0571409f81a3bc6b2f81cf72777"
     },
     {
       "path": ".seaop/roles/ex.md",
@@ -63,7 +63,7 @@
     },
     {
       "path": ".seaop/skills/project-planning/SKILL.md",
-      "sha256": "e3b25a9fd38f6917fae16f407f5a0048278503f1f9d1d42b1fd11ffb17a5aba4"
+      "sha256": "da9654a66a60b5078c4b3b79298d0291f810432b4524ff875c9dde56a77f3079"
     },
     {
       "path": ".seaop/skills/review-assurance/SKILL.md",
@@ -86,6 +86,10 @@
       "sha256": "dcafde3b58943cd9e782ff0fabbff13b0b5252062fd5555c1805f588fb9f6fcb"
     },
     {
+      "path": ".seaop/templates/execution-plan.md",
+      "sha256": "5e7346854ff324fe3945057a8f1292b6f432532a96e7d4f0e31a04f19983fbd0"
+    },
+    {
       "path": ".seaop/templates/finding.md",
       "sha256": "c1a14215b04a50751f5ced82b7bcf32a58f34a670ffc196a70a24e71ebf63e29"
     },
@@ -95,7 +99,7 @@
     },
     {
       "path": ".seaop/templates/plan.md",
-      "sha256": "c2eb581d9608a22ac846b2f8d66071376ad239a4bd98c7f1e899f28b43e05660"
+      "sha256": "83b0212d86034c37f5c2d8910eedb4a11beb600736604955144f675b8dbab182"
     },
     {
       "path": ".seaop/templates/project.md",
@@ -119,8 +123,8 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "c0268b0c5cf8fdf6e284ac5b514981f43029eac5be3cef92d904ccce2849b958"
+      "sha256": "9a6ca57620e369036118146499bdf6260234b004fe2b8a0dfc37d7701bd91c1e"
     }
   ],
-  "validation": "Changed prior framework hashes verified; persistent local state and per-run scratch rules added. Actual local pilot and cleanup proof pending EX/REV."
+  "validation": "Changed framework hashes recomputed; mandatory master/execution plan, live-only burn-down and protocol dispatch correction; local parity pending final EX."
 }
