@@ -14,3 +14,5 @@
 - Route: success / blocker / rework:
 
 Do not prescribe technique without a genuine constraint. Identify subject order separately from receiving assignment; give state path/revision, attempt, allowed writes, stop/resume conditions and delegation proof. Explain inapplicable controls; never omit required dispatch data.
+
+EX assignments MUST specify the report slot: `.docs/execution-report.md` by default; allocate distinct `.docs/reports/<stream>/execution-report.md` for concurrent streams. Require report publication for every run, including partial/blocked runs, and safe retirement under G11; no duplicate EX report path.

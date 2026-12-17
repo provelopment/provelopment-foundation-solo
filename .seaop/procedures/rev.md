@@ -10,3 +10,7 @@
 - Coordinate G11 retirement with EP and MCA. Within authorised mechanical cleanup only, delete independently closed steps from `.docs/execution-plan.md`, update remaining master milestones when accepted, and burn down consumed assignments, reports, handoffs, findings and state after committed evidence and downstream use; keep only remaining work. Verify current GitHub and persistent local documentation inventory and exact plan parity; no retained historical copies. A missing execution plan or consumed live record is a material governance defect. At final Owner acceptance verify durable history then remove all `.docs/` project records.
 
 **Output:** concise decision/report, authorised state, correction or next dispatch. No code/config/merge writes.
+
+## Execution report acceptance and clearing
+
+Every EX submission requires its assigned populated execution-report.md and exact publication SHA. Review actual evidence and criteria, including blocked or partial runs. Record the immutable report SHA/path before authorised clearing; ensure downstream actors have consumed it or their pinned handoff identifies it. Authorise resetting the canonical file to the empty template after consumption or next-run entry; delete consumed concurrent slots. No duplicate or historical live EX reports. Clearing does not constitute independent acceptance or closure.

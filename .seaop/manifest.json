@@ -3,7 +3,7 @@
   "files": [
     {
       "path": ".seaop/BOOTSTRAP.md",
-      "sha256": "985c2f3f386b9d12b3716e0bffa99269ed99d19203d7cdf07a299433988d4b0c"
+      "sha256": "3c5715db6cdcac65d5170160c69d43de92a00909c0f7a555a6ed117bdd45e426"
     },
     {
       "path": ".seaop/procedures/aud.md",
@@ -15,7 +15,7 @@
     },
     {
       "path": ".seaop/procedures/ex.md",
-      "sha256": "6ce1ea4af33503cde6b1dfb770bae0d094441f2843180f40412ea3cdf380263b"
+      "sha256": "bf77d72516850f85f32e9394f48e43e660e2b4bb15a4705cb086c2e0f3cf16a5"
     },
     {
       "path": ".seaop/procedures/mca.md",
@@ -23,7 +23,7 @@
     },
     {
       "path": ".seaop/procedures/rev.md",
-      "sha256": "8f5df261bafad3dc548488584b426060be04d2e42b58d978f41a30a2c320d833"
+      "sha256": "984c236440fc9d9acfee4aad29265c7597c98f9a97177fca4e324d243f6be86c"
     },
     {
       "path": ".seaop/roles/aud.md",
@@ -83,11 +83,15 @@
     },
     {
       "path": ".seaop/templates/assignment.md",
-      "sha256": "393d12c460eb692fb9ef809cb0f5f8b482694737787f673ba9f2a1b06552cf20"
+      "sha256": "fdcb9e2d8296ad314f6f56de8b353a22ce670e3f7a8f0c84e688a5ee7b6a27db"
     },
     {
       "path": ".seaop/templates/execution-plan.md",
       "sha256": "ecf8fdfd37a6eefb718ba0e63552949657df420d030871fce53729cc15c1a5fc"
+    },
+    {
+      "path": ".seaop/templates/execution-report.md",
+      "sha256": "c3be4761955fb6d25189146bdf1218bed160fa6dcde696d9d67c6efbc53c9769"
     },
     {
       "path": ".seaop/templates/finding.md",
@@ -111,7 +115,7 @@
     },
     {
       "path": ".seaop/templates/report.md",
-      "sha256": "b8dc67a2fa19b489c82452ff8d24782d5477a4e3f2b47aa689169948a3626317"
+      "sha256": "357563e5602163badbbf8ad241a5dc22b24c0203e559e992a78aa272e1237d83"
     },
     {
       "path": ".seaop/templates/stream.yaml",
@@ -123,7 +127,7 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "d93d818cd20943f3247b47e606e2e09647bb82256995cda4b97fb6cb9afdcd73"
+      "sha256": "d151a24977c8df951f8a6d0746a034d9f5c04062c6b57bdbe9029875f46b448c"
     }
   ],
   "validation": "Verify raw bytes per AGENTS.md; inventory is not approval or local parity."
