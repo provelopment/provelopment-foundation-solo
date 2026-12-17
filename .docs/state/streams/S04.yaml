@@ -3,15 +3,15 @@ assignment: MIG-05-EX
 revision: 1
 milestone: MIG-05
 predecessors:
-  - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed; S06 accepted; MIG-05-REV readiness accepted with C1-C4; Owner OD-1/OD-2/OD-4/OD-6/OD-7 recorded"
-gate: "Phase A local Git only and complete at X; Owner OD-2 manual workflow_dispatch on exact X; independent REV pre-promotion evidence review; separate Owner OD-3 promotion authority; main unchanged at 84b346a"
-status: submitted-for-review
-candidate_ref: "mig-05/integration-r1 at f8000e0364f0cf62c18e81a8a32c2c3b9b978714 (tree aea45ee1003c9bed4de3fe7038682211e44f1bb3; accepted source 7062400 read-only)"
+  - "Prior technical integration Phase A evidence retained at a59b2e73548faebc45f56cf4ea3400e7d6b34c54"
+gate: "Owner 17 Dec 2026 supersedes technical integration scope: process and governance only"
+status: cancelled
+candidate_ref: "mig-05/integration-r1 (historical only; no promotion)"
 base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
 candidate_sha: f8000e0364f0cf62c18e81a8a32c2c3b9b978714
 target_ref: main
-workspace: "existing Owner project .temp/mig-05-integration (temporary independent clone, retained for migration); outer communication checkout for docs only; absolute path redacted in public record"
-actor: EX
+workspace: "temporary clone under existing project .temp; cleanup in final governance order"
+actor: MCA
 attempt: 1
-next_action: "Owner manually dispatches rust-verify workflow_dispatch on ref mig-05/integration-r1 and verifies head_sha equals X f8000e0364f0cf62c18e81a8a32c2c3b9b978714; REV pre-promotion evidence review (C1: both verify jobs success on attempt 1, oracle skipped by its accepted condition); no promotion until REV verification and separate Owner OD-3 authority; no PR, trigger, promotion or release by EX"
-record_revision: 6
+next_action: "No technical trigger, integration or promotion; preserve X and prior evidence; final process-only local sync and cleanup"
+record_revision: 7
