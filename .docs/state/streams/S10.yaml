@@ -3,15 +3,15 @@ assignment: "SOLO-EP-01"
 revision: 1
 milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; first-pass evidence 6a8d4b28039ade84283bddd9b09ac20e44f9d129; independent MCA planning challenge 65bbde25ea3ba971e01dc1d38454a8030ffcf422:.docs/execution-report.md"
-gate: "Owner allocation confirmed; EP validates actual local root, model and dispatch; EP decomposition and independent REV readiness before technical orders"
-status: "authorised"
-candidate_ref: "seaop/communication (finalised canonical plans; authorised EP commission)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; MCA challenge evidence 65bbde25ea3ba971e01dc1d38454a8030ffcf422:.docs/execution-report.md; EP planning parent 9e4ec426baf2d83f381b854c0bac15d14bb5fb01"
+gate: "EP decomposition published (execution plan, REV readiness assignment and handoff, EP report); Owner allocation of an independent REV persistent local reporting workspace and unique public alias pending; independent REV readiness decision required before any EX authorisation"
+status: "submitted-for-readiness"
+candidate_ref: "seaop/communication (EP-decomposed execution plan; M0-02 submitted for independent REV readiness)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication"
-workspace: "solo-ep-s10"
-actor: "EP"
+workspace: null
+actor: "REV"
 attempt: 1
-next_action: "EP validates authorised private root and public alias, model capability and pinned authority; decomposes remaining plan, publishes local-Git report and verified independent REV readiness handoff"
-record_revision: 5
+next_action: "Owner allocates independent REV persistent local reporting workspace and unique public alias and publishes a verified dispatch pinning the EP publication SHA; then REV independently validates the EP execution plan and readiness of initial orders M1-01, M1-08, M1-09 under .docs/assignments/SOLO-REV-01.md; no EX authorisation before acceptance"
+record_revision: 6

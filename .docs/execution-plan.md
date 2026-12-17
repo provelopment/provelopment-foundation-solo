@@ -1,257 +1,628 @@
 # Foundation Solo — Execution Plan
 
-**Owner: EP. Status:** MCA-finalised proposed remaining-work baseline, pending EP bounded decomposition and independent REV readiness. No EX, integration, build, CI, provider, deployment or release authority. Master: [plan](plan.md); binding [architecture](architecture.md), [project](project.md). Approved development baseline `9a5a38be61f8f9e0bcf7045ee32babf52f00422e`; not a target promotion. [First-pass evidence](https://github.com/provelopment/provelopment-foundation-solo/blob/6a8d4b28039ade84283bddd9b09ac20e44f9d129/.docs/execution-report.md), [accepted increment](https://github.com/provelopment/provelopment-foundation-solo/blob/16a628e5da1e595f4829737cb91f93bbba36a01c/.docs/reports/MIG-03A-rev.md), [accepted history](https://github.com/provelopment/provelopment-foundation-solo/blob/9a5a38be61f8f9e0bcf7045ee32babf52f00422e/.documents/plan/history/accepted.md) and [technical roadmap](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/plan-roadmap.md) are exact evidence pins, not live workflow. Retain accepted R119 and MIG-03A; no repeat.
+**Owner:** EP. **Status:** EP-decomposed remaining-work plan, submitted for independent REV readiness (SOLO-REV-01, S10). No EX, integration, build, CI, provider, deployment or release authority follows from this plan. **Master:** [plan](plan.md); binding [architecture](architecture.md) and [project](project.md).
 
-**Per-step controls:** All rows below are proposed remaining outcomes (not authorised implementation). EP splits into bounded Standard orders, or authorised Spike for diagnosis, with unique IDs, actual authorised stream/workspace/report/candidate/target, scope, prerequisites, model route, exact verification. All predecessors mean independently accepted, integrated and closed where applicable, or independent non-integrating closure; decision predecessors mean exact recorded competent/Owner decision. Every material order requires REV readiness, exact-revision independent review, separate integration authorisation and integrated readback/closure. For cross-stream joins require combined verification; no inferred acceptance. A1 §7B technical criteria apply at every code-bearing acceptance, including current component security/currency, warning/skip disclosure, real host evidence. Free public CI may be used pragmatically only by authorised technical orders; no current CI dispatch. Every affected later order rechecks relevant gates. If a gate fails, EP proposes bounded remediation and routes to MCA/Owner as required; no silent scope, version, target or policy change. High-impact/critical AUD use hybrid model route; independent families for critical review. Actual workspace/refs allocated later; no invented code branch. S10 EP assignment SOLO-EP-01 r1 is Owner-authorised for planning in workspace alias `solo-ep-s10`; validate private dispatch and local reporting slot before work. No EX authority.
+**Pins.** Approved development baseline `solo-wo-118-avif-v4-r01@9a5a38be61f8f9e0bcf7045ee32babf52f00422e` (not a target promotion). Read-only comparators: `main@7b36b2495cc4f4132caf25705f8d8be5d03d2611`, historical `mig-05/integration-r1@f8000e0364f0cf62c18e81a8a32c2c3b9b978714`, Uno `0f615e3215df388f23aea536a7414efdad627f57`. Planning parent `seaop/communication@9e4ec426baf2d83f381b854c0bac15d14bb5fb01`. Independent MCA challenge evidence `65bbde25ea3ba971e01dc1d38454a8030ffcf422:.docs/execution-report.md` (read and consumed); first-pass evidence `6a8d4b28039ade84283bddd9b09ac20e44f9d129`; independent acceptance `16a628e5da1e595f4829737cb91f93bbba36a01c:.docs/reports/MIG-03A-rev.md`; accepted history `9a5a38be61f8f9e0bcf7045ee32babf52f00422e:.documents/plan/history/accepted.md`; binding technical charter (T31.0) `eca36d0a7da73d8aacce4b5b18682231daaf0971:.documents/Architecture/ARCHITECTURE.md`; architecture and Site-addressing contracts at `84b346aef8647a5c295834d36087c552bf49b36e`.
 
-## Remaining DAG (40 proposed steps/gates/decisions)
+## 1. Planning basis, authority and execution controls
 
-### M0-02 — M0 | EP → REV
+This plan reconciles the finalised MCA master plan and its 40 proposed remaining nodes against the pinned charter ledgers, the accepted history ledger and the actual baseline tree, lockfile and CLI dispatch. The approved technical baseline was inspected from the Git object store (the persistent local checkout is `seaop/communication`, not the technical branch); no product file was modified. The SEAOP manifest was verified 32/32 on disk with an exact inventory. Accepted work, including R119 `f936b1adbe62bb5fb223c43418327857b56cf73a` and the MIG-03A test-only increment `70624006f402aaab38773d6bfad72769fb3575bd`, is preserved and is not re-accepted, re-adjudicated or re-opened.
 
-**Predecessors:** Owner-approved planning baseline; Owner-authorised EP workspace; independent MCA challenge evidence pinned in report. **Outcome/scope:** Detailed remaining-work DAG and readiness; source/evidence trace to each applicable requirement, measurable bounded orders, explicit write scopes/joins, exact candidate/target/workspace/report allocations and model routes.
+**Order classes and gates.** Every node has one unique ID and one stream. Classes: **Standard** (bounded engineering or evidence order, EX to REV), **Spike** (bounded diagnosis or evidence with no production change by default, EX to REV), **Decision** (MCA to Owner, or Owner to MCA), **Join** (independent combined verification by REV, with AUD where stated). A predecessor gate means independently accepted, integrated (for code-bearing work) and closed, or an exactly recorded competent/Owner decision. A join requires combined verification at one exact integrated revision, not isolated passes. `M0-02` is the current stream and is submitted for REV readiness.
 
-**Acceptance / verification:** REV checks initial plan, no missing/duplicate/stale requirements or cycles, safe isolated scope and actual prerequisites; every material EX order independently readiness-checked. Owner allocation confirmed; EP must validate the actual workspace before starting.
+**No EX before readiness and allocation.** A technical EX order may start only when (i) independent REV has accepted its readiness (or the plan readiness covering it), (ii) the Owner has allocated an isolated persistent local workspace with a unique public alias to every local actor involved, (iii) the issuer has recorded the exact assignment, base SHA, candidate branch, target ref and expected tip, and (iv) the workspace and reporting slot are verified. EP never invents a workspace, alias, candidate branch existence or target tip. A candidate branch name below is an allocated name, not a created branch.
 
-### M1-01 — M1 | EX → REV
+**Integration.** Acceptance is not integration. Each accepted code-bearing order requires a separate integration authorisation naming the exact candidate SHA, expected target tip, scope and checks; EX integrates serially per target from its authorised workspace and reports actual target readback; REV confirms the integrated evidence. Target drift stops promotion for reconciliation. Promotion to `main` remains Owner-reserved (D-Target). Each candidate branches from the current authorised integrated technical revision for that order (initially `9a5a38be61f8f9e0bcf7045ee32babf52f00422e`).
 
-**Predecessors:** M0-02. **Outcome/scope:** Exact approved baseline verification and security/currency/pin re-proof (A1 §7B e1/e2); current RustSec, OSV/GHSA/vendor and component inventory including build/dev/toolchain/CI; establish exact authority of already changed serde pins from accepted history.
+**Model routes.** Default workhorse for all actors is qualified Ollama Cloud `deepseek-v4.1-flash:1214-cloud`; every assignment confirms the current catalogue tag, client/tool support and credits, with no silent fallback or overage. Independent readiness, review and assurance run in a fresh session; high-risk joins, security and final acceptance use a different qualified family (`glm-5.4:cloud` or `kimi-k3.1-pro:cloud`) or, for critical AUD/M7, the hybrid Ollama-first plus selective ChatGPT/Gemini challenge under Owner authority.
 
-**Acceptance / verification:** Locked two-host/oracle/architecture, current cargo-deny and evidence inventory; no untriaged material warnings or applicable critical/high; if failed, independently approved bounded remediation/retest before closure. Do not re-accept R119. Record test identities/host skips and exact SHA.
+**Compute (G08).** Class: public / no deployment. Standard free public GitHub-hosted CI may be used pragmatically by authorised technical orders (ubuntu, windows and the AVIF oracle; scheduled security recheck), with no per-run cost approval and no mandatory dual-local prerequisite. Prefer local-first checks where practical. No paid runner/service, external provider adoption, deployment, secret provisioning or release is authorised; any unknown cost or deployment effect blocks the affected trigger. No CI was dispatched by this planning run.
 
-### M1-08 — M1 | EX → REV
+**Verification environment.** Rust 2024 and the pinned `rustc 1.99.1` toolchain from `rust-toolchain.toml`; locked dependencies. Standard code-bearing gates, applied at the exact candidate revision and recorded with OS, commands and exit codes: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --all-targets --locked`; pinned `cargo-deny 0.20.2` with `deny.toml` (`--locked --all-features`, current RustSec data); the real-checkout and refusal-self-test architecture checker; `cargo build --release --locked`; two-host and AVIF-oracle evidence; the N102 Windows isolation canaries; deterministic rebuild comparison where claimed. Order-specific commands and evidence are named per order. Every code-bearing acceptance re-proves current A1 security and component currency (no deferral to M6): no untriaged material warning, and no known malicious or applicable critical/high vulnerability.
 
-**Predecessors:** M0-02. **Outcome/scope:** Bounded N102 Windows isolation-canary investigation independent of advisory re-proof; reproduce where possible, instrument bounded cause, correct only under approved scope.
+**Write-scope discipline.** Each EX order writes only its listed modules and new, uniquely named test files, in one candidate branch. Shared harness files are not edited by parallel orders; where an order must touch another module, it is listed as a join/dependent step or routed back to EP. Inward-only crate boundaries, `#![forbid(unsafe_code)]` in inner crates, the single registry/render authority, and the 22-module closed catalogue remain binding. Any new material dependency requires the applicable conditional D-DEP approval (§4.6) before the manifest changes.
+
+**Allocations.** Owner allocates unique persistent private workspaces and matching public aliases; exact roots appear only in private Owner dispatch and never in repository records. Report slots follow `.docs/reports/<stream>/<role>-<order>/execution-report.md` for parallel runs, with the canonical `.docs/execution-report.md` for a single non-overlapping local run such as the current REV readiness review. Stream state lives in `.docs/state/streams/<stream>.yaml`; `record_revision` increments once per replacement; a submission records the candidate SHA once known (never predicted inside the same commit).
 
-**Acceptance / verification:** Six canaries and documented repeat matrix at exact revision, actual failure/success and cause limits; no skipped/weakened gate. If cause unresolved, REV/MCA disposition with evidence; no unsupported deterministic claim or override of mandatory failure.
+**Burn-down and change control (G11).** Delete a completed order only after independent closure; repair still-needed dependency rows to reachable exact SHA, path and gate; retire consumed assignments, reports, handoffs and states after verified evidence. No completed checklist or live archive. Scope or architecture change routes to MCA; reserved decisions route to Owner; EP re-plans decomposition on recorded resolution.
 
-### M1-09 — M1 | EX → REV
+## 2. Accepted evidence and observed baseline state
 
-**Predecessors:** M0-02. **Outcome/scope:** Native filesystem/host evidence matrix: actual successful store adoption/reload vs asserted refusal, native Linux no-follow/proc descendants, Windows reparse and native handles, reflink/Btrfs only if claimed; record capability/unsupported hosts.
+### 2.1 Preserved accepted evidence (not re-opened)
+
+| Evidence | Pin | Scope preserved |
+|---|---|---|
+| R119 acceptance | `f936b1adbe62bb5fb223c43418327857b56cf73a` | Last independently accepted R119 state; preserved unchanged. |
+| Accepting REV report | `16a628e5da1e595f4829737cb91f93bbba36a01c:.docs/reports/MIG-03A-rev.md` | Independent acceptance of the bounded test-only MIG-03A increment (private provenance; non-root reserved-coordinate collision). |
+| MIG-03A increment | `70624006f402aaab38773d6bfad72769fb3575bd` (branch `solo-wo-118-avif-v4-r01`, unmerged) | Accepted test-only evidence; not a release or promotion. |
+| Approved development baseline | `solo-wo-118-avif-v4-r01@9a5a38be61f8f9e0bcf7045ee32babf52f00422e` | Owner-selected development baseline (candidate parent `70624006...`); baseline selection is not promotion, integration or implementation authority. |
+| Accepted history ledger | `9a5a38be61f8f9e0bcf7045ee32babf52f00422e:.documents/plan/history/accepted.md` | 126-entry accepted ledger through R119, with stated bounded scopes and limitations; read as evidence, not re-adjudicated. |
+| Prior accepted roadmap | `fa7a4188de69e052dc1cb8f3fab289306226e0bf:.documents/WIP/plan-roadmap.md` | Technical obligations only; legacy workflow is not operational authority. |
+| A1 technical criteria | `fa7a4188de69e052dc1cb8f3fab289306226e0bf:.documents/SOP/sop-architect.md` §7B | Permanent engineering-quality acceptance criteria. |
+
+### 2.2 Observed baseline implementation at `9a5a38be61f8f9e0bcf7045ee32babf52f00422e`
+
+Observed directly from the baseline tree, `Cargo.lock` and `crates/solo-cli/src/main.rs` (Git object store; no build or test run):
+
+- **Workspace:** four inward-only crates (`solo-domain`, `solo-application`, `solo-adapters`, `solo-cli`), Rust 2024, `rustc 1.99.1`, 104 locked packages. Locked relevant pins include `serde =1.0.230`, `serde_json =1.0.157`, `image =0.25.10`, `gif =0.14.2`, `quick-xml =0.42.0`, `svgtypes =0.16.1`, `oxideav-avif =0.0.18`, the ICU4X 2.4.0 family, `idna =1.1.0`, `idna_adapter =1.2.2`, `comrak =0.56.0`, `rustix =1.1.6` (Linux), `windows-sys =0.61.2` (Windows), `syn =3.0.9` (dev/check). **Absent:** `axum`, `tokio`, `maud`, `jsonschema`, `schemars`, `proptest`, any Node/browser test toolchain, `contracts/`, `browser/`, authored `content/`.
+- **CLI:** public path is the bootstrap preflight only, plus reserved internal probes (media-host limit probe, confined image/AVIF/GIF workers, N102 environment parent). Exit codes 0/2/1 (probe-specific statuses are internal). No `validate`, `seal`, `activate`, `preview`, `serve` or export command exists yet.
+- **solo-adapters implemented seams** (line-count observed): `publication_artefact` (stored v4 artefact/store/reload, typed response), `publication_manifest` (strict duplicate-aware v1/v2 manifest parser), `manifest_site_addressing` / `manifest_site_snapshot` / `manifest_route_ledger` / `manifest_route_visibility_policy` / `manifest_visibility_bridge`, `manifest_request_resolution` (pure transport-neutral resolver), `manifest_property_bridge`, `property_resolution`, `source_body_preflight` (strict bounded inert JSON root and Markdown preflight), `markdown_profile` (Comrak AST safe renderer), `source_read` / `source_read_native` (confined Linux `openat2` / Windows `NtCreateFile`), `source_set_candidate` / `source_set_staging`, `candidate_seal`, `entity_acquisition` (two-pass retained observation), `platform_asset_catalogue` / `platform_asset_read`, `governed_graphic_delivery`, `graphic_image_inspection` / `graphic_gif_inspection` / `graphic_svg_inspection` / `graphic_avif_inspection`, `media_worker_host` / `media_worker_host_native` / `media_worker_protocol`, `page_projection` / `page_delivery_preparation` (minimal Markdown/qualified Page projection; JSON rendering explicitly refused), `manifest_unicode_route_literals`, `manifest_route_bidi*`, `manifest_route_confusable*`.
+- **solo-application implemented seams:** bootstrap preflight, source read port/use case, property resolution, platform asset catalogue/read, platform graphic baseline, graphic asset inventory/read, graphic delivery preparation, graphic image inspection, graphic visibility preflight, media worker.
+- **Tests and fixtures:** 30+ integration test targets (including `governed_v2_package.rs`, `media_worker_host_smoke.rs`, `host_conformance.rs`, `site_addressing.rs`, `request_resolution.rs`, `route_ledger.rs`, `markdown_conformance.rs`, `unicode_conformance.rs`, `bidi_conformance.rs`, `confusables.rs`, `publication_manifest.rs`) and pinned corpora under `crates/solo-adapters/tests/data/` (Unicode 18, IDNA, CommonMark 0.31.2, admitted GFM 0.29, confusables). Existing workflow `rust-verify` (push on `main` and `solo-wo-118-avif-v4-r01`; PR to `main`; nightly schedule; dispatch) enforces format, strict clippy, workspace tests, pinned cargo-deny, architecture checker and refusal self-test, media/AVIF/GIF/SVG gates, N102 canaries, release build and reproducible-rebuild comparison.
+
+### 2.3 Remaining product surface (bounded to what is absent)
+
+Not implemented at the baseline: the public `validate`/`seal`/`activate`/`preview`/`export` product commands and authored starter path; the complete JSON body/node/props/presentation grammar, 22-module registry, generated closed schemas and complete Draft 2020-12 validator; any renderer for the 22 modules (Maud/HTML pre-render, browser enhancement wire and TS controllers); design tokens, responsive shell, navigation, preferences, dictionaries, RTL and starter presentation; public discovery outputs (canonical/alternate/sitemap/robots/hreflang/x-default/structured data/social previews); contact form, delivery port, replay/rate protection and integrations; portable installation, activation/upgrade/rollback/recovery and Uno migration; browser/accessibility/performance/security assurance artefacts, documentation, release manifest/SBOM and release. `page_projection` refuses JSON bodies; no Axum/Tokio/Maud or schema-engine package is in the lockfile; the store is not atomic across the whole filesystem tree; no static-host conformance or provider deployment exists or is claimed.
+
+## 3. Requirement and evidence trace
+
+### 3.1 Canonical requirement sources
+
+- **R00.A–R00.C / R00.D (product, addressing, properties, publication):** `.documents/Architecture/ARCHITECTURE.md` (T31.0, `eca36d0a...`) §1–§5, §6.2A–§6.2N (`O01–O12`, `P01–P14`), §6.3 (`V01–V28`), §6.4 (`D01–D12`), §6.5 (requirement matrix and remaining obligations). Current amendments: `.documents/architecture.md` and `.documents/site-addressing.md` at `84b346aef8647a5c295834d36087c552bf49b36e` (Site contract supersedes the earlier single-base grammar).
+- **R00.E (toolchain and executable proof):** same charter §6A.1–§6A.16 (`E01–E10`, `C1–C4`).
+- **R00.F (contact and integrations):** same charter §6B.1–§6B.12 (`F01–F17`; documentary contract accepted and administratively closed; implementation belongs to M4-03/M4-04).
+- **R00.G (lifecycle, release, nonfunctional):** same charter §6C.1–§6C.9 (`RG01–RG11`, `D1–D5`, §6C.8).
+- **A1 engineering criteria:** `fa7a4188...:.documents/SOP/sop-architect.md` §7B (technical portion only).
+- **Legacy remaining-work ledger:** `9a5a38be...:.documents/plan/delivery-plan.md` (R03–R13 residual summary) and `fa7a4188...:.documents/plan/delivery-plan.md`, `.../plan-roadmap.md`, `.../About/FOUNDATION-SOLO.md` (technical detail, not workflow).
+- **Approved architecture amendments and active plans:** `.docs/project.md`, `.docs/architecture.md`, `.docs/plan.md`, this Execution Plan.
+
+No parallel requirements ledger is created. The charter literals remain the single source; this plan maps them to accountable remaining orders.
+
+### 3.2 Legacy plan reconciliation (no requirement dropped)
+
+| Legacy row | Subject | Remaining owner order(s) |
+|---|---|---|
+| P01 | Planning and readiness | M0-02 (this submission; independent REV readiness) |
+| P02 | Physical mapping/no-overwrite; independent candidate framing | M1-02 |
+| P03 | Platform catalogue/source/root; revision/root/pin; exact approved catalogue/no refs | M1-03 |
+| P04 | Entity namespace/body mutation/presence; acquisition cause/counters/lookup; native descendants/residue | M1-04, M1-09 |
+| P05 | Parser hygiene; typed public locations; pure CommonMark/admitted GFM C1 | M1-05, M3-01 |
+| P06 | Governed media/graphic delivery and public projection | M1-06 |
+| P07 | Strict JSON/Markdown selection, schema assistance, diagnostics, safe links, preview | M2-01, M3-01, M3-04 |
+| P08 | 22 modules, trusted extension lifecycle, Uno 17-family benchmark | M3-01, M3-02, M4-02, M4-03, M4-04, J4 |
+| P09 | Tokens/shell/branding/navigation/theme/dictionaries/RTL/accessibility/starter | M3-03 |
+| P10 | Discovery/SEO/canonical/alternate/sitemap/robots/structured data/social previews | M1-07, M4-01 |
+| P11 | Owned media, derivatives, captions, consent-gated video, galleries | M4-02, M4-04 |
+| P12 | Public facts, safe links/mailto, SIMPLE contact, replay protection, optional providers | M4-03 |
+| P13 | Portable install, activation, upgrade/rollback/recovery, Uno migration | M5-01, M5-02, M5-03 |
+| P14 | Docs and browser/a11y/performance/security/licensing/distribution evidence | M6-01, M6-02, M6-03, M6-04, J6 |
+| P15 | Independent acceptance and release decision | M7-01, M7-02, M7-03, M7-04 |
+| New | Baseline re-proof, address space, N102, host matrix, early vertical slice, decision gates, joins | M1-01, M1-07, M1-08, M1-09, M2-01..03, D-Video, D-Release, J1–J6 |
+
+### 3.3 `D01–D12` decision trace
+
+| Decision | Governing cases | Accepted at baseline (not re-opened) | Remaining owner order(s) |
+|---|---|---|---|
+| D01 sole manifest authority; encoding/version refusal | P01, P12 | Strict v1/v2 manifest parser and tests (`publication_manifest`) | M1-02, M2-01, M3-01, M5-01 |
+| D02 nested EFS, IDs, qualified references | V01–V03, P02 | Entity/EFS identity and graph seams (`solo-domain`, manifest) | M1-04, M3-01 |
+| D03 two explicit candidates, JSON-first, invalid refuses | V04–V06, P03, P04 | Source selection, candidate/staging, inert body preflight | M1-05, M3-01, M3-04 |
+| D04 JSON/Markdown authoring responsibilities | V07, P08 | Markdown safe renderer and raw-HTML refusal | M1-05, M3-01, M3-02 |
+| D05 mainstream Markdown + versioned JSON modules | V08, V09, V27, P08, P09 | Markdown profile, corpora present (bounded C1) | M1-05, M3-01, M3-02, M3-03, M4-02, M4-03, M4-04 |
+| D06 visibility authority and unlisted scope | V10, P10, P11 | Representation visibility ledger and bridge/policy | M1-07, M2-02, M4-01 |
+| D07 base, Site locale, entry and representation routes | V11–V15, P10 | Site addressing, snapshot, route ledger, pure resolver | M1-07, M2-02, M3-03, M4-01 |
+| D08 governed property registry and exposure | V16, V17, P05 | Property registry/resolution (domain + adapter) | M1-04, M1-06, M3-01 |
+| D09 structured location facts and `extend` | V18, V19, P06 | Property/location validation partial; private provenance accepted | M1-04, M1-06, M4-01 |
+| D10 graphic roles and typed asset sources | V20, V21, P07 | governed_graphic_delivery, platform assets, inspection | M1-03, M1-06, M4-02 |
+| D11 safe locators, links and resource separation | V22, V23, P07, P11 | Source confinement, Markdown link/raw-HTML gates, route bidi/confusables | M1-05, M3-02, M4-01, M4-03 |
+| D12 validation, compatibility and migration | V24–V26, P12 | Four-crate inward architecture and checker | M3-01, M3-02, M5-01, M5-02, M5-03 |
+
+### 3.4 `O01–O12` physical-profile gate trace
+
+| Gate | Normative anchor | Verifying cases | Remaining owner order(s) |
+|---|---|---|---|
+| O01 files, schema identities, encoding, resource limits | §6.2A | P01, P12 | M1-02, M2-01, M3-01, M5-01 |
+| O02 manifest grammar, EFS identity, publication and source declarations | §6.2B | P02, P13 | M1-04, M3-01 |
+| O03 portable sources, asset paths, snapshots, collision safety | §6.2C | P04, P07 | M1-03, M1-04, M1-05 |
+| O04 versioned Markdown, HTML policy, headings, anchors, author links | §6.2D | P08 | M1-05, M3-02 |
+| O05 JSON body grammar, module envelopes, installed catalogue | §6.2E | P09, P13 | M3-01, M3-02, M4-02, M4-03, M4-04 |
+| O06 module trust, installation, contract pinning, upgrade | §6.2F | P09, P12 | M3-01, M3-02, M5-01 |
+| O07 governed property catalogue, envelopes, exposure, provenance | §6.2G | P05 | M1-04, M1-06, M3-01 |
+| O08 location facts, identity, `add`/`extend`, safe geometry | §6.2H | P06 | M1-04, M1-06, M4-01 |
+| O09 graphic roles, asset source grammar, formats, platform library | §6.2I | P07 | M1-03, M1-06, M4-02 |
+| O10 base addresses, routes, locale, Unicode, links, discovery | §6.2J | P10, P11 | M1-05, M1-07, M2-02, M4-01 |
+| O11 validation ordering, compatibility, diagnostics, snapshots, migration | §6.2K | P12 | M2-01, M3-01, M3-04, M5-01, M5-02 |
+| O12 traceability and R00.D specification completeness | §6.2L | P14 | M6-03, J6 |
+
+### 3.5 `P01–P14` physical-profile ledger trace
+
+| Case | Remaining owner order(s) and evidence state |
+|---|---|
+| P01 | M2-01, M3-01 (strict parser accepted; CLI/complete v2 binding pending) |
+| P02 | M1-04, M3-01 |
+| P03 | M1-05, M3-01 (JSON-first selection accepted) |
+| P04 | M1-04, M1-09 (collision tests accepted; native evidence matrix pending) |
+| P05 | M1-06, M3-01 (property resolution accepted; governed public projection pending) |
+| P06 | M1-04, M1-06, M4-01 |
+| P07 | M1-03, M1-06, M4-02 (inspection/platform baseline accepted) |
+| P08 | M1-05, M3-02 |
+| P09 | M3-01 (all 22 contracts/defaults/schema), M3-02 (17 core), M4-02 (4 media), M4-03 (contact), M4-04 (consent-gated external variant after D-Video), J4 |
+| P10 | M1-05, M1-07, M2-02 |
+| P11 | M1-07, M4-01, M4-03 |
+| P12 | M1-02, M2-02, M3-01, M5-01 |
+| P13 | M2-01, M3-03, M4-01, J4, M5-03 |
+| P14 | M6-03, J6 |
+
+### 3.6 `V01–V28` conceptual contract-case trace
+
+Accepted history already covers part of V01–V03, V04–V06, V16–V17, V20–V22, V23 (Markdown link gate) and V25–V26 (architecture checker) at bounded scope; the row states the remaining accountable order(s). Cases remain documentary specifications until executed at an authorised code-bearing revision.
+
+| Case | Remaining owner order(s) |
+|---|---|
+| V01–V02 (one Entity; scoped IDs) | M1-04 |
+| V03 (full-locale identity, bare-language refusal) | M1-04, M1-07, M3-03 |
+| V04–V06 (candidate declarations, JSON-first, no duplicate claims) | M1-05 (JSON grammar), M3-01; accepted selection preserved |
+| V07–V08 (common semantics; safe Markdown subset) | M1-05, M3-02 |
+| V09 (module compatibility, unknown inputs, excluded forms) | M3-01, M3-02, M4-02, M4-03, M4-04 |
+| V10 (visibility matrix, unlisted noindex/discovery) | M1-07, M2-02, M4-01 |
+| V11 (base composition/prefix once, alias not identity) | M1-07, M2-02 |
+| V12–V13 (locale selection, entry, no cross-Site fallback) | M1-07, M2-02, M3-03 |
+| V14–V15 (route case, NFC/decoding, collisions) | M1-05, M1-07 |
+| V16–V17 (property semantics, provenance, suppression, no leak) | M3-01 (presentation props); M1-06 (public projection); accepted property core |
+| V18–V19 (location `add`/`extend`, no routing authority) | M1-04, M1-06, M4-01 |
+| V20–V21 (graphic collision/namespace, direct media refs) | M1-06, M4-02 |
+| V22–V23 (safe paths, link schemes, base prefix once) | M1-05, M3-02, M4-03 |
+| V24 (unknown schema/module refusal, compatibility) | M3-01, M5-02 |
+| V25 (whole-graph all-or-nothing publication) | M2-02, M5-01 |
+| V26 (strict hexagon and validated ports) | accepted architecture checker; M3-02 wire, M4-03 delivery port |
+| V27 (seven Owner design-reference associations retained) | M3-03, M6-04 |
+| V28 (consistency with R00.A–C and Product Definition) | M6-03, M7-01 |
+
+### 3.7 `E01–E10` and `C1–C4` toolchain and proof trace
+
+| Item | Remaining owner order(s) / proof timing |
+|---|---|
+| E01 architectural shape, package/version plan, supply chain | M1-01 (current security/currency re-proof), D-DEP-01..05 (conditional package approvals), M6-01; accepted R01.A foundation and C3 skeleton |
+| E02 / C3 package boundaries, owned ports, composition root | accepted architecture checker and inward skeletons; port completion across M2-01..03, M3-01/02, M4-03, M5-01; browser wire M3-02, J3/J4 |
+| E03 / E04 / C1 strict parse, Draft 2020-12, semantic validation | M1-05 (inert preflight/JSON structure), M3-01 (complete JSON Schema/registry/closed props), J3/J4 |
+| E05 / C1 Unicode 18, locale, URL/IDNA, route oracle | M1-05 (residual C1 corpus/URL/UTS #39 proofs), M1-07 (route oracle); accepted corpora preserved |
+| E06 / C2 confinement, bounded media, sealed artefact | accepted source/media confinement; residuals M1-02/03/04/06, M2-01..03, M4-02 |
+| E07 / C1 Markdown profile and safe rendering | M1-05 (C1), M3-02 (module prose rendering) |
+| E08 / C4 22 modules rendering and behaviour | M3-01 (contracts), M3-02 (17 core), M4-02 (4 media), M4-03 (contact), M4-04 (approved external variant), J4 (complete ledger) |
+| E09 / C1–C4 test architecture, coverage, honest status | every order; closure: C1 M1-05 + M3-01 + J3/J4; C2 M2-02/03 + J2 + M5-01/M5-03 + J5; C3 M3-02 + J3/J4; C4 J4 + J6; M6-03 traceability |
+| E10 command contracts, generated truth, CI | M2-01 (validate/seal), M2-02 (activate/preview), M3-04 (diagnostics/preview equivalence), M5-01 (lifecycle commands), M6-04 (documentation) |
+| C1 | NOT PASS until M1-05 and M3-01 evidence at an authorised exact revision; final closure J4 |
+| C2 | Applicable slice J2 (local loopback preview); full supported-mode matrix and honest unsupported refusals at M2-03, M5-01/M5-03, J5; no provider claim without actual proof |
+| C3 | Skeleton accepted; browser wire/TS parity at M3-02, J3/J4 (alias/re-export/dynamic negative fixtures) |
+| C4 | M3-01 contracts, M3-02/M4-02/M4-03/M4-04 renderers, complete 22-module positive/negative/deliberate-guard-removal ledger at J4, re-verified at J6 |
+
+### 3.8 `F01–F17` contact and integration proof trace (all currently NOT RUN)
+
+All rows are owned by M4-03, with shared contract/validation and architecture ownership as noted; none may be reported PASS before exact-revision evidence.
+
+| Case | Owner order(s) |
+|---|---|
+| F01 closed wire envelope | M4-03 |
+| F02 normalization/limits | M4-03 |
+| F03 media type and 16 KiB ceilings | M4-03 |
+| F04 module registration/minimal props/refusals | M3-01 (contract/validator), M4-03 (renderer) |
+| F05 two-node refusal, no alternate enablement | M3-01, M4-03 |
+| F06 localized label/notice/feedback constraints | M3-01, M4-03 |
+| F07 notice link rules | M4-03 |
+| F08 outcome ownership | M4-03 |
+| F09 `accepted_for_delivery` only from a real adapter | M4-03 |
+| F10 private recipient isolation | M4-03, M1-06 |
+| F11 unavailable/not_configured truthfulness | M4-03 |
+| F12 rate policy and forged-header resistance | M4-03 |
+| F13 token replay/expiry/atomic dedup | M4-03 |
+| F14 retention/no content persistence | M4-03 |
+| F15 booking/maps links, analytics off | M4-03 |
+| F16 accessibility and native no-JS POST | M4-03, M6-02 |
+| F17 inward-only dependency proof | accepted checker + M4-03 regression + M6-01 |
+
+### 3.9 `RG01–RG11` R00.G requirement trace
+
+| Requirement | Remaining owner order(s) |
+|---|---|
+| RG01 guided install/preview/update/upgrade/recovery | M5-01, M5-03, M6-04 |
+| RG02 immutable SemVer release, compatibility and provenance | M6-04, M7-03, M7-04 |
+| RG03 portable Installation and verified delivery/mode capability | M2-03, M5-01, M5-03 |
+| RG04 supported versions and 90-day previous-series window | D-Release (facts), M6-04 |
+| RG05 security response targets and private disclosure | D-Release (facts), M6-01, M6-04 |
+| RG06 WCAG 2.2 AA, AAA aspiration, module accessibility | M3-02, M3-03, M4-02, M4-03, M6-02 |
+| RG07 Web Vitals and 200 KiB minimal starter budget | M3-03 (starter budget), M6-02 (lab/field honesty) |
+| RG08 traceability, evidence integrity, independent acceptance | M6-03, J6, M7-01 |
+| RG09 extensibility, core preservation, refusal of unknown additions | M3-02 (extension lifecycle), J4, M6-01 |
+| RG10 verified attribution, licence/NOTICE, SBOM/inventory | D-Release (facts/tooling), M6-04, M7-03 |
+| RG11 prior-seal retention and authored content recovery | M5-01, M5-03 |
+
+### 3.10 The twenty-two registered `1.0.0` modules
+
+| Modules | Contract/schema | Renderer/behaviour | Complete C4 ledger |
+|---|---|---|---|
+| `layout.stack`, `layout.grid`, `layout.bento`, `layout.layers`, `content.heading`, `content.prose`, `content.actions`, `content.hero`, `design.watermark`, `design.motion`, `interaction.tabs`, `interaction.accordion`, `interaction.modal`, `content.stats`, `content.testimonials`, `content.pricing`, `content.timeline` (17 non-media/non-contact) | M3-01 | M3-02 | J4 |
+| `media.image`, `media.video`, `media.gallery`, `media.carousel` (4 owned-media) | M3-01 | M4-02 | J4 |
+| `interaction.contact` (1 SIMPLE contact) | M3-01 (contract), M4-03 (F-contract behaviour) | M4-03 | J4 |
+| External video variant inside `media.video` (not a new module ID; no registry change before approval) | D-Video, then M4-04 | M4-04 | J4 after approval |
+
+`J4` completes the module-to-port/validator/positive/negative/deliberate-guard-removal ledger (§6A.12–14); no order may claim all 22 rendered or C4 complete before J4.
+
+### 3.11 `R03–R13` legacy outcome trace
+
+R03 residuals → M1-02, M1-03, M1-04, M1-05, M1-06, M1-09; R04.A–C → M1-05, M1-07, J1; R04.D → M2-01, M2-02, M2-03, J2; R05 → M3-01, M3-04; R06 → M3-02, M3-03, J4; R07 → M1-07, M4-01, M4-02, M4-04; R08–R09 → M4-03; R10 → M5-01, M5-02, M5-03, J5; R11 → M6-01, M6-02, M6-03; R12 → M6-04, J6, M7-01; R13 → M7-02, M7-03, M7-04. R00.D → the D/O/V/P tables above; R00.E → the E/C table; R00.F → the F table and M4-03/M4-04; R00.G → the RG table and M5/M6/M7.
+
+### 3.12 Completeness statement
+
+Every legacy P01–P15 row, every `D01–D12`, `O01–O12`, `V01–V28`, `P01–P14`, `E01–E10`, `C1–C4`, `F01–F17`, `RG01–RG11`, every one of the 22 module IDs and every R03–R13 residual has exactly one accountable remaining owner or an explicitly recorded accepted state. No requirement is duplicated as a second authority, and no accepted work is reopened. Documented refusals and negative cases are part of each order's acceptance, not optional extras.
+
+## 4. Remaining work-order DAG (40 nodes, streams S10–S49)
+
+### 4.1 Order register
+
+`Pred` lists the exact predecessor gates. `Status` is the current position; no EX order is authorised yet.
+
+| Order | Stream | Class / route | Pred | Status |
+|---|---|---|---|---|
+| M0-02 EP decomposition and REV readiness | S10 | Standard planning / EP→REV | challenge evidence; Owner EP allocation | submitted-for-readiness |
+| M1-01 Baseline verification, A1 security/currency/pin re-proof | S11 | Standard / EX→REV | M0-02 | ready after plan readiness; allocation pending |
+| M1-08 N102 Windows isolation-canary investigation | S12 | Spike / EX→REV | M0-02 | ready after plan readiness; allocation pending |
+| M1-09 Native filesystem/host evidence matrix | S13 | Standard evidence / EX→REV | M0-02 | ready after plan readiness; allocation pending |
+| M1-02 Physical mapping/no-overwrite, independent candidate framing | S14 | Standard / EX→REV | M1-01, M1-09 | pending |
+| M1-03 Platform catalogue/source/root, revision/root/pin | S15 | Standard / EX→REV | M1-01 | pending |
+| M1-04 Entity namespace/body/acquisition/native descendants | S16 | Standard / EX→REV | M1-01, M1-09 | pending |
+| M1-05 Parser hygiene, typed public locations, Markdown, C1 residuals | S17 | Standard / EX→REV | M1-01 | pending |
+| M1-07 Site address-space, pure resolver/inventory evidence | S18 | Standard / EX→REV | M1-01 | pending |
+| M1-06 Governed media/graphic delivery and public projection | S19 | Standard / EX→REV | M1-02, M1-03, M1-04, M1-05 | pending |
+| J1 Publication authority residual closure | S20 | Join / REV | M1-02..M1-09 (M1-01 inherited) | pending |
+| M2-01 Real CLI validate/seal path and minimal starter | S21 | Standard / EX→REV | J1; D-DEP-01 if Maud used | pending |
+| M2-02 Trusted local identity, activate --artifact --expect, loopback preview | S22 | Standard / EX→REV | M2-01; D-DEP-02; D-DEP-04 | pending |
+| M2-03 Static exact-route artifact/export capability and honesty | S23 | Standard / EX→REV | M2-01 | pending |
+| J2 Combined first usable local product slice | S24 | Join / REV | M2-02, M2-03 | pending |
+| M3-01 Typed JSON grammar, 22 contracts, registry/validation, manifest v2 | S25 | Standard / EX→REV | J2; D-DEP-03 | pending |
+| M3-02 17 non-media/non-contact module rendering and enhancement | S26 | Standard / EX→REV | M3-01; D-DEP-04 | pending |
+| M3-03 Design system, shell, navigation, preferences, locale/RTL, starter | S27 | Standard / EX→REV | J2 | pending |
+| M3-04 Safe author diagnostics, schema assistance, guided preview | S28 | Standard / EX→REV | M3-01, M3-03 | pending |
+| J3 Combined authoring, core modules, generated contracts, presentation | S29 | Join / REV | M3-02, M3-03, M3-04 | pending |
+| D-Video External-video grammar/version/privacy contract | S30 | Decision / MCA→Owner | M0-02 | advanceable after plan readiness |
+| M4-01 Public-only discovery/SEO/public facts/typed locations | S31 | Standard / EX→REV | J3 | pending |
+| M4-02 Owned media module rendering (4 modules) | S32 | Standard / EX→REV | J3; D-DEP-05 | pending |
+| M4-04 Approved external-video grammar and consent-gated presentation | S33 | Standard / EX→REV | M4-02, D-Video | pending |
+| M4-03 interaction.contact form, delivery port, links, analytics off | S34 | Standard / EX→REV | J3 | pending |
+| J4 All 22 modules combined, complete C4 ledger | S35 | Join / REV | M4-01, M4-02, M4-03, M4-04 | pending |
+| M5-01 Portable release payload, activation, upgrade/rollback/recovery | S36 | Standard / EX→REV | J2 | pending |
+| M5-02 Explicit Uno-to-Solo migration | S37 | Standard / EX→REV | J3 | pending |
+| M5-03 Clean-room lifecycle/transfer/migration drill | S38 | Standard / EX→REV | M5-01, M5-02, J4 | pending |
+| J5 Lifecycle/portability/migration closure | S39 | Join / REV | M5-03 | pending |
+| D-Release Factual release prerequisites and tooling designation | S40 | Decision / Owner→MCA | M0-02 | advanceable after plan readiness |
+| M6-01 Integrated A1 security and supply-chain assurance | S41 | Standard / EX→REV | J5 | pending |
+| M6-02 Integrated WCAG 2.2 AA, browser and performance assurance | S42 | Standard / EX→REV | J5 | pending |
+| M6-03 Resilience, stress and exact traceability | S43 | Standard / EX→REV | J5 | pending |
+| M6-04 First-adopter documentation and distribution composition | S44 | Standard / EX→REV | J5, D-Release | pending |
+| J6 Integrated exact-candidate assurance and artifact readiness | S45 | Join / REV→AUD | M6-01..M6-04 | pending |
+| M7-01 Independent exact-candidate and artifact acceptance | S46 | Standard acceptance / REV→AUD | J6 | pending |
+| M7-02 Owner release authorisation | S47 | Reserved decision / Owner | M7-01 | pending |
+| M7-03 Publish exactly authorised immutable release | S48 | Standard release / EX→REV | M7-02 | pending |
+| M7-04 Independent retrieval/install verification, Owner closure, G11 | S49 | Verification+closure / REV→AUD/Owner | M7-03 | pending |
+
+### 4.2 Bounded order definitions
+
+Common controls for every EX order below: an isolated persistent local workspace with unique public alias is **Owner-allocated and pending**; the report slot is `.docs/reports/<stream>/ex-<order>/execution-report.md`; the allocated candidate branch name is `solo-wo-<order>-r<attempt>` (created only on authorisation); the base is the current authorised integrated technical revision (initially `9a5a38be61f8f9e0bcf7045ee32babf52f00422e`); the target ref, expected tip and integration scope are recorded only in the separate integration authorisation after acceptance. Every code-bearing order runs the standard gates in §1 at its exact candidate revision and records evidence; no order may edit another order's write scope. Model route for every EX order is the default Ollama Cloud workhorse unless stated; REV review is independent (different family for high-risk orders).
+
+#### M1-01 — Baseline verification, A1 security/currency and pin re-proof (S11, Standard, EX→REV)
+- **Pred:** M0-02 readiness. **Base:** `9a5a38be...` (read-only verification at the exact approved baseline unless a different exact revision is authorised).
+- **Scope:** Re-prove the exact baseline: locked builds/tests/lint/format, two-host and AVIF-oracle results, architecture checker and refusal self-test, current RustSec/OSV/GHSA/vendor and component inventory (including build/dev/toolchain/CI), and the authority of the already-changed serde/serde_json pins (1.0.230 / 1.0.157) from accepted history. Record test identities, host skips, warnings and exact SHA. If a material advisory or defect appears, produce a bounded remediation proposal (with D-DEP if any pin change is proposed) for EP/MCA/Owner; do not change pins or code here.
+- **Write:** none in product source, tests, workflows, manifests or lockfiles; evidence and report only.
+- **Accept:** exact-revision two-host/oracle/architecture/security results; current cargo-deny evidence over the locked graph; no untriaged material warning and no known malicious or applicable critical/high vulnerability, or an explicit documented remediation proposal; R119 and MIG-03A not re-accepted; baseline selection not treated as promotion.
+- **Verify:** `cargo metadata --locked`; fmt/clippy/test/locked release build; pinned cargo-deny 0.20.2 current database; free public CI `rust-verify` on the exact verification ref (ubuntu + windows + oracle) or equivalent local hosts with recorded OS/toolchain.
+- **Risks:** the scheduled advisory check failed on old `main`; a current advisory may block closure and require an Owner-approved dependency remediation before J1.
+
+#### M1-08 — N102 Windows isolation-canary investigation (S12, Spike, EX→REV)
+- **Pred:** M0-02 readiness. **Base:** baseline (diagnostic).
+- **Scope:** bounded reproduction and instrumentation of the intermittent Windows N102 isolation-canary failure; run the documented repeat matrix; identify cause or explicit limits. No gate weakening, skipping or deterministic claim without evidence. Any production correction needs a separately authorised remediation order.
+- **Write:** report/evidence only; optional diagnostic instrumentation limited to pre-agreed test-only code under `crates/solo-cli/tests/`; no production source change by default.
+- **Accept:** six canaries and documented repeat matrix at the exact revision with actual failures/successes; cause or documented limits; if unresolved, REV/MCA disposition with evidence and resume gate; mandatory gate unchanged.
+- **Verify:** N102 Windows canary test/workflow runs at exact revision with counts, commands and logs recorded (redacted).
+- **Risks:** root cause may remain unresolved; time-box and escalate rather than forcing a pass.
+
+#### M1-09 — Native filesystem/host evidence matrix (S13, Standard evidence, EX→REV)
+- **Pred:** M0-02 readiness. **Base:** baseline (evidence order).
+- **Scope:** map every mandatory native behaviour to actual host evidence: successful store adoption/reload versus asserted refusal (never conflated), Linux no-follow and `/proc`-descendant confinement, Windows reparse-point and native-handle behaviour, reflink/Btrfs only if claimed; record unsupported hosts and bounded negative cases. Evidence feeds M1-02, M1-04 and M5 orders.
+- **Write:** report/evidence only; optional test-only harness additions under `crates/solo-adapters/tests/host_conformance.rs` or new uniquely named test files; no production source change.
+- **Accept:** each mandatory native behaviour maps to an actual host and result or an explicit evidence gap; no claim from WSL/shared mount or host skips alone; asserted refusal is not counted as reload success.
+- **Verify:** host-specific commands on native Linux and Windows filesystems; record OS, filesystem and exact revision.
+- **Risks:** capable hosts may be unavailable; gaps must be reported and remediated only under authorised orders.
+
+#### M1-02 — Physical mapping/no-overwrite and independent candidate framing (S14, Standard, EX→REV)
+- **Pred:** M1-01, M1-09 accepted, integrated (as applicable) and closed.
+- **Scope:** residual physical mapping/no-overwrite and independent candidate framing (preferred, nondefault and twin roots) on the existing immutable v4 artefact/store; retain the v4 framing and trusted digest boundary; establish independent expected identities; add collision and mismatch refusals.
+- **Write:** `crates/solo-adapters/src/publication_artefact.rs`; new tests e.g. `crates/solo-adapters/tests/publication_artefact_framing.rs`; no edit to other orders' modules or shared harness files.
+- **Accept:** actual store/reload on capable hosts with exact independent expected identities; preferred/nondefault/twin-root positives; occupied-root, collision and mismatch refusals; existing artefact/store tests plus delta cases; unsupported-host refusal recorded honestly.
+- **Verify:** targeted `cargo test -p solo-adapters --test <name> --locked` plus standard gates and two-host CI.
+- **Risks:** host capability limits from M1-09; keep assertions truthful.
+
+#### M1-03 — Platform catalogue/source/root and revision/root/pin (S15, Standard, EX→REV)
+- **Pred:** M1-01 accepted, integrated and closed.
+- **Scope:** residual Platform catalogue/source/root retention and opening/closing revision/root/pin; exact approved catalogue/no refs; preserve opt-in catalogue and zero automatic defaults.
+- **Write:** `crates/solo-adapters/src/platform_asset_catalogue.rs`, `platform_asset_read.rs`; `crates/solo-application/src/platform_asset_catalogue.rs`, `platform_asset_read.rs`, `platform_graphic_baseline.rs`; tests `crates/solo-adapters/tests/platform_asset_catalogue.rs`, `platform_asset_read.rs`, `crates/solo-application/tests/platform_asset_*.rs`, new files. Do not edit `governed_graphic_delivery.rs` (M1-06 owns it).
+- **Accept:** positive retained checked bytes and identity; substituted root/revision/catalogue, missing/extra/empty refs refusal and controls; actual governed-package plus platform_asset tests; no synthetic slot or second reader; opt-in/no defaults preserved.
+- **Verify:** targeted tests plus standard gates and two-host CI.
+- **Risks:** shared consumer in governed graphic delivery; interface changes need M1-06 coordination.
+
+#### M1-04 — Entity namespace, body mutation/presence, acquisition causes/counters/lookup, native descendants/residue (S16, Standard, EX→REV)
+- **Pred:** M1-01, M1-09 accepted, integrated and closed.
+- **Scope:** residual Entity namespace, body mutation/presence, acquisition exact cause/counters/lookup, created-directory descendants and residue; preserve held-root/two-pass retained bytes and quiescent operator semantics; explicitly no atomic tree snapshot claim.
+- **Write:** `crates/solo-adapters/src/entity_acquisition.rs`, `source_set_staging.rs`, `source_set_candidate.rs`, `candidate_seal.rs`; tests `crates/solo-adapters/tests/candidate_seal.rs`, `source_set_candidate.rs`, `source_set_staging.rs`, `source_read.rs`, plus new uniquely named files. Do not edit `source_body_preflight.rs` (M1-05 owns it).
+- **Accept:** exact candidate/member evidence and mutation/absence controls; native no-follow, escape, directory creation, refusal and cleanup evidence per M1-09; no atomic-snapshot claim; candidate_seal/entity_acquisition/source_set tests pass.
+- **Verify:** targeted tests plus standard gates and two-host CI.
+- **Risks:** native path differences; M1-09 gaps may require bounded follow-up.
+
+#### M1-05 — Parser hygiene, typed public locations, Markdown profile, residual C1 Unicode/URL/UTS #39/corpus proofs (S17, Standard, EX→REV)
+- **Pred:** M1-01 accepted, integrated and closed.
+- **Scope:** bounded parser hygiene; typed public location projection; safe Markdown profile; residual C1 Unicode/URL/UTS #39/corpus proofs. Use the accepted parser/typed location grammar (no second authority); trace outstanding C1 subcases against accepted history; official immutable corpora digests and licences; positive/negative sensitivity; no masked refusal; safe typed public facts with no location-derived addressing. Full JSON schema/Draft 2020-12 C1 is M3-01.
+- **Write:** `crates/solo-adapters/src/source_body_preflight.rs`, `markdown_profile.rs`, `manifest_unicode_route_literals.rs`, `manifest_route_bidi.rs`, `manifest_route_bidi_table_v1.rs`, `manifest_route_confusable_table_v1.rs`, `manifest_route_confusables.rs`; tests `source_body_preflight.rs`, `markdown_conformance.rs`, `unicode_conformance.rs`, `bidi_conformance.rs`, `confusables.rs`, plus new files; no corpus change without corpus-digest authorisation.
+- **Accept:** traced C1 subcases with corpus digests/licences; positives and negatives; safe Markdown profile and typed public location facts without address authority; no masked refusal; no full JSON-schema claim.
+- **Verify:** targeted conformance tests plus standard gates and two-host CI.
+- **Risks:** scope boundary with M3-01; defer complete Draft 2020-12 proof there.
+
+#### M1-07 — Residual Site address-space and pure resolver/inventory evidence (S18, Standard, EX→REV)
+- **Pred:** M1-01 accepted, integrated and closed.
+- **Scope:** residual Site address-space and pure resolver/inventory evidence: same-host disjoint non-root, alias and locale spelling; exact status/Location/cache/Vary/body specifications; alias/entry exclusion; unlisted canonical-only reachability; latest Site contract supersedes single-base; library-seam controls for every binding and independent Site-local authority; unknown-host refusal; 2048 encoded-path limit; duplicate `q` entry handling. Explicitly no HTTP bytes or discovery outputs at M1.
+- **Write:** `crates/solo-adapters/src/manifest_site_addressing.rs`, `manifest_site_snapshot.rs`, `manifest_request_resolution.rs`, `manifest_route_ledger.rs`, `manifest_route_visibility_policy.rs`, `manifest_visibility_bridge.rs`; tests `site_addressing.rs`, `request_resolution.rs`, `route_ledger.rs`, plus new files.
+- **Accept:** all listed binding and refusal cases at the library seam; no unlisted exposure; no fabricated HTTP/listener claim.
+- **Verify:** targeted tests plus standard gates and two-host CI.
+- **Risks:** do not drift into HTTP delivery (M2-02) or discovery output (M4-01).
+
+#### M1-06 — Remaining governed media/graphic delivery and public projection (S19, Standard, EX→REV)
+- **Pred:** M1-02, M1-03, M1-04, M1-05 accepted, integrated and closed.
+- **Scope:** remaining governed media/graphic delivery and public projection; sealed-boundary `r42_01` exact geometry and public-safe minimal output; preserve accepted owner/locator/order and non-root collision increment; reuse accepted MIG-03A proofs; no v4 expansion.
+- **Write:** `crates/solo-adapters/src/governed_graphic_delivery.rs`, `page_projection.rs`, `page_delivery_preparation.rs`; related `crates/solo-application/src/graphic_*.rs` as needed; tests `governed_graphic_delivery.rs`, `page_delivery_preparation.rs`, `page_rendering.rs`, plus new files.
+- **Accept:** independently authored expected source/output geometry; approved association/bytes/MIME/digest correspondence after pinned reload; no private fact/locator/provenance in publicly retrievable output; `r42_01` geometry expectations at the sealed boundary; actual guarded-package tests; no v4 expansion.
+- **Verify:** targeted tests plus standard gates, two-host and AVIF-oracle CI.
+- **Risks:** large module; bound to residual scope and cite accepted proofs instead of repeating them.
+
+#### J1 — Combined publication authority residual closure (S20, Join, REV)
+- **Pred:** M1-02, M1-03, M1-04, M1-05, M1-06, M1-07, M1-08, M1-09 each accepted, integrated and closed; M1-01 evidence inherited.
+- **Scope / accept:** independent combined verification on one authorised integrated revision: actual two-host/AVIF/security gates and mandatory host-specific proof; no open material authority or mandatory test failure; HTTP and full-module obligations explicitly allocated to later milestones. If any mandatory gate fails, J1 does not close; EP proposes bounded remediation and routes to MCA/Owner as needed.
+- **Write:** none; REV report and state only. Route: ACCEPT / REVISE / STOP.
+
+#### M2-01 — Real CLI validate/seal path and usable minimal Markdown starter (S21, Standard, EX→REV)
+- **Pred:** J1 accepted and closed; D-DEP-01 Owner approval before any Maud dependency addition (if the conditional Maud outer adapter is used).
+- **Scope:** real `validate`/`seal` product path and a minimal authored Markdown starter through the existing acquisition, the whole validated supported profile, pre-render (conditional Maud outer adapter) and an immutable sealed artefact. No fixture-only bypass and no write to authored source. Invalid JSON-first input refuses; unsupported input is refused truthfully; conformance is explicitly incomplete until the full JSON/module gate.
+- **Write:** `crates/solo-cli/src/main.rs` and new command modules under `crates/solo-cli/src/`; new use cases under `crates/solo-application/src/`; new CLI adapter modules under `crates/solo-adapters/src/`; `examples/starter/` starter content; tests `crates/solo-cli/tests/cli_smoke.rs` + new files; `Cargo.toml`/`Cargo.lock` only for the approved D-DEP-01 pin.
+- **Accept:** run the real binary on valid, invalid and unsupported authored content; nonzero safe diagnostic and no publication on failure; repeatable sealed identity; exact expected pinned reload; §6A.15 command semantics preserved; no second validation authority.
+- **Verify:** run actual binary (release build) on both hosts; CLI smoke tests plus standard gates and two-host CI; sealed digest readback.
+- **Risks:** new dependency approval latency; avoid conflating the early supported profile with full validator acceptance.
+
+#### M2-02 — Trusted local expected-identity source, `activate --artifact --expect`, loopback preview (S22, Standard, EX→REV)
+- **Pred:** M2-01 accepted, integrated and closed; D-DEP-02 Owner approval (axum 0.8.9, tokio 1.53.2); D-DEP-04 Owner approval (browser toolchain for the starter browser smoke).
+- **Scope:** trusted local expected-identity source; `activate --artifact --expect` CAS pointer; `preview --artifact --bind` loopback using real Axum/Tokio outer adapters under the approved pins; one snapshot per response; no header-derived trust; process-local only where a durable host guarantee is unproven. No mutable-source serving.
+- **Write:** new command modules under `crates/solo-cli/src/`; new HTTP adapter modules under `crates/solo-adapters/src/`; tests under `crates/solo-cli/tests/` and `crates/solo-adapters/tests/` (new files); `Cargo.toml`/`Cargo.lock` only for approved D-DEP-02 pins.
+- **Accept:** real production-mode local HTTP RequestCase/ResponseSpec matrix (§6A.9): 302/308/400/404/405/421/5xx, full prefixed paths, alias/locale/visibility/case/cache/Vary and exact bytes; no header-derived trust; CAS mismatch, torn, missing, corrupt, concurrent snapshot, restart and refusal injection; browser starter smoke; C2 applicable slice only, not all delivery modes.
+- **Verify:** real HTTP tests on both hosts; browser smoke via approved toolchain; standard gates and two-host CI; record exact OS/browser versions.
+- **Risks:** transport dependency approval; must not make an always-on process mandatory for static delivery.
+
+#### M2-03 — Static exact-route artifact/export capability and capability honesty (S23, Standard, EX→REV)
+- **Pred:** M2-01 accepted, integrated and closed.
+- **Scope:** static exact-route artefact/export capability from the same validated pre-rendered bytes; determine actual local host capability and failure/refusal; no provider operation. A green Axum run or exported files is not static-host proof; provider-specific conformance only under separate authority.
+- **Write:** new export path under `crates/solo-cli/src/` and new adapter export module; new tests.
+- **Accept:** deterministic artefact identity/bytes; local real delivery checks for each supported static capability; prove exact-route requirements where claimed, otherwise explicit unsupported/refusal and request-aware alternative.
+- **Verify:** determinism/rebuild comparison; local delivery checks; standard gates and two-host CI.
+- **Risks:** avoid overclaiming static host conformance.
+
+#### J2 — Combined first usable local product slice (S24, Join, REV)
+- **Pred:** M2-02, M2-03 accepted, integrated and closed (M2-01 inherited).
+- **Scope / accept:** independent verification that an operator can validate, seal, activate and preview the supported authored starter; invalid/unsupported data refuses; prior active state stays intact; source is not read at serve time; exact binary/installation and HTTP/browser evidence; no provider deployment. Outstanding C1 schema, C3 wire, C4 and unsupported delivery claims remain explicitly UNVERIFIED.
+- **Write:** none; REV report and state only. Route: ACCEPT / REVISE / STOP.
+
+#### M3-01 — Typed JSON grammar, 22 native contracts, single registry/validation boundary, schema generation, manifest v2 binding (S25, Standard, EX→REV)
+- **Pred:** J2 accepted and closed; D-DEP-03 Owner approval (jsonschema 0.60.2, schemars 1.2.3 build/dev, proptest 1.12.0 dev).
+- **Scope:** typed JSON body/node/props/presentation; exact 22 native contracts; one registry/validation/render boundary shared with safe Markdown; strict JSON-first with no scan/fallback on present-invalid JSON; deterministic generated schema/registry; safe link/selection authority; full manifest v2 binding; unsupported renderer refuses; native video unchanged; external variant excluded until D-Video.
+- **Write:** new contract/registry/validation modules under `crates/solo-domain/src/` and/or `crates/solo-adapters/src/`; generated `contracts/` schemas/registry; tests new files; `Cargo.toml`/`Cargo.lock` only for approved D-DEP-03 pins. Do not edit module renderers (M3-02/M4).
+- **Accept:** C1 duplicate-aware parse; JSON Schema Draft 2020-12 with asserted formats over official pinned corpora (no remote/file resolution; unknown keywords fail as specified); semantic/closed-prop positives and negatives per module; check-contracts schema/registry parity; diagnostics; unsupported renderer refuses; unknown ID/version/prop refusal (`MODULE_UNAVAILABLE`, `MODULE_INVALID_PROPS`); no untrusted `Value` materialisation before key checks; no automatic graphic fallback.
+- **Verify:** corpus/schema-parity tests plus standard gates and two-host CI; deterministic regeneration check.
+- **Risks:** large contract surface; one authority only; generated artefacts must be reproducible.
+
+#### M3-02 — Rendering and progressive enhancement for the 17 non-media/non-contact modules (S26, Standard, EX→REV)
+- **Pred:** M3-01 accepted, integrated and closed; D-DEP-04 Owner approval (browser toolchain).
+- **Scope:** implement layout/content/design/non-contact interaction rendering and progressive enhancement for the 17 modules; generated `BrowserEnhancementV1` Rust→TS type/runtime guards; trusted product-distributed extension lifecycle; no separate renderer registry. Only the five enhancement modules (`tabs`, `accordion`, `modal`, `carousel`, `motion`) emit a browser payload; the other 12 emit none. Media/contact final proof is M4.
+- **Write:** new renderer modules under `crates/solo-adapters/src/`; `page_projection.rs` integration seam (predecessor closed); new `browser/` and `browser/generated/` TS/wire files; generation scripts as authorised; new tests under `crates/solo-adapters/tests/` and browser tests.
+- **Accept:** per-module Charter defaults/motion/layers/carousel semantics; semantic HTML/no-JS/reduced-motion/keyboard/manual browser evidence; C3 alias/re-export/dynamic negative architecture and wire parity; unknown version inert/refused; representative reviewed registered extension with no core diff; no runtime plugin.
+- **Verify:** DOM golden tests, real cross-browser tests (Chromium/Firefox/WebKit), `@axe-core/playwright` supplementary, manual keyboard/AT record; standard gates, architecture checker, two-host CI.
+- **Risks:** browser toolchain approval; renderer must consume validated public-projected values only.
+
+#### M3-03 — Responsive design system, shell, navigation, preferences, dictionaries/RTL, starter content (S27, Standard, EX→REV)
+- **Pred:** J2 accepted and closed; coordinate shared interface with M3-01/M3-02 at readiness.
+- **Scope:** tokens/presets; shell/branding/header/footer/navigation; theme/width preferences; full dictionaries/RTL and same-Page locale selection; starter content; public Site-local navigation with no guessed default/foreign/unlisted and no crawler preference side effects. Reuse one registry/render authority; no second renderer.
+- **Write:** new presentation modules under `crates/solo-adapters/src/` (disjoint from M3-02 files); new CSS/token assets; `examples/starter/` content and assets; new tests and browser tests. Shared-interface changes with M3-02 go through EP/re-review.
+- **Accept:** navigation/accessibility/keyboard/AT/reflow/zoom/reduced-motion/no-JS and responsive browser proof; measured starter budget ≤200 KiB compressed initial CSS+JS; preference POST without crawler side effects; no second authority.
+- **Verify:** browser tests across engines; budget measurement; standard gates and two-host CI.
+- **Risks:** write-scope coordination with M3-02; keep files disjoint or serialise via readiness.
+
+#### M3-04 — Actionable safe author diagnostics, schema/editor assistance, guided local refresh/preview (S28, Standard, EX→REV)
+- **Pred:** M3-01, M3-03 accepted, integrated and closed.
+- **Scope:** actionable diagnostics; schema/editor assistance; deterministic source selection; guided local refresh/preview across the supported authoring profile; safe bounded path/field errors with no private path/token leakage; absent versus invalid JSON cases; preview/published byte equivalence on a matching seal; no automatic activation.
+- **Write:** `crates/solo-cli/src/` diagnostics and command modules; new diagnostics modules under `crates/solo-adapters/src/`; schema assistance generated from M3-01 contracts (not a second authority); new tests.
+- **Accept:** safe bounded errors with no private leakage; absent vs invalid JSON cases; preview/published equivalence on matching seal; no automatic activation.
+- **Verify:** CLI and diagnostics tests plus standard gates and two-host CI.
+- **Risks:** diagnostic leakage; keep generated assistance subordinate to the contracts.
+
+#### J3 — Combined authoring, core modules, generated contracts and presentation (S29, Join, REV)
+- **Pred:** M3-02, M3-03, M3-04 accepted, integrated and closed (M3-01 inherited).
+- **Scope / accept:** independent combined verification on one exact integrated revision: JSON/Markdown authority and representative real browser evidence accepted; the 17 core modules and all 22 native schema contracts independently evidenced as applicable; media/contact renderers and complete C4 explicitly still open; stable interfaces for independent M4 work; no claim of complete product.
+- **Write:** none; REV report and state only. Route: ACCEPT / REVISE / STOP.
+
+#### D-Video — External-video grammar, version and privacy contract (S30, Decision, MCA→Owner)
+- **Pred:** M0-02 readiness; advanceable early, independent of M1–M3 technical work.
+- **Scope:** resolve the current architecture's consent-gated external-video intent against the closed native-only charter §6.2E.2: propose explicit closed provider identifiers and URL construction, consent/privacy behaviour, bounds, no pre-consent network request, accessibility, and version/compatibility/refusal contract; compare Uno only as a read-only reference at `0f615e32...`.
+- **Accept:** Owner-approved exact contract recorded before any external variant change; native media and all other domains do not depend on this decision; no arbitrary embed, remote fetch, runtime plugin or guessed field.
+- **Write:** MCA decision documentation only; no code. Route: MCA proposal → Owner decision; unresolved design returns to MCA.
+
+#### M4-01 — Public-only discovery, SEO, public facts and typed locations (S31, Standard, EX→REV)
+- **Pred:** J3 accepted and closed.
+- **Scope:** public-only discovery/SEO/title/description/canonical/alternates/sitemap/robots/hreflang/x-default/structured data/social previews and governed public facts/typed locations; respect Site-local resolved addresses and visibility.
+- **Write:** new discovery modules under `crates/solo-adapters/src/`; `page_projection.rs` integration (predecessor closed); new tests; generated discovery fixtures only as test data.
+- **Accept:** real crawler/browser output per public/unlisted/alias/entry/unknown class; no fictitious translations or geography; no private metadata; exact unlisted `noindex` and only canonical reachability; validated against current Charter literals (no invented blanket `nofollow`).
+- **Verify:** discovery tests plus crawler/browser evidence; standard gates and two-host CI.
+- **Risks:** do not overclaim provider/static-host discovery; respect visibility.
+
+#### M4-02 — Owned media module rendering: `media.image`, `media.video`, `media.gallery`, `media.carousel` (S32, Standard, EX→REV)
+- **Pred:** J3 accepted and closed; D-DEP-05 Owner approval (FFmpeg 9.0.2 `ffprobe` and per-OS `libdav1d` only if used/claimed).
+- **Scope:** owned media rendering; responsive derivatives; exact geometry; validated owned poster/captions; safe SVG; bounded native video inspection with the approved toolchain; keyboard/reduced-motion/explicit playback; no external variant dependency; no layout shift lacking dimensions; exact carousel timings/refusals/accessibility; FFmpeg/ffprobe provenance, limits and licence where used.
+- **Write:** new media renderer modules under `crates/solo-adapters/src/`; `governed_graphic_delivery.rs`, `graphic_*_inspection.rs`, `media_worker_host*.rs` (all predecessors closed); new tests and browser tests; `Cargo.toml`/`Cargo.lock` only for approved D-DEP-05 pins.
+- **Accept:** confinement; authored caption locale; dimensions; exact carousel timings/refusals and accessibility; real binary/browser positive and negative cases; no external variant dependency; no `autoplay=true` native video.
+- **Verify:** media/AVIF/GIF/SVG gates plus browser tests; standard gates and two-host CI.
+- **Risks:** native toolchain approval and confinement constraints; keep provider OFF.
+
+#### M4-04 — Approved external-video grammar and consent-gated presentation (S33, Standard, EX→REV)
+- **Pred:** M4-02 accepted, integrated and closed; D-Video Owner-approved exact contract.
+- **Scope:** implement only the approved external-video grammar/version and consent-gated presentation; unified registry/schema/generator; no pre-consent network request.
+- **Write:** media module files, contract/registry entries and generated schemas for the approved variant; new tests and browser tests. No change beyond the approved contract.
+- **Accept:** network interception proves zero provider requests before explicit consent and only allowlisted constructed destinations after consent; mixed/unknown/incompatible variants refused; accessibility and native-behaviour regressions pass; provider OFF/fault proof.
+- **Verify:** browser network-interception tests; standard gates and two-host CI.
+- **Risks:** must not begin before D-Video; strict scope to the approved contract only.
+
+#### M4-03 — `interaction.contact` simple form, delivery port, replay/rate/CSRF, outcomes, links, analytics OFF (S34, Standard, EX→REV)
+- **Pred:** J3 accepted and closed.
+- **Scope:** render `interaction.contact`; safe `mailto:`/action and governed public/private contact split; §6B SIMPLE form with native UTF-8 form POST; atomic expiring attempt-token replay protection, rate limits, CSRF/origin checks and retention; replaceable delivery port; the fixed seven feedback outcomes; safe booking/maps/directions links; analytics OFF.
+- **Write:** new contact use-case modules under `crates/solo-application/src/`; new form/delivery/limit modules under `crates/solo-adapters/src/`; `interaction.contact` renderer module; tests covering F01–F17 plus browser tests; consumes M3-01 contracts (no second schema authority); no real provider setup.
+- **Accept:** F01–F17-derived tests; exact closed fields/bounds/rates and 24-hour non-content dedup; truthful delivery with a test/local adapter only unless separate provider adoption; no false delivered/retry; browser/no-JS and refusal/fault behaviour; private recipient never public; no advanced forms, default analytics or real provider setup.
+- **Verify:** F-matrix tests, native no-JS POST browser tests, standard gates, architecture checker, two-host CI.
+- **Risks:** provider adoption is Owner-reserved; keep test/local adapter only; reject a sixth enhancement kind.
+
+#### J4 — All 22 modules and website functionality combined at one exact revision (S35, Join, REV)
+- **Pred:** M4-01, M4-02, M4-03, M4-04 accepted, integrated and closed.
+- **Scope / accept:** all 22 registered modules and website functionality combined at one exact revision; finish C1/C3/C4 remaining evidence and full validate/seal/preview semantics; complete module-to-port/validator/positive/negative ledger (§6A.12–14) with deliberate guard-removal failures; all renderer/interaction/manual browser states; source selection; public-only discovery; media/contact privacy; provider OFF; unified registry/wire/schema; extension and replaceable-adapter proof. No final C2 provider claim without its actual proof.
+- **Write:** none; REV report and state only (any fix is a new remediation order). Route: ACCEPT / REVISE / STOP; involve AUD only if required.
+
+#### M5-01 — Portable immutable release payload, establishment, compatibility tuple, transfer, upgrade/rollback/recovery, local activation capability (S36, Standard, EX→REV)
+- **Pred:** J2 accepted and closed.
+- **Scope:** extend the M2 CAS (no second authority); portable immutable release payload, establishment, exact compatibility tuple, transfer, upgrade/rollback/recovery, durable local activation capability, current/previous-seal retention; no core edits or secrets carried; Windows/Linux evidence; RG01–03 and RG11.
+- **Write:** new lifecycle modules under `crates/solo-cli/src/` and/or `crates/solo-adapters/src/`; new lifecycle tests; no secrets; no duplicate activation authority.
+- **Accept:** clean-room establish/update/upgrade/recover; tamper/mismatch/CAS/failure injection; independently verified product/installation/publication/runtime identities; rollback preserves authored content/config; no unauthorised cleanup; actual two-host evidence.
+- **Verify:** two-host lifecycle tests; determinism; standard gates and two-host CI.
+- **Risks:** coordinate with the M2-02 CAS contract; no second activation authority.
+
+#### M5-02 — Explicit Uno-to-Solo migration (S37, Standard, EX→REV)
+- **Pred:** J3 accepted and closed.
+- **Scope:** explicit out-of-runtime migration; current qualified EFS and Site binding contract; versioned v1 single-Site deterministic transition and multi-Site authored mapping; loss/refusal report; no implicit migration.
+- **Write:** new migration modules under `crates/solo-adapters/src/` and/or `crates/solo-cli/src/`; new tests; no Uno runtime dependency or write.
+- **Accept:** inspect pinned Uno implementation/fixtures at `0f615e32...` read-only; round-trip eligible content with identity/address preservation; unrepresentable features or ambiguous mappings refused/reported rather than guessed; no Uno writes or dependency.
+- **Verify:** migration tests plus standard gates and two-host CI.
+- **Risks:** Uno is a comparator only; do not import Uno code or schema as authority.
+
+#### M5-03 — Final clean-room lifecycle/transfer and migration drill against the exact candidate artefact (S38, Standard, EX→REV)
+- **Pred:** M5-01, M5-02 and J4 accepted, integrated and closed.
+- **Scope:** both hosts: establish, author, validate/seal, preview, activate, update, migrate, upgrade, rollback, restore and fail-closed host capability; prior active state and authored content retained; record artefact/digests, commands and OS results; no deployment.
+- **Write:** drill harness/tests only if needed (new files); any product fix requires a new authorised remediation order; evidence/report.
+- **Accept:** complete drill evidence on both hosts combined with M4 capabilities; actual command/OS results recorded.
+- **Verify:** clean-room drill on exact candidate artefact; two-host.
+- **Risks:** depends on complete M4 capability; keep environment reproducible.
+
+#### J5 — Combined lifecycle, portability and migration closure (S39, Join, REV)
+- **Pred:** M5-03 accepted, integrated and closed.
+- **Scope / accept:** independent RG01–03/RG11 positive/refusal and supported-mode matrix on the exact integrated candidate; no lost identity, authored state or unsupported guarantee; supported delivery modes stated honestly; no provider deployment claim.
+- **Write:** none; REV report and state only. Route: ACCEPT / REVISE / STOP.
+
+#### D-Release — Factual release prerequisites and tooling designation (S40, Decision, Owner→MCA)
+- **Pred:** M0-02 readiness; advanceable early. §6C.3/§6C.7 policy (support window, response targets, security process) is already settled and is implemented, not reopened.
+- **Scope:** record the factual release prerequisites: designated Security Maintainer, actual private intake/contact, business-day calendar and timezone; approved SBOM/component-inventory tooling; verified attribution/provenance and actual NOTICE obligations for the real composition.
+- **Accept:** recorded factual designation and authorised tool scope; support latest stable series plus previous for 90 calendar days; response targets 5/10/2 business days and 14 calendar day updates, no universal fix SLA; actual per-release composition checked at M6; no release permission.
+- **Write:** MCA/Owner decision records only; no code. Route: Owner decision → MCA records; unresolved facts return to Owner.
+
+#### M6-01 — Integrated A1 security, attack-surface and supply-chain assurance (S41, Standard, EX→REV)
+- **Pred:** J5 accepted and closed.
+- **Scope:** integrated A1 security/attack-surface and supply-chain assurance; exact current component/advisory/currency audit including browser/tooling; reproducible locks; remediation only under separately authorised scope (D-DEP for dependency changes).
+- **Write:** evidence/report first; new tests or remediation only under separate authorised order; no suppression.
+- **Accept:** no known malicious or applicable critical/high or unresolved release-blocking finding; other risk only with documented competent/Owner disposition per A1; current cargo-deny/npm audit, adversarial tests, safe diagnostics, no suppression; independent reviewer inspects actual evidence.
+- **Verify:** cargo-deny, npm audit (if browser tooling), adversarial tests, standard gates, both hosts; record current advisory date.
+- **Risks:** new advisories may require Owner-approved dependency updates; never waive critical/high exploitable findings.
+
+#### M6-02 — Integrated WCAG 2.2 AA, browser and performance assurance (S42, Standard, EX→REV)
+- **Pred:** J5 accepted and closed.
+- **Scope:** all 22 modules and flows; Chromium/Firefox/WebKit; manual/AT/keyboard/zoom/reflow/motion/no-JS; pinned lab profiles; p75 thresholds where measurable; minimal starter ≤200 KiB compressed initial CSS+JS; no analytics by default.
+- **Write:** evidence/report and new test files only; remediation under separate authorised order.
+- **Accept:** RG06/RG07: LCP ≤2.5 s, INP ≤200 ms, CLS ≤0.10 at p75 for mobile and desktop where trustworthy field data exist; absent field data recorded honestly as not yet measurable; pinned reproducible lab profile; actual versioned evidence, no unrun claim.
+- **Verify:** Playwright cross-browser + axe supplementary + manual/AT evidence; lab performance runs; budget measurement.
+- **Risks:** field data may be absent; manual AT effort is material; schedule early.
+
+#### M6-03 — Resilience, stress and exact traceability (S43, Standard, EX→REV)
+- **Pred:** J5 accepted and closed.
+- **Scope:** multi-Site/disjoint prefixes/full locale; concurrency and cold start; activation/failure; exact requirement/test mapping and injected missing/orphan/duplicate/stale/refusal checks; RG08/RG09; full D/O/V/P/E/C/F/RG/module ledgers mapped to source/fixture/gate/exact revision; A1 reproducibility, warning/skip inventory and security/refusal sensitivity; no parallel requirements ledger.
+- **Write:** new test files and generated traceability evidence; remediation under separate authorised order.
+- **Accept:** complete ledger mapping to exact source/fixture/gate; injected negative checks fail when the mapping breaks; reproducibility/warning/skip inventory recorded.
+- **Verify:** stress/concurrency tests; traceability checks; standard gates and two-host CI.
+- **Risks:** avoid a second requirements authority; use charter literals.
+
+#### M6-04 — First-adopter documentation and verified distribution composition (S44, Standard, EX→REV)
+- **Pred:** J5 accepted and closed; D-Release recorded facts/tooling.
+- **Scope:** install/author/customise/preview/publish/upgrade/recovery/security/support documentation; verified distribution composition; immutable versioned artefact manifest, provenance, notices, SBOM and platform digests; actual commands only; no public release yet.
+- **Write:** documentation (`README.md`, release/support/security documentation), artefact manifest/provenance/notices/SBOM files, documentation tests; no invented commands or contacts.
+- **Accept:** RG02/RG04/RG05/RG10: support-date boundaries, factual maintainer policy, verified attribution/licence/NOTICE where required, machine-readable inventory, reproducible candidate distribution, tamper refusal, docs parity; no public release.
+- **Verify:** documentation command checks; artefact manifest verification; reproducible build comparison; standard gates.
+- **Risks:** invented contacts/notices prohibited; depends on D-Release facts.
+
+#### J6 — Integrated exact-candidate assurance and artefact readiness (S45, Join, REV→AUD)
+- **Pred:** M6-01, M6-02, M6-03, M6-04 accepted, integrated and closed.
+- **Scope / accept:** independent combined verification on the exact candidate: all applicable C1–C4 and A1/RG obligations evidenced; review all required delivery modes with no silent downgrade; candidate/artefact identity; current security; no material critical/major unresolved; warnings/skips disposition; actual complete product. Required AUD independent scope with Ollama-first plus selective premium challenge under G09.
+- **Write:** none; REV/AUD report and state only. Route: ACCEPT / REVISE / STOP.
+
+#### M7-01 — Independent exact-candidate and artefact product acceptance (S46, Standard acceptance, REV→AUD)
+- **Pred:** J6 accepted and closed.
+- **Scope:** independent exact-candidate and artefact product acceptance under delegated authority; not self-approval and not the Owner release decision; ACCEPT/REVISE/STOP on actual implementation and all mandatory gates, limitations and reproducibility; independent audit confirms product requirements, not approval alone.
+- **Write:** none; REV/AUD report and state only.
+- **Accept:** ACCEPT/REVISE/STOP with exact evidence; no release if required evidence is unresolved.
+
+#### M7-02 — Owner release authorisation (S47, Reserved decision, Owner)
+- **Pred:** M7-01 ACCEPT.
+- **Scope:** separately authorise exact version/artefact release and destination; expenditure only if expressly allowed; no deployment implied.
+- **Accept:** Owner records accepted artefact identity, exact revision, release scope and reserved action; no release on planning or acceptance alone.
+- **Write:** Owner/MCA decision records only. Route: Owner decision.
+
+#### M7-03 — Publish only the separately authorised exact verified immutable product release (S48, Standard release, EX→REV)
+- **Pred:** M7-02 recorded Owner authority.
+- **Scope:** publish only separately authorised exact verified immutable product release and required notices/provenance/checksums/SBOM; no deployment.
+- **Write:** authorised release artefacts and notes only; no source change unless separately authorised.
+- **Accept:** actual remote release identity/artefact digests/readback match Owner authority; normal Git/authorised release route; no unapproved paid service.
+- **Verify:** digest/readback verification; post-publication evidence recorded by REV.
+
+#### M7-04 — Independent post-publication retrieval, verification, Owner closure and G11 retirement (S49, Verification+closure, REV→AUD/Owner)
+- **Pred:** M7-03 accepted and read back.
+- **Scope:** independent post-publication retrieval, digest/provenance/licence verification and actual clean install/behaviour; correct discrepancies only under new authority; Owner product-project closure and G11 retirement when accepted.
+- **Accept:** retrieved artefact matches accepted bytes and verified installation evidence; exact supported hosts and limits; closure decision; zero active project records remotely and locally only after Owner approval; canonical empty report slot removed at final closure.
+- **Write:** none; REV/AUD report and state; retirement only under verified evidence and Owner approval.
+
+### 4.3 DAG, concurrency and integration order
+
+Topological order: M0-02; then M1-01, M1-08, M1-09 in parallel; then M1-02, M1-03, M1-04, M1-05, M1-07 in parallel (M1-02/M1-04 also need M1-09); then M1-06; then J1; then M2-01; then M2-02 and M2-03 in parallel; then J2; then M3-01, M3-03 in parallel; then M3-02 and M3-04 (M3-04 needs M3-01 and M3-03); then J3. M4-01, M4-02 and M4-03 may run in parallel after J3; M4-04 follows M4-02 and D-Video; J4 follows all four. M5-01 may start after J2 and M5-02 after J3; M5-03 joins them with J4; J5 follows. D-Video and D-Release are decision gates that may be advanced early. M6-01..M6-04 may run in parallel after J5 with separate evidence and isolated remediation scopes; J6 follows; M7-01..M7-04 are sequential.
+
+Concurrency is permitted only with the disjoint write scopes above and separate workspaces/report slots. Shared-file edits are serialised by owner: M1-06 owns `page_projection.rs`/`governed_graphic_delivery.rs` until its closure; M3-02 may edit renderer files afterwards; parallel orders add new test files, not edits to shared harnesses. Integration is serial per target and authorised separately after each acceptance; joins verify the combined integrated revision. Any DAG opportunity is not permission: readiness, allocation and authority are still required.
+
+### 4.4 Initial ready set and early decisions
+
+After independent REV readiness acceptance of M0-02, and Owner allocation of the required workspaces/aliases, the initial ready technical orders are **M1-01** (baseline verification and A1 security/currency re-proof), **M1-08** (bounded N102 Windows investigation) and **M1-09** (native filesystem/host evidence matrix). They are independent of each other and may run concurrently in separate isolated checkouts. **D-Video** (MCA→Owner) and **D-Release** (Owner→MCA) may also be advanced early because they are decisions, not technical execution. No other technical order is ready until its predecessor gate closes.
+
+### 4.5 Workspaces, branches, report slots and state
+
+- **Workspaces:** every local actor (EX, REV, AUD, EP, MCA when local) needs its own Owner-allocated persistent workspace and unique public alias; exact paths are provided only in private Owner dispatch. All allocations other than the current EP workspace `solo-ep-s10` are **pending Owner allocation** and are not invented here.
+- **Candidate branches:** allocated names `solo-wo-m1-01-r01`, `solo-wo-m1-02-r01`, ... following the existing `solo-wo-*` naming; created only when the corresponding EX authorisation is issued; retries increment `-r02`, `-r03`.
+- **Integration targets:** recorded per integration authorisation with expected tip and scope; promotion to `main` is Owner-reserved (D-Target). No target promotion is implied by any order.
+- **Report slots:** `.docs/reports/<stream>/<role>-<order>/execution-report.md` for parallel runs; canonical `.docs/execution-report.md` for a single non-overlapping run (the current REV readiness review uses the canonical slot). Consumed slots are retired after verified evidence.
+- **State records:** `.docs/state/streams/<stream>.yaml` per active stream (S10 current; S11–S49 instantiated as their orders are authorised), validating against `.seaop/schemas/stream.schema.json`; candidate SHA recorded on submission once known; expected target tip and integrated SHA recorded in the linked assignment/report, not invented schema keys.
+
+### 4.6 Conditional dependency decision gates (D-DEP)
+
+Any material new dependency requires separate Owner-approved scope with fresh A1 security/currency evidence, licence review and a recovery path before a manifest or lockfile changes. Proposed batches (exact charter §6A.2 pins):
+
+| Gate | Trigger order | Proposed scope (subject to Owner approval) |
+|---|---|---|
+| D-DEP-01 | M2-01 | `maud =0.27.0` as the conditional HTML outer adapter only, if used. |
+| D-DEP-02 | M2-02 | `axum =0.8.9`, `tokio =1.53.2` in outer adapter/CLI only, optional transport. |
+| D-DEP-03 | M3-01 | `jsonschema =0.60.2` (no resolve-http/file), `schemars =1.2.3` (build/dev), `proptest =1.12.0` (dev). |
+| D-DEP-04 | M2-02 (browser smoke), M3-02 | Browser toolchain: Node/pnpm pin, TypeScript, `@playwright/test =1.64.1` (Chromium/Firefox/WebKit), `@axe-core/playwright =4.14.0`. |
+| D-DEP-05 | M4-02 | `ffprobe` from FFmpeg 9.0.2 (LGPL-compatible build) and per-OS native AVIF decoder (`libdav1d`) only if used/claimed. |
+
+D-Target (exact target and any `main` promotion) and external provider adoption/deployment/paid effects remain separate Owner decisions. No gate above is approved by this plan.
+
+### 4.7 Risks and open points
+
+- Baseline advisory/security state is unproven until M1-01; the scheduled check failed on old `main`. A current advisory can block J1 and require an Owner-approved dependency remediation.
+- N102 is unresolved; the mandatory gate is not weakened and the investigation is time-boxed.
+- Native host evidence (successful store adoption/reload, Windows reparse, Linux confinement) may expose capability gaps requiring bounded remediation orders.
+- New dependencies (Maud, Axum/Tokio, schema engine, browser/Node toolchain, FFmpeg/libdav1d) require D-DEP Owner approvals and may add schedule, licence and security work; browser and media toolchains are the largest external-surface additions.
+- Static-host exact-route conformance may not be achievable for every host; refusal and request-aware alternatives must be stated honestly; no mandatory always-on process.
+- D-Video and D-Release are early decisions with lead time; D-Video gates only M4-04; D-Release facts gate M6-04.
+- Uno migration must inspect the pinned comparator only; Uno implementation and grammar are not Solo authority.
+- Manual accessibility/AT and cross-browser evidence is labour-intensive; start in M3-02/M4-02/M4-03 and integrate at M6-02.
+- Write-scope overlap risk between M3-02 and M3-03; confirmed at readiness with disjoint files.
+- Provider selection, deployment, paid services and release remain reserved; no order may incur them.
+- Integration target drift or a correction touching another stream requires re-review before promotion.
 
-**Acceptance / verification:** Map every mandatory native behaviour to actual host and bounded negative cases, evidence gaps remedied under authorised orders. No claims from WSL/shared mount or host skips alone; feed store/acquisition and lifecycle checks.
-
-### M1-02 — M1 | EX → REV
-
-**Predecessors:** M1-01, M1-09. **Outcome/scope:** Residual publication physical mapping/no-overwrite and independent candidate framing (preferred, nondefault, twin roots); retain immutable v4 framing and trusted digest boundary.
-
-**Acceptance / verification:** Actual store/reload on capable hosts with exact independent expected identities, collision and mismatch refusal; asserted unsafe-root refusal not counted as reload; existing artefact/store tests and delta cases.
-
-### M1-03 — M1 | EX → REV
-
-**Predecessors:** M1-01. **Outcome/scope:** Residual Platform catalogue/source/root retention and opening/closing revision/root/pin; exact approved catalogue/no refs; preserve opt-in catalogue and zero automatic defaults.
-
-**Acceptance / verification:** Positive retained checked bytes and identity, substituted root/revision/catalogue/missing/extra/empty refs refusal/controls; actual governed package plus platform_asset tests, no synthetic slot or second reader.
-
-### M1-04 — M1 | EX → REV
-
-**Predecessors:** M1-01, M1-09. **Outcome/scope:** Residual Entity namespace, body mutation/presence, acquisition exact cause/counters/lookup, created-directory descendants and residue; preserve held-root/two-pass retained bytes and quiescent operator semantics.
-
-**Acceptance / verification:** Exact candidate/member evidence, mutation/absence controls and native no-follow/escape/directory creation/refusal/cleanup evidence; no claim of atomic tree snapshot; candidate_seal/entity_acquisition/source_set tests.
-
-### M1-05 — M1 | EX → REV
-
-**Predecessors:** M1-01. **Outcome/scope:** Bounded parser hygiene, typed public location projection, safe Markdown profile and residual C1 Unicode/URL/UTS #39/corpus proofs; use accepted parser/typed location grammar, not a second authority.
-
-**Acceptance / verification:** Trace outstanding C1 subcases against accepted history; official immutable corpora digests/license, positive/negative sensitivity, no masked refusal; safe typed public facts, no location-derived addressing. Existing source_body_preflight/markdown/Unicode/route tests; full JSON schema C1 in M3-01.
-
-### M1-07 — M1 | EX → REV
-
-**Predecessors:** M1-01. **Outcome/scope:** Residual Site address-space and pure resolver/inventory evidence: same-host disjoint non-root, alias and locale spelling, exact status/Location/cache/Vary/body specifications, alias/entry exclusion, unlisted canonical-only reachability; latest Site contract supersedes single-base grammar.
-
-**Acceptance / verification:** Library seam controls for every binding and independent Site-local authority, unknown host refusal, 2048 encoded-path limit, duplicate q entry handling, no unlisted exposure. Actual HTTP counterpart at M2-02, real discovery files M4-01. No full HTTP claim at M1.
-
-### M1-06 — M1 | EX → REV
-
-**Predecessors:** M1-02, M1-03, M1-04, M1-05. **Outcome/scope:** Remaining governed media/graphic and public projection, sealed-boundary r42_01 exact geometry and public-safe minimal output; preserve accepted owner/locator/order and non-root collision increment.
-
-**Acceptance / verification:** Independently authored expected source/output geometry, approved association/bytes/MIME/digest correspondence after pinned reload, no private fact/locator/provenance in publicly retrievable output; test actual guarded package, no v4 expansion. Reuse accepted MIG-03A proofs.
-
-### J1 — M1 | REV
-
-**Predecessors:** M1-02, M1-03, M1-04, M1-05, M1-06, M1-07, M1-08, M1-09. **Outcome/scope:** Combined publication authority residual closure on one authorised integrated revision; M1-01 evidence inherited through predecessors.
-
-**Acceptance / verification:** Actual two-host/AVIF/security gates and mandatory host-specific proof, no open material authority/mandatory test failure; each accepted/integrated/closed predecessor or independent non-integrating closure. HTTP and full-module obligations remain explicitly allocated to later milestones.
-
-### M2-01 — M2 | EX → REV
-
-**Predecessors:** J1. **Outcome/scope:** Real CLI validate/seal path and usable minimal authored Markdown starter through existing acquisition, whole validated supported profile, pre-render (conditional Maud outer adapter), immutable sealed artifact. No fixture-only bypass or write to authored source.
-
-**Acceptance / verification:** Run actual binary, valid/invalid/unsupported authored content, nonzero safe diagnostic and no publication on failure, repeat sealed identity, exact expected pinned reload; preserve command semantics §6A.15, explicit incomplete conformance until full JSON/module gate.
-
-### M2-02 — M2 | EX → REV
-
-**Predecessors:** M2-01. **Outcome/scope:** Trusted local expected-identity source, activate --artifact --expect CAS pointer and preview --artifact --bind loopback with real Axum/Tokio outer adapters under conditional pins; use one snapshot per response.
-
-**Acceptance / verification:** Real production-mode local HTTP RequestCase/ResponseSpec matrix §6A.9 incl 302/308/400/404/405/421/5xx, full prefixed paths, alias/locale/visibility/case/cache/Vary and exact bytes, no header-derived trust, CAS mismatch/torn/missing/corrupt/concurrent snapshot/restart/refusal injection. Process-local only if durable host guarantee unproven. Browser starter smoke; C2 applicable slice, not all delivery modes.
-
-### M2-03 — M2 | EX → REV
-
-**Predecessors:** M2-01. **Outcome/scope:** Static exact-route artifact/export capability from same validated pre-rendered bytes; determine actual local host capability and failure/refusal, no provider operation.
-
-**Acceptance / verification:** Deterministic artifact identity/bytes and local real delivery checks for each supported static capability; prove exact-route requirements where claimed, otherwise explicit unsupported/refusal and request-aware alternative. A green Axum run or exported files is not static-host proof; provider-specific conformance only under separate authority.
-
-### J2 — M2 | REV
-
-**Predecessors:** M2-02, M2-03. **Outcome/scope:** Combined first usable local product slice, exact product binary/installation and HTTP/browser evidence; no provider deployment.
-
-**Acceptance / verification:** Independent operator can validate, seal, activate and preview supported authored starter. Invalid/unsupported data refuses, prior active intact, source not read at serve time. Mark outstanding C1 schema/C3 wire/C4 and unsupported delivery claims UNVERIFIED.
-
-### M3-01 — M3 | EX → REV
-
-**Predecessors:** J2. **Outcome/scope:** Typed JSON body/node/props/presentation, exact 22 native contracts, single registry/validation/render boundary shared with safe Markdown; strict JSON-first no scan/fallback on present invalid; deterministic generated schema/registry and safe link/selection authority, full manifest v2 binding.
-
-**Acceptance / verification:** C1 duplicate-aware parse/JSON Schema Draft 2020-12 asserted formats official corpora (no remote/file resolution, unknown keywords fail as specified), semantic/closed props positive and negatives per module, check-contracts schema/registry parity, diagnostics; unsupported renderer refuses. Native video unchanged; external variant excluded until D-Video.
-
-### M3-02 — M3 | EX → REV
-
-**Predecessors:** M3-01. **Outcome/scope:** Implement layout/content/design/non-contact interaction rendering and progressive enhancement (17 non-media/non-contact modules); generated BrowserEnhancementV1 Rust→TS type/runtime guards, trusted product-distributed extension lifecycle; no separate renderer registry.
-
-**Acceptance / verification:** Per-module exact Charter defaults/motion/layers/carousel applicable semantics, semantic HTML/no-JS/reduced motion/keyboard/manual browser; C3 alias/reexport/negative architecture and wire parity, unknown version inert/refused; representative reviewed registered extension/no-core-diff, no runtime plugin. Media/contact final proof M4.
-
-### M3-03 — M3 | EX → REV
-
-**Predecessors:** J2. **Outcome/scope:** Responsive design system tokens/presets, shell/branding/header/footer/navigation, theme/width preferences, full dictionaries/RTL and same-Page locale selection; starter content. Coordinate shared interface with M3-01/02.
-
-**Acceptance / verification:** Public Site-local navigation, no guessed default/foreign/unlisted, no crawler preference side effects, keyboard/AT/reflow/zoom/reduced-motion/no-JS and responsive browser proof; measured starter budget; reuse one registry/render authority.
-
-### M3-04 — M3 | EX → REV
-
-**Predecessors:** M3-01, M3-03. **Outcome/scope:** Actionable safe author diagnostics, schema/editor assistance, deterministic source selection and guided local refresh/preview across supported authoring profile.
-
-**Acceptance / verification:** Safe bounded path/field errors with no private path/token leakage, absent vs invalid JSON cases, known preview/published byte equivalence on matching seal; no automatic activation.
-
-### J3 — M3 | REV
-
-**Predecessors:** M3-02, M3-03, M3-04. **Outcome/scope:** Combined authoring, core modules, generated contracts and presentation verification on exact revision; stable interfaces for independent M4 work.
-
-**Acceptance / verification:** JSON/Markdown authority and representative real browser evidence accepted; 17 core modules and all native schema contracts independently evidenced as applicable, media/contact renderer/complete C4 still open; no claim of complete product.
-
-### D-Video — M4 | MCA → Owner
-
-**Predecessors:** M0-02. **Outcome/scope:** Resolve approved external-video intent versus closed native-only §6.2E.2; propose explicit closed provider identifiers/URL construction, consent/privacy, bounds, no pre-consent network, accessibility, version/compatibility/refusal contract; compare Uno only as reference.
-
-**Acceptance / verification:** Owner-approved exact contract before external variant changes. Native media and other domains do not depend on this decision. No arbitrary embed, remote fetch, runtime plugin or guessed field.
-
-### M4-01 — M4 | EX → REV
-
-**Predecessors:** J3. **Outcome/scope:** Public-only discovery/SEO/title/description/canonical/alternates/sitemap/robots/hreflang/x-default/structured data/social previews and governed public facts/typed locations; respect Site-local resolved addresses and visibility.
-
-**Acceptance / verification:** Real crawler/browser output per public/unlisted/alias/entry/unknown class, no fictitious translations/geography, no private metadata; exact unlisted noindex and only canonical reachability; validate against current Charter literals (do not invent blanket nofollow).
-
-### M4-02 — M4 | EX → REV
-
-**Predecessors:** J3. **Outcome/scope:** Owned media module rendering: media.image/gallery/carousel/video native; responsive derivatives, exact geometry, validated owned poster/captions, safe SVG, bounded native video inspection approved toolchain, keyboard/reduced-motion/explicit playback.
-
-**Acceptance / verification:** Confinement, authored caption locale, no layout shift lacking dimensions, exact carousel timings/refusals and accessibility; FFmpeg/ffprobe provenance/limits/licence where used, real binary/browser positive and negative. No external variant dependency.
-
-### M4-04 — M4 | EX → REV
-
-**Predecessors:** M4-02, D-Video. **Outcome/scope:** Implement only approved external-video grammar/version and consent-gated presentation, unified registry/schema/generator and no pre-consent request.
-
-**Acceptance / verification:** Network interception proves zero provider requests before explicit consent and only allowlisted constructed destination after consent; mixed/unknown/incompatible variants refused, accessibility and native behavior regressions, provider OFF/fault proof.
-
-### M4-03 — M4 | EX → REV
-
-**Predecessors:** J3. **Outcome/scope:** Render interaction.contact, safe mailto/action and governed public/private contact split; §6B SIMPLE form, native UTF-8 form POST, atomic expiring attempt token replay protection/rate/CSRF/retention, replaceable delivery port, fixed seven feedback outcomes; safe booking/maps/directions and analytics OFF.
-
-**Acceptance / verification:** F01–F17-derived tests, exact closed fields/bounds/rates/24h non-content dedup, truthful delivery with test/local adapter only unless separate provider adoption, no false delivered/retry, browser/no-JS and refusal/fault; actual private recipient never public. No advanced forms, default analytics or real provider setup.
-
-### J4 — M4 | REV
-
-**Predecessors:** M4-01, M4-02, M4-03, M4-04. **Outcome/scope:** All 22 registered modules and website functionality combined at one exact revision; finish C1/C3/C4 remaining evidence and full validate/seal/preview semantics.
-
-**Acceptance / verification:** Complete module-to-port/validator/positive/negative ledger §6A.12–14, deliberate guard-removal failures, all module renderer/interaction/manual browser states, source selection, public-only discovery, media/contact privacy, provider OFF, unified registry/wire/schema and extension/replaceable adapter proof. No final C2 provider claim without its actual proof.
-
-### M5-01 — M5 | EX → REV
-
-**Predecessors:** J2. **Outcome/scope:** Portable immutable release payload, establishment, exact compatibility tuple, transfer, upgrade/rollback/recovery, durable local activation capability and current/previous-seal retention (extend M2 CAS, do not create second authority); no core edits or secrets carried.
-
-**Acceptance / verification:** Clean-room establish/update/upgrade/recover, tamper/mismatch/CAS/failure injection, independently verified product/installation/publication/runtime identities, rollback preserves authored content/config and no unauthorized cleanup. Actual Windows/Linux evidence; RG01–03/11.
-
-### M5-02 — M5 | EX → REV
-
-**Predecessors:** J3. **Outcome/scope:** Explicit Uno-to-Solo out-of-runtime migration, current qualified EFS and Site binding contract, versioned v1 single-Site deterministic transition and multi-Site authored mapping; loss/refusal report, no implicit migration.
-
-**Acceptance / verification:** Inspect pinned actual Uno implementation/fixtures; round-trip eligible content and identity/address preservation; unrepresentable feature or ambiguous mapping refused/reported rather than guessed. No Uno writes/dependency.
-
-### M5-03 — M5 | EX → REV
-
-**Predecessors:** M5-01, M5-02, J4. **Outcome/scope:** Final clean-room lifecycle/transfer and migration drill against exact candidate artifact with all product capabilities.
-
-**Acceptance / verification:** Both hosts: establish, author, validate/seal, preview, activate, update, migrate, upgrade, rollback, restore and fail-closed host capability; prior active and authored content retained. Record artifact/digests and actual command/OS results; no deployment.
-
-### J5 — M5 | REV
-
-**Predecessors:** M5-03. **Outcome/scope:** Combined lifecycle/portability/migration closure on exact integrated candidate.
-
-**Acceptance / verification:** Independent RG01–03/11 positive/refusal and supported-mode matrix; no lost identity, authored state or unsupported guarantee.
-
-### D-Release — M6 | Owner → MCA
-
-**Predecessors:** M0-02. **Outcome/scope:** Factual prerequisites for release: designate Security Maintainer, actual private intake/contact, business-day calendar/timezone; approved SBOM/component inventory tooling, verified attribution/provenance and actual notice obligations for real composition. §6C.3/7 policy is already settled.
-
-**Acceptance / verification:** Recorded factual designation and authorised tool scope; support latest stable series + previous for 90 calendar days, response targets 5/10/2 business days and 14 calendar day updates, no universal fix SLA. Actual per-release composition checked at M6; no release permission.
-
-### M6-01 — M6 | EX → REV
-
-**Predecessors:** J5. **Outcome/scope:** Integrated A1 security/attack-surface and supply-chain assurance, exact current component/advisory/currency audit including browser/tooling, reproducible locks and remediation under authorised scope.
-
-**Acceptance / verification:** No known malicious/applicable critical/high or unresolved release-blocking finding; other risk only with documented competent/Owner disposition per A1; current cargo-deny/npm audit, adversarial tests, safe diagnostics, no suppression. Independent reviewer inspects actual evidence.
-
-### M6-02 — M6 | EX → REV
-
-**Predecessors:** J5. **Outcome/scope:** Integrated WCAG 2.2 AA and browser/performance assurance: all 22 modules and flows, Chromium/Firefox/WebKit, manual/AT/keyboard/zoom/reflow/motion/no-JS, pinned lab profiles.
-
-**Acceptance / verification:** RG06/07: representative p75 field LCP ≤2.5s INP ≤200ms CLS ≤0.10 where measurable; absent field data honestly not yet measurable; minimal starter ≤200 KiB compressed initial CSS+JS, unrelated code absent; no analytics by default. Actual versioned evidence; no unrun claim.
-
-### M6-03 — M6 | EX → REV
-
-**Predecessors:** J5. **Outcome/scope:** Resilience, stress and traceability: multi-Site/disjoint prefixes/full locale, concurrency and cold start, activation/failure, exact requirement/test mapping and injected missing/orphan/duplicate/stale/refusal checks.
-
-**Acceptance / verification:** RG08/09 and full D/O/V/P/E/C/F/RG/module ledgers mapped to source/fixture/gate/exact revision; A1 reproducibility, warning/skip inventory and security/refusal sensitivity; no parallel requirements ledger.
-
-### M6-04 — M6 | EX → REV
-
-**Predecessors:** J5, D-Release. **Outcome/scope:** First-adopter install/author/customise/preview/publish/upgrade/recovery/security/support documentation and verified distribution composition; immutable versioned artifact manifest, provenance, notices, SBOM and platform digests; actual commands only.
-
-**Acceptance / verification:** RG02/04/05/10 support date boundaries, factual maintainer policy, verified attribution/licence/NOTICE where required, machine-readable inventory, reproducible candidate distribution, tamper refusal and docs parity. No public release yet.
-
-### J6 — M6 | REV → AUD
-
-**Predecessors:** M6-01, M6-02, M6-03, M6-04. **Outcome/scope:** Integrated exact-candidate assurance and artifact readiness; all applicable C1–C4 and A1/RG obligations evidenced; review all required actual delivery modes, no silent downgrade.
-
-**Acceptance / verification:** Independent combined verification of closed predecessors, candidate/artifact identity, current security, no material critical/major unresolved, warnings/skips disposition, actual complete product. Required AUD independent scope and Ollama-first/premium challenge under G09.
-
-### M7-01 — M7 | REV → AUD
-
-**Predecessors:** J6. **Outcome/scope:** Independent exact-candidate and artifact product acceptance under delegated authority; not self-approval, not Owner release decision.
-
-**Acceptance / verification:** ACCEPT/REVISE/STOP on actual implementation and all mandatory gates, limitations and reproducibility; independent audit confirms product requirements, not approval alone. No release if unresolved required evidence.
-
-### M7-02 — M7 | Owner
-
-**Predecessors:** M7-01. **Outcome/scope:** Separately authorise exact version/artifact release and destination, expenditure only if expressly allowed; no deployment implied.
-
-**Acceptance / verification:** Owner records accepted artifact identity, exact revision, release scope and reserved action; no release on planning or acceptance alone.
-
-### M7-03 — M7 | EX
-
-**Predecessors:** M7-02. **Outcome/scope:** Publish only separately authorised exact verified immutable product release and required notices/provenance/checksums/SBOM; no deployment.
-
-**Acceptance / verification:** Actual remote release identity/artifact digests/readback match Owner authority, normal Git/authorised release route, no unapproved paid service.
-
-### M7-04 — M7 | REV → AUD / Owner
-
-**Predecessors:** M7-03. **Outcome/scope:** Independent post-publication retrieval, digest/provenance/license verification and actual clean install/behavior; correct discrepancy only under new authority; Owner product-project closure and G11 retirement when accepted.
-
-**Acceptance / verification:** Independent retrieved artifact matches accepted bytes and verified installation evidence, exact supported hosts and limits, closure decision and zero active project records remotely and locally only after Owner approval.
-
-## Dependencies, requirement coverage and parallelism
-
-M1-01, M1-08 and M1-09 may start independently after EP/REV readiness, so a failing baseline can be investigated without bypassing closure. M1-02/03/04/05/07 may run on disjoint scopes with controlled joins; M1-06 follows shared prerequisite closure. M2-02/03 may proceed after the shared CLI/seal contract stabilises. M3-01→M3-02 and M3-03 can overlap only on isolated writes; M3-04 joins schema and shell. M4-01/02/03 can run independently after J3; M4-04 needs native media and D-Video; D-Video and D-Release decisions can be advanced early. M5-01 starts after J2, M5-02 after J3, both join J4 at M5-03. M6-01/02/03/04 can overlap on integrated candidate with separate evidence and isolated remediation scopes; reverify final combined revision. Serialise integration per target; each correction affecting another stream requires re-review. No extra checkout/worktree without Owner authority. EP must confirm write-set feasibility and exact integration target; a DAG opportunity is not automatic permission.
-
-Requirement trace: R03 residuals → M1-02..06, M1-09; R04 A–C → M1-05/07, J1; R04.D → M2-01..03/J2; R05 → M3-01/04; R06 → M3-02/03 and J4; R07 → M1-07/M4-01/02/04; R08–09 → M4-03; R10 → M5-01..03/J5; R11 → M6-01..03; R12 → M6-04/J6/M7-01; R13 → M7-02..04. C1 split M1-05 and M3-01/J4; C2 M2/J2 and M5/J5 plus actual supported modes; C3 existing skeleton plus M3-02/J4; C4 all 22 and deliberate-negative ledger J4, final J6. RG01–03/11 M5/J5 and M6-04; RG04/05/10 D-Release and M6-04; RG06/07 M3/M4 and M6-02; RG08/09 every relevant order and M6-03/J6. EP traces exact D01–D12, O01–O12, V01–V28, P01–P14, E01–E10, C1–C4, F01–F17, RG01–RG11 and 22 module literals from charter §6.5/6A.12–14/6B/6C, accepted evidence and actual current tests; no duplicate requirements authority.
-
-Conditional decisions (not new standing tasks): D-Dependency — any material pinned package/tool/contract change requires separate Owner-approved scope, fresh A1 evidence and recovery path; D-Target — separately approve exact target/expected tip/integration scope; any promotion to main remains Owner-reserved. External provider deployment/adoption/paid effects and actual release require separate authority. If product scope/contract changes, escalate MCA/Owner before affected work.
-
-G11: delete independently closed rows, repair successor dependency pins to reachable exact evidence, retire consumed records after verification; keep no completed rows or archive. This plan stays canonical and persistent in the local project via authorised synchronisation, not the legacy WIP.
