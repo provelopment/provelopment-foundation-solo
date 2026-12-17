@@ -54,7 +54,7 @@
 
 ### Per-run scratch (this order)
 
-- `.temp/` at entry: 0 entries, 0 bytes; no reparse points. Per-run directory `.temp/run-mig04a-r1-20261217/` was created for this order; every inspection subprocess ran with `TEMP`, `TMP` and `TMPDIR` set to it (and `git --no-pager`). The directory stayed empty (0 files, 0 bytes); no durable project artefact was written there. It was removed at exit and `.temp/` is again empty (0 entries). WSL scratch: one `/tmp/mig04a-ref-20261217` reflink-probe directory, removed by the probe and verified absent (`no-wsl-residue`). No other scratch was created.
+- `.temp/` at entry: 0 entries, 0 bytes; no reparse points. Per-run directory `.temp/run-mig04a-r1-20261217/` was created for this order; every inspection subprocess ran with `TEMP`, `TMP` and `TMPDIR` set to it (and `git --no-pager`). One 501-byte PowerShell `dotnet-suggest` registration sentinel (`system-commandline-sentinel-files/dotnet-suggest-registration-git-credential-manager, Version=2.9.1.0, Culture=neutral, PublicKeyToken=null`) was created inside it by the redirected shell (regenerable tool scratch, not a durable artefact); no durable project artefact was written there. All of it was removed at exit (sentinel file, its directory and the run directory), the shell `TEMP`/`TMP` values were restored to the user temp directory, and `.temp/` is again empty (0 entries). WSL scratch: one `/tmp/mig04a-ref-20261217` reflink-probe directory, removed by the probe and verified absent (`no-wsl-residue`). No other scratch was created.
 
 ### Tool system-temp folder `%LOCALAPPDATA%\Temp\cline` (Cline extension logs)
 
@@ -79,7 +79,7 @@
 
 ## AC4 — Hygiene and final state
 
-- **Before/after counts and bytes:** `.temp/` 0 entries/0 B (entry) → per-run empty directory → 0 entries/0 B (exit). Tool temp folder: 85 files / 208,406 B (83 prior 206,002 B + 2 run-owned 2,404 B) → after prior-log cleanup 2 files / 2,404 B → after exit cleanup 0 files / 0 B. `target/`: absent (0 B) at entry and exit. Project volume C: NTFS, 480,267,726,848 B total, 155,394,035,712 B free at final check (no purge or build in this order).
+- **Before/after counts and bytes:** `.temp/` 0 entries/0 B (entry) → per-run directory with one 501 B PowerShell sentinel (0 files otherwise) → 0 entries/0 B (exit). Tool temp folder: 85 files / 208,406 B (83 prior 206,002 B + 2 run-owned 2,404 B) → after prior-log cleanup 2 files / 2,404 B → after exit cleanup 0 files / 0 B. `target/`: absent (0 B) at entry and exit. Project volume C: NTFS, 480,267,726,848 B total, 155,394,035,712 B free at final check (no purge or build in this order).
 - **Run-owned external paths (exact names in Owner return):** two Cline `proceed-while-running` logs under `%LOCALAPPDATA%\Temp\cline` created by this run; both removed and verified absent. No other external scratch.
 - **Persistent local state at publication check:** root = existing Owner checkout (private path in Owner return); branch `seaop/communication`; HEAD = published commit (see Owner return) equal to `origin/seaop/communication`; upstream set; working tree clean; one worktree; no stash; 32 local branches preserved; `main` `84b346a` and candidate `7062400` unchanged; legacy `.documents/` absent; `.seaop/` (30 files) and `.docs/` materialised on disk and clean; only `.docs/reports/MIG-04A-ex.md`, `.docs/state/streams/S06.yaml` and `.docs/handoffs/HO-MIG-04A-REV.md` differ from the entry revision; no source, dependency, workflow, build or IDE/project configuration diff. Empty `.temp/` is ignored and Git lists no ignored residue.
 - **Recheck after cleanup:** no cargo/rustc process; rust-analyzer unchanged (PID 40712 and children); no pager/git process from this run remains; no process waiting on input; `.temp` empty; `target/` absent; tool temp folder empty; WSL probe residue absent.
@@ -97,8 +97,4 @@
 ## Next assignment / handoff / authority
 
 - [HO-MIG-04A-REV](../handoffs/HO-MIG-04A-REV.md): REV independent outcome review of MIG-04A r1 (this report, S06 state, persistent local state, scratch/cleanup evidence and cache-prevention recommendations) before MIG-05 local integration. MIG-05 EP preparation (S04) is independent of S06 per the MIG-04-REV decision. No candidate acceptance, integration, promotion or release is granted by this report. Reserved settings (Windows linker installation, IDE check-on-save setting, WSL Linux-native target allocation) require their own recorded authority; the plan is updated only if REV accepts changes.
-
-
-
-
 
