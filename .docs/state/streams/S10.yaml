@@ -1,19 +1,18 @@
 stream_id: "S10"
-assignment: "SOLO-REV-01"
-revision: 2
-milestone: "M0-02 — EP decomposition and REV readiness"
+assignment: "SOLO-EP-02"
+revision: 1
+milestone: "M0-02 — EP decomposition and REV readiness (accepted; commissioning and G11 closure pending)"
 predecessors:
   - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
-  - "Prior REV decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md (conditions R1 to R6)"
-  - "EP corrective submission r2 accepted at this decision: 0422118a3e96e616532efcb0e12b3086176a22b9 (initial EP submission 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0 preserved)"
-gate: "REV readiness confirmation (SOLO-REV-01 r2, attempt 2): the EP corrective submission r2 is ACCEPTED. R5 and R6 are resolved in the execution plan; R1 to R4 are embedded in M1-01, M1-08 and M1-09 and in their EX drafts and are confirmed at the readiness of those orders. M1-01, M1-08 and M1-09 are ready for separate EX authorisation by the authorised issuer, serially on the permanent project root; the EX drafts are not authorisations and no EX authority exists before that authorisation. Open at execution, not at authorisation: the R1 lawful Linux-host and oracle route (an Owner manual workflow dispatch on the exact ref or a native Linux host; a native local oracle run), the R2 advisory state, advisory hold and pin-authority enumeration including the rustix gap, the R4 budget and stop rule, and the R3 new-test-only scope. The D-DEP gates, D-Video, D-Release, D-Target, integration and release remain reserved."
-status: "accepted"
-candidate_ref: "seaop/communication (EP corrective submission r2 accepted for readiness: corrected execution plan, M1-01/M1-08/M1-09 EX drafts and operational allocations)"
+  - "EP corrective submission 0422118a3e96e616532efcb0e12b3086176a22b9 and independent REV ACCEPT 395fb7fe262f6f016e249d51317df788f2d050a5:.docs/execution-report.md"
+gate: "M0-02 independently accepted; EP authorised only to close remaining readiness records and commission M1-01-EX r1. R1/R2 and reviewer N1/N2 execution evidence gates preserved; no technical authority before separate EX issuance."
+status: "authorised"
+candidate_ref: "seaop/communication (EP corrective submission accepted for readiness; commissioning pending)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: "0422118a3e96e616532efcb0e12b3086176a22b9"
 target_ref: "seaop/communication"
-workspace: "solo-rev-s10"
+workspace: "solo-ep-s10"
 actor: "EP"
-attempt: 2
-next_action: "Authorised issuer: issue the separate EX authorisation for M1-01 first (re-pin and authorise .docs/assignments/M1-01-EX.md, instantiate S11, and record the exact base 9a5a38be61f8f9e0bcf7045ee32babf52f00422e, alias solo-ex-m1-01 and slot .docs/reports/S11/ex-m1-01/execution-report.md), then M1-08 and M1-09 as separate serial authorisations; see .docs/handoffs/HO-M1-01-EX.md. EP: at the next authorised plan touch, mark the M0-02 step readiness-confirmed and refresh the section 4.1 status cells, then retire this S10 record with the completed step. No EX authority exists before that authorisation."
-record_revision: 11
+attempt: 1
+next_action: "EP closes accepted M0-02 under G11, authorises M1-01-EX r1, instantiates S11 and allocated report slot, publishes local-Git report and verified executable EX handoff. No repeated workspace approval; R1 Owner route pending."
+record_revision: 12
