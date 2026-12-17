@@ -1,0 +1,21 @@
+# Handoff HO-MIG-04-REV
+
+- From / to role / action / access mode: EP to REV; MIG-04-REV r1 independent readiness review and decision on the MIG-04 r1 reconciliation (security advisory state and remediation route, CI trigger decision, N102 disposition, environment/cache-prevention and tool-scratch hygiene routing); stream S03; direct-docs. No EX is dispatched.
+- Repo URL / stream / assignment ID + revision: https://github.com/provelopment/provelopment-foundation-solo; S03; MIG-04-REV r1.
+- Communication ref / code refs and SHAs: `seaop/communication`; this publication follows the EP planning commit `010945454a350c6f63a3984f48fddba04b11699c` (verified publication SHA supplied in the Owner dispatch after remote readback); `main` `84b346aef8647a5c295834d36087c552bf49b36e`; accepted R119 `f936b1adbe62bb5fb223c43418327857b56cf73a`; accepted increment `70624006f402aaab38773d6bfad72769fb3575bd` on `solo-wo-118-avif-v4-r01` (read-only). Re-pin this handoff to the current remote tip before use.
+- Local workspace (EX mandatory): none for EP or REV. Do not use or alter any local checkout; a later EX order (MIG-04A) needs its own Owner-allocated workspace and authority.
+- Read: AGENTS.md; `.seaop/roles/rev.md`; `.seaop/procedures/rev.md`; Git/GitHub + model-allocation + review-assurance skills.
+- Receiving-role assignment / previous report / required pinned repository evidence paths (no external document-store links): assignment `.docs/assignments/MIG-04-REV.md`; [EP report](../reports/MIG-04-ep.md); [plan](../plan.md); [S03](../state/streams/S03.yaml); [MIG-04A](../assignments/MIG-04A.md); [MIG-03A-REV](../reports/MIG-03A-rev.md); [MIG-03B-EX](../reports/MIG-03B-ex.md); [MIG-03B-REV](../reports/MIG-03B-rev.md); [MIG-03C-EX](../reports/MIG-03C-ex.md); [MIG-03C-REV](../reports/MIG-03C-rev.md); [MIG-01](../reports/MIG-01-mca.md); [architecture](../architecture.md); lockfiles, `deny.toml` and `rust-verify.yml` at the exact SHAs named in the assignment.
+- Model capability / provider route / cloud authority / phase / draft and evidence references: Ollama Cloud `glm-5.4:cloud` (independent model family) or `kimi-k3.1-pro:cloud`; single first pass; record the actual model and any usage; no silent fallback; no unauthorised paid processing or deployment.
+- Required output / routing / authority: REV report `.docs/reports/MIG-04-rev.md`, updated plan and S03 state, and the next handoff for the authorised next action; verify remote availability. No dependency, workflow, configuration, tooling or local-checkout change, no workflow trigger or re-run, no EX dispatch, no integration and no release is granted here. Blocker to MCA, then Owner.
+- Context carried from MIG-04 r1: the advisory/yanked condition is confined to `main`'s stale lockfile; candidate `7062400` is patched; remediation vehicle recommended = MIG-05 integration with exact two-host cargo-deny verification and no suppression; CI triggers verified safe as-is under G08 (docs-only main commits touching `.docs/**`/`.seaop/**` run free public CI; `seaop/communication` triggers no run); N102 proposed retained verification limitation with a binding recurrence rule; MIG-04A blocked pending REV readiness and Owner/MCA authority; the `main` scheduled security gate remains failing and open, not waived.
+
+## Owner copy-paste dispatch (fill verified SHA AFTER publication)
+ROLE: REV | ACTION: MIG-04-REV r1 | STREAM: S03
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: direct-docs
+COMM: seaop/communication@<verified publication SHA> | CODE: accepted increment `70624006f402aaab38773d6bfad72769fb3575bd` on `solo-wo-118-avif-v4-r01` and `main` `84b346aef8647a5c295834d36087c552bf49b36e` (read-only)
+READ: AGENTS.md; .seaop/roles/rev.md; .seaop/procedures/rev.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/review-assurance/SKILL.md
+MODEL: glm-5.4:cloud (independent review; single first pass)
+ASSIGNMENT: .docs/assignments/MIG-04-REV.md | HANDOFF: .docs/handoffs/HO-MIG-04-REV.md
+Retrieve pinned inputs from GitHub; validate authority and S03 state; execute the readiness review; publish report, plan, S03 state and next handoff; verify remote availability. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.

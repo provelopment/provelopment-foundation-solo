@@ -6,7 +6,7 @@ predecessors:
   - "S01 MIG-03A acceptance at exact candidate SHA; S02 MIG-03B accepted evidence; verified join in .docs/reports/MIG-03A-rev.md"
   - "S05 MIG-03C closed; prevention and environment follow-up routed"
 gate: "MCA authorises EP planning following verified MIG-03 join; independent REV readiness and separately authorised EX work required before implementation or integration"
-status: authorised
+status: submitted-for-readiness
 candidate_ref: "solo-wo-118-avif-v4-r01 (read-only accepted increment)"
 base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
@@ -14,5 +14,5 @@ target_ref: seaop/communication
 workspace: null
 actor: EP
 attempt: 1
-next_action: "EP MIG-04 r1 reconciliation and planning; publish report, plan, S03 state and dedicated REV assignment/handoff; no code/config writes"
-record_revision: 1
+next_action: "REV readiness review of MIG-04 r1 via .docs/assignments/MIG-04-REV.md and .docs/handoffs/HO-MIG-04-REV.md; then MIG-04A only with recorded Owner/MCA authority before MIG-05"
+record_revision: 2
