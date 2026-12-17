@@ -1,17 +1,17 @@
 stream_id: S07
-assignment: MIG-CLOSE-EX
+assignment: MIG-CLOSE-AUD
 revision: 1
 milestone: process-only migration closure
 predecessors:
-  - "Owner scope clarification 17 Dec 2026; prior technical integration cancelled; governance pointers published"
-gate: "Outer seaop/communication fast-forwarded to 6ddf935 and parity verified; migration clone and .temp deleted under Owner authority; independent MIG-CLOSE-AUD closure audit pending; no technical verification"
-status: submitted-for-review
+  - "MIG-CLOSE-EX submitted at 3e5ecaf245ae710f5b14e872f27a14257a581aae"
+gate: "Independent AUD process-only PASS reported through Owner; subject to Owner acceptance; no product verification"
+status: closed
 candidate_ref: "N/A governance only"
 base_sha: null
 candidate_sha: null
 target_ref: seaop/communication
-workspace: "existing Owner project; migration clone and .temp removed; absolute root supplied privately"
-actor: EX
+workspace: "existing Owner project; AUD observed clean at EX submission, .temp absent"
+actor: AUD
 attempt: 1
-next_action: "MIG-CLOSE-AUD independent final process-only closure audit per .docs/assignments/MIG-CLOSE-AUD.md and .docs/reports/MIG-CLOSE-ex.md; no further MCA/EP readiness; no development"
-record_revision: 2
+next_action: "Retire consumed migration records after audit publication; Owner acceptance and one-time local fast-forward; no additional assignment"
+record_revision: 3
