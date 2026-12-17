@@ -18,4 +18,4 @@ READ: AGENTS.md; .seaop/roles/rev.md; .seaop/procedures/rev.md
 SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/review-assurance/SKILL.md
 MODEL: glm-5.4:cloud (independent review; single first pass)
 ASSIGNMENT: .docs/assignments/MIG-04-REV.md | HANDOFF: .docs/handoffs/HO-MIG-04-REV.md
-Retrieve pinned inputs from GitHub; validate authority and S03 state; execute the readiness review; publish report, plan, S03 state and next handoff; verify remote availability. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.
+Retrieve pinned inputs from GitHub; validate authority and S03 state; execute the readiness review including MCA clarifications in the assignment (pre-promotion exact integrated security/assurance proof, N102 recurrence and scratch compliance); publish report, plan, S03 state and next handoff; verify remote availability. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.
