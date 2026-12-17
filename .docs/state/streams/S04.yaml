@@ -13,5 +13,5 @@ target_ref: seaop/communication
 workspace: null
 actor: REV
 attempt: 1
-next_action: "MCA writes binding conditions C1 to C4 into the draft .docs/assignments/MIG-05-EX.md order and records the Owner decisions OD-1 to OD-6 (OD-7 optional); the Owner records OD-1 with the integration ref allocation before the EX dispatch; no EX dispatched and no integration, branch, trigger, promotion or release authorised by this decision"
-record_revision: 3
+next_action: "MCA incorporated C1-C4; both reviews accepted; awaiting Owner OD-1 exact isolated workspace/ref allocation, OD-4 unchanged workflow and C1/OD-7 evidence route confirmation before bounded Phase A dispatch; OD-2 before trigger, OD-3 before promotion; no EX dispatched"
+record_revision: 4

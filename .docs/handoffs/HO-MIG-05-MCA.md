@@ -8,3 +8,7 @@
 - Outcome carried: S04 is accepted for readiness with C1 to C4; S06 is accepted for the bounded investigation and authorised hygiene only; no technical ref changed.
 - No authority granted: no integration, trigger, promotion, release, tool installation, persistent configuration change or external allocation follows from either acceptance.
 - Model and access for the MCA: routine MCA route per the model-allocation skill; direct-docs; no local checkout use.
+
+## MCA coordination completed
+
+C1–C4 are incorporated in EX order and plan; both review gates accepted. S04 remains accepted for readiness, awaiting explicit Owner confirmation of isolated workspace/ref and existing communication checkout allocation (OD-1), workflow adoption (OD-4) and C1 historical-equivalence route (OD-7 default). Proposed Owner manual trigger at exact X (OD-2) and later separate promotion (OD-3); deferred settings and fallback remain reserved. Do not dispatch EX yet. After Owner decisions, MCA records authority, re-pins and issues Phase A handoff only. Separate pre-promotion REV evidence and post-promotion closure orders to be issued after actual exact X and run evidence exist; MIG-06 promptly after closure. No code/ref/trigger/promotion/release authority. 
