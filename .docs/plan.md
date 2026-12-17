@@ -1,12 +1,12 @@
 # Foundation Solo — remaining plan
 
-Status: MIG-02 r1 readiness approved by REV ([decision](reports/MIG-02-rev.md)). MIG-03A (S01) is authorised and not started; MIG-03B r2 (S02) prioritises Owner-directed persistent documentation migration and scratch audit in the existing `00.foundation-solo` workspace, subject to exact-root/origin and preservation checks at entry. Subsequent technical checks remain bounded by available isolated workspace/tooling. No EX result yet. Product cutover and product orders remain gated through MIG-05–MIG-07.
+Status: MIG-02 readiness approved; S01/MIG-03A authorised, not started. S02/MIG-03B r2 submitted for independent outcome review at `d2a925d8c81134010637bad8a60b4af4cd06b089`. Persistent local SEAOP migration and `.temp` cleanup reported; remote scope and baseline independently checked by MCA, actual local filesystem review pending. Product cutover remains gated by MIG-05–07.
 
 Authority: SEAOP v0.8 (`AGENTS.md`, `.seaop/`); Owner authorised migration on 16 December 2026. MCA compared the EP plan with the approved migration baseline and confirmed the DAG. Binding migration constraints are reproduced below; REV requires only repository inputs. Current detailed product residuals remain in the pinned [delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md); preserve unconsumed obligations and do not reopen accepted work gratuitously.
 
 ## Current stage
 
-MIG-03 — S01 / MIG-03A is authorised for REV under [HO-MIG-03A](handoffs/HO-MIG-03A.md) ([S01 record](state/streams/S01.yaml)); S02 / MIG-03B r2 is authorised for the Owner-directed local correction subject to entry checks ([S02 record](state/streams/S02.yaml)). MIG-02 r1 is complete: EP submission `992984a4bdfcd14c35500c942359798e4f5a77c2`, MCA-reconciled inputs at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44` and the [REV readiness decision](reports/MIG-02-rev.md); the consumed EP assignment, EP report and superseded handoffs are retired into history at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44`.
+MIG-03 — S01 / MIG-03A is authorised for REV under [HO-MIG-03A](handoffs/HO-MIG-03A.md) ([S01 record](state/streams/S01.yaml)); S02 / MIG-03B r2 is submitted for independent outcome review under [MIG-03B-REV](assignments/MIG-03B-REV.md) ([S02 record](state/streams/S02.yaml)). MIG-02 r1 is complete: EP submission `992984a4bdfcd14c35500c942359798e4f5a77c2`, MCA-reconciled inputs at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44` and the [REV readiness decision](reports/MIG-02-rev.md); the consumed EP assignment, EP report and superseded handoffs are retired into history at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44`.
 
 ## Migration dependency DAG (remaining)
 
@@ -16,18 +16,18 @@ MIG-03 — S01 / MIG-03A is authorised for REV under [HO-MIG-03A](handoffs/HO-MI
 |---|---|---|---|---|---|
 | MIG-02 r1 | — | EP → MCA → REV | MIG-01 preflight satisfied → REV readiness approval | Complete: plan, prepared assignments and readiness decision; consumed records retired to history | [REV decision](reports/MIG-02-rev.md) · history at `2d2454565fa495fe8b75df3d5b2cc4232a74ca44` |
 | MIG-03A r1 | S01 | REV | MIG-02 readiness approved and published — satisfied; authorised, not started | Independent accept / bounded-remediation / reject decision on pending candidate `7062400` with exact evidence | [MIG-03A](assignments/MIG-03A.md) · [S01](state/streams/S01.yaml) · [HO-MIG-03A](handoffs/HO-MIG-03A.md) |
-| MIG-03B r1 | S02 | EX | MIG-02 readiness approved and published; Owner directs use of existing `00.foundation-solo` project; validate exact root and origin; no new checkout without approval; unavailable host evidence may use free hosted CI under G08 | Persistent local SEAOP documentation parity, audited hygiene and exact-revision verification findings; no product source changes | [MIG-03B](assignments/MIG-03B.md) · [S02](state/streams/S02.yaml) |
+| MIG-03B r2 | S02 | EX → REV | MIG-02 readiness approved and published; Owner directs use of existing `00.foundation-solo` project; validate exact root and origin; no new checkout without approval; unavailable host evidence may use free hosted CI under G08 | Persistent local SEAOP documentation parity and audited hygiene reported; independent local evidence/limitations review pending | [MIG-03B](assignments/MIG-03B.md) · [EX report](reports/MIG-03B-ex.md) · [REV assignment](assignments/MIG-03B-REV.md) · [S02](state/streams/S02.yaml) |
 | MIG-04 r1 | S03 | EP, with REV decision; EX only under a separate bounded order | Join: usable MIG-03A disposition and MIG-03B evidence both published | Security advisory and CI trigger reconciliation; N102 disposition | [MIG-04](assignments/MIG-04.md) |
 | MIG-05 | S04 (reserved) | MCA/EP/REV/EX | Accepted candidate disposition, MIG-04 outcome, exact-revision dual-platform/security evidence, Owner approvals | Non-rewriting technical integration to `main` | To be assigned after MIG-04 |
 | MIG-06 | — | MCA/REV/EX | Verified integration and Owner cutover | Sole SEAOP authority; retire legacy `.documents` documentation | To be assigned at MIG-05 closure |
 | MIG-07 | — | AUD/Owner | MIG-06 and closure evidence | Independent migration audit | To be assigned after MIG-06 |
 
-### Parallel-ready set (readiness approved; S02 also needs its workspace)
+### Current independent review set
 
 - **S01 / MIG-03A (REV, direct docs):** independent review of the pending candidate; no workspace, no candidate branch, no code writes.
-- **S02 / MIG-03B r2 (EX, local docs migration and audit):** use the Owner's existing project, validate exact root/origin/clean state and source parity before updating the local communication checkout persistently. No implementation or configuration edits. Do not switch it back to obsolete `main`. Additional technical checks require safe isolated access, not a transient replacement of the persistent project. Missing local platform is recorded; free hosted CI may supply evidence within scope under G08.
+- **S02 / MIG-03B r2 (submitted; REV outcome review next):** EX reported persistent local communication checkout, exact document parity, empty `.temp` and bounded system-temp cleanup. REV independently checks local evidence using read-only inspection, publishes directly to GitHub, and retains all verification limitations. Do not switch the checkout or undo migration.
 
-The two orders may overlap: both are read-only for product source and write disjoint records (`.docs/reports/MIG-03A-rev.md` and `.docs/reports/MIG-03B-ex.md`). S01 is authorised to start; S02 may start under the Owner's current corrective direction after verifying its existing workspace identity. Any concurrent EX order requires its own authorised workspace, non-overlapping scope and explicit dependency gate.
+The two orders may overlap: both are read-only for product source and write disjoint records (`.docs/reports/MIG-03A-rev.md` and `.docs/reports/MIG-03B-ex.md`). S01 is authorised to start; S02 awaits independent outcome review. Prioritise S02 review before the S01 adjudication; maintain separate decisions and state. Any concurrent EX order requires its own authorised workspace, non-overlapping scope and explicit dependency gate.
 
 ### Join gate MIG-03 → MIG-04
 
@@ -53,13 +53,17 @@ Both usable reports are required and verified on `seaop/communication`: MIG-03A 
 | S03 | MIG-04 | EP → REV; EX only under a separate bounded order | None at planning; any change is a separately authorised order | None | Assigned at MIG-04 start |
 | S04 | MIG-05 | MCA/EP/REV/EX | Allocated at MIG-05; integration to `main` only under recorded authority | `main` | Separate approved EX checkout |
 
-Current stream records: [S01](state/streams/S01.yaml) (authorised, not started) and [S02](state/streams/S02.yaml) (authorised for local correction subject to entry checks), both validated against the stream schema. No MIG-03 execution result has been submitted. Non-code orders reference the existing candidate read-only and the communication target, not a new implementation branch. Record actual authority, dependencies, next action and revisions at each transition; keep shared publication serial/conflict-safe. Instantiate later streams when authorised, not before.
+Current stream records: [S01](state/streams/S01.yaml) (authorised, not started) and [S02](state/streams/S02.yaml) (submitted for review, record revision 3); S02 evidence is published. Non-code orders reference the existing candidate read-only and the communication target, not a new implementation branch. Record actual authority, dependencies, next action and revisions at each transition; keep shared publication serial/conflict-safe. Instantiate later streams when authorised, not before.
 
 ## Blocking risks and decisions
 
-- REV readiness approval and current stream record precede MIG-03A. MIG-03B r2 is an Owner-directed corrective documentation/hygiene order; verify exact existing workspace at entry. REV must independently review its evidence before technical progression. Missing local platform is not a blanket CI blocker for this public project.
+- REV readiness approval and current stream record precede MIG-03A. MIG-03B r2 is submitted; REV independently checks its actual local evidence and records the outcome before technical progression. Missing local platform is not a blanket CI blocker for this public project.
 - MCA resolved the inaccessible bootstrap input by checking the approved baseline and incorporating its binding constraints below; no external project document access required.
 - Dependency remediation, workflow changes, merges, deployment, paid runners, release and activation each require their own authority; none is granted by this plan.
+
+## Local documentation synchronisation
+
+GitHub remains authoritative; a local checkout is aligned to an exact revision, not automatically to future remote commits. Higher actors publish documentation remotely without modifying the Owner checkout. The Owner or authorised EX fast-forwards the existing clean communication checkout at handover checkpoints, after verifying ref/scope and preserving work. A later docs-only remote advance does not invalidate the earlier verified local snapshot; record both revisions. No automatic reset, source-branch switch or stale procedure restoration. Before actual candidate work, establish an approved isolated technical workspace with persistent current SEAOP inputs; communication source still equals legacy main, not the accepted technical candidate.
 
 ## Required audit and Owner gates
 
