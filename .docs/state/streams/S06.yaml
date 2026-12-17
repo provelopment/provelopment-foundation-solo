@@ -5,13 +5,13 @@ milestone: MIG-04A
 predecessors:
   - "MIG-04-REV D4/D5 readiness and MCA bounded authority"
 gate: "Existing verified Owner project; safe docs-only fast-forward; bounded inspection and attributable scratch cleanup; reserved settings require separate authority; REV outcome before MIG-05 local integration"
-status: authorised
+status: submitted-for-review
 candidate_ref: "N/A (local environment and hygiene; technical refs read-only)"
 base_sha: null
 candidate_sha: null
 target_ref: seaop/communication
-workspace: "existing Owner 00.foundation-solo project; exact private root supplied in dispatch"
+workspace: "existing Owner 00.foundation-solo project; persistent local checkout on seaop/communication fast-forwarded to d539456; .temp empty and target absent at EX submission; absolute path redacted in public record"
 actor: EX
 attempt: 1
-next_action: "EX MIG-04A r1 bounded inspection, authorised cleanup and recommendations; publish report/state and REV handoff"
-record_revision: 1
+next_action: "REV independent outcome review of MIG-04A r1 report, S06 state and local environment/cache-prevention/tool-scratch evidence before MIG-05 local integration; reserved settings require separate authority; no candidate acceptance, integration or release follows"
+record_revision: 2
