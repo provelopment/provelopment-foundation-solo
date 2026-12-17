@@ -1,0 +1,18 @@
+stream_id: "S11"
+assignment: "M1-01-EX"
+revision: 1
+milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof"
+predecessors:
+  - "Independent REV readiness acceptance 395fb7fe262f6f016e249d51317df788f2d050a5:.docs/execution-report.md (M0-02 closed under G11; execution plan revision r3)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e (read-only verification revision)"
+gate: "Authorised by EP under SOLO-EP-02 r1 (S11 record_revision 1) following independent REV readiness acceptance; evidence-only order: no candidate branch, no integration, report published to seaop/communication only. R1/N1 (Owner route for Linux-host and oracle evidence; a manual workflow_dispatch on the baseline ref runs verify only, not the event-conditioned oracle job; oracle evidence from a native local run of the pinned reference_oracle.py or an explicit recorded gap) and R2/N2 (advisory hold on every dependent code-bearing order; complete pin-authority enumeration including rustix and the unnamed charter pins) remain binding at execution."
+status: "authorised"
+candidate_ref: "read-only baseline/evidence-only: no candidate branch created; solo-wo-m1-01-r01 reserved only for an issuer-authorised documented artefact commit"
+base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
+candidate_sha: null
+target_ref: "seaop/communication (report/evidence publication only; no integration)"
+workspace: "solo-ex-m1-01"
+actor: "EX"
+attempt: 1
+next_action: "EX executes authorised M1-01 evidence-only verification at 9a5a38be61f8f9e0bcf7045ee32babf52f00422e, records per-evidence-class R1/N1 results or an explicit gap and the R2/N2 pin-authority enumeration, publishes .docs/reports/S11/ex-m1-01/execution-report.md via local Git to seaop/communication and submits for independent REV review."
+record_revision: 1
