@@ -8,12 +8,12 @@
 ## Phase A — build the isolated integration ref (the work of this order)
 
 - AC1 workspace and identity: use only the Owner-approved isolated checkout named in the dispatch; verify the repository root, the origin URL and that the persistent `seaop/communication` checkout is untouched; no worktree; preserve any unrelated work.
-- AC2 fetch and verify: fetch `main`, `solo-wo-118-avif-v4-r01` and R119 explicitly; confirm `84b346a`, `7062400`, `f936b1a`; stop and report if any differs, because the expected tree is then invalid.
-- AC3 integrate without rewriting: create `mig-05/integration-r1` from `84b346a`; `git merge --no-ff --no-commit 7062400`; the merge must report exactly seven conflicted paths — six add/add under `.documents/` and one content conflict on `.github/workflows/rust-verify.yml`; any other conflict is a stop condition; resolve the six `.documents` paths to the `main` version and the workflow to the candidate version; stage explicitly; commit X recording both parents.
+- AC2 fetch and verify: fetch the named main and technical branch refs, verify R119 is reachable by ancestry (no need for a separate remote ref named R119); confirm `84b346a`, `7062400`, `f936b1a`; stop and report if any differs, because the expected tree is then invalid.
+- AC3 integrate without rewriting: create `mig-05/integration-r1` from `84b346a`; `git merge --no-ff --no-commit 7062400`; the seven both-changed paths are the expected reconciliation set, not a guaranteed textual conflict count. Inspect actual conflicts and automated merges; unexpected conflicts or changes outside the planned dispositions stop for review; resolve the six `.documents` paths to the `main` version and the workflow to the candidate version; stage explicitly; commit X recording both parents.
 - AC4 verify the result (Git only; no build, cargo, AVIF or test run is required — hosted CI is the verification path):
   - the commit tree equals `aea45ee1003c9bed4de3fe7038682211e44f1bb3`; a mismatch stops the order (report the evidence; do not adjust silently);
   - `84b346a`, `7062400` and `f936b1a` are ancestors of X;
-  - the diff from `84b346a` to X lists exactly the 275 endpoint paths with the recorded statuses (239 added, 36 modified) and the diff from `7062400` to X lists exactly the six `.documents` paths;
+  - the diff from `84b346a` to X lists exactly 269 paths (239 added, 30 modified); the original endpoint comparison has 275 differences, six of which retain main's blobs and the diff from `7062400` to X lists exactly the six `.documents` paths;
   - the workflow blob at X is the candidate `8933fb2f1e0363962b62d49339e501428059439a`, `Cargo.lock` is `77f2164531b3234d73ea5f7759e8600a60f66068`, `deny.toml` is `30aec7084dc6c9dcd7e7468fef14bb388993caba`, and the six `.documents` blobs equal `main`'s;
   - `.docs/` and `.seaop/` are absent from X.
 - AC5 publish the ref: push `HEAD:refs/heads/mig-05/integration-r1` (new branch, no force); read back the remote ref and the commit tree; publish the report, S04 state and REV handoff documentation-only to `seaop/communication` with an expected-tip check and no force; verify remote availability.
