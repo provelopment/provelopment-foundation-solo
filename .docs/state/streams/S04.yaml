@@ -3,15 +3,15 @@ assignment: MIG-05-EX
 revision: 1
 milestone: MIG-05
 predecessors:
-  - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed"
-gate: "Owner OD-1/2/4/5/6/7 approved; C1-C4 incorporated; S06 accepted; Phase A local Git only; exact expected tree; independent pre-promotion evidence and separate Owner OD-3 before promotion"
-status: authorised
-candidate_ref: "mig-05/integration-r1 (authorised new ref; not created yet; accepted source 7062400 read-only)"
+  - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed; S06 accepted; MIG-05-REV readiness accepted with C1-C4; Owner OD-1/OD-2/OD-4/OD-6/OD-7 recorded"
+gate: "Phase A local Git only and complete at X; Owner OD-2 manual workflow_dispatch on exact X; independent REV pre-promotion evidence review; separate Owner OD-3 promotion authority; main unchanged at 84b346a"
+status: submitted-for-review
+candidate_ref: "mig-05/integration-r1 at f8000e0364f0cf62c18e81a8a32c2c3b9b978714 (tree aea45ee1003c9bed4de3fe7038682211e44f1bb3; accepted source 7062400 read-only)"
 base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
-candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
+candidate_sha: f8000e0364f0cf62c18e81a8a32c2c3b9b978714
 target_ref: main
-workspace: "existing Owner project .temp/mig-05-integration (temporary independent clone); outer communication checkout for docs only; private absolute root in dispatch"
+workspace: "existing Owner project .temp/mig-05-integration (temporary independent clone, retained for migration); outer communication checkout for docs only; absolute path redacted in public record"
 actor: EX
 attempt: 1
-next_action: "Execute MIG-05-EX Phase A immediately; publish X, evidence, state and handoff; Owner manually dispatches exact X; no promotion until independent pre-promotion acceptance and separate Owner authority"
-record_revision: 5
+next_action: "Owner manually dispatches rust-verify workflow_dispatch on ref mig-05/integration-r1 and verifies head_sha equals X f8000e0364f0cf62c18e81a8a32c2c3b9b978714; REV pre-promotion evidence review (C1: both verify jobs success on attempt 1, oracle skipped by its accepted condition); no promotion until REV verification and separate Owner OD-3 authority; no PR, trigger, promotion or release by EX"
+record_revision: 6
