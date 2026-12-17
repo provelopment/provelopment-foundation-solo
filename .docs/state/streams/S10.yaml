@@ -3,7 +3,7 @@ assignment: "SOLO-EP-01"
 revision: 1
 milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; first-pass evidence 6a8d4b28039ade84283bddd9b09ac20e44f9d129; independent MCA planning challenge (pin at verified publication)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; first-pass evidence 6a8d4b28039ade84283bddd9b09ac20e44f9d129; independent MCA planning challenge 65bbde25ea3ba971e01dc1d38454a8030ffcf422:.docs/execution-report.md"
 gate: "Owner-authorised EP local reporting workspace and matching public alias; verified dispatch; EP decomposition and REV readiness before technical orders"
 status: "draft"
 candidate_ref: "seaop/communication (finalised canonical plans; proposed EP commission)"
@@ -14,4 +14,4 @@ workspace: null
 actor: "OWN"
 attempt: 1
 next_action: "Owner allocates EP private local root and public alias; authorised issuer publishes verified EP dispatch; no EP execution before allocation"
-record_revision: 3
+record_revision: 4
