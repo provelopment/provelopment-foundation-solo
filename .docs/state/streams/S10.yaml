@@ -3,15 +3,17 @@ assignment: "SOLO-REV-01"
 revision: 2
 milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; independent REV conditional decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md; EP corrective submission r2 (SOLO-EP-01 attempt 2) published on seaop/communication: corrected execution plan, M1-01/M1-08/M1-09 EX drafts, SOLO-REV-01 r2 assignment and HO-SOLO-REV-01 handoff"
-gate: "EP corrective submission r2 submitted for independent REV condition and readiness confirmation (SOLO-REV-01 r2): R5 and R6 applied to the execution plan; R1 to R4 embedded in M1-01, M1-08 and M1-09 and their EX drafts; operational aliases, refs and report slots allocated under the Owner standing workspace rule; EX authority, D-DEP approvals, integration and release withheld until REV confirmation and separate EX authorisation; R6 minor conditions are not order gates."
-status: "submitted-for-readiness"
-candidate_ref: "seaop/communication (EP corrective submission r2: corrected execution plan, M1-01/M1-08/M1-09 EX drafts, SOLO-REV-01 r2 assignment and handoff; M0-02 submitted for readiness confirmation)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
+  - "Prior REV decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md (conditions R1 to R6)"
+  - "EP corrective submission r2 accepted at this decision: 0422118a3e96e616532efcb0e12b3086176a22b9 (initial EP submission 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0 preserved)"
+gate: "REV readiness confirmation (SOLO-REV-01 r2, attempt 2): the EP corrective submission r2 is ACCEPTED. R5 and R6 are resolved in the execution plan; R1 to R4 are embedded in M1-01, M1-08 and M1-09 and in their EX drafts and are confirmed at the readiness of those orders. M1-01, M1-08 and M1-09 are ready for separate EX authorisation by the authorised issuer, serially on the permanent project root; the EX drafts are not authorisations and no EX authority exists before that authorisation. Open at execution, not at authorisation: the R1 lawful Linux-host and oracle route (an Owner manual workflow dispatch on the exact ref or a native Linux host; a native local oracle run), the R2 advisory state, advisory hold and pin-authority enumeration including the rustix gap, the R4 budget and stop rule, and the R3 new-test-only scope. The D-DEP gates, D-Video, D-Release, D-Target, integration and release remain reserved."
+status: "accepted"
+candidate_ref: "seaop/communication (EP corrective submission r2 accepted for readiness: corrected execution plan, M1-01/M1-08/M1-09 EX drafts and operational allocations)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
-candidate_sha: null
+candidate_sha: "0422118a3e96e616532efcb0e12b3086176a22b9"
 target_ref: "seaop/communication"
 workspace: "solo-rev-s10"
-actor: "REV"
+actor: "EP"
 attempt: 2
-next_action: "REV under SOLO-REV-01 r2 independently confirms the R5/R6 plan corrections, the R1-R4 conditions in M1-01/M1-08/M1-09 and their EX drafts, and order readiness; then the authorised issuer may issue separate EX authorisations serially (one per order) after confirming allocations; no EX authority before that; no repeated Owner workspace approval required."
-record_revision: 10
+next_action: "Authorised issuer: issue the separate EX authorisation for M1-01 first (re-pin and authorise .docs/assignments/M1-01-EX.md, instantiate S11, and record the exact base 9a5a38be61f8f9e0bcf7045ee32babf52f00422e, alias solo-ex-m1-01 and slot .docs/reports/S11/ex-m1-01/execution-report.md), then M1-08 and M1-09 as separate serial authorisations; see .docs/handoffs/HO-M1-01-EX.md. EP: at the next authorised plan touch, mark the M0-02 step readiness-confirmed and refresh the section 4.1 status cells, then retire this S10 record with the completed step. No EX authority exists before that authorisation."
+record_revision: 11
