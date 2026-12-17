@@ -5,13 +5,13 @@ milestone: MIG-03C
 predecessors:
   - "Owner-directed target-cache investigation and reduction; S02 migration accepted"
 gate: "verify existing root and safe cache ownership/quiescence; independent REV outcome review before MIG-05 local integration"
-status: authorised
+status: submitted-for-review
 candidate_ref: "N/A (local generated build-cache remediation only)"
 base_sha: null
 candidate_sha: null
 target_ref: seaop/communication
-workspace: "existing Owner 00.foundation-solo project; exact path supplied in private dispatch"
+workspace: "existing Owner 00.foundation-solo project; persistent local checkout on seaop/communication; root target build cache purged; absolute path redacted in public record"
 actor: EX
 attempt: 1
-next_action: "EX investigates and safely reduces target cache; publish detailed actual outcome and REV handoff"
-record_revision: 1
+next_action: "REV independent outcome review of MIG-03C r1 report, S05 state and target purge evidence; close this non-code corrective order; S01 remains authorised; no candidate acceptance or integration follows"
+record_revision: 2
