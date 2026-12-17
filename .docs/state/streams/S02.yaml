@@ -5,13 +5,13 @@ milestone: MIG-03B
 predecessors:
   - "MIG-02-REV r1 readiness approval; Owner-directed local correction"
 gate: "Owner-authorised local documentation migration and hygiene; exact existing root/origin and safe preservation entry check; REV outcome review before technical progression"
-status: submitted-for-review
+status: accepted
 candidate_ref: "solo-wo-118-avif-v4-r01 (read-only evidence)"
 base_sha: f936b1adbe62bb5fb223c43418327857b56cf73a
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
 target_ref: seaop/communication
-workspace: "Owner's existing 00.foundation-solo project; persistent local checkout on seaop/communication with .docs/.seaop materialised; absolute path redacted in public record"
-actor: EX
+workspace: "existing Owner 00.foundation-solo project; persistent local checkout on seaop/communication with .docs and .seaop materialised, observed at the EX submission and one docs-only commit behind the remote tip at review; absolute path redacted in public record"
+actor: REV
 attempt: 1
-next_action: "REV independent outcome review of MIG-03B r2 report and persistent local migration/temp evidence; then MIG-04"
-record_revision: 3
+next_action: "Owner or authorised EX fast-forwards the persistent local seaop/communication checkout to the published tip (docs-only); Owner decides any target build-cache disposition; S02 evidence feeds the MIG-04 join gate; no candidate acceptance, integration or release follows from this stream"
+record_revision: 4
