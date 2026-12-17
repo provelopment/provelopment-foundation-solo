@@ -1,17 +1,17 @@
 stream_id: "S10"
-assignment: "SOLO-EP-01"
+assignment: "SOLO-REV-01"
 revision: 2
 milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; EP initial submission 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0; independent REV conditional decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md"
-gate: "Owner standing project workspace authority confirmed; EP corrective planning only. R1–R5 binding at applicable gates; R6 minor. Independent REV confirmation and separate EX authority before execution."
-status: "authorised"
-candidate_ref: "seaop/communication (bounded EP corrective submission pending)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; independent REV conditional decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md; EP corrective submission r2 (SOLO-EP-01 attempt 2) published on seaop/communication: corrected execution plan, M1-01/M1-08/M1-09 EX drafts, SOLO-REV-01 r2 assignment and HO-SOLO-REV-01 handoff"
+gate: "EP corrective submission r2 submitted for independent REV condition and readiness confirmation (SOLO-REV-01 r2): R5 and R6 applied to the execution plan; R1 to R4 embedded in M1-01, M1-08 and M1-09 and their EX drafts; operational aliases, refs and report slots allocated under the Owner standing workspace rule; EX authority, D-DEP approvals, integration and release withheld until REV confirmation and separate EX authorisation; R6 minor conditions are not order gates."
+status: "submitted-for-readiness"
+candidate_ref: "seaop/communication (EP corrective submission r2: corrected execution plan, M1-01/M1-08/M1-09 EX drafts, SOLO-REV-01 r2 assignment and handoff; M0-02 submitted for readiness confirmation)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication"
-workspace: "solo-ep-s10"
-actor: "EP"
+workspace: "solo-rev-s10"
+actor: "REV"
 attempt: 2
-next_action: "EP applies R5-R6 plan corrections and R1-R4 to affected orders and EX drafts; prepares independent REV readiness checks and serial local commissioning using established project root; publish local-Git report and verified handoff. No EX authority."
-record_revision: 9
+next_action: "REV under SOLO-REV-01 r2 independently confirms the R5/R6 plan corrections, the R1-R4 conditions in M1-01/M1-08/M1-09 and their EX drafts, and order readiness; then the authorised issuer may issue separate EX authorisations serially (one per order) after confirming allocations; no EX authority before that; no repeated Owner workspace approval required."
+record_revision: 10
