@@ -73,14 +73,14 @@
         "string",
         "null"
       ],
-      "pattern": "^[0-9a-f]{40,64}$"
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
     },
     "candidate_sha": {
       "type": [
         "string",
         "null"
       ],
-      "pattern": "^[0-9a-f]{40,64}$"
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
     },
     "target_ref": {
       "type": "string",

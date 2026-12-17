@@ -13,4 +13,4 @@
 
 ## Execution report acceptance and clearing
 
-Every EX submission requires its assigned populated execution-report.md and exact publication SHA. Review actual evidence and criteria, including blocked or partial runs. Record the immutable report SHA/path before authorised clearing; ensure downstream actors have consumed it or their pinned handoff identifies it. Authorise resetting the canonical file to the empty template after consumption or next-run entry; delete consumed concurrent slots. No duplicate or historical live EX reports. Clearing does not constitute independent acceptance or closure.
+Review the required report for every local Actor submission, including read-only review or blocked work; never self-approve. Verify immutable report SHA/path and actual evidence before consumption. Authorise reset/retirement under G11 and preserve downstream pinned references. REV itself must complete and locally publish its own execution report even for product-read-only inspection; incorporate its decision there when sufficient. Only GitHub-only MCA uses direct report publication. Clearing is not acceptance.

@@ -11,3 +11,7 @@
 - Each step records unique ID, master milestone, outcome, predecessor/gate, responsible role, scope, acceptance/evidence, proposed/authorised status; allocate actual refs/workspaces only when authorised. Delete completed steps after independent closure, update remaining dependencies to reachable evidence where necessary; no history rows. Ensure EX materialises identical current plan locally.
 
 **Output:** updated `.docs/execution-plan.md`, ready/pending assignments, stream allocation and verified handoff. No code writes.
+
+## Run reporting
+
+Complete and publish your own assigned local execution-report.md via local Git for every run, including read-only project inspection and blocked work. An authorised reporting workspace is required; no remote-only report exception. Follow AGENTS.md evidence preservation and clearing. Include role decisions in the report where sufficient; retain only genuinely necessary additional artefacts. No implementation authority follows from report publication.

@@ -15,4 +15,4 @@
 
 Separate observed / supplied / pending / not run. Identify subject, attempt, state revision, decision scope and unsatisfied conditions. Record only completed checks here; return post-publication and retirement readback separately per AGENTS.md.
 
-For EX per-run submissions use `.seaop/templates/execution-report.md` and the allocated execution-report.md path instead of creating another assignment-specific report. This general template remains for higher-actor reports/decisions; retire after consumption.
+All local Actor per-run submissions use `.seaop/templates/execution-report.md` and allocated slot, not duplicate reports. This general template serves necessary separate decisions/findings or GitHub-only MCA reports. Retire after consumption.

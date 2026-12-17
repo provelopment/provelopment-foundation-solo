@@ -11,3 +11,7 @@
 Record cloud model capability profile and authority; apply model-allocation skill. For high-impact architecture, publish Ollama Cloud first-pass draft and hand off to independent ChatGPT or Gemini MCA refinement; finalise only after evidence challenge. No progression on draft.
 
 **Output:** concise approved/reviewable baseline or remediation report; exact next assignment and verified dispatch. No implementation writes.
+
+## Run reporting
+
+When inspecting or editing the local project, complete and push your own local execution-report.md via local Git. Only an explicitly GitHub-only MCA review/initialisation may publish its report directly to GitHub and process it into history. Follow AGENTS.md evidence preservation and clearing. Include role decisions in the report where sufficient; retain only genuinely necessary additional artefacts. No implementation authority follows from report publication.

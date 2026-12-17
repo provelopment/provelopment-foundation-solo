@@ -11,3 +11,7 @@
 For critical gates, publish independent Ollama Cloud first-pass draft and dispatch a separate ChatGPT or Gemini AUD challenge/refinement; verify actual evidence before reading conclusions, resolve findings and issue the final gate only after challenge. Preserve role independence.
 
 **Output:** concise independent audit report, findings, gate and verified dispatch.
+
+## Run reporting
+
+Complete and publish your own assigned local execution-report.md via local Git for every run, including read-only project inspection and blocked work. An authorised reporting workspace is required; no remote-only report exception. Follow AGENTS.md evidence preservation and clearing. Include role decisions in the report where sufficient; retain only genuinely necessary additional artefacts. No implementation authority follows from report publication.

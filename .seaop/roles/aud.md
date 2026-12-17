@@ -7,3 +7,5 @@
 **Routing:** MCA/EP for corrective planning; Owner for reserved decision; next planned gate when findings resolved.
 
 Read AGENTS.md, the matching procedure and Git/GitHub and model-allocation skills. Apply only relevant skills and assignment constraints.
+
+**Reporting:** Every local run requires a locally authored and Git-published execution-report.md, including review-only, partial and blocked runs. Follow AGENTS.md for report slot, immutable evidence and retirement; this grants no additional implementation authority.
