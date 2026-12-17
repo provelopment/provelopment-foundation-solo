@@ -1,17 +1,17 @@
 stream_id: "S10"
-assignment: "SOLO-MCA-01"
-revision: 1
+assignment: "SOLO-MCA-02"
+revision: 2
 milestone: "P01 — comprehensive product assessment and completion planning"
 predecessors:
-  - "Owner-confirmed governance adoption and candidate baseline; sync retirement 54129c5fdaad288e38362b5b1b80a4c3910534de"
-gate: "Qualified Ollama first-pass draft and evidence published; independent premium MCA challenge before canonical plan finalisation and EP dispatch"
-status: "authorised"
-candidate_ref: "solo-wo-118-avif-v4-r01 (read-only development baseline)"
+  - "Owner-confirmed governance adoption; approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; SOLO-MCA-01 first-pass draft and evidence following seaop/communication 3aa7170eb8d054350d59cb0c1219bf29ce12bf44"
+gate: "Independent premium MCA challenge of the S10 first-pass draft Master and Execution Plans and evidence before canonical finalisation and EP dispatch"
+status: "submitted-for-review"
+candidate_ref: "seaop/communication .docs/drafts/S10 draft plans; technical baseline solo-wo-118-avif-v4-r01 (read-only)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication"
 workspace: null
 actor: "MCA"
 attempt: 1
-next_action: "Execute first-pass assessment and publish draft plans, evidence and independent MCA challenge handoff"
-record_revision: 1
+next_action: "Owner dispatches independent premium MCA challenge (ChatGPT; Owner-authorised Gemini alternative only if directed): independently verify evidence, finalise canonical project/architecture/master/execution plans, retire drafts and first-pass records once pinned, then commission EP (with Owner-authorised local workspace) for decomposition and REV readiness"
+record_revision: 2
