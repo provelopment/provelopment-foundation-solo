@@ -4,14 +4,14 @@ revision: 1
 milestone: MIG-05
 predecessors:
   - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed"
-gate: "REV readiness of this plan; S06 reviewed outcome, Owner workspace/ref allocation (OD-1), Owner trigger actor (OD-2) and promotion authority (OD-3) precede implementation and promotion"
-status: submitted-for-readiness
+gate: "REV readiness accepted with binding conditions C1 to C4 (MIG-05-REV decision); EX dispatch needs the conditions written into the EX order, the S06 reviewed outcome (accepted) and the Owner workspace and integration ref allocation (OD-1); the Owner trigger actor (OD-2) precedes the pre-promotion run and Owner promotion authority (OD-3) precedes promotion"
+status: accepted
 candidate_ref: "solo-wo-118-avif-v4-r01 (read-only accepted candidate 7062400; proposed integration ref mig-05/integration-r1 not created)"
 base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
 target_ref: seaop/communication
 workspace: null
-actor: EP
+actor: REV
 attempt: 1
-next_action: "REV independent readiness review of .docs/reports/MIG-05-ep.md via .docs/assignments/MIG-05-REV.md; then Owner records OD-1..OD-4 and MCA dispatches the draft .docs/assignments/MIG-05-EX.md only after the S06 reviewed outcome; no integration, trigger, promotion or release authorised"
-record_revision: 2
+next_action: "MCA writes binding conditions C1 to C4 into the draft .docs/assignments/MIG-05-EX.md order and records the Owner decisions OD-1 to OD-6 (OD-7 optional); the Owner records OD-1 with the integration ref allocation before the EX dispatch; no EX dispatched and no integration, branch, trigger, promotion or release authorised by this decision"
+record_revision: 3
