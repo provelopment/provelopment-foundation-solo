@@ -1,0 +1,17 @@
+stream_id: "S10"
+assignment: "SOLO-MCA-01"
+revision: 1
+milestone: "P01 — comprehensive product assessment and completion planning"
+predecessors:
+  - "Owner-confirmed governance adoption and candidate baseline; sync retirement 54129c5fdaad288e38362b5b1b80a4c3910534de"
+gate: "Qualified Ollama first-pass draft and evidence published; independent premium MCA challenge before canonical plan finalisation and EP dispatch"
+status: "authorised"
+candidate_ref: "solo-wo-118-avif-v4-r01 (read-only development baseline)"
+base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
+candidate_sha: null
+target_ref: "seaop/communication"
+workspace: null
+actor: "MCA"
+attempt: 1
+next_action: "Execute first-pass assessment and publish draft plans, evidence and independent MCA challenge handoff"
+record_revision: 1

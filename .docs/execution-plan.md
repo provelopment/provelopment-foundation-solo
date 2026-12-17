@@ -2,13 +2,13 @@
 
 **Owner:** EP. **Status:** migrated proposed remaining-work breakdown; not authorised development. MCA transcribed existing delivery obligations and prior accepted evidence for migration; next EP validates exact residuals and decomposes each proposed deliverable into bounded orders under REV readiness before dispatch. No product code inspection or new architecture decision in this migration.
 
-Master: [plan](plan.md). Requirements: [architecture](architecture.md). Sources: [previous delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md), [accepted increment](https://github.com/provelopment/provelopment-foundation-solo/blob/16a628e5da1e595f4829737cb91f93bbba36a01c/.docs/reports/MIG-03A-rev.md), [historical roadmap](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/plan-roadmap.md). Existing technical baseline selection reserved; no merge implied. All product steps proposed, no EX authority.
+Master: [plan](plan.md). Requirements: [architecture](architecture.md). Sources: [previous delivery plan](https://github.com/provelopment/provelopment-foundation-solo/blob/84b346aef8647a5c295834d36087c552bf49b36e/.documents/plan/delivery-plan.md), [accepted increment](https://github.com/provelopment/provelopment-foundation-solo/blob/16a628e5da1e595f4829737cb91f93bbba36a01c/.docs/reports/MIG-03A-rev.md), [historical roadmap](https://github.com/provelopment/provelopment-foundation-solo/blob/fa7a4188de69e052dc1cb8f3fab289306226e0bf/.documents/WIP/plan-roadmap.md). Owner-approved development baseline: `solo-wo-118-avif-v4-r01@9a5a38be61f8f9e0bcf7045ee32babf52f00422e`; no merge implied. All product steps proposed, no EX authority.
 
 ## Remaining steps
 
 | ID | Master stage | Predecessor | Actor | Executable outcome / acceptance |
 |---|---|---|---|---|
-| P01 | R03–04 | Owner resumes development | MCA → EP → REV | Select existing technical base with Owner, reconcile exact accepted evidence and remaining obligations, resolve conflicting contracts, publish bounded order DAG and readiness. No repeat of accepted increment; preserve security/N102 obligations for relevant future technical work. |
+| P01 | R03–04 | Owner-approved technical baseline and governance adoption | MCA first pass → independent MCA challenge → EP → REV | Reconcile exact accepted evidence and remaining obligations against the approved base, resolve conflicting contracts, publish bounded order DAG and readiness. No repeat of accepted increment; preserve security/N102 obligations for relevant future technical work. |
 | P02 | R03–04 | P01 | EX | Complete residual physical mapping/no-overwrite and independent candidate framing (preferred/nondefault/twin roots); verify exact authority and distinct refusal controls against approved contracts. |
 | P03 | R03–04 | P02 | EX | Complete retained Platform catalogue/source/root and opening/closing revision/root/pin, exact approved catalogue/no refs; prove correct binding and mismatch refusal. |
 | P04 | R03–04 | P03 | EX | Complete residual Entity namespace/body mutation/presence, acquisition causes/counters/lookup and native directory descendant authority/residue; verify bounded failures and no unauthorised effects. |
@@ -28,4 +28,4 @@ Dependencies are conservative proposed sequencing, not a claim of verified techn
 
 ## Maintenance rule
 
-Delete each independently closed step, not just mark it complete. Update remaining dependencies to pinned evidence where required; retain no completed rows. Commit then retire consumed execution records. Keep exact master and execution plan in GitHub and local project; no separate historical files. The next MCA starts from P01 only after Owner migration acceptance.
+Delete each independently closed step, not just mark it complete. Update remaining dependencies to pinned evidence where required; retain no completed rows. Commit then retire consumed execution records. Keep exact master and execution plan in GitHub and local project; no separate historical files. Owner migration acceptance is confirmed. P01 remains active; the authorised first pass is SOLO-MCA-01 r1 / S10, not EX authority.
