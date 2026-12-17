@@ -1,11 +1,7 @@
-# Foundation Solo — agent entry point
+# Foundation Solo — SEAOP agent entry point
 
-GitHub main is the canonical documentation channel. Read [README](README.md), [architecture](.documents/architecture.md), [current work](.documents/plan/wip-plan.md) and [latest execution report](.documents/execution-report.md).
+SEAOP is the sole execution and governance authority. The legacy MCA/IA procedure, WIP and execution-report workflow is retired. This branch is a preserved product revision, not the operational documentation channel.
 
-The Owner sets product direction. The Master Chief Architect (MCA) maintains documentation, plans and independently accepts work. The implementation agent (IA) implements the current wip-plan, verifies it and replaces the execution report. An Owner execution prompt starts the run; no separate work-order activation or IA SOP is required.
+Start only from an authorised dispatch identifying the exact `seaop/communication` revision, role, assignment and workspace. Read [SEAOP bootstrap](https://github.com/provelopment/provelopment-foundation-solo/blob/b3b144213958715944fac240d22e6c0fdccef2e2/AGENTS.md) at the current dispatch-pinned revision, its `.seaop/` role/procedure/skills and current `.docs/` project records. GitHub is the sole operational authority; never use an old local SOP or restore it when switching branches. If no valid current dispatch exists, stop.
 
-Before working, fetch origin and synchronize the canonical documentation from main into the actual Solo checkout, including removals. Preserve uncommitted Owner work and existing technical branches; do not reset or merge unrelated source. Confirm repository, branch and starting revision. If synchronization would overwrite unrelated work, report the conflict.
-
-Implement the assigned outcome with sound engineering judgment; keep changes focused, verify actual results, preserve security and architecture gates, and report blockers. Do not self-accept or silently expand product scope. Push verified work on the assigned branch and replace .documents/execution-report.md on main. Documentation-only commits are excluded by CI path filters; never skip technical CI. No release, live deployment, destructive Git operation, provider activation or unrelated repository write without Owner authorization.
-
-MCA procedure: [.documents/mca-sop.md](.documents/mca-sop.md).
+The product and all its technical history are preserved. Legacy `.documents/` records are historical product context/evidence, not agent instructions. Do not treat their WIP or reports as live assignments. No technical integration, verification or release is implied by this governance-only cutover.
