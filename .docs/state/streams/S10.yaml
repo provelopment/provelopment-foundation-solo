@@ -1,17 +1,17 @@
 stream_id: "S10"
-assignment: "SOLO-REV-01"
-revision: 1
+assignment: "SOLO-EP-01"
+revision: 2
 milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; MCA challenge evidence 65bbde25ea3ba971e01dc1d38454a8030ffcf422:.docs/execution-report.md; EP subject SOLO-EP-01 r1 submission 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0; REV readiness decision SOLO-REV-01 r1 attempt 1, evidence pinned in the decision publication .docs/execution-report.md"
-gate: "REV readiness decision: execution plan and orders M1-01, M1-08 and M1-09 accepted with binding conditions R1 to R6 recorded in the REV decision report (not accepted work). Holds before any EX dispatch: the Owner allocates an isolated persistent workspace and alias for each EX and REV run; EP has written R1 to R4 into the affected order and its assignment and has published corrections R5 and R6; REV has confirmed the readiness of that order. D-Video (MCA to Owner) and D-Release (Owner to MCA) may advance as decisions under their own assignments; the D-DEP gates stay unapproved until exact"
-status: "accepted"
-candidate_ref: "seaop/communication (EP execution plan 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0, accepted for readiness with conditions)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; EP initial submission 2e2d35e4ee334ccb21d8c2435376cbb557a25dc0; independent REV conditional decision 923d6a882fe4f0499c25b5648e4bba7d48770e17:.docs/execution-report.md"
+gate: "Owner standing project workspace authority confirmed; EP corrective planning only. R1–R5 binding at applicable gates; R6 minor. Independent REV confirmation and separate EX authority before execution."
+status: "authorised"
+candidate_ref: "seaop/communication (bounded EP corrective submission pending)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
-candidate_sha: "2e2d35e4ee334ccb21d8c2435376cbb557a25dc0"
+candidate_sha: null
 target_ref: "seaop/communication"
-workspace: "solo-rev-s10"
+workspace: "solo-ep-s10"
 actor: "EP"
-attempt: 1
-next_action: "EP, under the EP assignment re-pinned by the authorised issuer, applies corrections R5 and R6 to the execution plan and writes conditions R1 to R4 into the M1-01, M1-08 and M1-09 orders and assignments; the Owner allocates the EX and REV workspaces and aliases; REV confirms the readiness of each order before dispatch; no EX authorisation before then"
-record_revision: 8
+attempt: 2
+next_action: "EP applies R5-R6 plan corrections and R1-R4 to affected orders and EX drafts; prepares independent REV readiness checks and serial local commissioning using established project root; publish local-Git report and verified handoff. No EX authority."
+record_revision: 9
