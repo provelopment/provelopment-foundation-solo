@@ -13,5 +13,5 @@ target_ref: seaop/communication
 workspace: "existing Owner 00.foundation-solo project; persistent local checkout on seaop/communication with .docs and .seaop materialised, observed at the EX submission and one docs-only commit behind the remote tip at review; absolute path redacted in public record"
 actor: REV
 attempt: 1
-next_action: "Owner or authorised EX fast-forwards the persistent local seaop/communication checkout to the published tip (docs-only); Owner decides any target build-cache disposition; S02 evidence feeds the MIG-04 join gate; no candidate acceptance, integration or release follows from this stream"
-record_revision: 4
+next_action: "Owner or authorised EX fast-forwards the persistent local seaop/communication checkout to the published tip (docs-only); the target build-cache disposition is settled by the closed S05; S02 evidence feeds the MIG-04 join gate; no candidate acceptance, integration or release follows from this stream"
+record_revision: 5
