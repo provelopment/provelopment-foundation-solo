@@ -14,5 +14,5 @@ target_ref: seaop/communication
 workspace: null
 actor: REV
 attempt: 1
-next_action: "MIG-04A dispatch only when the Owner or MCA records the authorities named in .docs/handoffs/HO-MIG-04A.md and .docs/reports/MIG-04-rev.md (D4); otherwise MCA may authorise MIG-05 preparation by EP; S03 acceptance grants no EX dispatch, integration, dependency change or promotion"
-record_revision: 3
+next_action: "MCA bounded MIG-04A EX authorisation (S06) and MIG-05 EP preparation (S04) recorded separately; REV outcome before local integration; S03 grants no implementation or promotion"
+record_revision: 4

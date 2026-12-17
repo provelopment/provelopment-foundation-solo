@@ -1,0 +1,17 @@
+stream_id: S04
+assignment: MIG-05-EP
+revision: 1
+milestone: MIG-05
+predecessors:
+  - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed"
+gate: "MCA authorises planning only; S06 reviewed outcome, independent REV readiness, exact workspace/ref allocation and Owner promotion/trigger authority precede implementation and promotion"
+status: authorised
+candidate_ref: "solo-wo-118-avif-v4-r01 (read-only accepted candidate; no integration ref created yet)"
+base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
+candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
+target_ref: seaop/communication
+workspace: null
+actor: EP
+attempt: 1
+next_action: "EP prepares non-rewriting MIG-05 integration plan and bounded follow-up orders; independent REV readiness; no implementation"
+record_revision: 1
