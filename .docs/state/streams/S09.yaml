@@ -1,0 +1,17 @@
+stream_id: S09
+assignment: SEAOP-SYNC-EX
+revision: 1
+milestone: governance refinement sync
+predecessors:
+  - "Independent MCA findings reviewed; all-Actor reporting correction published at 786fbe9358f44dbf918c85ff1b5c5125bb7790d8"
+gate: "Local documentation parity and report publication/clearing; Owner final adoption"
+status: authorised
+candidate_ref: "N/A governance only"
+base_sha: null
+candidate_sha: null
+target_ref: seaop/communication
+workspace: "existing Owner project; private root in dispatch"
+actor: EX
+attempt: 1
+next_action: "Synchronise and verify, publish local execution report, reset report and retire consumed records; Owner return with pinned evidence"
+record_revision: 1

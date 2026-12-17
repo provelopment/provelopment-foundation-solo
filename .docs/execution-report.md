@@ -1,15 +1,19 @@
-# Execution report — MCA | SEAOP refinement assessment
+# Execution report
 
-Mode: GitHub-only MCA review; no local inspection or writes. Owner direction: extend mandatory reporting to every local Actor and incorporate useful independent MCA refinements permanently. Reviewed the independent report at c851f11958b38b0129738adf111fbf6c2fdb9723:.docs/reports/SEAOP-refinement-mca.md, its ten-path publication relative to 25fd0622ea28564a5b2ba532b0231327d0ff6ea9, and affected framework at current base 2649b624eda8470537a4f1c1adad3b919dd7c5da. Prior local hash/parity and scenario observations are supplied by independent MCA, not reobserved here.
+<!-- Reusable empty report slot. The assigned Actor replaces this template with actual current-run evidence. No previous-run content. -->
 
-## Assessment
-F01 — adopt pinned current authority, receiving assignment vs subject, lowercase paths, public aliases/private roots, no fictitious successors. Historical technical pointers not rewritten; dispatch supersedes them.
-F02 — adopt conditional readiness hold and exact resolved SHA/ref/workspace and state checks. Correct object identifier schema to exactly 40 or 64 lowercase hex digits under Owner instruction to incorporate useful improvements. Retain null for legitimate nontechnical/pre-candidate state; semantic authority and resolved object checks remain. No version promotion or new status values.
-F03 — adopt atomic expected-head and record-revision guards, preserve unrelated descendants, normal local Git for all local reports and EX, uncertain/partial submission reconciliation, combined joins and target-drift stop. Align Git skill.
-F04 — adopt initial + two corrective attempts per objective across revisions/renames; failed third submission escalates; block material safety/authority/capability risks immediately; explicit checkpoint and resume gate.
-F05 — adopt MCA strategic, EP detailed plan ownership and REV authorised mechanical retirement only; pin surviving dependency proof; cancellation does not satisfy predecessor. No duplicate reports; five mandatory active documents including idle execution-report slot; final product closure removes project records.
-F06 — adopt observed/supplied/pending/not-run distinction, no commit attests its own subsequent push or cleanup, post-publication Owner return and pinned evidence, no recursive receipts. Historical audit scope preserved.
-F07 — adopt pager disabled before first Git command, optional locks and fsmonitor disabled for read-only inspections, memory-first scratch and controlled existing tool-log exception; no permanent machine changes.
+## Run identity
 
-## Owner-specific correction
-Every local Actor (MCA/EP/EX/REV/AUD) including read-only inspection authors its own execution-report.md and publishes using local Git. Only explicitly GitHub-only MCA review/initialisation publishes the report directly, then processes it into history. Higher roles retain authorised direct non-report documentation and no implementation authority. Allocate isolated workspace/slot for any overlapping local Actor runs. No duplicate reports or evidence overwrite; clear after consumption or immutable downstream pin, no self-acceptance. All role/procedure/bootstrap/assignment/handoff/report/skill rules aligned. Prior MCA report preserved at its immutable original revision; current assessment records dispositions, allowing consumed reports to retire after verified readback. No product verification, development, CI, technical integration, release, local sync or formal framework adoption certified. Master specification updates and post-publication observations are separate completed work, not attested in advance.
+## Outcome and work performed
+
+## Changed paths and exact revisions
+
+## Acceptance criteria and verification evidence
+
+## Deviations, blockers and not-run checks
+
+## Workspace, documentation parity and hygiene
+
+## Remaining work and next handoff
+
+<!-- Populate run identity with Actor role, assignment/revision, stream, attempt, actual model if observable, base/candidate/target and environment as applicable. State actual work/review, role decision scope (if applicable) and results, exact evidence and limitations, cleanup and current local state; redact private details. Record observed/supplied/pending/not-run separately. Publish by local Git for every local Actor, including read-only review, partial or blocked runs when safe. GitHub-only MCA is the sole direct report exception. Report post-publication observations in the Owner return. Reset the live slot only under the G11 evidence-preservation rule. -->
