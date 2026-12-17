@@ -1,17 +1,17 @@
 stream_id: "S10"
-assignment: "SOLO-MCA-02"
-revision: 2
-milestone: "P01 — comprehensive product assessment and completion planning"
+assignment: "SOLO-EP-01"
+revision: 1
+milestone: "M0-02 — EP decomposition and REV readiness"
 predecessors:
-  - "Owner-confirmed governance adoption; approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; SOLO-MCA-01 first-pass draft and evidence following seaop/communication 3aa7170eb8d054350d59cb0c1219bf29ce12bf44"
-gate: "Independent premium MCA challenge of the S10 first-pass draft Master and Execution Plans and evidence before canonical finalisation and EP dispatch"
-status: "submitted-for-review"
-candidate_ref: "seaop/communication .docs/drafts/S10 draft plans; technical baseline solo-wo-118-avif-v4-r01 (read-only)"
+  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; first-pass evidence 6a8d4b28039ade84283bddd9b09ac20e44f9d129; independent MCA planning challenge (pin at verified publication)"
+gate: "Owner-authorised EP local reporting workspace and matching public alias; verified dispatch; EP decomposition and REV readiness before technical orders"
+status: "draft"
+candidate_ref: "seaop/communication (finalised canonical plans; proposed EP commission)"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication"
 workspace: null
-actor: "MCA"
+actor: "OWN"
 attempt: 1
-next_action: "Owner dispatches independent premium MCA challenge (ChatGPT; Owner-authorised Gemini alternative only if directed): independently verify evidence, finalise canonical project/architecture/master/execution plans, retire drafts and first-pass records once pinned, then commission EP (with Owner-authorised local workspace) for decomposition and REV readiness"
-record_revision: 2
+next_action: "Owner allocates EP private local root and public alias; authorised issuer publishes verified EP dispatch; no EP execution before allocation"
+record_revision: 3
