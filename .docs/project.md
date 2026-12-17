@@ -13,3 +13,5 @@ All operational inputs and authority reside in GitHub; external document stores 
 - CI class: public / no deployment (Owner confirmed no blocker and authorised publication; free standard CI permitted). Standard free GitHub-hosted CI may be used pragmatically, including exact-revision Windows/Linux checks and scheduled security gates. No mandatory dual-local prerequisite for free CI. Paid processing and deployments remain reserved.
 
 - Model allocation: default `deepseek-v4.1-flash:1214-cloud` for routine work across all actors, with GLM-5.4/Kimi K3.1 Pro when task fit or independent review warrants; older DeepSeek V4 Pro specialist only. Apply current model-allocation skill. MCA and critical AUD use Ollama first pass and selective ChatGPT/Gemini final challenge. Qualify actual account/client/tool use; no inference run is claimed here.
+
+- Workspace hygiene: apply G05 to build caches as well as `.temp/`; quantify retained caches and reasons at EX handover, separate platforms and review obsolete generations. See [plan](plan.md) for project maintenance policy. No external target directory or permanent tool/config change without appropriate approval.
