@@ -49,6 +49,9 @@ pub enum ManifestPropertyRefusalKind {
     DeclarationRefused(PropertyRefusalKind),
     /// The typed resolution refused the requested candidate.
     ResolutionRefused(PropertyResolutionRefusalKind),
+    /// The requested owner is not one the validated ancestry graph contains, or the graph could not be built from this
+    /// revision at all. It is a bridge-level refusal, never a property-value decision.
+    UnresolvedOwner,
 }
 
 impl ManifestPropertyRefusalKind {
@@ -60,6 +63,7 @@ impl ManifestPropertyRefusalKind {
             Self::UnsupportedRegistryVersion => "unsupported-registry-version",
             Self::DeclarationRefused(kind) => kind.detail(),
             Self::ResolutionRefused(kind) => kind.detail(),
+            Self::UnresolvedOwner => "unresolved-owner",
         }
     }
 }
@@ -77,7 +81,7 @@ pub struct ManifestPropertyRefusalV1 {
 }
 
 impl ManifestPropertyRefusalV1 {
-    fn new(
+    pub(crate) fn new(
         kind: ManifestPropertyRefusalKind,
         owner: Option<QualifiedOwnerV1>,
         property: Option<PropertyKey>,
@@ -135,6 +139,7 @@ impl ManifestPropertyRefusalV1 {
                 PropertyResolutionRefusalKind::InvalidLocationExtension,
             ) => "LOCATION_INVALID_EXTEND",
             ManifestPropertyRefusalKind::ResolutionRefused(_) => "PROPERTY_RESOLUTION_REFUSED",
+            ManifestPropertyRefusalKind::UnresolvedOwner => "PROPERTY_OWNER_UNRESOLVED",
         }
     }
 
@@ -366,7 +371,7 @@ fn push_owner(
 ) -> Result<(), ManifestPropertyRefusalV1> {
     owners.push(owner.clone());
     if let Some(entry) = translate_owner(owner, properties)? {
-        declared.push(entry);
+        declared.push(entry.into_declared());
     }
     Ok(())
 }
@@ -379,10 +384,13 @@ fn refusal(kind: PropertyRefusalKind) -> PropertyDeclarationRefusalV1 {
 ///
 /// An absent `properties` object and an empty one both mean "no declaration at this node",
 /// which is different from declaring a key with `currentContext: "none"`.
-fn translate_owner(
+///
+/// It is crate-visible because the schema 2.0.0 bridge must translate the **same** `InertPropertiesV1` with the **same**
+/// typed grammar rather than growing a second one.
+pub(crate) fn translate_owner(
     owner: QualifiedOwnerV1,
     properties: Option<&InertPropertiesV1>,
-) -> Result<Option<DeclaredOwnerPropertiesV1>, ManifestPropertyRefusalV1> {
+) -> Result<Option<TranslatedOwnerV1>, ManifestPropertyRefusalV1> {
     let Some(properties) = properties else {
         return Ok(None);
     };
@@ -390,6 +398,10 @@ fn translate_owner(
         return Ok(None);
     }
     let mut entries: Vec<(PropertyKey, PropertyDeclarationV1)> = Vec::new();
+    // The exact Platform identifiers this owner declares, in authored order and without duplicates. They are collected
+    // here because this is the one place that translates the accepted typed values: a second traversal would be a
+    // second grammar, and the media path must acquire exactly what the declaration says.
+    let mut platform_references: Vec<String> = Vec::new();
     for (name, node) in properties.entries() {
         let key = match PropertyKey::from_name(name) {
             Some(key) => key,
@@ -408,17 +420,49 @@ fn translate_owner(
                 Some(key),
             )
         })?;
+        if key.is_graphic() {
+            for authored in declaration.current_context().values() {
+                if let PropertyValueV1::Graphic(reference) = authored.value()
+                    && reference.namespace() == AssetNamespace::Platform
+                    && !platform_references
+                        .iter()
+                        .any(|seen| seen == reference.reference())
+                {
+                    platform_references.push(reference.reference().to_owned());
+                }
+            }
+        }
         entries.push((key, declaration));
     }
-    DeclaredOwnerPropertiesV1::new(owner.clone(), entries)
-        .map(Some)
-        .map_err(|declined| {
-            refuse(
-                ManifestPropertyRefusalKind::DeclarationRefused(declined.kind()),
-                Some(owner),
-                declined.key(),
-            )
-        })
+    let declared = DeclaredOwnerPropertiesV1::new(owner.clone(), entries).map_err(|declined| {
+        refuse(
+            ManifestPropertyRefusalKind::DeclarationRefused(declined.kind()),
+            Some(owner),
+            declined.key(),
+        )
+    })?;
+    Ok(Some(TranslatedOwnerV1 {
+        declared,
+        platform_references,
+    }))
+}
+
+/// One owner's validated declaration set together with the exact Platform identifiers it authors.
+pub(crate) struct TranslatedOwnerV1 {
+    declared: DeclaredOwnerPropertiesV1,
+    platform_references: Vec<String>,
+}
+
+impl TranslatedOwnerV1 {
+    /// The exact Platform identifiers this owner declares, in authored order without duplicates.
+    pub(crate) fn platform_references(&self) -> &[String] {
+        &self.platform_references
+    }
+
+    /// Moves the validated declaration set out.
+    pub(crate) fn into_declared(self) -> DeclaredOwnerPropertiesV1 {
+        self.declared
+    }
 }
 
 /// Translates the closed `{ inheritance, currentContext }` declaration envelope.

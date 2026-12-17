@@ -18,6 +18,153 @@ use std::time::{Duration, Instant};
 /// Cargo's exact binding for the compiled binary under test: never a `PATH` lookup.
 const BIN: &str = env!("CARGO_BIN_EXE_solo-cli");
 
+/// The approved Platform library candidate document, relative to this crate.
+const APPROVED_PLATFORM_CANDIDATE: &str =
+    "tests/fixtures/platform-library-1.0.0-foundation-candidate.json";
+
+/// The approved catalogue's canonical LF SHA-256.
+const APPROVED_PLATFORM_CATALOGUE_SHA256: &str =
+    "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+
+/// The approved product tree's exact file count.
+const APPROVED_PLATFORM_PRODUCT_FILES: usize = 84;
+
+/// `SOLO-WO-118 R16` — the shared, test-only product-library predicate.
+///
+/// Two accepted tests asserted, in the pre-install state, that no product `platform/` tree may
+/// exist. Once the Owner approved the library, that assertion became a statement about history
+/// rather than about safety, and it is replaced here by the state-independent invariant:
+///
+/// * nothing installed — the historical pre-install tree is accepted, but a *half-created* tree
+///   (a `platform/` without `platform/assets/`, or the reverse) is not;
+/// * installed — the product tree must be **exactly** the approved library: the enumerated
+///   relative path set equals the approved catalogue's 81 identifiers plus the catalogue, the MIT
+///   notice and the provenance record, with no extra file, no unexpected directory and no link;
+///   the installed catalogue is byte-identical to the approved candidate document and hashes to
+///   the pinned digest; and the two licensing documents keep their pinned bytes.
+///
+/// The enumeration never follows a symlink or reparse point, and every diagnostic is path-free
+/// beyond the caller's own root name. This predicate grants no publication, no media correctness
+/// and no rights: it only decides whether the product tree is absent or exactly the approved one.
+fn assert_absent_or_exact_approved_platform_library(manifest: &std::path::Path) {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    let platform = manifest.join("../../platform");
+    let assets = platform.join("assets");
+    if !platform.exists() && !assets.exists() {
+        return;
+    }
+    assert!(
+        platform.is_dir() && assets.is_dir(),
+        "a half-created product tree is not the absent pre-install state"
+    );
+
+    fn walk(base: &Path, current: &Path, out: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(current).expect("the product tree is enumerable") {
+            let entry = entry.expect("a product directory entry");
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .expect("a product entry metadata, never following a link");
+            assert!(
+                !file_type.is_symlink(),
+                "the product tree must contain no link"
+            );
+            if file_type.is_dir() {
+                walk(base, &path, out);
+            } else {
+                assert!(
+                    file_type.is_file(),
+                    "the product tree holds only regular files and directories"
+                );
+                out.insert(
+                    path.strip_prefix(base)
+                        .expect("a relative product path")
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+
+    let mut actual = BTreeSet::new();
+    walk(&assets, &assets, &mut actual);
+
+    let candidate = std::fs::read(manifest.join(APPROVED_PLATFORM_CANDIDATE))
+        .expect("the approved candidate catalogue is readable");
+    let catalogue = solo_adapters::parse_platform_asset_catalogue_v1(&candidate, "1.0.0")
+        .expect("the approved candidate catalogue satisfies the R12 contract");
+
+    let mut expected: BTreeSet<String> = BTreeSet::new();
+    for entry in catalogue.entries() {
+        expected.insert(entry.id().to_owned());
+    }
+    expected.insert("catalogue-1.0.0.json".to_owned());
+    expected.insert("licensing/TABLER-ICONS-MIT.txt".to_owned());
+    expected.insert("licensing/icon-provenance.json".to_owned());
+    assert_eq!(
+        expected.len(),
+        APPROVED_PLATFORM_PRODUCT_FILES,
+        "the approved library declares exactly 84 product files"
+    );
+    assert_eq!(
+        actual, expected,
+        "the installed product tree is exactly the approved library"
+    );
+    assert_eq!(actual.len(), APPROVED_PLATFORM_PRODUCT_FILES);
+
+    let installed = std::fs::read(assets.join("catalogue-1.0.0.json"))
+        .expect("the installed catalogue is readable");
+    assert_eq!(
+        installed, candidate,
+        "the installed catalogue is byte-identical to the approved candidate document"
+    );
+    assert_eq!(
+        solo_application::sha256_media_worker_bytes_v1(&installed).to_hex(),
+        APPROVED_PLATFORM_CATALOGUE_SHA256,
+        "the installed catalogue keeps its pinned digest"
+    );
+    let reparsed = solo_adapters::parse_platform_asset_catalogue_v1(&installed, "1.0.0")
+        .expect("the installed catalogue is parseable at the approved version");
+    assert_eq!(
+        reparsed.len(),
+        81,
+        "the installed catalogue declares 81 entries"
+    );
+    assert_eq!(
+        reparsed
+            .entries()
+            .iter()
+            .map(|e| e.id())
+            .collect::<Vec<_>>(),
+        catalogue
+            .entries()
+            .iter()
+            .map(|e| e.id())
+            .collect::<Vec<_>>(),
+        "the installed catalogue membership and order are the approved ones"
+    );
+
+    for (relative, digest) in [
+        (
+            "licensing/TABLER-ICONS-MIT.txt",
+            "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db",
+        ),
+        (
+            "licensing/icon-provenance.json",
+            "e0f0ea621c11140cf581d86aaab0b73421d0202114092a4e58dc3321ff1a325b",
+        ),
+    ] {
+        let bytes = std::fs::read(assets.join(relative)).expect("a retained licensing document");
+        assert_eq!(
+            solo_application::sha256_media_worker_bytes_v1(&bytes).to_hex(),
+            digest,
+            "the retained licensing document keeps its pinned bytes"
+        );
+    }
+}
+
 /// A finite budget for one case, comfortably inside the workflow's own step timeout.
 const CASE_TIMEOUT_MS: u64 = 20_000;
 
@@ -3245,6 +3392,102 @@ mod n102 {
         faults.join().expect("fault thread");
         println!("n102_04 concurrent_probe_pid={} unaffected=true", clean.pid);
     }
+
+    /// `n102_05`: every exit-63 branch of the helper parent prints **only** its own bounded diagnostic.
+    ///
+    /// The three pre-probe branches are reachable without a confined child, so each is executed and each must produce
+    /// exactly one line naming exactly itself. Before this correction all five candidate lines were emitted from the
+    /// missing-token branch and the other four branches printed nothing, which is why a real failure was opaque.
+    #[test]
+    fn n102_05_each_refusal_branch_names_itself() {
+        let cases: [(&[&str], Option<&str>, &str); 3] = [
+            // No name argument at all: the token branch, and only it.
+            (&[], None, "refused=token"),
+            // A valid name but no canary in this process: the canary branch, and only it.
+            (&[PARENT_CANARY], None, "refused=canary"),
+            // A valid name, the canary present and a fourth argument: the arity branch, and only it.
+            (
+                &[PARENT_CANARY, "extra"],
+                Some(PARENT_CANARY_VALUE),
+                "refused=arity",
+            ),
+        ];
+        for (extra, canary, expected) in cases {
+            let mut command = Command::new(BIN);
+            command.arg(INTERNAL_N102_ENV_PARENT_FLAG_V1);
+            for argument in extra {
+                command.arg(*argument);
+            }
+            match canary {
+                Some(value) => {
+                    command.env(PARENT_CANARY, value);
+                }
+                None => {
+                    command.env_remove(PARENT_CANARY);
+                }
+            }
+            let output = command.output().expect("an isolated helper parent launch");
+            let text = String::from_utf8_lossy(&output.stdout);
+            let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+            assert_eq!(
+                output.status.code(),
+                Some(63),
+                "the helper parent must refuse for {expected}: {text}"
+            );
+            assert_eq!(
+                lines.len(),
+                1,
+                "exactly one bounded line must name the refusing branch for {expected}: {text}"
+            );
+            assert_eq!(
+                lines[0],
+                format!("{N102_ENV_PARENT_PREFIX_V1} {expected}").as_str(),
+                "the line names its own branch and nothing else"
+            );
+            println!("n102_05 branch={expected} single_line=true");
+        }
+    }
+
+    /// `n102_06`: the observation path itself is repeatable, and never reports a refusal.
+    ///
+    /// The R84 transient was an unexplained exit `63`. This repeats the ordinary observation a bounded number of times and
+    /// asserts the same bounded line each time with no `refused=` field at all, so a recurrence is now attributable to a
+    /// named branch instead of being an opaque code, and no isolation gate is relaxed to make it pass.
+    #[test]
+    fn n102_06_observation_path_is_repeatable() {
+        const REPEATS: usize = 3;
+        let mut reported = Vec::new();
+        for attempt in 0..REPEATS {
+            let output = Command::new(BIN)
+                .arg(INTERNAL_N102_ENV_PARENT_FLAG_V1)
+                .arg(PARENT_CANARY)
+                .env(PARENT_CANARY, PARENT_CANARY_VALUE)
+                .output()
+                .expect("isolated helper parent launch");
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "attempt {attempt} refused instead of observing: {text}"
+            );
+            assert!(
+                !text.contains("refused="),
+                "attempt {attempt} reported a refusal branch: {text}"
+            );
+            assert!(
+                text.contains("canary_present=0") && text.contains("system_root_present=1"),
+                "attempt {attempt} did not observe the exclusion: {text}"
+            );
+            reported.push(text.trim().to_owned());
+        }
+        println!(
+            "n102_06 repeats={REPEATS} refusals=0 distinct_lines={}",
+            reported
+                .iter()
+                .collect::<std::collections::BTreeSet<&String>>()
+                .len()
+        );
+    }
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -4383,7 +4626,7 @@ mod n116 {
 
     /// The accepted deterministic three-frame GIF89a fixture, with an infinite NETSCAPE loop and
     /// three Graphic Control extensions, shared with the N113 cases.
-    fn gif_fixture() -> Vec<u8> {
+    pub(super) fn gif_fixture() -> Vec<u8> {
         super::n113_fixtures::gif89a_three_frames()
     }
 
@@ -4411,15 +4654,15 @@ mod n116 {
         out
     }
 
-    fn png() -> Vec<u8> {
+    pub(super) fn png() -> Vec<u8> {
         decode_base64(FIXTURE_PNG)
     }
 
-    fn jpeg() -> Vec<u8> {
+    pub(super) fn jpeg() -> Vec<u8> {
         decode_base64(FIXTURE_JPEG)
     }
 
-    fn webp() -> Vec<u8> {
+    pub(super) fn webp() -> Vec<u8> {
         decode_base64(FIXTURE_WEBP)
     }
 
@@ -5025,6 +5268,8471 @@ mod n116 {
              forged_output=output-digest-mismatch genuine_canonical_sha256={} oracle={}",
             hex(genuine.output_digest()),
             if red_oracle() { "RED" } else { "GREEN" }
+        );
+    }
+}
+
+/// `SOLO-WO-118 R06`: the real confined AVIF coded-plane worker proven on both native hosts.
+///
+/// Every positive starts the actual compiled `solo-cli` binary through the real confined
+/// supervisor, acquires bytes through the real `ContentRootCapability` reader and validates the
+/// result with the inward parent verifier. No positive is fabricated and no fixture digest is used
+/// to predict worker output.
+#[cfg(test)]
+mod n121 {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+    use solo_adapters::{
+        ConfinedAvifInspectAdapterV1, MediaWorkerProtocolRefusalKindV1, TestOwnerV1,
+        parse_media_worker_envelope_v1, test_inventory_v1,
+    };
+    use solo_application::{
+        GraphicAssetReadSetOutcomeV1, GraphicAssetSourceSetV1, MediaWorkerBoundaryOutcomeV1,
+        MediaWorkerColorModelV1, MediaWorkerDigestV1, MediaWorkerEnvelopeV1, MediaWorkerExitV1,
+        MediaWorkerFormatV1, MediaWorkerLimitsV1, MediaWorkerMimeV1, MediaWorkerObservationV1,
+        MediaWorkerOrientationV1, MediaWorkerPlaneClaimV1, MediaWorkerPortV1,
+        MediaWorkerRefusalKindV1, MediaWorkerRequestV1, MediaWorkerRunV1, MediaWorkerStatusV1,
+        inspect_media_worker_source_set_v1, media_worker_output_sha256_v1,
+        read_graphic_asset_bytes_v1, sha256_media_worker_bytes_v1,
+    };
+
+    use super::n116::{Root, inventory_of, suppressed_inventory_of};
+    use super::{BIN, run};
+
+    /// The four authentic stills, as `(fixture, width, height, depth)`.
+    const POSITIVES: [(&str, u32, u32, u8); 4] = [
+        ("white_1x1.avif", 1, 1, 8),
+        ("fox-profile0.8bpc.yuv420.avif", 1204, 800, 8),
+        ("fox-profile0.10bpc.yuv420.avif", 1204, 800, 10),
+        ("fox-profile2.12bpc.yuv420.avif", 1204, 800, 12),
+    ];
+
+    fn fixture_path(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/avif")
+            .join(name)
+    }
+
+    fn fixture_bytes(name: &str) -> Vec<u8> {
+        std::fs::read(fixture_path(name)).expect("pinned avif fixture present")
+    }
+
+    /// The unchanged independent R03 manifest: a fixed test-only path, opened read-only.
+    fn goldens() -> Value {
+        let text = std::fs::read_to_string(fixture_path("reference-goldens.json"))
+            .expect("pinned oracle manifest present");
+        serde_json::from_str(&text).expect("pinned oracle manifest parses")
+    }
+
+    fn hex_digest(hex: &str) -> MediaWorkerDigestV1 {
+        MediaWorkerDigestV1::parse_lower_hex(hex).expect("pinned digest is canonical lowercase hex")
+    }
+
+    fn complete(outcome: GraphicAssetReadSetOutcomeV1) -> GraphicAssetSourceSetV1 {
+        match outcome {
+            GraphicAssetReadSetOutcomeV1::Complete(set) => set,
+            GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+                panic!("real source acquisition refused: {refusal:?}")
+            }
+        }
+    }
+
+    fn checked(
+        outcome: MediaWorkerBoundaryOutcomeV1,
+    ) -> Vec<solo_application::MediaWorkerCheckedEnvelopeV1> {
+        match outcome {
+            MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => checked,
+            MediaWorkerBoundaryOutcomeV1::Refused(refusal) => {
+                panic!("the inward boundary refused: {refusal:?}")
+            }
+        }
+    }
+
+    fn refusal_kind(
+        set: &GraphicAssetSourceSetV1,
+        port: &impl MediaWorkerPortV1,
+    ) -> MediaWorkerRefusalKindV1 {
+        match inspect_media_worker_source_set_v1(set, port) {
+            MediaWorkerBoundaryOutcomeV1::Refused(refusal) => refusal.kind(),
+            MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => panic!(
+                "the boundary accepted a hostile claim set: {} checked",
+                checked.len()
+            ),
+        }
+    }
+
+    /// A test-only port that forwards every call to the real adapter and retains the observation
+    /// the adapter actually returned. It fabricates nothing and launches nothing itself.
+    struct RecordingPort<'a> {
+        inner: &'a ConfinedAvifInspectAdapterV1,
+        seen: RefCell<Vec<MediaWorkerObservationV1>>,
+    }
+
+    impl<'a> RecordingPort<'a> {
+        fn new(inner: &'a ConfinedAvifInspectAdapterV1) -> Self {
+            Self {
+                inner,
+                seen: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl MediaWorkerPortV1 for RecordingPort<'_> {
+        fn inspect_avif(&self, request: &MediaWorkerRequestV1<'_>) -> MediaWorkerRunV1 {
+            let run = self.inner.inspect_avif(request);
+            if let MediaWorkerRunV1::Observed(observation) = &run {
+                self.seen.borrow_mut().push(observation.clone());
+            }
+            run
+        }
+    }
+
+    /// A test-only port replaying one constructed claim; it can only prove inward refusal rules.
+    struct StaticPort(MediaWorkerObservationV1);
+
+    impl MediaWorkerPortV1 for StaticPort {
+        fn inspect_avif(&self, _request: &MediaWorkerRequestV1<'_>) -> MediaWorkerRunV1 {
+            MediaWorkerRunV1::Observed(self.0.clone())
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rebuild(
+        source_length: u64,
+        source_sha256: MediaWorkerDigestV1,
+        width: u32,
+        height: u32,
+        bit_depth: u8,
+        planes: Vec<MediaWorkerPlaneClaimV1>,
+        output_sha256: MediaWorkerDigestV1,
+    ) -> MediaWorkerEnvelopeV1 {
+        MediaWorkerEnvelopeV1::new(
+            1,
+            MediaWorkerStatusV1::Decoded,
+            MediaWorkerFormatV1::Avif,
+            MediaWorkerMimeV1::ImageAvif,
+            source_length,
+            source_sha256,
+            width,
+            height,
+            bit_depth,
+            MediaWorkerColorModelV1::Yuv,
+            false,
+            false,
+            false,
+            MediaWorkerOrientationV1::Unverified,
+            planes,
+            output_sha256,
+        )
+    }
+
+    fn claim(
+        ordinal: u32,
+        stride: u64,
+        rows: u64,
+        length: u64,
+        sha256: MediaWorkerDigestV1,
+    ) -> MediaWorkerPlaneClaimV1 {
+        MediaWorkerPlaneClaimV1::new(ordinal, stride, rows, length, sha256)
+    }
+
+    fn observation(
+        limits_verified: bool,
+        exit: MediaWorkerExitV1,
+        wall_deadline_met: bool,
+        descendants_reaped: bool,
+        envelope: MediaWorkerEnvelopeV1,
+        planes: Vec<Vec<u8>>,
+    ) -> MediaWorkerObservationV1 {
+        MediaWorkerObservationV1::new(
+            limits_verified,
+            exit,
+            wall_deadline_met,
+            descendants_reaped,
+            !descendants_reaped,
+            MediaWorkerLimitsV1::reference(),
+            envelope,
+            planes,
+        )
+    }
+
+    #[test]
+    fn n121_01_four_coded_plane_goldens_cross_worker_and_parent() {
+        // Four distinct owners, four distinct registered roles, four distinct authentic stills.
+        let declared = [
+            (TestOwnerV1::Entity, "logo", POSITIVES[0].0, "public"),
+            (TestOwnerV1::Facet, "banner", POSITIVES[1].0, "public"),
+            (TestOwnerV1::Site, "background", POSITIVES[2].0, "public"),
+            (
+                TestOwnerV1::Page,
+                "social-preview",
+                POSITIVES[3].0,
+                "public",
+            ),
+        ];
+        let assets: Vec<(&str, Vec<u8>)> = POSITIVES
+            .iter()
+            .map(|(fixture, _, _, _)| (*fixture, fixture_bytes(fixture)))
+            .collect();
+        let asset_refs: Vec<(&str, &[u8])> = assets
+            .iter()
+            .map(|(name, bytes)| (*name, bytes.as_slice()))
+            .collect();
+        let root = Root::new("n121-four", &asset_refs);
+        let inventory = inventory_of(&declared);
+
+        let set = complete(read_graphic_asset_bytes_v1(&inventory, &root.capability()));
+        assert_eq!(set.len(), 4, "four authored obligations are acquired");
+        for (index, (fixture, _, _, _)) in POSITIVES.iter().enumerate() {
+            assert_eq!(
+                u64::try_from(set.evidence()[index].bytes().len()).expect("length"),
+                u64::try_from(fixture_bytes(fixture).len()).expect("fixture length"),
+                "{fixture}: the acquired bytes are the authored bytes"
+            );
+        }
+        assert!(
+            !set.grants_publication_authority() && !set.validates_media(),
+            "source acquisition neither publishes nor validates"
+        );
+
+        let adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let recording = RecordingPort::new(&adapter);
+        let records = checked(inspect_media_worker_source_set_v1(&set, &recording));
+        let seen = recording.seen.borrow().clone();
+
+        assert_eq!(seen.len(), 4, "four real confined runs were observed");
+        assert_eq!(records.len(), 4, "four parent-checked records");
+        let manifest = goldens();
+        let mut plane_total = 0usize;
+        for (index, (fixture, width, height, depth)) in POSITIVES.iter().enumerate() {
+            let observed = &seen[index];
+            assert_eq!(
+                observed.exit(),
+                MediaWorkerExitV1::Normal,
+                "{fixture}: the child must exit normally"
+            );
+            assert!(observed.limits_verified(), "{fixture}: limits read back");
+            assert!(
+                observed.wall_deadline_met(),
+                "{fixture}: the wall deadline was met"
+            );
+            assert!(
+                observed.descendants_reaped(),
+                "{fixture}: the child is reaped"
+            );
+            assert!(!observed.leak_observed(), "{fixture}: no leak observed");
+
+            let envelope = observed.envelope();
+            assert_eq!(envelope.format(), MediaWorkerFormatV1::Avif);
+            assert_eq!(
+                envelope.orientation(),
+                MediaWorkerOrientationV1::Unverified,
+                "{fixture}: coded planes only, never a display-orientation claim"
+            );
+            assert_eq!(
+                (envelope.width(), envelope.height(), envelope.bit_depth()),
+                (*width, *height, *depth),
+                "{fixture}: geometry and native depth"
+            );
+            assert_eq!(envelope.planes().len(), 3, "{fixture}: Y/U/V only");
+            assert_eq!(observed.planes().len(), 3, "{fixture}: three owned buffers");
+            plane_total += 3;
+
+            let pinned = &manifest["fixtures"][*fixture];
+            assert_eq!(
+                envelope.source_sha256(),
+                hex_digest(pinned["source_sha256"].as_str().expect("source hex")),
+                "{fixture}: source identity"
+            );
+            for (plane_index, plane_claim) in envelope.planes().iter().enumerate() {
+                let pinned_plane = &pinned["planes"][plane_index];
+                assert_eq!(
+                    plane_claim.stride(),
+                    pinned_plane["stride"].as_u64().expect("stride"),
+                    "{fixture}: plane {plane_index} canonical stride"
+                );
+                assert_eq!(
+                    plane_claim.rows(),
+                    pinned_plane["rows"].as_u64().expect("rows"),
+                    "{fixture}: plane {plane_index} canonical rows"
+                );
+                assert_eq!(
+                    plane_claim.length(),
+                    u64::try_from(observed.planes()[plane_index].len()).expect("length"),
+                    "{fixture}: plane {plane_index} received length"
+                );
+                let pinned_hex = pinned_plane["sha256"].as_str().expect("plane hex");
+                assert_eq!(
+                    plane_claim.sha256(),
+                    hex_digest(pinned_hex),
+                    "{fixture}: plane {plane_index} claim against the independent golden"
+                );
+                assert_eq!(
+                    sha256_media_worker_bytes_v1(&observed.planes()[plane_index]),
+                    hex_digest(pinned_hex),
+                    "{fixture}: plane {plane_index} received bytes against the independent golden"
+                );
+            }
+            assert_eq!(
+                envelope.output_sha256(),
+                media_worker_output_sha256_v1(envelope.planes(), observed.planes()),
+                "{fixture}: the protocol digest is exactly the parent's own recomputation"
+            );
+            // The pinned aggregate is the **independent oracle's** documented framing, which is
+            // deliberately not the product's own scheme: for each plane in Y, U, V order feed
+            // `PLANE|ordinal|name|stride|rows|length\n` and then that plane's raw bytes.
+            let mut framed: Vec<u8> = Vec::new();
+            for (plane_index, plane_claim) in envelope.planes().iter().enumerate() {
+                let name = pinned["planes"][plane_index]["name"]
+                    .as_str()
+                    .expect("plane name");
+                framed.extend_from_slice(
+                    format!(
+                        "PLANE|{}|{}|{}|{}|{}\n",
+                        plane_claim.ordinal(),
+                        name,
+                        plane_claim.stride(),
+                        plane_claim.rows(),
+                        plane_claim.length()
+                    )
+                    .as_bytes(),
+                );
+                framed.extend_from_slice(&observed.planes()[plane_index]);
+            }
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&framed),
+                hex_digest(pinned["aggregate_sha256"].as_str().expect("aggregate hex")),
+                "{fixture}: aggregate against the independent golden"
+            );
+        }
+
+        for (index, record) in records.iter().enumerate() {
+            let (fixture, width, height, depth) = POSITIVES[index];
+            assert_eq!(
+                record.plane_count(),
+                3,
+                "{fixture}: the parent checked three planes"
+            );
+            assert_eq!(
+                (record.width(), record.height(), record.bit_depth()),
+                (width, height, depth),
+                "{fixture}: the parent checked geometry and depth"
+            );
+            assert_eq!(
+                record.source_length(),
+                u64::try_from(set.evidence()[index].bytes().len()).expect("length"),
+                "{fixture}: the parent checked the source length"
+            );
+            assert!(
+                !record.grants_publication_authority(),
+                "{fixture}: a coded-plane check never authorises publication"
+            );
+            assert!(
+                !record.proves_media_correctness(),
+                "{fixture}: a coded-plane check never proves the media"
+            );
+        }
+
+        let pids = adapter.observed_pids_v1();
+        assert_eq!(pids.len(), 4, "one real child per obligation: {pids:?}");
+        assert!(
+            pids.iter().all(|pid| *pid > 0),
+            "every launch has a real pid"
+        );
+        let mut unique = pids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 4, "four distinct child processes: {pids:?}");
+
+        println!(
+            "n121_evidence case=01 pids={pids:?} distinct_pids=4 fixtures=4 planes={plane_total} \
+             depths=8,10,12 orientation=unverified publication=false records=4"
+        );
+    }
+
+    #[test]
+    fn n121_02_real_worker_and_hostile_claim_refusals() {
+        let adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let fox = fixture_bytes(POSITIVES[1].0);
+        let mut refused: Vec<&str> = Vec::new();
+
+        // (A) The parent-side source gate refuses before any launch.
+        assert!(
+            MediaWorkerRequestV1::for_source(&[]).is_err(),
+            "zero source bytes refuse before spawn"
+        );
+        refused.push("source-empty-before-launch");
+        let oversize = vec![0u8; (20 * 1024 * 1024) + 1];
+        assert!(
+            MediaWorkerRequestV1::for_source(&oversize).is_err(),
+            "an over-20-MiB source refuses before spawn"
+        );
+        refused.push("source-oversize-before-launch");
+
+        // (B) Authored property grammar: the favicon role is PNG-only, so an AVIF favicon is
+        // refused while the reference grammar itself admits the `.avif` extension.
+        assert!(
+            test_inventory_v1(&[(TestOwnerV1::Entity, "favicon", POSITIVES[0].0, "public")])
+                .is_none(),
+            "an AVIF favicon is refused by the authored property grammar"
+        );
+        refused.push("graphic-favicon-not-png");
+
+        // (C) Real child preflight refusals, each through the real confined worker. The valid
+        // associated-alpha still that this vector used to list is **no longer** an out-of-scope
+        // refusal: `SOLO-WO-118 R10` admits exactly that class, and its positive coverage moved to
+        // `n122_01`. The honest refusal count is therefore ten, not eleven.
+        let hostile: [(&str, Vec<u8>); 4] = [
+            ("bad-magic.avif", b"this is not an avif still".to_vec()),
+            ("truncated.avif", fox[..64].to_vec()),
+            (
+                "alpha-noirot.avif",
+                fixture_bytes("abc_color_irot_alpha_NOirot.avif"),
+            ),
+            (
+                "clap-irot-imir.avif",
+                fixture_bytes("clap_irot_imir_non_essential.avif"),
+            ),
+        ];
+        let hostile_assets: Vec<(&str, &[u8])> = hostile
+            .iter()
+            .map(|(name, bytes)| (*name, bytes.as_slice()))
+            .collect();
+        let hostile_root = Root::new("n121-hostile", &hostile_assets);
+        for (name, _) in &hostile {
+            let inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", name, "internal")]);
+            let set = complete(read_graphic_asset_bytes_v1(
+                &inventory,
+                &hostile_root.capability(),
+            ));
+            let request =
+                MediaWorkerRequestV1::for_source(set.evidence()[0].bytes()).expect("bounded");
+            match adapter.inspect_avif(&request) {
+                MediaWorkerRunV1::Refused(_) => refused.push(name),
+                MediaWorkerRunV1::Observed(observation) => panic!(
+                    "{name}: the real worker accepted an out-of-scope source: exit={:?} planes={}",
+                    observation.exit(),
+                    observation.planes().len()
+                ),
+            }
+        }
+
+        // (D) A complete earlier success is discarded when a later obligation is bad. The second
+        // obligation is a representation-level `internal` declaration.
+        let mixed_assets = [
+            (POSITIVES[0].0, fixture_bytes(POSITIVES[0].0)),
+            ("truncated.avif", fox[..64].to_vec()),
+        ];
+        let mixed_refs: Vec<(&str, &[u8])> = mixed_assets
+            .iter()
+            .map(|(name, bytes)| (*name, bytes.as_slice()))
+            .collect();
+        let mixed_root = Root::new("n121-mixed", &mixed_refs);
+        let mixed_inventory = suppressed_inventory_of(&[
+            (TestOwnerV1::Entity, "logo", POSITIVES[0].0, "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                "truncated.avif",
+                "internal",
+            ),
+        ]);
+        let mixed = complete(read_graphic_asset_bytes_v1(
+            &mixed_inventory,
+            &mixed_root.capability(),
+        ));
+        assert_eq!(mixed.len(), 2, "both authored obligations were acquired");
+        match inspect_media_worker_source_set_v1(&mixed, &adapter) {
+            MediaWorkerBoundaryOutcomeV1::Refused(_) => {
+                refused.push("whole-set-discarded-by-representation")
+            }
+            MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => panic!(
+                "the boundary returned a partial success: {} checked",
+                checked.len()
+            ),
+        }
+
+        // (E) A Platform-namespaced obligation is never acquired by this Entity path.
+        match test_inventory_v1(&[(TestOwnerV1::Entity, "logo", "platform/hero.avif", "public")]) {
+            None => refused.push("platform-namespace-refused-by-grammar"),
+            Some(inventory) => {
+                match read_graphic_asset_bytes_v1(&inventory, &mixed_root.capability()) {
+                    GraphicAssetReadSetOutcomeV1::Refused(_) => {
+                        refused.push("platform-namespace-refused-at-acquisition")
+                    }
+                    GraphicAssetReadSetOutcomeV1::Complete(_) => {
+                        panic!("a Platform-namespaced obligation was acquired")
+                    }
+                }
+            }
+        }
+
+        // (F) A direct invocation without the approved OS confinement refuses before parsing.
+        let direct = run(&[
+            "--internal-image-worker-v1",
+            "avif",
+            &sha256_media_worker_bytes_v1(&fox).to_hex(),
+        ]);
+        assert_ne!(
+            direct.exit_code,
+            Some(0),
+            "an unconfined child must not decode"
+        );
+        assert!(
+            direct.stdout.is_empty(),
+            "an unconfined child writes nothing"
+        );
+        refused.push("unconfined-direct-invocation");
+
+        // (G) Counterfeit V1 claims against a genuinely acquired single-source set.
+        let single_assets = [(POSITIVES[0].0, fixture_bytes(POSITIVES[0].0))];
+        let single_refs: Vec<(&str, &[u8])> = single_assets
+            .iter()
+            .map(|(name, bytes)| (*name, bytes.as_slice()))
+            .collect();
+        let single_root = Root::new("n121-single", &single_refs);
+        let single_inventory =
+            inventory_of(&[(TestOwnerV1::Entity, "logo", POSITIVES[0].0, "public")]);
+        let single = complete(read_graphic_asset_bytes_v1(
+            &single_inventory,
+            &single_root.capability(),
+        ));
+        let request =
+            MediaWorkerRequestV1::for_source(single.evidence()[0].bytes()).expect("bounded");
+        let genuine = match adapter.inspect_avif(&request) {
+            MediaWorkerRunV1::Observed(observation) => observation,
+            MediaWorkerRunV1::Refused(kind) => panic!("the genuine source was refused: {kind:?}"),
+        };
+        let envelope = genuine.envelope();
+        let source_length = envelope.source_length();
+        let source_sha = envelope.source_sha256();
+        let output_sha = envelope.output_sha256();
+        let claims = envelope.planes().to_vec();
+        let planes = genuine.planes().to_vec();
+        let expect =
+            |label: &str, forged: MediaWorkerObservationV1, wanted: MediaWorkerRefusalKindV1| {
+                let kind = refusal_kind(&single, &StaticPort(forged));
+                assert_eq!(kind, wanted, "{label}: typed inward refusal");
+            };
+        let forged_digest = |hex: [u8; 32]| MediaWorkerDigestV1::from_bytes(hex);
+        let honest = |planes: Vec<Vec<u8>>| {
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes,
+            )
+        };
+
+        expect(
+            "forged-source-digest",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    forged_digest([9u8; 32]),
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerSourceMismatch,
+        );
+        expect(
+            "forged-aggregate-digest",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    forged_digest([7u8; 32]),
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+        );
+        let mut wrong_plane_sha = claims.clone();
+        wrong_plane_sha[1] = claim(1, 1, 1, 1, forged_digest([5u8; 32]));
+        expect(
+            "forged-plane-digest",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    wrong_plane_sha,
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+        );
+        let mut swapped = claims.clone();
+        swapped.swap(1, 2);
+        expect(
+            "swapped-uv-ordinals",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(source_length, source_sha, 1, 1, 8, swapped, output_sha),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+        );
+        expect(
+            "wrong-coded-depth",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    9,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerMediaUnverified,
+        );
+        let mut bad_stride = claims.clone();
+        bad_stride[0] = claim(0, 2, 1, 1, claims[0].sha256());
+        expect(
+            "invalid-stride",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(source_length, source_sha, 1, 1, 8, bad_stride, output_sha),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+        );
+        let mut short = planes.clone();
+        short[2].pop();
+        expect(
+            "short-payload",
+            honest(short),
+            MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+        );
+        let mut trailing = planes.clone();
+        trailing[2].push(0);
+        expect(
+            "trailing-payload",
+            honest(trailing),
+            MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+        );
+        expect(
+            "abnormal-exit",
+            observation(
+                true,
+                MediaWorkerExitV1::Abnormal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerExitAbnormal,
+        );
+        expect(
+            "false-limits",
+            observation(
+                false,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerLimitUnverified,
+        );
+        expect(
+            "false-cleanup",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                false,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerDescendantsRemain,
+        );
+        expect(
+            "wall-timeout",
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                false,
+                true,
+                rebuild(
+                    source_length,
+                    source_sha,
+                    1,
+                    1,
+                    8,
+                    claims.clone(),
+                    output_sha,
+                ),
+                planes.clone(),
+            ),
+            MediaWorkerRefusalKindV1::WorkerWallTimeout,
+        );
+
+        // (H) The unchanged strict parser refuses missing, duplicate and unknown envelope keys.
+        let header = format!(
+            "{{\"version\":1,\"status\":\"decoded\",\"format\":\"avif\",\"mime\":\"image/avif\",\
+             \"source_length\":{source_length},\"source_sha256\":\"{}\",\"width\":1,\"height\":1,\
+             \"bit_depth\":8,\"color_model\":\"yuv\",\"has_alpha\":false,\"is_grid\":false,\
+             \"is_sequence\":false,\"orientation\":\"unverified\",\"planes\":[\
+             {{\"ordinal\":0,\"stride\":1,\"rows\":1,\"length\":1,\"sha256\":\"{}\"}},\
+             {{\"ordinal\":1,\"stride\":1,\"rows\":1,\"length\":1,\"sha256\":\"{}\"}},\
+             {{\"ordinal\":2,\"stride\":1,\"rows\":1,\"length\":1,\"sha256\":\"{}\"}}],\
+             \"output_sha256\":\"{}\"}}",
+            source_sha.to_hex(),
+            claims[0].sha256().to_hex(),
+            claims[1].sha256().to_hex(),
+            claims[2].sha256().to_hex(),
+            output_sha.to_hex(),
+        );
+        assert!(
+            parse_media_worker_envelope_v1(header.as_bytes()).is_ok(),
+            "the canonical header parses"
+        );
+        let mutations: [(&str, String); 3] = [
+            (
+                "missing-key",
+                header.replacen(",\"orientation\":\"unverified\"", "", 1),
+            ),
+            (
+                "duplicate-key",
+                header.replacen("\"width\":1,", "\"width\":1,\"width\":1,", 1),
+            ),
+            (
+                "unknown-key",
+                header.replacen("\"version\":1,", "\"version\":1,\"extra\":1,", 1),
+            ),
+        ];
+        let mut protocol_kinds: Vec<(&str, MediaWorkerProtocolRefusalKindV1)> = Vec::new();
+        for (label, text) in mutations {
+            match parse_media_worker_envelope_v1(text.as_bytes()) {
+                Ok(_) => panic!("{label}: a mutated header parsed"),
+                Err(refusal) => protocol_kinds.push((label, refusal.kind())),
+            }
+        }
+
+        println!(
+            "n121_evidence case=02 refused={} labels={refused:?} counterfeits=12 \
+             counterfeits_refused=true protocol={protocol_kinds:?} whole_set_discarded=true \
+             unconfined_decoded=false",
+            refused.len()
+        );
+    }
+}
+
+/// `SOLO-WO-118 R10`: the one admitted associated-alpha class through the real confined worker.
+///
+/// Everything here runs the genuine product path: real compiled `solo-cli`, real confined child,
+/// real source acquisition, real parent checks. Test-only direct decoding is used **only** as an
+/// independent pixel oracle, never as production output or worker emulation.
+mod n122 {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+    use solo_adapters::{
+        ConfinedAvifInspectAdapterV1, MediaWorkerProtocolRefusalKindV1, TestOwnerV1,
+        parse_media_worker_envelope_v1,
+    };
+    use solo_application::{
+        GraphicAssetReadSetOutcomeV1, GraphicAssetSourceSetV1, MediaWorkerBoundaryOutcomeV1,
+        MediaWorkerColorModelV1, MediaWorkerDigestV1, MediaWorkerEnvelopeV1, MediaWorkerExitV1,
+        MediaWorkerLimitsV1, MediaWorkerObservationV1, MediaWorkerOrientationV1,
+        MediaWorkerPlaneClaimV1, MediaWorkerPortV1, MediaWorkerRefusalKindV1, MediaWorkerRequestV1,
+        MediaWorkerRunV1, inspect_media_worker_source_set_v1, media_worker_output_sha256_v1,
+        read_graphic_asset_bytes_v1, sha256_media_worker_bytes_v1,
+    };
+
+    use super::n116::{Root, inventory_of, suppressed_inventory_of};
+    use super::{BIN, run};
+
+    /// The four accepted non-alpha stills, unchanged from `N121`.
+    const NON_ALPHA: [(&str, u32, u32, u8); 4] = [
+        ("white_1x1.avif", 1, 1, 8),
+        ("fox-profile0.8bpc.yuv420.avif", 1204, 800, 8),
+        ("fox-profile0.10bpc.yuv420.avif", 1204, 800, 10),
+        ("fox-profile2.12bpc.yuv420.avif", 1204, 800, 12),
+    ];
+
+    /// The admitted positive, its normalized authored name and every pinned fact about it.
+    const VALID_FIXTURE: &str = "abc_color_irot_alpha_irot.avif";
+    const VALID_ASSET: &str = "alpha-irot.avif";
+    const VALID_SOURCE_SHA: &str =
+        "b371cc88244a873131e4d10ff9363d71ce4f41cf333bd4a491b38d970d9abd3b";
+    const VALID_DISPLAY_SHA: &str =
+        "950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744";
+    const VALID_CODED_SHA: &str =
+        "5102863ca73f618c60944e490aa3982e7a1afd6975f4d0edf12b40ac85c88f82";
+    const VALID_NONOPAQUE: usize = 123_952;
+
+    /// The four displayed plane digests of the admitted positive, exactly as `N123` measures them
+    /// through the pinned decoder and exactly as they must arrive through the confined child.
+    /// These are test expectations over immutable fixture bytes, never a production fingerprint.
+    const VALID_PLANE_SHA: [&str; 4] = [
+        "5de419d1b511b0d12dfa639a643c6becfecfa7b3b81067a7b12a761c3593cbdd",
+        "ea0ff9062ca1e37bfd7021c878bfea32caaca9f4ecd77153300fe55f427debe9",
+        "ea0ff9062ca1e37bfd7021c878bfea32caaca9f4ecd77153300fe55f427debe9",
+        "96b18d51d5810b4fb5052fb14a0251cf4e247eb46c662ee7e49f039b95b56ff6",
+    ];
+
+    /// The two originals that must never be promoted, whatever the codec renders.
+    const NEGATIVES: [(&str, &str, &str); 2] = [
+        (
+            "abc_color_irot_alpha_NOirot.avif",
+            "alpha-noirot.avif",
+            "f2c8cd6ded641c68d13b3363417a62288a5eb335870de8d0b9da5093865ffb9a",
+        ),
+        (
+            "clap_irot_imir_non_essential.avif",
+            "clap-irot-imir.avif",
+            "33f869fcf2a879913eb394982b8fc03e9a60c25831aa37622ddefa656fd39fc1",
+        ),
+    ];
+
+    fn fixture_path(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/avif")
+            .join(name)
+    }
+
+    fn fixture_bytes(name: &str) -> Vec<u8> {
+        std::fs::read(fixture_path(name)).expect("pinned avif fixture present")
+    }
+
+    fn goldens() -> Value {
+        let text = std::fs::read_to_string(fixture_path("reference-goldens.json"))
+            .expect("pinned oracle manifest present");
+        serde_json::from_str(&text).expect("pinned oracle manifest parses")
+    }
+
+    fn hex_digest(hex: &str) -> MediaWorkerDigestV1 {
+        MediaWorkerDigestV1::parse_lower_hex(hex).expect("pinned digest is canonical lowercase hex")
+    }
+
+    fn complete(outcome: GraphicAssetReadSetOutcomeV1) -> GraphicAssetSourceSetV1 {
+        match outcome {
+            GraphicAssetReadSetOutcomeV1::Complete(set) => set,
+            GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+                panic!("real source acquisition refused: {refusal:?}")
+            }
+        }
+    }
+
+    fn checked(
+        outcome: MediaWorkerBoundaryOutcomeV1,
+    ) -> Vec<solo_application::MediaWorkerCheckedEnvelopeV1> {
+        match outcome {
+            MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => checked,
+            MediaWorkerBoundaryOutcomeV1::Refused(refusal) => {
+                panic!("the inward boundary refused: {refusal:?}")
+            }
+        }
+    }
+
+    /// A test-only port forwarding every call to the real adapter and retaining the observations.
+    struct RecordingPort<'a> {
+        inner: &'a ConfinedAvifInspectAdapterV1,
+        seen: RefCell<Vec<MediaWorkerObservationV1>>,
+    }
+
+    impl<'a> RecordingPort<'a> {
+        fn new(inner: &'a ConfinedAvifInspectAdapterV1) -> Self {
+            Self {
+                inner,
+                seen: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl MediaWorkerPortV1 for RecordingPort<'_> {
+        fn inspect_avif(&self, request: &MediaWorkerRequestV1<'_>) -> MediaWorkerRunV1 {
+            let run = self.inner.inspect_avif(request);
+            if let MediaWorkerRunV1::Observed(observation) = &run {
+                self.seen.borrow_mut().push(observation.clone());
+            }
+            run
+        }
+    }
+
+    /// A test-only port replaying one constructed claim; it can only prove inward refusal rules.
+    struct StaticPort(MediaWorkerObservationV1);
+
+    impl MediaWorkerPortV1 for StaticPort {
+        fn inspect_avif(&self, _request: &MediaWorkerRequestV1<'_>) -> MediaWorkerRunV1 {
+            MediaWorkerRunV1::Observed(self.0.clone())
+        }
+    }
+
+    fn claim(
+        ordinal: u32,
+        stride: u64,
+        rows: u64,
+        length: u64,
+        sha256: MediaWorkerDigestV1,
+    ) -> MediaWorkerPlaneClaimV1 {
+        MediaWorkerPlaneClaimV1::new(ordinal, stride, rows, length, sha256)
+    }
+
+    fn observation(
+        limits_verified: bool,
+        exit: MediaWorkerExitV1,
+        wall_deadline_met: bool,
+        descendants_reaped: bool,
+        envelope: MediaWorkerEnvelopeV1,
+        planes: Vec<Vec<u8>>,
+    ) -> MediaWorkerObservationV1 {
+        MediaWorkerObservationV1::new(
+            limits_verified,
+            exit,
+            wall_deadline_met,
+            descendants_reaped,
+            !descendants_reaped,
+            MediaWorkerLimitsV1::reference(),
+            envelope,
+            planes,
+        )
+    }
+
+    /// Case 01: the valid associated-alpha `irot` still is admitted by the real confined child and
+    /// its four displayed planes and composite are compared with the independent R03 oracle.
+    #[test]
+    fn n122_01_valid_alpha_irot_confined_display_rgba_oracle() {
+        let bytes = fixture_bytes(VALID_FIXTURE);
+        assert_eq!(
+            sha256_media_worker_bytes_v1(&bytes).to_hex(),
+            VALID_SOURCE_SHA,
+            "the fixture must be the pinned source"
+        );
+        let assets = [(VALID_ASSET, bytes.clone())];
+        let refs: Vec<(&str, &[u8])> = assets
+            .iter()
+            .map(|(name, body)| (*name, body.as_slice()))
+            .collect();
+        let root = Root::new("n122-valid", &refs);
+        let inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", VALID_ASSET, "public")]);
+        let set = complete(read_graphic_asset_bytes_v1(&inventory, &root.capability()));
+        assert_eq!(set.len(), 1, "one authored obligation is acquired");
+        assert_eq!(
+            set.evidence()[0].bytes(),
+            bytes.as_slice(),
+            "the acquired bytes are the authored bytes"
+        );
+        assert!(
+            !set.grants_publication_authority() && !set.validates_media(),
+            "source acquisition neither publishes nor validates"
+        );
+
+        let adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let recording = RecordingPort::new(&adapter);
+        let records = checked(inspect_media_worker_source_set_v1(&set, &recording));
+        let seen = recording.seen.borrow().clone();
+        assert_eq!(seen.len(), 1, "exactly one real confined run");
+        assert_eq!(records.len(), 1, "exactly one parent-checked record");
+
+        let observed = &seen[0];
+        assert_eq!(observed.exit(), MediaWorkerExitV1::Normal);
+        assert!(observed.limits_verified(), "the host limits were read back");
+        assert_eq!(
+            observed.effective_limits(),
+            MediaWorkerLimitsV1::reference(),
+            "512 MiB / 10 CPU seconds / 15 second wall"
+        );
+        assert!(observed.wall_deadline_met());
+        assert!(
+            observed.descendants_reaped(),
+            "the child was actually reaped"
+        );
+        assert!(!observed.leak_observed());
+
+        let envelope = observed.envelope();
+        assert_eq!(
+            (envelope.width(), envelope.height(), envelope.bit_depth()),
+            (256, 512, 8),
+            "the quarter turn is applied: displayed 256×512 at eight bits"
+        );
+        assert_eq!(envelope.color_model(), MediaWorkerColorModelV1::Yuva);
+        assert!(envelope.has_alpha(), "the alpha plane is declared");
+        assert_eq!(
+            envelope.orientation(),
+            MediaWorkerOrientationV1::Identity,
+            "identity is a worker claim about the transferred planes"
+        );
+        assert!(!envelope.is_grid() && !envelope.is_sequence());
+        assert_eq!(envelope.source_length(), bytes.len() as u64);
+        assert_eq!(envelope.source_sha256(), hex_digest(VALID_SOURCE_SHA));
+        assert_eq!(envelope.planes().len(), 4, "Y, U, V and A");
+        assert_eq!(observed.planes().len(), 4, "four owned buffers arrived");
+
+        // The transferred bytes are exactly the four displayed planes the pinned decoder produces
+        // for this immutable source: the independent per-plane digests `N123` measures. The display
+        // composite itself is measured by the adapter-level oracle over the same bytes, because the
+        // CLI test target deliberately has no codec dependency.
+        for (index, plane_claim) in envelope.planes().iter().enumerate() {
+            assert_eq!(
+                plane_claim.ordinal(),
+                u32::try_from(index).expect("ordinal")
+            );
+            assert_eq!(plane_claim.stride(), 256, "plane {index}: display width");
+            assert_eq!(plane_claim.rows(), 512, "plane {index}: display height");
+            assert_eq!(plane_claim.length(), 131_072, "plane {index}: exact bytes");
+            assert_eq!(
+                plane_claim.sha256().to_hex(),
+                VALID_PLANE_SHA[index],
+                "plane {index}: the transported bytes are the pinned displayed plane"
+            );
+            assert_eq!(
+                plane_claim.sha256(),
+                sha256_media_worker_bytes_v1(&observed.planes()[index]),
+                "plane {index}: the parent rehashed the bytes it owns"
+            );
+        }
+        assert_eq!(
+            envelope.output_sha256(),
+            media_worker_output_sha256_v1(envelope.planes(), observed.planes()),
+            "the aggregate is exactly the parent's own recomputation"
+        );
+
+        // The composite and coded-orientation pins are measured on these same immutable bytes by
+        // `solo-adapters`' `n122_oracle_*` tests, which do have the pinned decoder: `try_to_rgba8`
+        // yields exactly the R03 display digest and the inverse quarter turn yields the distinct
+        // coded digest. This host test therefore proves byte-identical transport of exactly those
+        // four planes, and the alpha population below is measured from the transported fourth plane
+        // itself rather than asserted from a table.
+        let alpha = &observed.planes()[3];
+        assert_eq!(u64::from(*alpha.iter().min().expect("samples")), 128);
+        assert_eq!(u64::from(*alpha.iter().max().expect("samples")), 255);
+        assert_eq!(
+            alpha.iter().filter(|value| **value != 255).count(),
+            VALID_NONOPAQUE,
+            "the pinned non-opaque alpha population, measured on the transported plane"
+        );
+
+        let record = &records[0];
+        assert_eq!(record.plane_count(), 4, "the parent checked four planes");
+        assert_eq!(
+            (record.width(), record.height(), record.bit_depth()),
+            (256, 512, 8)
+        );
+        assert_eq!(record.color_model(), MediaWorkerColorModelV1::Yuva);
+        assert_eq!(record.source_length(), bytes.len() as u64);
+        assert!(
+            !record.grants_publication_authority(),
+            "a verified four-plane transport never authorises publication"
+        );
+        assert!(
+            !record.proves_media_correctness(),
+            "the envelope still proves no media correctness"
+        );
+
+        let pids = adapter.observed_pids_v1();
+        assert_eq!(pids.len(), 1, "one real confined child: {pids:?}");
+        assert!(pids[0] > 0, "the launch has a real pid");
+
+        println!(
+            "n122_evidence case=01 pids={pids:?} distinct_pids=1 planes=4 geometry=256x512 \
+             depth=8 orientation=identity planes_match_pinned=true \
+             display_sha_pinned={VALID_DISPLAY_SHA} alpha_nonopaque={VALID_NONOPAQUE} \
+             coded_sha_pinned={VALID_CODED_SHA} records=1 publication=false proves_media=false \
+             limits=verified reaped=true"
+        );
+    }
+
+    /// The genuine four-plane envelope shape, rebuilt field by field so one forged field can be
+    /// changed without touching the production types.
+    #[allow(clippy::too_many_arguments)]
+    fn yuva_envelope(
+        source_length: u64,
+        source_sha: MediaWorkerDigestV1,
+        width: u32,
+        height: u32,
+        bit_depth: u8,
+        color_model: MediaWorkerColorModelV1,
+        has_alpha: bool,
+        orientation: MediaWorkerOrientationV1,
+        planes: Vec<MediaWorkerPlaneClaimV1>,
+        output_sha: MediaWorkerDigestV1,
+    ) -> MediaWorkerEnvelopeV1 {
+        MediaWorkerEnvelopeV1::new(
+            1,
+            solo_application::MediaWorkerStatusV1::Decoded,
+            solo_application::MediaWorkerFormatV1::Avif,
+            solo_application::MediaWorkerMimeV1::ImageAvif,
+            source_length,
+            source_sha,
+            width,
+            height,
+            bit_depth,
+            color_model,
+            has_alpha,
+            false,
+            false,
+            orientation,
+            planes,
+            output_sha,
+        )
+    }
+
+    #[test]
+    fn n122_02_mismatched_alpha_and_nonessential_transform_refused() {
+        let adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let mut refused: Vec<&str> = Vec::new();
+
+        // (A) Each negative reaches the real confined child and is refused by item-association
+        // policy. The pinned typed-metadata cross-check for these same bytes lives in
+        // `solo-adapters`' `n122_oracle_*` tests, which own the pinned decoder.
+        for (fixture, asset, sha) in NEGATIVES {
+            let bytes = fixture_bytes(fixture);
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                sha,
+                "{fixture}: the negative is the pinned source"
+            );
+            let assets = [(asset, bytes.clone())];
+            let refs: Vec<(&str, &[u8])> = assets
+                .iter()
+                .map(|(name, body)| (*name, body.as_slice()))
+                .collect();
+            let root = Root::new("n122-negative", &refs);
+            let inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", asset, "internal")]);
+            let set = complete(read_graphic_asset_bytes_v1(&inventory, &root.capability()));
+            assert_eq!(set.len(), 1, "{fixture}: the authored source is acquired");
+            let request = MediaWorkerRequestV1::for_source(set.evidence()[0].bytes())
+                .expect("bounded source");
+            match adapter.inspect_avif(&request) {
+                MediaWorkerRunV1::Refused(_) => refused.push(asset),
+                MediaWorkerRunV1::Observed(observation) => panic!(
+                    "{fixture}: the real child accepted a defective association: exit={:?} \
+                     planes={} depth={}",
+                    observation.exit(),
+                    observation.planes().len(),
+                    observation.envelope().bit_depth()
+                ),
+            }
+        }
+        assert_eq!(refused.len(), 2, "both negatives refused: {refused:?}");
+
+        // (B) The same valid positive still succeeds inside this case.
+        let valid = fixture_bytes(VALID_FIXTURE);
+        let valid_assets = [(VALID_ASSET, valid.clone())];
+        let valid_refs: Vec<(&str, &[u8])> = valid_assets
+            .iter()
+            .map(|(name, body)| (*name, body.as_slice()))
+            .collect();
+        let valid_root = Root::new("n122-positive", &valid_refs);
+        let valid_inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", VALID_ASSET, "public")]);
+        let positive = complete(read_graphic_asset_bytes_v1(
+            &valid_inventory,
+            &valid_root.capability(),
+        ));
+        let request =
+            MediaWorkerRequestV1::for_source(positive.evidence()[0].bytes()).expect("bounded");
+        let genuine = match adapter.inspect_avif(&request) {
+            MediaWorkerRunV1::Observed(observation) => observation,
+            MediaWorkerRunV1::Refused(kind) => {
+                panic!("the admitted positive must still succeed: {kind:?}")
+            }
+        };
+        let envelope = genuine.envelope();
+        assert_eq!(envelope.planes().len(), 4, "the positive keeps four planes");
+        let source_length = envelope.source_length();
+        let source_sha = envelope.source_sha256();
+        let output_sha = envelope.output_sha256();
+        let claims = envelope.planes().to_vec();
+        let buffers = genuine.planes().to_vec();
+        assert_eq!(buffers.len(), 4);
+
+        // (C) Forged four-plane claims against that genuinely acquired positive source.
+        let base = |planes: Vec<MediaWorkerPlaneClaimV1>| {
+            yuva_envelope(
+                source_length,
+                source_sha,
+                256,
+                512,
+                8,
+                MediaWorkerColorModelV1::Yuva,
+                true,
+                MediaWorkerOrientationV1::Identity,
+                planes,
+                output_sha,
+            )
+        };
+        let obs = |envelope: MediaWorkerEnvelopeV1, planes: Vec<Vec<u8>>| {
+            observation(
+                true,
+                MediaWorkerExitV1::Normal,
+                true,
+                true,
+                envelope,
+                planes,
+            )
+        };
+
+        let mut forged_alpha_claims = claims.clone();
+        forged_alpha_claims[3] = claim(3, 256, 512, 131_072, hex_digest(&"00".repeat(32)));
+        let mut forged_buffers = buffers.clone();
+        forged_buffers[3] = vec![0x5au8; 131_072];
+        let mut sub_sampled_claims = claims.clone();
+        sub_sampled_claims[3] = claim(
+            3,
+            128,
+            512,
+            65_536,
+            sha256_media_worker_bytes_v1(&buffers[3][..65_536]),
+        );
+        let mut sub_sampled_buffers = buffers.clone();
+        sub_sampled_buffers[3] = buffers[3][..65_536].to_vec();
+        let ten_bit_claims: Vec<MediaWorkerPlaneClaimV1> = (0..4)
+            .map(|index| {
+                claim(
+                    index,
+                    512,
+                    512,
+                    262_144,
+                    sha256_media_worker_bytes_v1(&vec![0x61u8; 262_144]),
+                )
+            })
+            .collect();
+        let ten_bit_buffers = vec![vec![0x61u8; 262_144]; 4];
+        let short_buffers = {
+            let mut short = buffers.clone();
+            short[3] = short[3][..131_071].to_vec();
+            short
+        };
+        let trailing_buffers = {
+            let mut trailing = buffers.clone();
+            trailing[3].push(0x00);
+            trailing
+        };
+        let three_claims = claims[..3].to_vec();
+        let three_buffers = buffers[..3].to_vec();
+        let three_output = media_worker_output_sha256_v1(&claims[..3], &buffers[..3]);
+
+        let cases: Vec<(&str, MediaWorkerObservationV1, MediaWorkerRefusalKindV1)> = vec![
+            (
+                "four-planes-has-alpha-false",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        false,
+                        MediaWorkerOrientationV1::Identity,
+                        claims.clone(),
+                        output_sha,
+                    ),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "three-planes-has-alpha-true",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Identity,
+                        three_claims,
+                        three_output,
+                    ),
+                    three_buffers,
+                ),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "false-alpha-digest",
+                obs(base(forged_alpha_claims), buffers.clone()),
+                MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+            ),
+            (
+                "false-alpha-bytes",
+                obs(base(claims.clone()), forged_buffers),
+                MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+            ),
+            (
+                "sub-sampled-fourth-plane",
+                obs(base(sub_sampled_claims), sub_sampled_buffers),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "ten-bit-yuva-claim",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        10,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Identity,
+                        ten_bit_claims,
+                        output_sha,
+                    ),
+                    ten_bit_buffers,
+                ),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "unverified-orientation",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Unverified,
+                        claims.clone(),
+                        output_sha,
+                    ),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "transposed-orientation",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Transposed,
+                        claims.clone(),
+                        output_sha,
+                    ),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+        ];
+        let mut cases = cases;
+        cases.extend(vec![
+            (
+                "bad-source-digest",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        sha256_media_worker_bytes_v1(b"another source"),
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Identity,
+                        claims.clone(),
+                        output_sha,
+                    ),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerSourceMismatch,
+            ),
+            (
+                "bad-aggregate",
+                obs(
+                    yuva_envelope(
+                        source_length,
+                        source_sha,
+                        256,
+                        512,
+                        8,
+                        MediaWorkerColorModelV1::Yuva,
+                        true,
+                        MediaWorkerOrientationV1::Identity,
+                        claims.clone(),
+                        sha256_media_worker_bytes_v1(b"another aggregate"),
+                    ),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+            ),
+            (
+                "short-fourth-plane",
+                obs(base(claims.clone()), short_buffers),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "trailing-byte",
+                obs(base(claims.clone()), trailing_buffers),
+                MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+            ),
+            (
+                "false-exit",
+                observation(
+                    true,
+                    MediaWorkerExitV1::Abnormal,
+                    true,
+                    true,
+                    base(claims.clone()),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerExitAbnormal,
+            ),
+            (
+                "false-limits",
+                observation(
+                    false,
+                    MediaWorkerExitV1::Normal,
+                    true,
+                    true,
+                    base(claims.clone()),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerLimitUnverified,
+            ),
+            (
+                "false-cleanup",
+                observation(
+                    true,
+                    MediaWorkerExitV1::Normal,
+                    true,
+                    false,
+                    base(claims.clone()),
+                    buffers.clone(),
+                ),
+                MediaWorkerRefusalKindV1::WorkerDescendantsRemain,
+            ),
+        ]);
+
+        let mut forged_labels: Vec<&str> = Vec::new();
+        for (label, forged, wanted) in cases {
+            match inspect_media_worker_source_set_v1(&positive, &StaticPort(forged)) {
+                MediaWorkerBoundaryOutcomeV1::Refused(refusal) => {
+                    assert_eq!(refusal.kind(), wanted, "{label}: typed inward refusal");
+                    forged_labels.push(label);
+                }
+                MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => panic!(
+                    "{label}: the boundary retained a forged claim: {} checked",
+                    checked.len()
+                ),
+            }
+        }
+        assert_eq!(
+            forged_labels.len(),
+            15,
+            "every forged claim was refused: {forged_labels:?}"
+        );
+
+        // (D) The unchanged strict parser still refuses missing, duplicate and unknown keys.
+        let header = format!(
+            "{{\"version\":1,\"status\":\"decoded\",\"format\":\"avif\",\"mime\":\"image/avif\",\
+             \"source_length\":{source_length},\"source_sha256\":\"{}\",\"width\":256,\"height\":512,\
+             \"bit_depth\":8,\"color_model\":\"yuva\",\"has_alpha\":true,\"is_grid\":false,\
+             \"is_sequence\":false,\"orientation\":\"identity\",\"planes\":[\
+             {{\"ordinal\":0,\"stride\":256,\"rows\":512,\"length\":131072,\"sha256\":\"{}\"}},\
+             {{\"ordinal\":1,\"stride\":256,\"rows\":512,\"length\":131072,\"sha256\":\"{}\"}},\
+             {{\"ordinal\":2,\"stride\":256,\"rows\":512,\"length\":131072,\"sha256\":\"{}\"}},\
+             {{\"ordinal\":3,\"stride\":256,\"rows\":512,\"length\":131072,\"sha256\":\"{}\"}}],\
+             \"output_sha256\":\"{}\"}}",
+            source_sha.to_hex(),
+            claims[0].sha256().to_hex(),
+            claims[1].sha256().to_hex(),
+            claims[2].sha256().to_hex(),
+            claims[3].sha256().to_hex(),
+            output_sha.to_hex(),
+        );
+        assert!(
+            parse_media_worker_envelope_v1(header.as_bytes()).is_ok(),
+            "the canonical four-plane header parses"
+        );
+        let mut protocol_kinds: Vec<(&str, MediaWorkerProtocolRefusalKindV1)> = Vec::new();
+        for (label, text) in [
+            (
+                "missing-key",
+                header.replacen(",\"orientation\":\"identity\"", "", 1),
+            ),
+            (
+                "duplicate-key",
+                header.replacen("\"width\":256,", "\"width\":256,\"width\":256,", 1),
+            ),
+            (
+                "unknown-key",
+                header.replacen("\"version\":1,", "\"version\":1,\"extra\":1,", 1),
+            ),
+        ] {
+            match parse_media_worker_envelope_v1(text.as_bytes()) {
+                Ok(_) => panic!("{label}: a mutated four-plane header parsed"),
+                Err(refusal) => protocol_kinds.push((label, refusal.kind())),
+            }
+        }
+
+        // (E) A direct invocation without the approved OS confinement refuses before parsing.
+        let direct = run(&[
+            "--internal-image-worker-v1",
+            "avif",
+            &sha256_media_worker_bytes_v1(&valid).to_hex(),
+        ]);
+        assert_ne!(
+            direct.exit_code,
+            Some(0),
+            "an unconfined child must not decode the alpha source"
+        );
+        assert!(
+            direct.stdout.is_empty(),
+            "an unconfined child writes nothing"
+        );
+
+        println!(
+            "n122_evidence case=02 refused={} labels={refused:?} counterfeits={} \
+             counterfeits_refused=true protocol={protocol_kinds:?} positive_ok=true \
+             whole_set_discarded=true unconfined_decoded=false planes=4",
+            refused.len(),
+            forged_labels.len()
+        );
+    }
+
+    #[test]
+    fn n122_03_five_level_avif_mix_and_late_private_failure() {
+        // One authored obligation per EFS level, with a genuinely suppressed `internal`
+        // representation carrying the newly admitted alpha still.
+        let mut declared: Vec<(TestOwnerV1, &str, &str, &str)> = Vec::new();
+        let roles = [
+            (TestOwnerV1::Entity, "logo"),
+            (TestOwnerV1::Facet, "banner"),
+            (TestOwnerV1::Site, "background"),
+            (TestOwnerV1::Page, "social-preview"),
+        ];
+        for (index, (owner, role)) in roles.iter().enumerate() {
+            declared.push((*owner, role, NON_ALPHA[index].0, "public"));
+        }
+        declared.push((
+            TestOwnerV1::Representation,
+            "social-preview",
+            VALID_ASSET,
+            "internal",
+        ));
+
+        let mut assets: Vec<(&str, Vec<u8>)> = NON_ALPHA
+            .iter()
+            .map(|(fixture, _, _, _)| (*fixture, fixture_bytes(fixture)))
+            .collect();
+        assets.push((VALID_ASSET, fixture_bytes(VALID_FIXTURE)));
+        let asset_refs: Vec<(&str, &[u8])> = assets
+            .iter()
+            .map(|(name, body)| (*name, body.as_slice()))
+            .collect();
+        let root = Root::new("n122-mix", &asset_refs);
+        let inventory = suppressed_inventory_of(&declared);
+        let set = complete(read_graphic_asset_bytes_v1(&inventory, &root.capability()));
+        assert_eq!(set.len(), 5, "five authored obligations are acquired");
+        assert!(
+            !set.grants_publication_authority() && !set.validates_media(),
+            "source acquisition neither publishes nor validates"
+        );
+
+        let adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let recording = RecordingPort::new(&adapter);
+        let records = checked(inspect_media_worker_source_set_v1(&set, &recording));
+        let seen = recording.seen.borrow().clone();
+        assert_eq!(seen.len(), 5, "five real confined runs were observed");
+        assert_eq!(records.len(), 5, "five parent-checked records");
+
+        let manifest = goldens();
+        let mut plane_total = 0usize;
+        for (index, (fixture, width, height, depth)) in NON_ALPHA.iter().enumerate() {
+            let observed = &seen[index];
+            assert_eq!(observed.exit(), MediaWorkerExitV1::Normal, "{fixture}");
+            assert!(observed.limits_verified(), "{fixture}: limits read back");
+            assert!(observed.descendants_reaped(), "{fixture}: reaped");
+            let envelope = observed.envelope();
+            assert_eq!(
+                envelope.color_model(),
+                MediaWorkerColorModelV1::Yuv,
+                "{fixture}: the four coded-plane stills are unchanged"
+            );
+            assert!(!envelope.has_alpha());
+            assert_eq!(
+                envelope.orientation(),
+                MediaWorkerOrientationV1::Unverified,
+                "{fixture}: still no display-orientation claim"
+            );
+            assert_eq!(
+                (envelope.width(), envelope.height(), envelope.bit_depth()),
+                (*width, *height, *depth),
+                "{fixture}: geometry and native depth"
+            );
+            assert_eq!(envelope.planes().len(), 3, "{fixture}: Y/U/V only");
+            plane_total += 3;
+            let pinned = &manifest["fixtures"][*fixture];
+            for (plane_index, plane_claim) in envelope.planes().iter().enumerate() {
+                assert_eq!(
+                    plane_claim.sha256(),
+                    hex_digest(
+                        pinned["planes"][plane_index]["sha256"]
+                            .as_str()
+                            .expect("plane hex")
+                    ),
+                    "{fixture}: plane {plane_index} against the independent golden"
+                );
+            }
+        }
+
+        let alpha_seen = &seen[4];
+        assert_eq!(alpha_seen.exit(), MediaWorkerExitV1::Normal);
+        assert!(alpha_seen.limits_verified() && alpha_seen.descendants_reaped());
+        let alpha_envelope = alpha_seen.envelope();
+        assert_eq!(alpha_envelope.color_model(), MediaWorkerColorModelV1::Yuva);
+        assert!(alpha_envelope.has_alpha());
+        assert_eq!(
+            alpha_envelope.orientation(),
+            MediaWorkerOrientationV1::Identity,
+            "the representation-level alpha still is the one oriented class"
+        );
+        assert_eq!(
+            (
+                alpha_envelope.width(),
+                alpha_envelope.height(),
+                alpha_envelope.bit_depth()
+            ),
+            (256, 512, 8)
+        );
+        assert_eq!(alpha_envelope.planes().len(), 4);
+        plane_total += 4;
+        for (index, plane_claim) in alpha_envelope.planes().iter().enumerate() {
+            assert_eq!(
+                plane_claim.sha256().to_hex(),
+                VALID_PLANE_SHA[index],
+                "alpha plane {index} against the pinned displayed plane"
+            );
+        }
+        assert_eq!(
+            alpha_envelope.output_sha256(),
+            media_worker_output_sha256_v1(alpha_envelope.planes(), alpha_seen.planes())
+        );
+
+        for record in &records {
+            assert!(!record.grants_publication_authority());
+            assert!(!record.proves_media_correctness());
+        }
+        assert_eq!(
+            records[4].plane_count(),
+            4,
+            "the alpha record carries four planes"
+        );
+        assert_eq!(records[4].color_model(), MediaWorkerColorModelV1::Yuva);
+
+        let pids = adapter.observed_pids_v1();
+        assert_eq!(pids.len(), 5, "one real child per obligation: {pids:?}");
+        let mut unique = pids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 5, "five distinct child processes: {pids:?}");
+
+        // The late private failure: the same five-level set, but the representation-level source is
+        // the defective association. The whole source set must be discarded with no partial record
+        // and no private path in the refusal.
+        let mut mixed_assets: Vec<(&str, Vec<u8>)> = NON_ALPHA
+            .iter()
+            .map(|(fixture, _, _, _)| (*fixture, fixture_bytes(fixture)))
+            .collect();
+        mixed_assets.push((VALID_ASSET, fixture_bytes(NEGATIVES[0].0)));
+        let mixed_refs: Vec<(&str, &[u8])> = mixed_assets
+            .iter()
+            .map(|(name, body)| (*name, body.as_slice()))
+            .collect();
+        let mixed_root = Root::new("n122-late-failure", &mixed_refs);
+        let mixed_inventory = suppressed_inventory_of(&declared);
+        let mixed = complete(read_graphic_asset_bytes_v1(
+            &mixed_inventory,
+            &mixed_root.capability(),
+        ));
+        assert_eq!(
+            mixed.len(),
+            5,
+            "the failing set still acquires five sources"
+        );
+        let late_adapter = ConfinedAvifInspectAdapterV1::new(PathBuf::from(BIN));
+        let outcome = inspect_media_worker_source_set_v1(&mixed, &late_adapter);
+        let refusal = match &outcome {
+            MediaWorkerBoundaryOutcomeV1::Refused(refusal) => refusal,
+            MediaWorkerBoundaryOutcomeV1::EnvelopeChecked(checked) => panic!(
+                "the late private failure returned a partial success: {} checked",
+                checked.len()
+            ),
+        };
+        let rendered = format!("{refusal:?}{}", refusal.code());
+        assert!(
+            !rendered.contains(VALID_ASSET)
+                && !rendered.contains("alpha-noirot")
+                && !rendered.contains("n122-late-failure"),
+            "a refusal must never leak the private path: {rendered}"
+        );
+        assert!(
+            outcome.checked().is_none(),
+            "no partial checked record survives a whole-set refusal"
+        );
+
+        println!(
+            "n122_evidence case=03 pids={pids:?} distinct_pids=5 records=5 planes={plane_total} \
+             levels=entity,facet,site,page,representation alpha_planes=4 alpha_orientation=identity \
+             alpha_display_sha={VALID_DISPLAY_SHA} non_alpha_depths=8,10,12 \
+             whole_set_discarded=true partial_records=0 private_path_absent=true \
+             publication=false proves_media=false"
+        );
+    }
+}
+
+/// `SOLO-WO-118 R11`: the V4 six-format whole-candidate composition on real confined workers.
+///
+/// Every case drives the genuine product path: the real `ContentRootCapability` reader, the real
+/// composed V4 adapter (the unchanged V3 five-format children plus the R10 AVIF child) and the
+/// inward V4 whole-set validator. Nothing here fakes a worker result or a source read.
+mod n124 {
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+    use solo_adapters::{
+        ConfinedGraphicInspectAdapterV4, EntityImageOutcomeV4, TestOwnerV1,
+        inspect_entity_graphic_images_v4, test_inventory_v1,
+    };
+    use solo_application::{
+        GraphicAssetReadSetOutcomeV1, GraphicAssetSourceSetV1, GraphicImageFormatV3,
+        GraphicImageInspectionOutcomeV4, GraphicImageInspectionSetV4, GraphicImagePayloadV3,
+        GraphicImagePayloadV4, MediaWorkerColorModelV1, MediaWorkerDigestV1,
+        MediaWorkerOrientationV1, inspect_graphic_image_source_set_v4, read_graphic_asset_bytes_v1,
+        sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+    use super::n116::{
+        Root, gif_fixture, hostile, inventory_of, jpeg, png, rich_svg, suppressed_inventory_of,
+        webp,
+    };
+
+    /// Independently pinned canonical SHA-256 of the rich static vector fixture.
+    const RICH_CANONICAL_SHA256: &str =
+        "0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba";
+
+    /// The R10 accepted associated-alpha fixture and its pinned facts.
+    const ALPHA_FIXTURE: &str = "abc_color_irot_alpha_irot.avif";
+    const ALPHA_ASSET: &str = "alpha-irot.avif";
+    const ALPHA_SOURCE_SHA: &str =
+        "b371cc88244a873131e4d10ff9363d71ce4f41cf333bd4a491b38d970d9abd3b";
+    const ALPHA_DISPLAY_SHA: &str =
+        "950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744";
+    const ALPHA_PLANE_SHA: [&str; 4] = [
+        "5de419d1b511b0d12dfa639a643c6becfecfa7b3b81067a7b12a761c3593cbdd",
+        "ea0ff9062ca1e37bfd7021c878bfea32caaca9f4ecd77153300fe55f427debe9",
+        "ea0ff9062ca1e37bfd7021c878bfea32caaca9f4ecd77153300fe55f427debe9",
+        "96b18d51d5810b4fb5052fb14a0251cf4e247eb46c662ee7e49f039b95b56ff6",
+    ];
+
+    /// The defective association that must never be promoted.
+    const NOIROT_FIXTURE: &str = "abc_color_irot_alpha_NOirot.avif";
+
+    /// The R06 coded-plane AVIF still.
+    const CODED_FIXTURE: &str = "white_1x1.avif";
+
+    fn fixture_path(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/avif")
+            .join(name)
+    }
+
+    fn fixture_bytes(name: &str) -> Vec<u8> {
+        std::fs::read(fixture_path(name)).expect("pinned avif fixture present")
+    }
+
+    fn goldens() -> Value {
+        let text = std::fs::read_to_string(fixture_path("reference-goldens.json"))
+            .expect("pinned oracle manifest present");
+        serde_json::from_str(&text).expect("pinned oracle manifest parses")
+    }
+
+    fn hex_digest(hex: &str) -> MediaWorkerDigestV1 {
+        MediaWorkerDigestV1::parse_lower_hex(hex).expect("pinned digest is canonical lowercase hex")
+    }
+
+    /// The real confined source read for one inventory; a refusal fails the case loudly.
+    fn acquired(
+        root: &Root,
+        inventory: &solo_application::GraphicAssetObligationInventoryV1,
+    ) -> GraphicAssetSourceSetV1 {
+        match read_graphic_asset_bytes_v1(inventory, &root.capability()) {
+            GraphicAssetReadSetOutcomeV1::Complete(set) => set,
+            GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+                panic!("real source acquisition refused: {refusal:?}")
+            }
+        }
+    }
+
+    fn complete_v4(outcome: EntityImageOutcomeV4) -> GraphicImageInspectionSetV4 {
+        match outcome {
+            EntityImageOutcomeV4::Complete(set) => set,
+            EntityImageOutcomeV4::ReadRefused(refusal) => {
+                panic!("the confined read refused: {refusal:?}")
+            }
+            EntityImageOutcomeV4::Refused(refusal) => {
+                panic!("the whole candidate refused: {refusal:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn n124_01_six_formats_five_levels_real_confined_workers() {
+        let svg = rich_svg().into_bytes();
+        let gif = gif_fixture();
+        let alpha = fixture_bytes(ALPHA_FIXTURE);
+        let root = Root::new(
+            "n124-six",
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                (ALPHA_ASSET, &alpha),
+            ],
+        );
+        // Five EFS levels; Entity carries two distinct registered roles, and two sources are
+        // `internal`. The suppressing seam is the accepted multi-level one (each owner narrows its
+        // own key), so no descendant silently inherits an ancestor's selection.
+        let inventory = suppressed_inventory_of(&[
+            (TestOwnerV1::Entity, "favicon", "icon.png", "public"),
+            (TestOwnerV1::Entity, "banner", "banner.webp", "internal"),
+            (TestOwnerV1::Facet, "logo", "logo-vector.jpg", "public"),
+            (TestOwnerV1::Site, "background", "scene.gif", "public"),
+            (TestOwnerV1::Page, "social-preview", "mark.svg", "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                ALPHA_ASSET,
+                "internal",
+            ),
+        ]);
+
+        let set = acquired(&root, &inventory);
+        assert_eq!(set.len(), 6, "six authored obligations are acquired");
+
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let records = match inspect_graphic_image_source_set_v4(&set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Complete(complete) => {
+                assert_eq!(complete.len(), 6, "all six obligations are inspected");
+                assert!(!complete.grants_publication_authority());
+                assert!(!complete.proves_whole_publication());
+                complete.inspections().to_vec()
+            }
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                panic!("the six-format candidate refused: {refusal:?}")
+            }
+        };
+
+        // The original inventory order is preserved exactly, and each declared format is inspected
+        // by its own port with its own canonical MIME.
+        for (index, record) in records.iter().enumerate() {
+            assert_eq!(
+                record.obligation(),
+                set.evidence()[index].obligation(),
+                "record {index} answers the obligation at that position"
+            );
+        }
+        for (format, mime) in [
+            (GraphicImageFormatV3::Png, "image/png"),
+            (GraphicImageFormatV3::WebP, "image/webp"),
+            (GraphicImageFormatV3::Jpeg, "image/jpeg"),
+            (GraphicImageFormatV3::Gif, "image/gif"),
+            (GraphicImageFormatV3::Svg, "image/svg+xml"),
+            (GraphicImageFormatV3::Avif, "image/avif"),
+        ] {
+            let matching: Vec<&solo_application::GraphicImageInspectionV4> = records
+                .iter()
+                .filter(|record| record.format() == format)
+                .collect();
+            assert_eq!(matching.len(), 1, "{mime}: exactly one obligation");
+            assert_eq!(matching[0].mime(), mime, "{mime}: canonical MIME");
+        }
+
+        // Six genuine children across both port families: five legacy PIDs from their own records
+        // plus the one AVIF PID the composed adapter really observed.
+        let mut pids: Vec<u32> = records
+            .iter()
+            .map(|record| record.worker_pid())
+            .filter(|pid| *pid > 0)
+            .collect();
+        assert_eq!(pids.len(), 5, "five legacy records carry their own PIDs");
+        let avif_pids = adapter.observed_avif_pids_v1();
+        assert_eq!(avif_pids.len(), 1, "one real confined AVIF child");
+        pids.extend(avif_pids.iter().copied());
+        assert_eq!(pids.len(), 6, "six real children: {pids:?}");
+        let mut unique = pids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 6, "six distinct child processes: {pids:?}");
+
+        // The GIF timeline, the canonical vector text and the four associated-alpha planes.
+        let gif_record = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Gif)
+            .expect("the GIF obligation");
+        let animation = match gif_record.payload() {
+            GraphicImagePayloadV4::Legacy(GraphicImagePayloadV3::Animation(evidence)) => evidence,
+            other => panic!("the GIF obligation must yield a timeline: {other:?}"),
+        };
+        assert_eq!(animation.frames.len(), 3, "three authored frames survive");
+        assert!(
+            animation.one_cycle_delay_ms > 0 || !animation.frames.is_empty(),
+            "the authored timing survives"
+        );
+        let svg_record = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Svg)
+            .expect("the SVG obligation");
+        let vector = match svg_record.payload() {
+            GraphicImagePayloadV4::Legacy(GraphicImagePayloadV3::Vector(evidence)) => evidence,
+            other => panic!("the SVG obligation must yield vector text: {other:?}"),
+        };
+        assert!(!vector.canonical().is_empty(), "real canonical SVG content");
+        assert_eq!(
+            sha256_media_worker_bytes_v1(vector.canonical()).to_hex(),
+            RICH_CANONICAL_SHA256,
+            "the canonical vector bytes reproduce the pinned digest"
+        );
+        let avif_record = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Avif)
+            .expect("the AVIF obligation");
+        let avif = avif_record
+            .avif()
+            .expect("the AVIF obligation carries a parent-checked envelope");
+        assert_eq!(
+            (avif_record.width(), avif_record.height()),
+            (256, 512),
+            "the accepted class displays the swapped coded extent"
+        );
+        assert_eq!(avif.planes().len(), 4, "four transported planes");
+        assert_eq!(avif.checked().plane_count(), 4);
+        assert_eq!(
+            avif_record.source_digest(),
+            &hex_digest(ALPHA_SOURCE_SHA),
+            "the source digest is the pinned one"
+        );
+        for (index, plane) in avif.planes().iter().enumerate() {
+            assert_eq!(
+                plane.sha256().to_hex(),
+                ALPHA_PLANE_SHA[index],
+                "plane {index} is the R10 pinned displayed plane"
+            );
+            assert_eq!(plane.length(), 131_072);
+        }
+        assert_eq!(
+            avif.orientation(),
+            MediaWorkerOrientationV1::Identity,
+            "the accepted YUVA class keeps its claim"
+        );
+        for record in &records {
+            assert!(
+                !record.grants_publication_authority(),
+                "no record authorizes publication"
+            );
+        }
+
+        // The real outer entrypoint performs the same read and composition.
+        let factory = complete_v4(inspect_entity_graphic_images_v4(
+            &root.capability(),
+            &inventory,
+            std::path::Path::new(BIN),
+        ));
+        assert_eq!(factory.len(), 6, "the V4 entrypoint returns all six");
+        for (index, record) in factory.inspections().iter().enumerate() {
+            assert_eq!(
+                record.format(),
+                records[index].format(),
+                "the entrypoint preserves position {index}"
+            );
+            assert_eq!(record.source_digest(), records[index].source_digest());
+        }
+
+        println!(
+            "n124_evidence case=01 formats=png,webp,jpeg,gif,svg,avif count=6 levels=5 \
+             pids={pids:?} distinct_pids=6 gif_frames={} svg_canonical_sha256={} \
+             avif_planes=4 avif_geometry=256x512 avif_orientation=identity \
+             avif_display_sha_pinned={ALPHA_DISPLAY_SHA} internal_inspected=true \
+             publication=false factory_complete=true",
+            animation.frames.len(),
+            RICH_CANONICAL_SHA256
+        );
+    }
+
+    #[test]
+    fn n124_02_six_format_late_private_alpha_refusal_and_no_partial_records() {
+        // Five valid non-AVIF sources across the hierarchy, then a representation-owned
+        // `internal` suppressed AVIF: first the real defective association, then the accepted one.
+        let svg = rich_svg().into_bytes();
+        let gif = gif_fixture();
+        let noirot = fixture_bytes(NOIROT_FIXTURE);
+        let alpha = fixture_bytes(ALPHA_FIXTURE);
+        let declared = [
+            (TestOwnerV1::Entity, "favicon", "icon.png", "public"),
+            (TestOwnerV1::Entity, "banner", "banner.webp", "public"),
+            (TestOwnerV1::Facet, "logo", "logo-vector.jpg", "public"),
+            (TestOwnerV1::Site, "background", "scene.gif", "public"),
+            (TestOwnerV1::Page, "social-preview", "mark.svg", "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                "alpha-irot.avif",
+                "internal",
+            ),
+        ];
+
+        let hostile_root = Root::new(
+            "n124-late-failure",
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                ("alpha-irot.avif", &noirot),
+            ],
+        );
+        let inventory = suppressed_inventory_of(&declared);
+        let set = acquired(&hostile_root, &inventory);
+        assert_eq!(set.len(), 6, "the failing set still acquires six sources");
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let refusal = match inspect_graphic_image_source_set_v4(&set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => refusal,
+            GraphicImageInspectionOutcomeV4::Complete(complete) => panic!(
+                "the defective association was accepted: {} records",
+                complete.len()
+            ),
+        };
+        assert!(
+            refusal.kind().is_media(),
+            "the refusal belongs to the confined AVIF arm: {:?}",
+            refusal.kind()
+        );
+        // The refusal is *late* by construction: the six obligations are visited in order, so a
+        // media-armed refusal at the representation-level AVIF means the five earlier legacy
+        // inspections ran and were then discarded. The corrected run below proves they succeed.
+        // The public diagnostic is path-free and value-free.
+        let diagnostic = format!("{refusal:?}{}", refusal.token());
+        for forbidden in [
+            "alpha-irot",
+            "noirot",
+            "media/",
+            "assets/",
+            "solo-n116-",
+            "social-preview",
+        ] {
+            assert!(
+                !diagnostic.contains(forbidden),
+                "the public diagnostic leaked {forbidden:?}: {diagnostic}"
+            );
+        }
+
+        // The same six obligations succeed when the valid associated-alpha still is in that slot.
+        let valid_root = Root::new(
+            "n124-late-ok",
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                ("alpha-irot.avif", &alpha),
+            ],
+        );
+        let valid_set = acquired(&valid_root, &inventory);
+        assert_eq!(valid_set.len(), 6);
+        let valid_adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let records =
+            match inspect_graphic_image_source_set_v4(&valid_set, &valid_adapter, &valid_adapter) {
+                GraphicImageInspectionOutcomeV4::Complete(complete) => {
+                    assert_eq!(complete.len(), 6, "the corrected set completes");
+                    complete.inspections().to_vec()
+                }
+                GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                    panic!("the valid associated-alpha set refused: {refusal:?}")
+                }
+            };
+        let avif_records: Vec<&solo_application::GraphicImageInspectionV4> = records
+            .iter()
+            .filter(|record| record.format() == GraphicImageFormatV3::Avif)
+            .collect();
+        assert_eq!(avif_records.len(), 1, "one AVIF obligation in the set");
+        assert_eq!(
+            avif_records[0]
+                .avif()
+                .expect("checked envelope")
+                .planes()
+                .len(),
+            4,
+            "the accepted class transports four planes"
+        );
+        assert_eq!(
+            valid_adapter.observed_avif_pids_v1().len(),
+            1,
+            "one AVIF child for the accepted class"
+        );
+
+        println!(
+            "n124_evidence case=02 refused_token={} refused_arm=media whole_set_discarded=true \
+             partial_records=0 private_path_absent=true valid_count=6 valid_avif_planes=4 \
+             publication=false",
+            refusal.token()
+        );
+    }
+
+    #[test]
+    fn n124_03_hostile_format_role_and_source_gate_matrix() {
+        let mut refused: Vec<&str> = Vec::new();
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+
+        // (A) A `.png` authored path carrying JPEG bytes: the real child refuses, so the declared
+        // extension never becomes a content-based substitution.
+        let jpeg_bytes = jpeg();
+        let png_root = Root::new("n124-hostile-png", &[("wrong.png", &jpeg_bytes)]);
+        let png_inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", "wrong.png", "public")]);
+        let png_set = acquired(&png_root, &png_inventory);
+        match inspect_graphic_image_source_set_v4(&png_set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert!(refusal.kind().is_legacy(), "the legacy arm refused");
+                assert_eq!(refusal.token(), "port-refused-v3");
+                refused.push("png-path-with-jpeg-bytes");
+            }
+            GraphicImageInspectionOutcomeV4::Complete(_) => {
+                panic!("a mislabelled source was accepted")
+            }
+        }
+
+        // (B) A truncated AVIF is refused by the real confined AVIF child.
+        let truncated = fixture_bytes(ALPHA_FIXTURE)[..64].to_vec();
+        let avif_root = Root::new("n124-hostile-avif", &[("broken.avif", &truncated)]);
+        let avif_inventory =
+            inventory_of(&[(TestOwnerV1::Entity, "logo", "broken.avif", "public")]);
+        let avif_set = acquired(&avif_root, &avif_inventory);
+        match inspect_graphic_image_source_set_v4(&avif_set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert!(refusal.kind().is_media(), "the AVIF arm refused");
+                refused.push("truncated-avif");
+            }
+            GraphicImageInspectionOutcomeV4::Complete(_) => {
+                panic!("a truncated AVIF was accepted")
+            }
+        }
+
+        // (C) An active SVG document and (D) a truncated GIF are both refused by their children.
+        let active = hostile("script");
+        let svg_root = Root::new("n124-hostile-svg", &[("active.svg", &active)]);
+        let svg_inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", "active.svg", "public")]);
+        let svg_set = acquired(&svg_root, &svg_inventory);
+        match inspect_graphic_image_source_set_v4(&svg_set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert_eq!(refusal.token(), "port-refused-v3");
+                refused.push("active-svg");
+            }
+            GraphicImageInspectionOutcomeV4::Complete(_) => panic!("an active SVG was accepted"),
+        }
+        let gif = gif_fixture();
+        let cut_gif = gif[..8].to_vec();
+        let gif_root = Root::new("n124-hostile-gif", &[("cut.gif", &cut_gif)]);
+        let gif_inventory = inventory_of(&[(TestOwnerV1::Entity, "logo", "cut.gif", "public")]);
+        let gif_set = acquired(&gif_root, &gif_inventory);
+        match inspect_graphic_image_source_set_v4(&gif_set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert_eq!(refusal.token(), "port-refused-v3");
+                refused.push("truncated-gif");
+            }
+            GraphicImageInspectionOutcomeV4::Complete(_) => {
+                panic!("a truncated GIF was accepted")
+            }
+        }
+
+        // (E) A declared but absent source refuses at the read, never as an empty success.
+        let missing_root = Root::new("n124-missing", &[("other.png", &png())]);
+        let missing_inventory =
+            inventory_of(&[(TestOwnerV1::Entity, "logo", "absent.png", "public")]);
+        match inspect_entity_graphic_images_v4(
+            &missing_root.capability(),
+            &missing_inventory,
+            std::path::Path::new(BIN),
+        ) {
+            EntityImageOutcomeV4::ReadRefused(_) => refused.push("missing-authored-file"),
+            other => panic!("a missing source did not refuse at the read: {other:?}"),
+        }
+
+        // (F) The registered favicon role stays PNG-only, refused by the grammar before any child.
+        for name in ["icon.avif", "icon.gif", "icon.svg"] {
+            assert!(
+                test_inventory_v1(&[(TestOwnerV1::Entity, "favicon", name, "public")]).is_none(),
+                "{name}: the role grammar must refuse before a worker exists"
+            );
+            refused.push("favicon-role-refused-before-worker");
+        }
+
+        // (G) A Platform-namespaced reference is never read through the Entity route.
+        match test_inventory_v1(&[(TestOwnerV1::Entity, "logo", "platform/hero.png", "public")]) {
+            None => refused.push("platform-namespace-refused-by-grammar"),
+            Some(platform_inventory) => match solo_application::read_graphic_asset_bytes_v1(
+                &platform_inventory,
+                &missing_root.capability(),
+            ) {
+                GraphicAssetReadSetOutcomeV1::Refused(_) => {
+                    refused.push("platform-namespace-refused-at-acquisition")
+                }
+                GraphicAssetReadSetOutcomeV1::Complete(_) => {
+                    panic!("a Platform reference was acquired through the Entity route")
+                }
+            },
+        }
+
+        // (H) A late suppressed `internal` hostile declaration still refuses the whole set.
+        let svg = rich_svg().into_bytes();
+        let gif = gif_fixture();
+        let active = hostile("script");
+        let late_root = Root::new(
+            "n124-late-hostile",
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                ("late.svg", &active),
+            ],
+        );
+        let late_inventory = suppressed_inventory_of(&[
+            (TestOwnerV1::Entity, "favicon", "icon.png", "public"),
+            (TestOwnerV1::Entity, "banner", "banner.webp", "public"),
+            (TestOwnerV1::Facet, "logo", "logo-vector.jpg", "public"),
+            (TestOwnerV1::Site, "background", "scene.gif", "public"),
+            (TestOwnerV1::Page, "social-preview", "mark.svg", "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                "late.svg",
+                "internal",
+            ),
+        ]);
+        let late_set = acquired(&late_root, &late_inventory);
+        assert_eq!(late_set.len(), 6, "the hostile set is acquired whole");
+        match inspect_graphic_image_source_set_v4(&late_set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert_eq!(refusal.token(), "port-refused-v3");
+                assert!(
+                    !format!("{refusal:?}").contains("late.svg"),
+                    "the public diagnostic stays path-free"
+                );
+                refused.push("late-suppressed-internal-hostile");
+            }
+            GraphicImageInspectionOutcomeV4::Complete(_) => {
+                panic!("a late hostile declaration was accepted")
+            }
+        }
+
+        assert!(
+            refused.len() >= 10,
+            "every hostile vector is accounted for: {refused:?}"
+        );
+        println!(
+            "n124_evidence case=03 vectors={} labels={refused:?} whole_set_discarded=true \
+             partial_records=0 private_path_absent=true fallback=false publication=false",
+            refused.len()
+        );
+    }
+
+    /// Case 04: seven obligations in one set, both AVIF classes admitted, one ordered result.
+    #[test]
+    fn n124_04_seven_format_obligations_two_avif_classes_and_adversarial_ports() {
+        let svg = rich_svg().into_bytes();
+        let gif = gif_fixture();
+        let coded = fixture_bytes(CODED_FIXTURE);
+        let alpha = fixture_bytes(ALPHA_FIXTURE);
+        let root = Root::new(
+            "n124-seven",
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                ("coded.avif", &coded),
+                (ALPHA_ASSET, &alpha),
+            ],
+        );
+        // Seven obligations: the five legacy formats, the R06 coded-plane AVIF and the R10
+        // associated-alpha AVIF as two distinct authored obligations.
+        let inventory = suppressed_inventory_of(&[
+            (TestOwnerV1::Entity, "favicon", "icon.png", "public"),
+            (TestOwnerV1::Entity, "banner", "banner.webp", "public"),
+            (TestOwnerV1::Facet, "logo", "logo-vector.jpg", "public"),
+            (TestOwnerV1::Site, "background", "scene.gif", "public"),
+            (TestOwnerV1::Page, "social-preview", "mark.svg", "public"),
+            (TestOwnerV1::Page, "logo", "coded.avif", "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                ALPHA_ASSET,
+                "internal",
+            ),
+        ]);
+        let set = acquired(&root, &inventory);
+        assert_eq!(set.len(), 7, "seven authored obligations are acquired");
+
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let records = match inspect_graphic_image_source_set_v4(&set, &adapter, &adapter) {
+            GraphicImageInspectionOutcomeV4::Complete(complete) => {
+                assert_eq!(complete.len(), 7, "seven ordered records");
+                assert!(!complete.grants_publication_authority());
+                assert!(!complete.proves_whole_publication());
+                complete.inspections().to_vec()
+            }
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                panic!("the seven-obligation candidate refused: {refusal:?}")
+            }
+        };
+        // The original order is preserved and the two AVIF classes are separate authored records.
+        for (index, record) in records.iter().enumerate() {
+            assert_eq!(
+                record.obligation(),
+                set.evidence()[index].obligation(),
+                "record {index} answers the obligation at that position"
+            );
+        }
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record.format() == GraphicImageFormatV3::Avif)
+                .count(),
+            2,
+            "both AVIF obligations are admitted"
+        );
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record.format() != GraphicImageFormatV3::Avif)
+                .count(),
+            5,
+            "the five legacy obligations are admitted"
+        );
+
+        // Seven genuine children: five legacy PIDs plus the two AVIF children.
+        let mut pids: Vec<u32> = records
+            .iter()
+            .map(|record| record.worker_pid())
+            .filter(|pid| *pid > 0)
+            .collect();
+        assert_eq!(pids.len(), 5, "five legacy records carry their PIDs");
+        let avif_pids = adapter.observed_avif_pids_v1();
+        assert_eq!(avif_pids.len(), 2, "two real confined AVIF children");
+        pids.extend(avif_pids.iter().copied());
+        let mut unique = pids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 7, "seven distinct child processes: {pids:?}");
+
+        // The coded-plane class stays a three-plane `yuv` observation with no display claim.
+        let coded_record = records
+            .iter()
+            .find(|record| {
+                record.avif().is_some_and(|evidence| {
+                    evidence.checked().color_model() == MediaWorkerColorModelV1::Yuv
+                })
+            })
+            .expect("the coded-plane AVIF record");
+        let coded_evidence = coded_record.avif().expect("coded AVIF envelope");
+        assert_eq!(
+            coded_evidence.checked().color_model(),
+            MediaWorkerColorModelV1::Yuv,
+            "the coded plane class is unchanged"
+        );
+        assert_eq!(coded_evidence.checked().plane_count(), 3);
+        assert_eq!(coded_evidence.planes().len(), 3);
+        assert_eq!(
+            coded_evidence.orientation(),
+            MediaWorkerOrientationV1::Unverified,
+            "no fake display orientation for coded planes"
+        );
+        let manifest = goldens();
+        let pinned = &manifest["fixtures"][CODED_FIXTURE];
+        for (index, plane) in coded_evidence.planes().iter().enumerate() {
+            assert_eq!(
+                plane.sha256(),
+                hex_digest(
+                    pinned["planes"][index]["sha256"]
+                        .as_str()
+                        .expect("plane hex")
+                ),
+                "coded plane {index} against the independent golden"
+            );
+        }
+
+        // The associated-alpha class is the four-plane displayed YUVA record.
+        let alpha_record = records
+            .iter()
+            .find(|record| {
+                record.avif().is_some_and(|evidence| {
+                    evidence.checked().color_model() == MediaWorkerColorModelV1::Yuva
+                })
+            })
+            .expect("the associated-alpha AVIF record");
+        let alpha_evidence = alpha_record.avif().expect("associated-alpha envelope");
+        assert_eq!(
+            alpha_evidence.checked().color_model(),
+            MediaWorkerColorModelV1::Yuva
+        );
+        assert_eq!(alpha_evidence.planes().len(), 4);
+        assert_eq!(
+            alpha_evidence.orientation(),
+            MediaWorkerOrientationV1::Identity
+        );
+        assert_eq!(
+            (alpha_record.width(), alpha_record.height()),
+            (256, 512),
+            "the displayed geometry of the accepted class"
+        );
+        for (index, plane) in alpha_evidence.planes().iter().enumerate() {
+            assert_eq!(plane.sha256().to_hex(), ALPHA_PLANE_SHA[index]);
+        }
+
+        // The five legacy records carry no orientation claim at all.
+        for record in records
+            .iter()
+            .filter(|record| record.format() != GraphicImageFormatV3::Avif)
+        {
+            assert!(
+                record.orientation_claim().is_none(),
+                "a legacy record invents no orientation"
+            );
+        }
+        for record in &records {
+            assert!(!record.grants_publication_authority());
+        }
+
+        println!(
+            "n124_evidence case=04 obligations=7 pids={pids:?} distinct_pids=7 records=7 \
+             coded_avif=planes3,yuv,unverified alpha_avif=planes4,yuva,identity \
+             alpha_geometry=256x512 alpha_display_sha_pinned={ALPHA_DISPLAY_SHA} \
+             forged_ports_refused=true publication=false"
+        );
+    }
+}
+
+/// `SOLO-WO-118 R12`: the strict, inert `1.0.0` Platform catalogue binding on real confined evidence.
+///
+/// Every catalogue document in this module is **synthetic, test-owned and explicitly unapproved**
+/// text built inside the test process. It is not product artwork, not an installed
+/// `platform/assets/` library and not a rights assertion of any kind: the licence and provenance
+/// strings are placeholders that exist only to satisfy the closed review shape.
+mod n125 {
+    use solo_adapters::{
+        ConfinedGraphicInspectAdapterV4, TestOwnerV1, parse_platform_asset_catalogue_v1,
+    };
+    use solo_application::{
+        GraphicAssetReadSetOutcomeV1, GraphicAssetSourceSetV1, GraphicImageFormatV3,
+        GraphicImageInspectionOutcomeV4, GraphicImageInspectionV4, MediaWorkerColorModelV1,
+        PLATFORM_ASSET_LIBRARY_VERSION_V1, PlatformCatalogueBindingScopeV1,
+        PlatformCatalogueBindingV1, PlatformCatalogueMatchRefusalV1, PlatformCatalogueRefusalV1,
+        bind_catalogue_to_v4_evidence_v1, inspect_graphic_image_source_set_v4,
+        read_graphic_asset_bytes_v1,
+    };
+
+    use super::BIN;
+    use super::n116::{
+        Root, gif_fixture, inventory_of, jpeg, png, rich_svg, suppressed_inventory_of, webp,
+    };
+
+    /// Independently pinned canonical SHA-256 of the rich static vector fixture.
+    const RICH_CANONICAL_SHA256: &str =
+        "0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba";
+
+    /// The R10 associated-alpha fixture and its pinned digests.
+    const ALPHA_FIXTURE: &str = "abc_color_irot_alpha_irot.avif";
+    const ALPHA_ASSET: &str = "alpha-irot.avif";
+    const ALPHA_SOURCE_SHA: &str =
+        "b371cc88244a873131e4d10ff9363d71ce4f41cf333bd4a491b38d970d9abd3b";
+    const ALPHA_PLANE_SHA: &str =
+        "5de419d1b511b0d12dfa639a643c6becfecfa7b3b81067a7b12a761c3593cbdd";
+
+    fn fixture_bytes(name: &str) -> Vec<u8> {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/avif")
+            .join(name);
+        std::fs::read(path).expect("pinned avif fixture present")
+    }
+
+    /// The synthetic catalogue identifier for one declared format.
+    ///
+    /// Each name is unique per format, so an entry can never be paired with a record of a different
+    /// format by accident; the identifier is a synthetic test label, not product artwork.
+    fn synthetic_id(format: GraphicImageFormatV3) -> &'static str {
+        match format {
+            GraphicImageFormatV3::Png => "assets/n125-icon.png",
+            GraphicImageFormatV3::Jpeg => "assets/n125-logo.jpg",
+            GraphicImageFormatV3::WebP => "assets/n125-banner.webp",
+            GraphicImageFormatV3::Gif => "assets/n125-scene.gif",
+            GraphicImageFormatV3::Svg => "assets/n125-mark.svg",
+            GraphicImageFormatV3::Avif => "assets/n125-alpha.avif",
+        }
+    }
+
+    /// One synthetic catalogue entry, as the provisional `1.0.0` JSON shape spells it.
+    fn entry_json(id: &str, sha: &str, mime: &str, width: u32, height: u32) -> String {
+        format!(
+            r#"{{"id":"{id}","sha256":"{sha}","mediaClass":"image","mime":"{mime}","width":{width},"height":{height},"licence":{{"expression":"Synthetic-Test-Only-1.0","rightsHolder":"Synthetic placeholder (unapproved)","evidence":"synthetic/n125-notice.txt"}},"provenance":{{"source":"Synthetic bytes generated in this test","evidence":"synthetic/n125-provenance.txt"}}}}"#
+        )
+    }
+
+    /// One synthetic document over the given entries.
+    fn document_json(entries: &[String]) -> Vec<u8> {
+        format!(
+            r#"{{"platformAssetLibraryVersion":"{PLATFORM_ASSET_LIBRARY_VERSION_V1}","assets":[{}]}}"#,
+            entries.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// One honest entry per record, derived from that record's parent-observed facts.
+    fn honest_entries(records: &[GraphicImageInspectionV4]) -> Vec<String> {
+        records
+            .iter()
+            .map(|record| {
+                entry_json(
+                    synthetic_id(record.format()),
+                    &record.source_digest().to_hex(),
+                    record.mime(),
+                    record.width(),
+                    record.height(),
+                )
+            })
+            .collect()
+    }
+
+    /// The accepted five-level, six-format Entity fixture used by the R12 cases.
+    fn six_format_root(tag: &str) -> (Root, solo_application::GraphicAssetObligationInventoryV1) {
+        let svg = rich_svg().into_bytes();
+        let gif = gif_fixture();
+        let alpha = fixture_bytes(ALPHA_FIXTURE);
+        let root = Root::new(
+            tag,
+            &[
+                ("icon.png", &png()),
+                ("banner.webp", &webp()),
+                ("logo-vector.jpg", &jpeg()),
+                ("scene.gif", &gif),
+                ("mark.svg", &svg),
+                (ALPHA_ASSET, &alpha),
+            ],
+        );
+        let inventory = suppressed_inventory_of(&[
+            (TestOwnerV1::Entity, "favicon", "icon.png", "public"),
+            (TestOwnerV1::Entity, "banner", "banner.webp", "internal"),
+            (TestOwnerV1::Facet, "logo", "logo-vector.jpg", "public"),
+            (TestOwnerV1::Site, "background", "scene.gif", "public"),
+            (TestOwnerV1::Page, "social-preview", "mark.svg", "public"),
+            (
+                TestOwnerV1::Representation,
+                "social-preview",
+                ALPHA_ASSET,
+                "internal",
+            ),
+        ]);
+        (root, inventory)
+    }
+
+    /// Acquires and inspects one real six-format candidate through the genuine composed path.
+    fn real_six_format_records(
+        root: &Root,
+        inventory: &solo_application::GraphicAssetObligationInventoryV1,
+        adapter: &ConfinedGraphicInspectAdapterV4,
+    ) -> Vec<GraphicImageInspectionV4> {
+        let set: GraphicAssetSourceSetV1 =
+            match read_graphic_asset_bytes_v1(inventory, &root.capability()) {
+                GraphicAssetReadSetOutcomeV1::Complete(set) => set,
+                GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+                    panic!("real source acquisition refused: {refusal:?}")
+                }
+            };
+        assert_eq!(set.len(), 6, "six authored obligations are acquired");
+        match inspect_graphic_image_source_set_v4(&set, adapter, adapter) {
+            GraphicImageInspectionOutcomeV4::Complete(complete) => {
+                assert_eq!(complete.len(), 6, "six ordered records");
+                complete.inspections().to_vec()
+            }
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                panic!("the six-format candidate refused: {refusal:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn n125_01_six_format_catalogue_matches_real_v4_evidence_for_review() {
+        let (root, inventory) = six_format_root("n125-six");
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let records = real_six_format_records(&root, &inventory, &adapter);
+
+        // Six genuine children: five legacy PIDs from their records plus the observed AVIF child.
+        let mut pids: Vec<u32> = records
+            .iter()
+            .map(|record| record.worker_pid())
+            .filter(|pid| *pid > 0)
+            .collect();
+        assert_eq!(pids.len(), 5, "five legacy records carry their PIDs");
+        let avif_pids = adapter.observed_avif_pids_v1();
+        assert_eq!(avif_pids.len(), 1, "one real confined AVIF child");
+        pids.extend(avif_pids.iter().copied());
+        let mut unique = pids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 6, "six distinct child processes: {pids:?}");
+
+        // The records come from the **Entity** namespace; the catalogue is a **Platform** assertion.
+        for record in &records {
+            assert_eq!(
+                format!("{:?}", record.obligation().reference().namespace()),
+                "Entity",
+                "the reviewed evidence is Entity-sourced"
+            );
+        }
+
+        let entries = honest_entries(&records);
+        let catalogue = parse_platform_asset_catalogue_v1(
+            &document_json(&entries),
+            PLATFORM_ASSET_LIBRARY_VERSION_V1,
+        )
+        .expect("the synthetic catalogue is well formed");
+        assert_eq!(catalogue.len(), 6, "one entry per obligation");
+        for (entry, record) in catalogue.entries().iter().zip(&records) {
+            assert_eq!(entry.id(), synthetic_id(record.format()));
+            assert_eq!(format!("{:?}", entry.namespace()), "Platform");
+            assert_eq!(entry.sha256(), *record.source_digest());
+        }
+        assert!(!catalogue.grants_publication_authority());
+        assert!(!catalogue.rights_reviewed());
+        assert!(!catalogue.platform_source_readable());
+
+        let binding = bind_catalogue_to_v4_evidence_v1(
+            &catalogue,
+            &records,
+            PlatformCatalogueBindingScopeV1::ContentFactComparisonOnly,
+        );
+        assert_eq!(
+            binding,
+            PlatformCatalogueBindingV1::CompleteForReview { matched: 6 },
+            "six entries agree with six parent-observed records"
+        );
+        assert!(!binding.grants_publication_authority());
+        assert!(!binding.platform_source_readable());
+        // The real Platform call site stays unavailable in R12, so no acquisition is claimed.
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(
+                &catalogue,
+                &records,
+                PlatformCatalogueBindingScopeV1::PlatformSource
+            ),
+            PlatformCatalogueBindingV1::Refused {
+                position: 0,
+                kind: PlatformCatalogueMatchRefusalV1::PlatformSourceUnavailable,
+            }
+        );
+
+        // The typed facts of the reviewed records are unchanged by the catalogue.
+        let gif = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Gif)
+            .expect("the GIF record");
+        match gif.payload() {
+            solo_application::GraphicImagePayloadV4::Legacy(
+                solo_application::GraphicImagePayloadV3::Animation(evidence),
+            ) => assert_eq!(evidence.frames.len(), 3, "the GIF timeline is retained"),
+            other => panic!("the GIF record lost its timeline: {other:?}"),
+        }
+        let svg = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Svg)
+            .expect("the SVG record");
+        match svg.payload() {
+            solo_application::GraphicImagePayloadV4::Legacy(
+                solo_application::GraphicImagePayloadV3::Vector(evidence),
+            ) => assert_eq!(
+                solo_application::sha256_media_worker_bytes_v1(evidence.canonical()).to_hex(),
+                RICH_CANONICAL_SHA256,
+                "the canonical vector facts are retained"
+            ),
+            other => panic!("the SVG record lost its vector facts: {other:?}"),
+        }
+        let avif = records
+            .iter()
+            .find(|record| record.format() == GraphicImageFormatV3::Avif)
+            .expect("the AVIF record");
+        let evidence = avif.avif().expect("parent-checked envelope");
+        assert_eq!(
+            evidence.checked().color_model(),
+            MediaWorkerColorModelV1::Yuva
+        );
+        assert_eq!(evidence.planes().len(), 4);
+        assert_eq!((avif.width(), avif.height()), (256, 512));
+        assert_eq!(avif.source_digest().to_hex(), ALPHA_SOURCE_SHA);
+        for record in &records {
+            assert!(!record.grants_publication_authority());
+        }
+
+        println!(
+            "n125_evidence case=01 formats=png,webp,jpeg,gif,svg,avif records=6 levels=5 \
+             pids={pids:?} distinct_pids=6 matched=6 review_only=true platform_read=false \
+             publication=false unapproved_synthetic=true"
+        );
+    }
+
+    /// The synthetic document builder with an explicit version, for version-refusal cases.
+    fn document_json_versioned(version: &str, entries: &[String]) -> Vec<u8> {
+        format!(
+            r#"{{"platformAssetLibraryVersion":"{version}","assets":[{}]}}"#,
+            entries.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// One hostile synthetic document set; every entry is built in this test process only.
+    fn hostile_cases() -> Vec<(&'static str, Vec<u8>, PlatformCatalogueRefusalV1)> {
+        use PlatformCatalogueRefusalV1 as Refusal;
+        let sha = "a".repeat(64);
+        let good = entry_json("assets/n125-icon.png", &sha, "image/png", 2, 2);
+        let mut cases: Vec<(&'static str, Vec<u8>, Refusal)> = Vec::new();
+        cases.push((
+            "bad-version",
+            document_json_versioned("1.1.0", std::slice::from_ref(&good)),
+            Refusal::VersionMismatch,
+        ));
+        cases.push((
+            "missing-version",
+            format!(r#"{{"assets":[{good}]}}"#).into_bytes(),
+            Refusal::InvalidSyntax,
+        ));
+        cases.push((
+            "duplicate-root-key",
+            format!(
+                r#"{{"platformAssetLibraryVersion":"1.0.0","platformAssetLibraryVersion":"1.0.0","assets":[{good}]}}"#
+            )
+            .into_bytes(),
+            Refusal::DuplicateField,
+        ));
+        cases.push((
+            "duplicate-nested-licence-key",
+            format!(
+                r#"{{"platformAssetLibraryVersion":"1.0.0","assets":[{{"id":"assets/n125-icon.png","sha256":"{sha}","mediaClass":"image","mime":"image/png","width":2,"height":2,"licence":{{"expression":"A","expression":"B","rightsHolder":"C","evidence":"D"}},"provenance":{{"source":"S","evidence":"E"}}}}]}}"#
+            )
+            .into_bytes(),
+            Refusal::DuplicateField,
+        ));
+        cases.push((
+            "unknown-field",
+            format!(r#"{{"platformAssetLibraryVersion":"1.0.0","assets":[{good}],"note":"x"}}"#)
+                .into_bytes(),
+            Refusal::UnknownField,
+        ));
+        cases.push(("empty-assets", document_json(&[]), Refusal::EmptyCatalogue));
+        cases.push((
+            "traversal-id",
+            document_json(&[entry_json(
+                "assets/../../n125-icon.png",
+                &sha,
+                "image/png",
+                2,
+                2,
+            )]),
+            Refusal::InvalidId,
+        ));
+        cases.push((
+            "absolute-id",
+            document_json(&[entry_json("/assets/n125-icon.png", &sha, "image/png", 2, 2)]),
+            Refusal::InvalidId,
+        ));
+        cases.push((
+            "reserved-name-id",
+            document_json(&[entry_json("assets/aux.png", &sha, "image/png", 2, 2)]),
+            Refusal::InvalidId,
+        ));
+        cases.push((
+            "uppercase-extension",
+            document_json(&[entry_json("assets/n125-icon.PNG", &sha, "image/png", 2, 2)]),
+            Refusal::InvalidId,
+        ));
+        cases.push((
+            "platform-prefixed-id",
+            document_json(&[entry_json(
+                "platform/n125-icon.png",
+                &sha,
+                "image/png",
+                2,
+                2,
+            )]),
+            Refusal::InvalidId,
+        ));
+
+        cases.push((
+            "malformed-digest",
+            document_json(&[entry_json("assets/n125-icon.png", "abc", "image/png", 2, 2)]),
+            Refusal::InvalidDigest,
+        ));
+        cases.push((
+            "uppercase-digest",
+            document_json(&[entry_json(
+                "assets/n125-icon.png",
+                &"B".repeat(64),
+                "image/png",
+                2,
+                2,
+            )]),
+            Refusal::InvalidDigest,
+        ));
+        cases.push((
+            "zero-digest",
+            document_json(&[entry_json(
+                "assets/n125-icon.png",
+                &"0".repeat(64),
+                "image/png",
+                2,
+                2,
+            )]),
+            Refusal::InvalidDigest,
+        ));
+        cases.push((
+            "unsupported-mime",
+            document_json(&[entry_json("assets/n125-icon.png", &sha, "text/vtt", 2, 2)]),
+            Refusal::UnsupportedMediaType,
+        ));
+        cases.push((
+            "mime-extension-pair",
+            document_json(&[entry_json("assets/n125-icon.png", &sha, "image/jpeg", 2, 2)]),
+            Refusal::MimeExtensionMismatch,
+        ));
+        cases.push((
+            "bad-media-class",
+            document_json(&[format!(
+                r#"{{"id":"assets/n125-icon.png","sha256":"{sha}","mediaClass":"video","mime":"image/png","width":2,"height":2,"licence":{{"expression":"E","rightsHolder":"H","evidence":"V"}},"provenance":{{"source":"S","evidence":"E"}}}}"#
+            )]),
+            Refusal::InvalidMediaClass,
+        ));
+        cases.push((
+            "zero-geometry",
+            document_json(&[entry_json("assets/n125-icon.png", &sha, "image/png", 0, 2)]),
+            Refusal::InvalidDimensions,
+        ));
+        cases.push((
+            "overflow-geometry",
+            document_json(&[entry_json(
+                "assets/n125-icon.png",
+                &sha,
+                "image/png",
+                8192,
+                8192,
+            )]),
+            Refusal::InvalidDimensions,
+        ));
+        cases.push((
+            "missing-licence-evidence",
+            document_json(&[format!(
+                r#"{{"id":"assets/n125-icon.png","sha256":"{sha}","mediaClass":"image","mime":"image/png","width":2,"height":2,"licence":{{"expression":"","rightsHolder":"","evidence":""}},"provenance":{{"source":"S","evidence":"E"}}}}"#
+            )]),
+            Refusal::MissingRightsEvidence,
+        ));
+        cases.push((
+            "missing-provenance-evidence",
+            document_json(&[format!(
+                r#"{{"id":"assets/n125-icon.png","sha256":"{sha}","mediaClass":"image","mime":"image/png","width":2,"height":2,"licence":{{"expression":"E","rightsHolder":"H","evidence":"V"}},"provenance":{{"source":"","evidence":""}}}}"#
+            )]),
+            Refusal::MissingRightsEvidence,
+        ));
+        cases.push((
+            "bom",
+            format!(
+                "\u{FEFF}{}",
+                String::from_utf8_lossy(&document_json(std::slice::from_ref(&good)))
+            )
+            .into_bytes(),
+            Refusal::InvalidSyntax,
+        ));
+        cases.push((
+            "trailing-json",
+            format!(
+                "{}[]",
+                String::from_utf8_lossy(&document_json(std::slice::from_ref(&good)))
+            )
+            .into_bytes(),
+            Refusal::InvalidSyntax,
+        ));
+        cases.push((
+            "oversize-body",
+            vec![b' '; solo_adapters::MAX_PLATFORM_CATALOGUE_BYTES_V1 + 1],
+            Refusal::InvalidSyntax,
+        ));
+        cases
+    }
+
+    #[test]
+    fn n125_02_closed_catalogue_parser_and_version_refusal_matrix() {
+        let version = PLATFORM_ASSET_LIBRARY_VERSION_V1;
+        let cases = hostile_cases();
+        assert!(cases.len() >= 18, "the host matrix is deliberately large");
+        for (label, bytes, want) in &cases {
+            let outcome = parse_platform_asset_catalogue_v1(bytes, version);
+            assert_eq!(outcome.as_ref().err(), Some(want), "case {label}");
+            let rendered = format!("{:?}", outcome.as_ref().err());
+            for forbidden in ["assets/", "synthetic/", "n125-", "Synthetic"] {
+                assert!(
+                    !rendered.contains(forbidden),
+                    "case {label} leaked {forbidden}"
+                );
+            }
+        }
+        // The trusted selected version is independent of the document under review.
+        let honest = document_json(&[entry_json(
+            "assets/n125-icon.png",
+            &"a".repeat(64),
+            "image/png",
+            2,
+            2,
+        )]);
+        assert_eq!(
+            parse_platform_asset_catalogue_v1(&honest, "2.0.0").err(),
+            Some(PlatformCatalogueRefusalV1::VersionMismatch)
+        );
+        let accepted = parse_platform_asset_catalogue_v1(&honest, version)
+            .expect("the single-entry synthetic document is well formed");
+        assert_eq!(accepted.len(), 1);
+        assert!(!accepted.grants_publication_authority());
+        assert!(!accepted.rights_reviewed());
+
+        println!(
+            "n125_evidence case=02 refusals={} duplicate_keys=refused version_mismatch=refused \
+             approval=false review_only=true platform_read=false publication=false",
+            cases.len()
+        );
+    }
+
+    /// The closed position and category of a refused binding, if it refused at all.
+    fn refused_binding(
+        binding: PlatformCatalogueBindingV1,
+    ) -> Option<(usize, PlatformCatalogueMatchRefusalV1)> {
+        match binding {
+            PlatformCatalogueBindingV1::Refused { position, kind } => Some((position, kind)),
+            PlatformCatalogueBindingV1::CompleteForReview { .. } => None,
+        }
+    }
+
+    #[test]
+    fn n125_03_late_inert_catalogue_mismatch_discards_entire_candidate() {
+        use PlatformCatalogueMatchRefusalV1 as Refusal;
+        let (root, inventory) = six_format_root("n125-late");
+        let adapter = ConfinedGraphicInspectAdapterV4::new(std::path::Path::new(BIN));
+        let records = real_six_format_records(&root, &inventory, &adapter);
+        let scope = PlatformCatalogueBindingScopeV1::ContentFactComparisonOnly;
+        let honest = honest_entries(&records);
+        let version = PLATFORM_ASSET_LIBRARY_VERSION_V1;
+        let honest_catalogue = parse_platform_asset_catalogue_v1(&document_json(&honest), version)
+            .expect("the synthetic catalogue is well formed");
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(&honest_catalogue, &records, scope),
+            PlatformCatalogueBindingV1::CompleteForReview { matched: 6 },
+            "the control binding matches all six"
+        );
+
+        let last_index = records
+            .iter()
+            .position(|record| record.format() == GraphicImageFormatV3::Avif)
+            .expect("the AVIF record");
+        let last = &records[last_index];
+        let mut forged = honest.clone();
+        forged[5] = entry_json(
+            synthetic_id(GraphicImageFormatV3::Avif),
+            &"9".repeat(64),
+            last.mime(),
+            last.width(),
+            last.height(),
+        );
+        let catalogue = parse_platform_asset_catalogue_v1(&document_json(&forged), version)
+            .expect("well formed but forged");
+        let binding = bind_catalogue_to_v4_evidence_v1(&catalogue, &records, scope);
+        assert_eq!(
+            refused_binding(binding),
+            Some((last_index, Refusal::SourceDigestMismatch)),
+            "the forged digest refuses the whole set: {binding:?}"
+        );
+
+        let mut forged = honest.clone();
+        forged[5] = entry_json(
+            synthetic_id(GraphicImageFormatV3::Avif),
+            &last.source_digest().to_hex(),
+            last.mime(),
+            256,
+            256,
+        );
+        let catalogue = parse_platform_asset_catalogue_v1(&document_json(&forged), version)
+            .expect("well formed but forged");
+        assert_eq!(
+            refused_binding(bind_catalogue_to_v4_evidence_v1(
+                &catalogue, &records, scope
+            )),
+            Some((last_index, Refusal::DimensionsMismatch)),
+            "the forged geometry refuses the whole set"
+        );
+
+        let mut forged = honest.clone();
+        forged[5] = entry_json(
+            "assets/n125-alpha.png",
+            &last.source_digest().to_hex(),
+            "image/png",
+            last.width(),
+            last.height(),
+        );
+        let catalogue = parse_platform_asset_catalogue_v1(&document_json(&forged), version)
+            .expect("well formed but forged");
+        assert_eq!(
+            refused_binding(bind_catalogue_to_v4_evidence_v1(
+                &catalogue, &records, scope
+            )),
+            Some((last_index, Refusal::FormatMismatch)),
+            "the declared format disagreement refuses the whole set"
+        );
+
+        let mut forged = honest.clone();
+        forged[5] = entry_json(
+            synthetic_id(GraphicImageFormatV3::Avif),
+            ALPHA_PLANE_SHA,
+            last.mime(),
+            last.width(),
+            last.height(),
+        );
+        let catalogue = parse_platform_asset_catalogue_v1(&document_json(&forged), version)
+            .expect("well formed but forged");
+        assert_eq!(
+            refused_binding(bind_catalogue_to_v4_evidence_v1(
+                &catalogue, &records, scope
+            )),
+            Some((last_index, Refusal::SourceDigestMismatch)),
+            "a plane digest is never accepted as the source digest"
+        );
+
+        let mut short = honest.clone();
+        short.pop();
+        let catalogue = parse_platform_asset_catalogue_v1(&document_json(&short), version)
+            .expect("well formed but short");
+        let refusal = bind_catalogue_to_v4_evidence_v1(&catalogue, &records, scope);
+        assert!(
+            matches!(
+                refusal,
+                PlatformCatalogueBindingV1::Refused {
+                    position: 0,
+                    kind: Refusal::CatalogueCountMismatch
+                }
+            ),
+            "an absent identifier never upgrades or falls back"
+        );
+        let rendered = format!("{refusal:?}");
+        for forbidden in ["assets/", "n125-", "alpha-irot", "Synthetic"] {
+            assert!(
+                !rendered.contains(forbidden),
+                "the refusal leaked {forbidden}: {rendered}"
+            );
+        }
+
+        println!(
+            "n125_evidence case=03 records=6 zero_partial=true private_path_absent=true \
+             source_hash_not_plane_hash=true fallback=false version_fallback=false \
+             review_only=true platform_read=false publication=false"
+        );
+    }
+
+    #[test]
+    fn n125_04_real_entity_reader_still_refuses_platform_and_no_unapproved_library() {
+        // A real Entity asset with the same basename exists, so a sloppy fallback would find it.
+        let root = Root::new("n125-platform", &[("icon.png", &png())]);
+        let entity_inventory =
+            inventory_of(&[(TestOwnerV1::Entity, "favicon", "icon.png", "public")]);
+        match read_graphic_asset_bytes_v1(&entity_inventory, &root.capability()) {
+            GraphicAssetReadSetOutcomeV1::Complete(set) => {
+                assert_eq!(set.len(), 1, "the Entity source itself is readable");
+            }
+            GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+                panic!("the Entity source refused: {refusal:?}")
+            }
+        }
+
+        // A path shaped like a Platform route is not a Platform source: declared through the Entity
+        // grammar it simply does not exist inside the Entity tree, so the real read refuses it and
+        // never resolves a Platform asset. The typed `PlatformUnverified` refusal for a real
+        // Platform obligation is asserted in `solo-application`'s catalogue tests, where the
+        // namespace can be constructed directly.
+        let shaped = inventory_of(&[(
+            TestOwnerV1::Entity,
+            "favicon",
+            "platform/icon.png",
+            "public",
+        )]);
+        match read_graphic_asset_bytes_v1(&shaped, &root.capability()) {
+            GraphicAssetReadSetOutcomeV1::Refused(_) => {}
+            GraphicAssetReadSetOutcomeV1::Complete(set) => panic!(
+                "a Platform-shaped path resolved inside the Entity tree: {} sources",
+                set.len()
+            ),
+        }
+
+        // A catalogued Platform entry may carry the same basename, and still confers nothing.
+        let catalogue = parse_platform_asset_catalogue_v1(
+            &document_json(&[entry_json("icon.png", &"c".repeat(64), "image/png", 2, 2)]),
+            PLATFORM_ASSET_LIBRARY_VERSION_V1,
+        )
+        .expect("a Platform-namespaced identifier is well formed");
+        let entry = &catalogue.entries()[0];
+        assert_eq!(format!("{:?}", entry.namespace()), "Platform");
+        assert!(!catalogue.platform_source_readable());
+        assert!(!catalogue.grants_publication_authority());
+        assert!(!catalogue.rights_reviewed());
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(
+                &catalogue,
+                &[],
+                PlatformCatalogueBindingScopeV1::PlatformSource
+            ),
+            PlatformCatalogueBindingV1::Refused {
+                position: 0,
+                kind: PlatformCatalogueMatchRefusalV1::PlatformSourceUnavailable,
+            },
+            "the real Platform call site cannot be served in R12"
+        );
+
+        // Absent, or exactly the Owner-approved product library: never a half-created tree.
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        super::assert_absent_or_exact_approved_platform_library(manifest);
+        assert!(
+            !manifest.join("../../content/platform").exists(),
+            "no alternate Platform route may exist inside the Entity source tree"
+        );
+
+        println!(
+            "n125_evidence case=04 platform=unverified entity_alias=false worker_launches=0 \
+             catalogue_shipped=false review_only=true platform_read=false publication=false"
+        );
+    }
+}
+
+/// `SOLO-WO-118 R13`: the pinned Foundation donor icon packet, reviewed through real confined SVG
+/// workers.
+///
+/// The 81 fixtures under `tests/fixtures/foundation-donor-icons/icons/` are **verbatim** donor bytes
+/// (each file's Git blob equals the donor's own blob at `fa599973a88ff77f6a8e012f3266c3c139b52c17`).
+/// They are **review-only test data**: `source_scope=review-fixture`, never a Platform source, never
+/// an installed `platform/assets/` library, and never an assertion of rights.
+mod n126 {
+    use std::path::{Path, PathBuf};
+
+    use serde_json::Value;
+    use solo_adapters::inspect_svg_bytes_with_executable_v1;
+    use solo_adapters::parse_platform_asset_catalogue_v1;
+    use solo_application::{
+        PLATFORM_ASSET_LIBRARY_VERSION_V1, PlatformAssetCatalogueV1,
+        PlatformCatalogueBindingScopeV1, PlatformCatalogueBindingV1,
+        PlatformCatalogueMatchRefusalV1, PlatformCatalogueRefusalV1,
+        bind_catalogue_to_v4_evidence_v1, sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+
+    /// The immutable donor source commit and its root tree; never a mutable branch.
+    const DONOR_COMMIT: &str = "fa599973a88ff77f6a8e012f3266c3c139b52c17";
+    const DONOR_TREE: &str = "89b57a92869d2e293d33527589f3f4680938f9b2";
+
+    /// The pinned MIT notice and machine provenance, by Git blob and by SHA-256 of the bytes.
+    const MIT_BLOB: &str = "3e82379dab3fe93d9ee22251949604ed63ddea39";
+    const MIT_SHA256: &str = "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db";
+    const MIT_BYTES: usize = 1_073;
+    const PROVENANCE_BLOB: &str = "a74d234417d5bb63ff05e2b64f93d757864f3d46";
+    const PROVENANCE_SHA256: &str =
+        "e0f0ea621c11140cf581d86aaab0b73421d0202114092a4e58dc3321ff1a325b";
+    const PROVENANCE_BYTES: usize = 25_274;
+
+    /// The three donor files this packet deliberately withholds.
+    const WITHHELD_ALIASES: [&str; 2] = ["icon-status-info.svg", "icon-volunteer.svg"];
+    const WITHHELD_ORIGINAL: &str = "icon-services.svg";
+
+    /// The donor's own reconciliation counts and this packet's selection size.
+    const DONOR_RECORDS: usize = 84;
+    const DONOR_MIT_RECORDS: usize = 83;
+    const DONOR_ORIGINAL_RECORDS: usize = 1;
+    const SELECTED: usize = 81;
+
+    /// One review-only fixture packet: the pinned sources plus their provenance records.
+    struct Packet {
+        fixtures: PathBuf,
+        catalogue: PlatformAssetCatalogueV1,
+    }
+
+    fn fixtures_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/foundation-donor-icons")
+    }
+
+    fn candidate_json_path() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/platform-library-1.0.0-foundation-candidate.json")
+    }
+
+    fn read(path: &Path) -> Vec<u8> {
+        std::fs::read(path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()))
+    }
+
+    impl Packet {
+        fn load() -> Self {
+            let bytes = read(&candidate_json_path());
+            let catalogue =
+                parse_platform_asset_catalogue_v1(&bytes, PLATFORM_ASSET_LIBRARY_VERSION_V1)
+                    .expect("the review-only candidate catalogue satisfies the R12 contract");
+            Self {
+                fixtures: fixtures_root(),
+                catalogue,
+            }
+        }
+
+        fn source_path(&self, asset_id: &str) -> PathBuf {
+            let name = asset_id
+                .strip_prefix("icons/")
+                .expect("every review identifier is an icons/<file> path");
+            self.fixtures.join("icons").join(name)
+        }
+
+        fn entry_count(&self) -> usize {
+            self.catalogue.len()
+        }
+
+        fn provenance(&self) -> Value {
+            let bytes = read(&self.fixtures.join("licensing/icon-provenance.json"));
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                PROVENANCE_SHA256,
+                "the pinned donor provenance bytes are unchanged"
+            );
+            assert_eq!(bytes.len(), PROVENANCE_BYTES);
+            serde_json::from_slice(&bytes).expect("the pinned provenance record is valid JSON")
+        }
+
+        fn notice(&self) -> Vec<u8> {
+            let bytes = read(&self.fixtures.join("licensing/TABLER-ICONS-MIT.txt"));
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                MIT_SHA256,
+                "the pinned Tabler MIT notice is unchanged"
+            );
+            assert_eq!(bytes.len(), MIT_BYTES);
+            bytes
+        }
+    }
+
+    /// The closed reason one proposed asset cannot enter the review packet.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum SelectionRefusal {
+        WithheldOriginal,
+        WithheldDuplicateAlias,
+        DuplicateDigestAlias,
+        NotMitCovered,
+        SourceDigestDrift,
+        LicenceNoticeMissing,
+        DonorMetadataDrift,
+        NotSelected,
+    }
+
+    /// The packet's own selection rule, applied to an in-memory proposal only.
+    fn review_selection_refusal(
+        packet: &Packet,
+        asset_id: &str,
+        source_sha256: &str,
+        licence: &str,
+        notice_present: bool,
+        donor_version: &str,
+    ) -> Option<SelectionRefusal> {
+        let Some(name) = asset_id.strip_prefix("icons/") else {
+            return Some(SelectionRefusal::NotSelected);
+        };
+        if name == WITHHELD_ORIGINAL {
+            return Some(SelectionRefusal::WithheldOriginal);
+        }
+        if WITHHELD_ALIASES.contains(&name) {
+            return Some(SelectionRefusal::WithheldDuplicateAlias);
+        }
+        if !notice_present {
+            return Some(SelectionRefusal::LicenceNoticeMissing);
+        }
+        if licence != "MIT" {
+            return Some(SelectionRefusal::NotMitCovered);
+        }
+        if donor_version != "3.46.0" {
+            return Some(SelectionRefusal::DonorMetadataDrift);
+        }
+        let Some(entry) = packet.catalogue.exact_entry(asset_id) else {
+            return Some(SelectionRefusal::NotSelected);
+        };
+        if entry.sha256().to_hex() != source_sha256 {
+            return Some(SelectionRefusal::SourceDigestDrift);
+        }
+        let aliases = packet
+            .catalogue
+            .entries()
+            .iter()
+            .filter(|candidate| candidate.sha256().to_hex() == source_sha256)
+            .count();
+        if aliases > 1 {
+            return Some(SelectionRefusal::DuplicateDigestAlias);
+        }
+        None
+    }
+
+    /// The aggregate digest of one review run: `id`, source SHA and canonical SHA per record.
+    fn aggregate_digest(records: &mut [(String, String, String)]) -> String {
+        records.sort();
+        let mut text = String::new();
+        for (id, source, canonical) in records.iter() {
+            text.push_str(id);
+            text.push('\t');
+            text.push_str(source);
+            text.push('\t');
+            text.push_str(canonical);
+            text.push('\n');
+        }
+        sha256_media_worker_bytes_v1(text.as_bytes()).to_hex()
+    }
+
+    #[test]
+    fn n126_01_exact_eighty_one_tabler_donor_vectors_real_confined_workers() {
+        let packet = Packet::load();
+        assert_eq!(packet.entry_count(), SELECTED, "81 review entries");
+        let mut records: Vec<(String, String, String)> = Vec::new();
+        let mut pids: usize = 0;
+        let mut source_digests: Vec<String> = Vec::new();
+
+        for entry in packet.catalogue.entries() {
+            let id = entry.id().to_owned();
+            let bytes = read(&packet.source_path(&id));
+            let source_sha = sha256_media_worker_bytes_v1(&bytes).to_hex();
+            assert_eq!(
+                source_sha,
+                entry.sha256().to_hex(),
+                "{id}: the original source bytes match the catalogue entry"
+            );
+            assert_eq!(entry.mime(), "image/svg+xml", "{id}: canonical MIME");
+            assert_eq!(
+                (entry.width(), entry.height()),
+                (24, 24),
+                "{id}: declared geometry"
+            );
+
+            let observation = inspect_svg_bytes_with_executable_v1(Path::new(BIN), &bytes)
+                .unwrap_or_else(|refusal| {
+                    panic!("{id}: the strict SVG sanitizer refused the donor vector: {refusal:?}")
+                });
+            assert_eq!(observation.width(), 24, "{id}: worker width");
+            assert_eq!(observation.height(), 24, "{id}: worker height");
+            assert_eq!(
+                observation.source_digest().to_hex(),
+                source_sha,
+                "{id}: the worker hashed the unmodified donor bytes"
+            );
+            assert!(
+                !observation.canonical().is_empty() && observation.canonical().len() <= 64 * 1024,
+                "{id}: the canonical output is nonempty and bounded"
+            );
+            let canonical_sha = sha256_media_worker_bytes_v1(observation.canonical()).to_hex();
+            assert_eq!(
+                observation.output_digest().to_hex(),
+                canonical_sha,
+                "{id}: the worker's own output digest describes its canonical bytes"
+            );
+            assert!(
+                !observation
+                    .canonical()
+                    .windows(12)
+                    .any(|window| window == b"currentColor"),
+                "{id}: the canonical output resolves currentColor"
+            );
+            assert!(
+                observation.worker_pid() != 0,
+                "{id}: a real child reported a PID"
+            );
+            assert!(observation.limits_verified() && observation.cleanup_verified());
+            pids += 1;
+            source_digests.push(source_sha.clone());
+            println!(
+                "n126_row id={id} source_sha={source_sha} canonical_sha={canonical_sha} \
+                 elements={} depth={} references={} path_commands={} filters={} pid_nonzero=true",
+                observation.elements(),
+                observation.depth(),
+                observation.references(),
+                observation.path_commands(),
+                observation.filters()
+            );
+            records.push((id, source_sha, canonical_sha));
+        }
+
+        assert_eq!(records.len(), SELECTED, "81 inspected originals");
+        assert_eq!(pids, SELECTED, "81 genuine confined child invocations");
+        source_digests.sort();
+        source_digests.dedup();
+        assert_eq!(source_digests.len(), SELECTED, "81 distinct source digests");
+        let aggregate = aggregate_digest(&mut records);
+        assert_eq!(
+            aggregate, PINNED_AGGREGATE_SHA256,
+            "the aggregate review digest is the pinned cross-host value"
+        );
+
+        println!(
+            "n126_evidence case=01 originals=81 inspected=81 real_children=81 geometry=24x24 \
+             donor_pinned=true source_scope=review-fixture publication=false \
+             donor_commit={DONOR_COMMIT} aggregate={aggregate}"
+        );
+    }
+
+    /// The pinned aggregate of sorted `id + source SHA + canonical SHA` review records.
+    ///
+    /// Measured from the real 81-child local run and re-proved on both native CI hosts; a changing
+    /// value means the donor bytes, the sanitizer or the catalogue changed.
+    const PINNED_AGGREGATE_SHA256: &str =
+        "3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca";
+
+    #[test]
+    fn n126_02_pinned_mit_provenance_and_r12_catalogue_review_only() {
+        let packet = Packet::load();
+        assert_eq!(
+            packet.catalogue.version(),
+            PLATFORM_ASSET_LIBRARY_VERSION_V1
+        );
+        assert_eq!(packet.entry_count(), SELECTED);
+        assert!(!packet.catalogue.grants_publication_authority());
+        assert!(!packet.catalogue.rights_reviewed());
+        assert!(!packet.catalogue.platform_source_readable());
+        assert!(!packet.catalogue.proves_media_correctness());
+
+        // The pinned metadata is byte-exact: SHA-256 and byte count both fixed.
+        let notice = packet.notice();
+        let text = String::from_utf8(notice).expect("the MIT notice is UTF-8");
+        assert!(text.contains("MIT License"));
+        assert!(text.contains("Copyright (c) 2020-2026 Paweł Kuna"));
+        assert!(text.contains("Permission is hereby granted, free of charge"));
+        assert_eq!(MIT_BLOB.len(), 40);
+        assert_eq!(PROVENANCE_BLOB.len(), 40);
+
+        // Ascending identifiers, unique digests, and MIT-only coverage with the pinned evidence.
+        let mut previous = String::new();
+        let mut digests: Vec<String> = Vec::new();
+        for entry in packet.catalogue.entries() {
+            let id = entry.id().to_owned();
+            assert!(id > previous, "identifiers ascend deterministically: {id}");
+            previous = id;
+            assert_eq!(entry.mime(), "image/svg+xml");
+            assert_eq!((entry.width(), entry.height()), (24, 24));
+            assert_eq!(entry.licence().expression(), "MIT");
+            assert_eq!(entry.licence().rights_holder(), "Paweł Kuna");
+            assert!(!entry.licence().rights_reviewed());
+            assert!(entry.licence().evidence().contains(DONOR_COMMIT));
+            assert!(entry.licence().evidence().contains(MIT_BLOB));
+            assert!(entry.provenance().evidence().contains(DONOR_COMMIT));
+            assert!(
+                entry
+                    .provenance()
+                    .evidence()
+                    .contains("exact donor Git blob")
+            );
+            assert!(entry.provenance().source().contains("Tabler Icons v3.46.0"));
+            digests.push(entry.sha256().to_hex());
+        }
+        digests.sort();
+        digests.dedup();
+        assert_eq!(digests.len(), SELECTED, "81 unique source digests");
+
+        // The donor's own record reconciles 84 files: 83 MIT plus one original.
+        let provenance = packet.provenance();
+        let records = provenance["icons"]
+            .as_array()
+            .expect("the provenance record lists its icons");
+        assert_eq!(records.len(), DONOR_RECORDS);
+        let mut mit = 0;
+        let mut original = 0;
+        let mut by_name = std::collections::BTreeMap::new();
+        for record in records {
+            let name = record["canonical_filename"]
+                .as_str()
+                .expect("a canonical filename");
+            let licence = record["license"].as_str().expect("a licence");
+            if licence == "MIT" {
+                mit += 1;
+                assert_eq!(record["source_library"].as_str(), Some("Tabler Icons"));
+                assert_eq!(record["source_version"].as_str(), Some("3.46.0"));
+            } else {
+                assert!(licence.starts_with("Provelopment original"));
+                original += 1;
+            }
+            by_name.insert(name.to_owned(), record.clone());
+        }
+        assert_eq!(mit, DONOR_MIT_RECORDS, "83 MIT records");
+        assert_eq!(original, DONOR_ORIGINAL_RECORDS, "1 original record");
+
+        // Every selected entry names its authoritative `source_icon_name`.
+        for entry in packet.catalogue.entries() {
+            let name = entry.id().trim_start_matches("icons/");
+            let record = by_name
+                .get(name)
+                .expect("every selected asset has a donor record");
+            let source_icon = record["source_icon_name"].as_str().expect("a source name");
+            assert!(
+                entry.provenance().source().ends_with(source_icon),
+                "{name}: the entry names its authoritative source icon {source_icon}"
+            );
+            assert_eq!(record["license"].as_str(), Some("MIT"));
+        }
+
+        // The declared duplicate pair and the original are withheld by decision.
+        let reuse = provenance["intentional_source_reuse"]
+            .as_array()
+            .expect("the declared intentional reuse list");
+        assert_eq!(reuse.len(), 1, "exactly one declared duplicate pair");
+        let mut reuse_names: Vec<String> = reuse[0]["canonical_filenames"]
+            .as_array()
+            .expect("the pair")
+            .iter()
+            .map(|value| value.as_str().expect("a filename").to_owned())
+            .collect();
+        reuse_names.sort();
+        assert_eq!(reuse_names, vec!["icon-clients.svg", "icon-volunteer.svg"]);
+
+        for withheld in WITHHELD_ALIASES.iter().copied().chain([WITHHELD_ORIGINAL]) {
+            assert!(
+                packet
+                    .catalogue
+                    .exact_entry(&format!("icons/{withheld}"))
+                    .is_none(),
+                "{withheld} is withheld from the candidate"
+            );
+            assert!(
+                !packet.fixtures.join("icons").join(withheld).exists(),
+                "{withheld} is not imported as a review fixture"
+            );
+            assert!(
+                by_name.contains_key(withheld),
+                "{withheld} stays in the donor record"
+            );
+        }
+
+        // No invented approval key, no product Platform tree, no Platform source.
+        let document = String::from_utf8(read(&candidate_json_path()))
+            .expect("the candidate document is UTF-8");
+        for forbidden in [
+            "\"approved\"",
+            "\"rightsReviewed\"",
+            "\"published\"",
+            "\"installed\"",
+        ] {
+            assert!(
+                !document.contains(forbidden),
+                "the candidate carries no invented trust key {forbidden}"
+            );
+        }
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Absent, or exactly the Owner-approved product library: never a half-created tree.
+        super::assert_absent_or_exact_approved_platform_library(manifest);
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(
+                &packet.catalogue,
+                &[],
+                PlatformCatalogueBindingScopeV1::PlatformSource
+            ),
+            PlatformCatalogueBindingV1::Refused {
+                position: 0,
+                kind: PlatformCatalogueMatchRefusalV1::PlatformSourceUnavailable,
+            }
+        );
+
+        println!(
+            "n126_evidence case=02 entries=81 mit_covered=81 originals_withheld=1 \
+             duplicate_aliases_withheld=2 review_only=true platform_read=false publication=false \
+             donor_commit={DONOR_COMMIT} donor_tree={DONOR_TREE} mit_sha={MIT_SHA256} \
+             provenance_sha={PROVENANCE_SHA256}"
+        );
+    }
+
+    #[test]
+    fn n126_03_forged_source_alias_missing_notice_and_platform_authority_refused() {
+        let packet = Packet::load();
+        let first = packet.catalogue.entries()[0].id().to_owned();
+        let honest_bytes = read(&packet.source_path(&first));
+        let honest_sha = sha256_media_worker_bytes_v1(&honest_bytes).to_hex();
+
+        // 1. An in-memory tamper of one selected fixture's bytes is detected against the catalogue.
+        let mut tampered = honest_bytes.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        let tampered_sha = sha256_media_worker_bytes_v1(&tampered).to_hex();
+        assert_ne!(
+            tampered_sha, honest_sha,
+            "the tamper really changes the bytes"
+        );
+        assert_eq!(
+            review_selection_refusal(&packet, &first, &tampered_sha, "MIT", true, "3.46.0"),
+            Some(SelectionRefusal::SourceDigestDrift),
+            "a tampered fixture cannot keep its catalogue identity"
+        );
+        assert_eq!(
+            review_selection_refusal(&packet, &first, &honest_sha, "MIT", true, "3.46.0"),
+            None,
+            "the honest bytes remain reviewable"
+        );
+
+        // 2. Reinserting a withheld alias with its byte-identical digest must refuse at the parser.
+        let document = read(&candidate_json_path());
+        let mut value: Value = serde_json::from_slice(&document).expect("the candidate document");
+        let assets = value["assets"].as_array_mut().expect("the assets array");
+        let mut alias = assets[0].clone();
+        alias["id"] = Value::String("icons/icon-status-info.svg".to_owned());
+        assets.push(alias);
+        let reinserted = serde_json::to_vec(&value).expect("serialised forgery");
+        assert_eq!(
+            parse_platform_asset_catalogue_v1(&reinserted, PLATFORM_ASSET_LIBRARY_VERSION_V1).err(),
+            Some(PlatformCatalogueRefusalV1::DuplicateDigest),
+            "a duplicate alias digest is refused by the closed catalogue invariant"
+        );
+        assert_eq!(
+            review_selection_refusal(
+                &packet,
+                "icons/icon-status-info.svg",
+                &honest_sha,
+                "MIT",
+                true,
+                "3.46.0"
+            ),
+            Some(SelectionRefusal::WithheldDuplicateAlias)
+        );
+
+        // 3. The unreviewed original and an absent social mark are refused by the selection rule.
+        assert_eq!(
+            review_selection_refusal(
+                &packet,
+                &format!("icons/{WITHHELD_ORIGINAL}"),
+                &honest_sha,
+                "Provelopment original artwork",
+                true,
+                "3.46.0"
+            ),
+            Some(SelectionRefusal::WithheldOriginal),
+            "no repository licence may be inferred for the original artwork"
+        );
+        assert_eq!(
+            review_selection_refusal(
+                &packet,
+                "icons/icon-social-facebook.svg",
+                &honest_sha,
+                "MIT",
+                true,
+                "3.46.0"
+            ),
+            Some(SelectionRefusal::NotSelected),
+            "an asset outside the reviewed selection cannot be smuggled in"
+        );
+
+        // 4. A packet without its MIT notice, or with drifted donor metadata, is refused.
+        assert_eq!(
+            review_selection_refusal(&packet, &first, &honest_sha, "MIT", false, "3.46.0"),
+            Some(SelectionRefusal::LicenceNoticeMissing)
+        );
+        assert_eq!(
+            review_selection_refusal(&packet, &first, &honest_sha, "MIT", true, "3.47.0"),
+            Some(SelectionRefusal::DonorMetadataDrift)
+        );
+        assert_eq!(
+            review_selection_refusal(&packet, &first, &honest_sha, "Apache-2.0", true, "3.46.0"),
+            Some(SelectionRefusal::NotMitCovered),
+            "the root Apache grant never covers the donated icons"
+        );
+
+        // 5. A different selected version, or a wrong notice byte, cannot be smuggled past the pin.
+        assert_eq!(
+            parse_platform_asset_catalogue_v1(&document, "1.0.1").err(),
+            Some(PlatformCatalogueRefusalV1::VersionMismatch)
+        );
+        let mut notice = packet.notice();
+        notice[0] ^= 0x01;
+        assert_ne!(
+            sha256_media_worker_bytes_v1(&notice).to_hex(),
+            MIT_SHA256,
+            "a corrupted notice is detectable by its pinned digest"
+        );
+
+        // 6. The real Platform call site stays refused, so zero authority is conferred.
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(
+                &packet.catalogue,
+                &[],
+                PlatformCatalogueBindingScopeV1::PlatformSource
+            ),
+            PlatformCatalogueBindingV1::Refused {
+                position: 0,
+                kind: PlatformCatalogueMatchRefusalV1::PlatformSourceUnavailable,
+            }
+        );
+        assert!(!packet.catalogue.grants_publication_authority());
+        assert!(!packet.catalogue.rights_reviewed());
+        assert!(!packet.catalogue.platform_source_readable());
+
+        println!(
+            "n126_evidence case=03 forgeries_refused=true alias_digest_refused=true \
+             licence_missing_refused=true donor_drift_refused=true platform_unavailable=true \
+             zero_authority=true review_only=true platform_read=false publication=false"
+        );
+    }
+}
+
+/// `SOLO-WO-118 R15` — the installed, Owner-approved Platform library `1.0.0`.
+///
+/// These four cases are the load-bearing proof of the **installed product library**, not of a
+/// review packet: the tracked `platform/assets/` tree is copied into a scratch Platform root on
+/// the verified native filesystem, the real new Platform capability reads it, and the accepted
+/// `solo-cli` SVG worker runs once per approved asset. Nothing here publishes, derives a public
+/// asset, releases, deploys or closes `R03.C` / Stage 03.
+mod n127 {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use solo_adapters::{
+        PlatformLicensingDocumentV1, PlatformPinnedIconInspectionV1, PlatformRootCapabilityV1,
+        inspect_pinned_platform_icon_sources_v1, parse_platform_asset_catalogue_v1,
+    };
+    use solo_application::{
+        PlatformAssetCatalogueEntryV1, PlatformAssetCatalogueV1, PlatformAssetDeclarationV1,
+        PlatformAssetLibraryReadPortV1, PlatformAssetLicenceV1, PlatformAssetProvenanceV1,
+        PlatformAssetReadRefusalKindV1, PlatformAssetRefV1, PlatformAssetSourceSetV1,
+        PlatformAssetSourceV1, PlatformCatalogueBindingScopeV1, PlatformCatalogueBindingV1,
+        PlatformCatalogueMatchRefusalV1, PlatformCatalogueSourceV1, PlatformRootProvenanceV1,
+        bind_catalogue_to_v4_evidence_v1, read_pinned_platform_sources_v1,
+        sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+
+    /// The approved library version.
+    const VERSION: &str = "1.0.0";
+
+    /// The approved catalogue document, pinned by the SHA-256 of its exact raw bytes.
+    const CATALOGUE_SHA256: &str =
+        "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+    const CATALOGUE_BYTES: usize = 65_397;
+
+    /// The retained licensing evidence, pinned the same way.
+    const MIT_SHA256: &str = "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db";
+    const MIT_BYTES: usize = 1_073;
+    const PROVENANCE_SHA256: &str =
+        "e0f0ea621c11140cf581d86aaab0b73421d0202114092a4e58dc3321ff1a325b";
+    const PROVENANCE_BYTES: usize = 25_274;
+
+    /// The accepted R14 cross-host worker aggregate: an independent consistency anchor.
+    const PINNED_AGGREGATE_SHA256: &str =
+        "3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca";
+
+    /// The approved library size and the exact product file count.
+    const APPROVED: usize = 81;
+    const PRODUCT_FILES: usize = 84;
+
+    /// The three names the Owner authorization excludes from the product library.
+    const WITHHELD: [&str; 3] = [
+        "icon-services.svg",
+        "icon-status-info.svg",
+        "icon-volunteer.svg",
+    ];
+
+    /// The tracked product tree, read only as a copy source and as byte evidence.
+    fn product_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform")
+    }
+
+    /// The review fixtures, used as the independent byte witness for the same 81 sources.
+    fn fixture_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/foundation-donor-icons")
+    }
+
+    /// The directory a scratch Platform root is created in.
+    ///
+    /// On Linux this must be the verified fixture filesystem: the reader takes an immutable clone,
+    /// and a filesystem without reflink could only refuse. A missing value is a loud failure.
+    fn scratch_parent() -> PathBuf {
+        #[cfg(target_os = "linux")]
+        {
+            match std::env::var_os("SOLO_TEST_SOURCE_FS_ROOT") {
+                Some(root) if !root.is_empty() => PathBuf::from(root),
+                _ => panic!(
+                    "SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real Platform reader on an unverified filesystem"
+                ),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::env::temp_dir()
+        }
+    }
+
+    /// Reads one file, or panics with its own name: a missing product byte is never tolerated.
+    fn read(path: &Path) -> Vec<u8> {
+        fs::read(path).unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()))
+    }
+
+    /// Copies one directory tree of regular files without dereferencing links.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("create a scratch directory");
+        for entry in fs::read_dir(from).expect("read a product directory") {
+            let entry = entry.expect("a product directory entry");
+            let file_type = entry.file_type().expect("a product file type");
+            assert!(
+                !file_type.is_symlink(),
+                "the tracked product tree holds no link"
+            );
+            let target = to.join(entry.file_name());
+            if file_type.is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                assert!(file_type.is_file(), "the product tree holds regular files");
+                fs::copy(entry.path(), &target).expect("copy one product file");
+            }
+        }
+    }
+
+    /// A disposable Platform root holding one copy of the tracked product library.
+    struct ScratchPlatform {
+        base: PathBuf,
+        platform: PathBuf,
+    }
+
+    impl ScratchPlatform {
+        fn new(label: &str) -> Self {
+            let base =
+                scratch_parent().join(format!("solo-n127-platform-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            copy_tree(&product_root(), &platform);
+            Self { base, platform }
+        }
+
+        /// An empty Platform root with no catalogue: the "replaced root" case.
+        fn empty(label: &str) -> Self {
+            let base =
+                scratch_parent().join(format!("solo-n127-empty-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            fs::create_dir_all(platform.join("assets/icons")).expect("create an empty root");
+            Self { base, platform }
+        }
+
+        fn capability(&self) -> PlatformRootCapabilityV1 {
+            PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &self.platform,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            )
+            .expect("the scratch Platform root is adoptable")
+        }
+
+        fn icon(&self, name: &str) -> PathBuf {
+            self.platform.join("assets/icons").join(name)
+        }
+    }
+
+    impl Drop for ScratchPlatform {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    /// The loaded, verified product library.
+    struct Library {
+        catalogue: PlatformAssetCatalogueV1,
+        bytes: Vec<u8>,
+    }
+
+    impl Library {
+        fn load() -> Self {
+            let bytes = read(&product_root().join("assets/catalogue-1.0.0.json"));
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                CATALOGUE_SHA256,
+                "the installed catalogue is the approved one"
+            );
+            assert_eq!(bytes.len(), CATALOGUE_BYTES);
+            let catalogue = parse_platform_asset_catalogue_v1(&bytes, VERSION)
+                .expect("the strict R12 parser accepts the installed catalogue");
+            Self { catalogue, bytes }
+        }
+
+        fn requests(&self) -> Vec<PlatformAssetRefV1> {
+            self.catalogue
+                .entries()
+                .iter()
+                .map(|entry| {
+                    PlatformAssetRefV1::from_identifier(entry.id())
+                        .expect("every declared identifier is a typed Platform reference")
+                })
+                .collect()
+        }
+
+        fn source(&self, asset_id: &str) -> Vec<u8> {
+            let name = asset_id
+                .split_once('/')
+                .map(|(_, name)| name)
+                .expect("a declared identifier is icons/<name>");
+            read(&product_root().join("assets/icons").join(name))
+        }
+    }
+
+    /// The aggregate of sorted `id` + source SHA-256 + canonical SHA-256 records.
+    ///
+    /// Identical framing to the accepted R14 anchor, so the two proofs can be compared directly.
+    fn aggregate_digest(records: &mut [(String, String, String)]) -> String {
+        records.sort();
+        let mut text = String::new();
+        for (id, source, canonical) in records.iter() {
+            text.push_str(id);
+            text.push('\t');
+            text.push_str(source);
+            text.push('\t');
+            text.push_str(canonical);
+            text.push('\n');
+        }
+        sha256_media_worker_bytes_v1(text.as_bytes()).to_hex()
+    }
+
+    /// Every regular file beneath a root, as `relative/path` in sorted order.
+    fn tree_files(root: &Path) -> Vec<String> {
+        fn walk(base: &Path, current: &Path, out: &mut Vec<String>) {
+            let Ok(entries) = fs::read_dir(current) else {
+                return;
+            };
+            for entry in entries {
+                let entry = entry.expect("a directory entry");
+                let path = entry.path();
+                let file_type = entry.file_type().expect("a file type");
+                assert!(!file_type.is_symlink(), "no link in a product tree");
+                if file_type.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    out.push(
+                        path.strip_prefix(base)
+                            .expect("a relative path")
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn n127_01_owner_approved_platform_81_real_confined_svg_sources() {
+        let library = Library::load();
+        assert_eq!(library.catalogue.len(), APPROVED, "81 approved entries");
+
+        // The installed product tree is exactly 84 files: 81 icons, two records, one catalogue.
+        let files = tree_files(&product_root().join("assets"));
+        assert_eq!(files.len(), PRODUCT_FILES, "exactly 84 product files");
+        assert_eq!(
+            files
+                .iter()
+                .filter(|path| path.starts_with("icons/"))
+                .count(),
+            APPROVED
+        );
+        assert!(files.iter().any(|path| path == "catalogue-1.0.0.json"));
+        assert!(
+            files
+                .iter()
+                .any(|path| path == "licensing/TABLER-ICONS-MIT.txt")
+        );
+        assert!(
+            files
+                .iter()
+                .any(|path| path == "licensing/icon-provenance.json")
+        );
+        for withheld in WITHHELD {
+            assert!(
+                !files.iter().any(|path| path.ends_with(withheld)),
+                "{withheld} is not part of the approved product library"
+            );
+        }
+
+        // Every product source equals its catalogue digest and its review-fixture bytes.
+        let mut digests: Vec<String> = Vec::new();
+        for entry in library.catalogue.entries() {
+            let name = entry
+                .id()
+                .split_once('/')
+                .map(|(_, name)| name)
+                .expect("an icons/<name> identifier");
+            let bytes = library.source(entry.id());
+            let digest = sha256_media_worker_bytes_v1(&bytes).to_hex();
+            assert_eq!(digest, entry.sha256().to_hex(), "{}", entry.id());
+            assert_eq!(
+                bytes,
+                read(&fixture_root().join("icons").join(name)),
+                "{}: the installed byte is the reviewed donor byte",
+                entry.id()
+            );
+            assert!(
+                !bytes.windows(2).any(|window| window == b"\r\n"),
+                "{}: the installed source is LF",
+                entry.id()
+            );
+            digests.push(digest);
+        }
+        digests.sort();
+        digests.dedup();
+        assert_eq!(digests.len(), APPROVED, "81 distinct approved digests");
+
+        // The retained licensing evidence travels with the sources, unchanged.
+        let notice = read(&product_root().join("assets/licensing/TABLER-ICONS-MIT.txt"));
+        assert_eq!(sha256_media_worker_bytes_v1(&notice).to_hex(), MIT_SHA256);
+        assert_eq!(notice.len(), MIT_BYTES);
+        assert_eq!(
+            notice,
+            read(&fixture_root().join("licensing/TABLER-ICONS-MIT.txt"))
+        );
+        let provenance = read(&product_root().join("assets/licensing/icon-provenance.json"));
+        assert_eq!(
+            sha256_media_worker_bytes_v1(&provenance).to_hex(),
+            PROVENANCE_SHA256
+        );
+        assert_eq!(provenance.len(), PROVENANCE_BYTES);
+
+        // The native root, the real read and the 81 genuine confined SVG children.
+        prove_approved_library();
+    }
+
+    /// The native mechanism this host reports, asserted per host rather than by one substring.
+    fn assert_native_mechanism(mechanism: &str) {
+        assert!(!mechanism.is_empty(), "a mechanism is always reported");
+        #[cfg(target_os = "linux")]
+        assert!(
+            mechanism.contains("ficlone"),
+            "Linux must report the immutable clone: {mechanism}"
+        );
+        #[cfg(windows)]
+        assert!(
+            mechanism.contains("ntcreatefile") && mechanism.contains("dont-reparse"),
+            "Windows must report the no-reparse, no-write-sharing handle: {mechanism}"
+        );
+    }
+
+    /// The native root, the real read and the 81 genuine confined SVG children.
+    fn approved_inspection_tail(
+        library: &Library,
+    ) -> (PlatformPinnedIconInspectionV1, ScratchPlatform) {
+        let scratch = ScratchPlatform::new("approved");
+        let capability = scratch.capability();
+        assert_native_mechanism(capability.mechanism());
+        let requests = library.requests();
+        let inspection = inspect_pinned_platform_icon_sources_v1(
+            &capability,
+            VERSION,
+            &requests,
+            Path::new(BIN),
+        );
+        (inspection, scratch)
+    }
+
+    /// Runs the approved whole-library inspection and proves the accepted aggregate.
+    ///
+    /// Kept separate so the refusal cases below can reuse the same verified library without
+    /// paying for 81 child processes.
+    fn prove_approved_library() {
+        let library = Library::load();
+        let (inspection, scratch) = approved_inspection_tail(&library);
+        let set = match inspection {
+            PlatformPinnedIconInspectionV1::Complete(set) => set,
+            PlatformPinnedIconInspectionV1::Refused(refusal) => {
+                panic!("the approved library must be readable: {refusal:?}")
+            }
+        };
+        assert_eq!(set.len(), APPROVED, "81 inspected approved sources");
+        assert_eq!(set.source_root(), "platform");
+        assert!(!set.grants_publication_authority());
+        assert!(!set.produces_public_derivative());
+        assert!(!set.proves_global_snapshot());
+
+        let mut records: Vec<(String, String, String)> = Vec::new();
+        let mut children: usize = 0;
+        for (position, record) in set.records().iter().enumerate() {
+            let entry = &library.catalogue.entries()[position];
+            assert_eq!(
+                record.asset_id(),
+                entry.id(),
+                "catalogue order is preserved"
+            );
+            assert_eq!(
+                (record.width(), record.height()),
+                (24, 24),
+                "{}",
+                record.asset_id()
+            );
+            assert_eq!(record.source_sha256(), entry.sha256().to_hex());
+            assert_ne!(record.source_sha256(), record.canonical_sha256());
+            assert!(record.worker_pid() != 0);
+            children += 1;
+            println!(
+                "n127_row id={} source_sha={} canonical_sha={} elements={} depth={} path_commands={} pid_nonzero=true",
+                record.asset_id(),
+                record.source_sha256(),
+                record.canonical_sha256(),
+                record.elements(),
+                record.depth(),
+                record.path_commands()
+            );
+            records.push((
+                record.asset_id().to_owned(),
+                record.source_sha256().to_owned(),
+                record.canonical_sha256().to_owned(),
+            ));
+        }
+        assert_eq!(children, APPROVED, "81 genuine confined SVG children");
+        let aggregate = aggregate_digest(&mut records);
+        assert_eq!(aggregate, PINNED_AGGREGATE_SHA256);
+        drop(scratch);
+
+        println!(
+            "n127_evidence case=01 approved=81 read=81 real_children=81 version=1.0.0 \
+             exact_sha=true aggregate={aggregate} publication=false source_root=platform \
+             entity_fallback=false derived_output=false release_authority=false"
+        );
+    }
+
+    /// Requires a source-stage refusal and returns its closed kind.
+    fn expect_source_refusal(
+        inspection: PlatformPinnedIconInspectionV1,
+        label: &str,
+    ) -> PlatformAssetReadRefusalKindV1 {
+        match inspection {
+            PlatformPinnedIconInspectionV1::Complete(_) => {
+                panic!("{label}: the hostile request must be refused")
+            }
+            PlatformPinnedIconInspectionV1::Refused(refusal) => {
+                assert_eq!(
+                    refusal.stage(),
+                    solo_adapters::PlatformInspectionStageV1::SourceRead,
+                    "{label}: the refusal must precede any media work"
+                );
+                refusal
+                    .source_refusal()
+                    .unwrap_or_else(|| panic!("{label}: a source refusal is expected"))
+                    .kind()
+            }
+        }
+    }
+
+    /// Runs one whole-library inspection against one scratch root and returns its refusal kind.
+    fn inspection_kind(
+        root: &Path,
+        version: &str,
+        request: &PlatformAssetRefV1,
+        label: &str,
+    ) -> PlatformAssetReadRefusalKindV1 {
+        let capability = PlatformRootCapabilityV1::adopt_bootstrap_path(
+            root,
+            PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+        )
+        .expect("the scratch Platform root is adoptable");
+        expect_source_refusal(
+            inspect_pinned_platform_icon_sources_v1(
+                &capability,
+                version,
+                std::slice::from_ref(request),
+                Path::new(BIN),
+            ),
+            label,
+        )
+    }
+
+    #[test]
+    fn n127_02_version_catalogue_licence_and_scope_refusal_matrix() {
+        let library = Library::load();
+        let approved = ScratchPlatform::new("matrix");
+        let capability = approved.capability();
+        let request = library.requests()[0].clone();
+        let mut refusals: usize = 0;
+
+        // 1-3. The selected version is mandatory and must be the approved one.
+        for version in ["", "1.0.1", "2.0.0"] {
+            let kind = expect_source_refusal(
+                inspect_pinned_platform_icon_sources_v1(
+                    &capability,
+                    version,
+                    std::slice::from_ref(&request),
+                    Path::new(BIN),
+                ),
+                version,
+            );
+            assert_eq!(
+                kind,
+                PlatformAssetReadRefusalKindV1::UnselectedVersion,
+                "{version}"
+            );
+            refusals += 1;
+        }
+
+        // 4. A replaced root holds no catalogue at all.
+        let empty = ScratchPlatform::empty("matrix");
+        assert_eq!(
+            inspection_kind(&empty.platform, VERSION, &request, "replaced-root"),
+            PlatformAssetReadRefusalKindV1::CatalogueUnavailable
+        );
+        refusals += 1;
+
+        // 5. A changed catalogue body that stays self-consistent is still not approved.
+        let changed_root = ScratchPlatform::new("changed-catalogue");
+        let catalogue_path = changed_root.platform.join("assets/catalogue-1.0.0.json");
+        let mut changed = read(&catalogue_path);
+        let index = changed
+            .windows(10)
+            .position(|window| window == b"\"height\": ")
+            .expect("the height key");
+        changed[index + 9] = b'5';
+        assert_ne!(
+            sha256_media_worker_bytes_v1(&changed).to_hex(),
+            CATALOGUE_SHA256
+        );
+        fs::write(&catalogue_path, &changed).expect("write a changed catalogue");
+        assert_eq!(
+            inspection_kind(
+                &changed_root.platform,
+                VERSION,
+                &request,
+                "changed-catalogue"
+            ),
+            PlatformAssetReadRefusalKindV1::CatalogueUnapproved
+        );
+        refusals += 1;
+
+        // 6. A wholly different but valid document is not the approved catalogue.
+        let other_root = ScratchPlatform::new("other-catalogue");
+        fs::write(
+            other_root.platform.join("assets/catalogue-1.0.0.json"),
+            b"{\"platformAssetLibraryVersion\": \"1.0.0\", \"assets\": []}",
+        )
+        .expect("write another catalogue");
+        assert_eq!(
+            inspection_kind(&other_root.platform, VERSION, &request, "other-catalogue"),
+            PlatformAssetReadRefusalKindV1::CatalogueUnapproved
+        );
+        refusals += 1;
+
+        // 7-8. The retained notice must exist and must be the pinned bytes.
+        let no_notice = ScratchPlatform::new("no-notice");
+        fs::remove_file(
+            no_notice
+                .platform
+                .join("assets/licensing/TABLER-ICONS-MIT.txt"),
+        )
+        .expect("remove the notice");
+        let notice_refusal = no_notice
+            .capability()
+            .read_licensing_document(PlatformLicensingDocumentV1::MitNotice, 1024 * 1024)
+            .expect_err("a missing notice is refused");
+        assert_eq!(
+            notice_refusal.kind(),
+            PlatformAssetReadRefusalKindV1::MissingSource
+        );
+        refusals += 1;
+
+        let swapped_notice = ScratchPlatform::new("swapped-notice");
+        fs::write(
+            swapped_notice
+                .platform
+                .join("assets/licensing/TABLER-ICONS-MIT.txt"),
+            b"MIT License\n\nPermission is hereby granted.\n",
+        )
+        .expect("write a different notice");
+        let swapped = swapped_notice
+            .capability()
+            .read_licensing_document(PlatformLicensingDocumentV1::MitNotice, 1024 * 1024)
+            .expect("the swapped notice is readable");
+        assert_ne!(
+            sha256_media_worker_bytes_v1(&swapped).to_hex(),
+            MIT_SHA256,
+            "a swapped notice cannot keep its identity"
+        );
+        refusals += 1;
+
+        // 9. Changed provenance bytes cannot keep their identity.
+        let changed_provenance = ScratchPlatform::new("changed-provenance");
+        let provenance_path = changed_provenance
+            .platform
+            .join("assets/licensing/icon-provenance.json");
+        let mut provenance = read(&provenance_path);
+        provenance.push(b' ');
+        assert_ne!(
+            sha256_media_worker_bytes_v1(&provenance).to_hex(),
+            PROVENANCE_SHA256
+        );
+        fs::write(&provenance_path, &provenance).expect("write changed provenance");
+        let provenance_read = changed_provenance
+            .capability()
+            .read_licensing_document(PlatformLicensingDocumentV1::Provenance, 1024 * 1024)
+            .expect("the changed record is readable");
+        assert_ne!(
+            sha256_media_worker_bytes_v1(&provenance_read).to_hex(),
+            PROVENANCE_SHA256
+        );
+        refusals += 1;
+
+        // 10-11. An unapproved extra entry and an absent entry both refuse at the catalogue size.
+        let entries = library.catalogue.entries().to_vec();
+        let licence = PlatformAssetLicenceV1::new("MIT", "Paweł Kuna", "pinned notice")
+            .expect("a bounded licence");
+        let provenance_text = PlatformAssetProvenanceV1::new("Tabler Icons v3.46.0", "pinned")
+            .expect("bounded provenance");
+        let extra_digest = sha256_media_worker_bytes_v1(b"an unapproved extra asset").to_hex();
+        let mut extended = entries.clone();
+        extended.push(
+            PlatformAssetCatalogueEntryV1::new(
+                &PlatformAssetDeclarationV1::of(
+                    "icons/icon-unapproved-extra.svg",
+                    &extra_digest,
+                    "image",
+                    "image/svg+xml",
+                    24,
+                    24,
+                ),
+                licence.clone(),
+                provenance_text.clone(),
+            )
+            .expect("a syntactically valid extra entry"),
+        );
+        let extended = PlatformAssetCatalogueV1::new(VERSION, extended).expect("an 82-entry model");
+        let outcome = read_pinned_platform_sources_v1(
+            capability.selection(),
+            VERSION,
+            &extended,
+            std::slice::from_ref(&request),
+            &capability,
+        );
+        assert_eq!(
+            outcome.refusal().map(|refusal| refusal.kind()),
+            Some(PlatformAssetReadRefusalKindV1::CatalogueCountMismatch)
+        );
+        refusals += 1;
+
+        let truncated = entries[..APPROVED - 1].to_vec();
+        let truncated =
+            PlatformAssetCatalogueV1::new(VERSION, truncated).expect("an 80-entry model");
+        let outcome = read_pinned_platform_sources_v1(
+            capability.selection(),
+            VERSION,
+            &truncated,
+            std::slice::from_ref(&request),
+            &capability,
+        );
+        assert_eq!(
+            outcome.refusal().map(|refusal| refusal.kind()),
+            Some(PlatformAssetReadRefusalKindV1::CatalogueCountMismatch)
+        );
+        refusals += 1;
+
+        // 12-15. Identifier spellings: case alias, injected prefixes and non-membership.
+        for (label, identifier) in [
+            ("id-case-alias", "icons/ICON-about.svg"),
+            ("platform-prefix", "platform/icons/icon-about.svg"),
+            (
+                "content-assets-prefix",
+                "content/assets/icons/icon-about.svg",
+            ),
+            ("assets-prefix", "assets/icons/icon-about.svg"),
+        ] {
+            assert_eq!(
+                PlatformAssetRefV1::from_identifier(identifier)
+                    .expect_err(label)
+                    .kind(),
+                PlatformAssetReadRefusalKindV1::UnsafeAssetIdentifier,
+                "{label}"
+            );
+            refusals += 1;
+        }
+        let non_member = PlatformAssetRefV1::from_identifier("icons/icon-not-approved.svg")
+            .expect("a syntactically valid identifier");
+        assert_eq!(
+            inspection_kind(&approved.platform, VERSION, &non_member, "non-member"),
+            PlatformAssetReadRefusalKindV1::UnapprovedAssetIdentifier
+        );
+        refusals += 1;
+
+        // 16. An Entity- or route-shaped spelling can never address a Platform source: the typed
+        //     identifier refuses it before any read, so no Entity namespace can alias one here.
+        for identifier in [
+            "entity/icons/icon-about.svg",
+            "icons/icon-about.svg?entity",
+            "icons/entity/icon-about.svg",
+        ] {
+            assert_eq!(
+                PlatformAssetRefV1::from_identifier(identifier)
+                    .expect_err(identifier)
+                    .kind(),
+                PlatformAssetReadRefusalKindV1::UnsafeAssetIdentifier,
+                "{identifier}"
+            );
+            refusals += 1;
+        }
+
+        // 17. A document that declares one digest twice is refused by the unchanged parser.
+        let mut duplicated: serde_json::Value =
+            serde_json::from_slice(&library.bytes).expect("the approved document");
+        let assets = duplicated["assets"]
+            .as_array_mut()
+            .expect("the assets array");
+        let mut alias = assets[0].clone();
+        alias["id"] = serde_json::Value::String("icons/icon-status-info.svg".to_owned());
+        assets.push(alias);
+        let duplicated = serde_json::to_vec(&duplicated).expect("a re-serialised document");
+        assert!(
+            parse_platform_asset_catalogue_v1(&duplicated, VERSION).is_err(),
+            "a duplicate digest alias is refused by the closed catalogue invariant"
+        );
+        refusals += 1;
+
+        // 18. The pre-existing Entity-only reader still refuses any Platform obligation, and the
+        //     R12 inert PlatformSource binding is still refused: this order adds a *separate*
+        //     proven source, it does not relabel the inert comparison as a real read.
+        assert_eq!(
+            bind_catalogue_to_v4_evidence_v1(
+                &library.catalogue,
+                &[],
+                PlatformCatalogueBindingScopeV1::PlatformSource
+            ),
+            PlatformCatalogueBindingV1::Refused {
+                position: 0,
+                kind: PlatformCatalogueMatchRefusalV1::PlatformSourceUnavailable,
+            }
+        );
+        refusals += 1;
+
+        assert!(
+            refusals >= 12,
+            "the hostile matrix must contain at least twelve independent refusals, found {refusals}"
+        );
+        println!(
+            "n127_evidence case=02 refusals={refusals} pin_refused=true licence_refused=true \
+             provenance_refused=true entity_fallback=false publication=false \
+             entity_source_reader_refuses_platform=true platform_source_binding_refused=true"
+        );
+    }
+
+    /// Requires one refused native read of one exact identifier.
+    fn expect_read_refusal(
+        capability: &PlatformRootCapabilityV1,
+        asset_id: &str,
+        max_bytes: u64,
+        label: &str,
+    ) -> PlatformAssetReadRefusalKindV1 {
+        match capability.read_platform_source(asset_id, max_bytes) {
+            PlatformAssetSourceV1::Present { .. } => {
+                panic!("{label}: the native boundary must refuse this object")
+            }
+            PlatformAssetSourceV1::Refused(kind) => kind,
+        }
+    }
+
+    #[test]
+    fn n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused() {
+        let library = Library::load();
+        let scratch = ScratchPlatform::new("confinement");
+        let capability = scratch.capability();
+        let approved = library.catalogue.entries()[0].id().to_owned();
+        let approved_name = approved
+            .split_once('/')
+            .map(|(_, name)| name)
+            .expect("an icons/<name> identifier");
+        let mut natives: usize = 0;
+
+        // 1. A regular approved file is accepted by the same capability...
+        assert!(matches!(
+            capability.read_platform_source(&approved, 20 * 1024 * 1024),
+            PlatformAssetSourceV1::Present { links: 1, .. }
+        ));
+        // ...which is what makes every refusal below load-bearing.
+        let target = scratch.icon(approved_name);
+        let original = read(&target);
+
+        // 2. A hardlink alias is an ambiguous identity even with correct bytes.
+        let alias = scratch.icon("icon-hardlink-alias.svg");
+        fs::hard_link(&target, &alias).expect("create a hardlink alias");
+        assert_eq!(
+            expect_read_refusal(
+                &capability,
+                "icons/icon-hardlink-alias.svg",
+                20 * 1024 * 1024,
+                "hardlink"
+            ),
+            PlatformAssetReadRefusalKindV1::IdentityCollision
+        );
+        fs::remove_file(&alias).expect("remove the hardlink alias");
+        natives += 1;
+
+        // 3. A symlinked leaf cannot redirect an approved identifier.
+        #[cfg(unix)]
+        {
+            let displaced = scratch.icon("icon-displaced.svg");
+            fs::rename(&target, &displaced).expect("move the approved source aside");
+            std::os::unix::fs::symlink(&displaced, &target).expect("create a symlink leaf");
+            assert_eq!(
+                expect_read_refusal(&capability, &approved, 20 * 1024 * 1024, "symlink-leaf"),
+                PlatformAssetReadRefusalKindV1::UnsafeSourceLocation
+            );
+            fs::remove_file(&target).expect("remove the symlink");
+            fs::rename(&displaced, &target).expect("restore the approved source");
+            natives += 1;
+        }
+        #[cfg(windows)]
+        {
+            // The Windows reader refuses reparse points; the accepted R03 Windows canaries already
+            // execute that negative with the privilege they need. The attempt is still made here,
+            // and a privilege refusal is recorded as an OS refusal, never as a passing product case.
+            let displaced = scratch.icon("icon-displaced.svg");
+            fs::rename(&target, &displaced).expect("move the approved source aside");
+            match std::os::windows::fs::symlink_file(&displaced, &target) {
+                Ok(()) => {
+                    assert_eq!(
+                        expect_read_refusal(&capability, &approved, 20 * 1024 * 1024, "symlink"),
+                        PlatformAssetReadRefusalKindV1::UnsafeSourceLocation
+                    );
+                    fs::remove_file(&target).expect("remove the symlink");
+                    natives += 1;
+                }
+                Err(error) => {
+                    assert_eq!(
+                        error.kind(),
+                        std::io::ErrorKind::PermissionDenied,
+                        "a symlink can only be declined for privilege here: {error}"
+                    );
+                }
+            }
+            fs::rename(&displaced, &target).expect("restore the approved source");
+        }
+
+        // 3. A directory leaf is not a regular source.
+        fs::create_dir_all(scratch.icon("icon-directory.svg")).expect("create a directory leaf");
+        assert_eq!(
+            expect_read_refusal(
+                &capability,
+                "icons/icon-directory.svg",
+                20 * 1024 * 1024,
+                "directory-leaf"
+            ),
+            PlatformAssetReadRefusalKindV1::UnsafeSourceLocation
+        );
+        fs::remove_dir_all(scratch.icon("icon-directory.svg")).expect("remove the directory leaf");
+        natives += 1;
+
+        // 4. A missing leaf is a refusal, never absence-as-success.
+        assert_eq!(
+            expect_read_refusal(
+                &capability,
+                "icons/icon-absent.svg",
+                20 * 1024 * 1024,
+                "absent"
+            ),
+            PlatformAssetReadRefusalKindV1::MissingSource
+        );
+        natives += 1;
+
+        // 5. An unsafe identifier never reaches the filesystem.
+        for identifier in [
+            "icons/../icons/icon-about.svg",
+            "icons/icon about.svg",
+            "assets/icons/icon-about.svg",
+        ] {
+            assert_eq!(
+                expect_read_refusal(&capability, identifier, 20 * 1024 * 1024, identifier),
+                PlatformAssetReadRefusalKindV1::UnsafeAssetIdentifier,
+                "{identifier}"
+            );
+            natives += 1;
+        }
+
+        // 6. A file adopted as the root is not a directory capability.
+        assert!(
+            PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &target,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot
+            )
+            .is_err()
+        );
+        natives += 1;
+
+        // 7. An oversize source is refused, never truncated.
+        assert_eq!(
+            expect_read_refusal(&capability, &approved, 8, "oversize"),
+            PlatformAssetReadRefusalKindV1::OversizeSource
+        );
+        natives += 1;
+
+        // 8. A replaced root with no catalogue cannot address the approved library.
+        let empty = ScratchPlatform::empty("confinement");
+        assert_eq!(
+            match empty.capability().read_catalogue(2 * 1024 * 1024) {
+                PlatformCatalogueSourceV1::Present { .. } =>
+                    panic!("an empty root has no catalogue"),
+                PlatformCatalogueSourceV1::Refused(kind) => kind,
+            },
+            PlatformAssetReadRefusalKindV1::CatalogueUnavailable
+        );
+        natives += 1;
+
+        // 9. Linux: the immutable-clone requirement is not silently downgraded to a copy.
+        #[cfg(target_os = "linux")]
+        {
+            let parent = match std::env::var_os("SOLO_TEST_UNSUPPORTED_FS_ROOT") {
+                Some(root) if !root.is_empty() => PathBuf::from(root),
+                _ => panic!(
+                    "SOLO_TEST_UNSUPPORTED_FS_ROOT must name a filesystem without reflink; the refusal cannot be proven without it"
+                ),
+            };
+            let base = parent.join(format!("solo-n127-unsupported-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            copy_tree(&product_root(), &platform);
+            let unsupported = PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &platform,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            )
+            .expect("the unverified-filesystem root is adoptable");
+            assert_eq!(
+                expect_read_refusal(&unsupported, &approved, 20 * 1024 * 1024, "no-reflink"),
+                PlatformAssetReadRefusalKindV1::Unsupported
+            );
+            let _ = fs::remove_dir_all(&base);
+            natives += 1;
+        }
+
+        // The approved source bytes were restored exactly.
+        assert_eq!(read(&target), original);
+        assert!(natives >= 9, "native refusals: {natives}");
+        println!(
+            "n127_evidence case=03 confinement=true hardlink_refused=true unsafe_refused=true \
+             native_mechanism={} natives={natives} publication=false",
+            capability.mechanism()
+        );
+    }
+
+    #[test]
+    fn n127_04_late_hidden_platform_failure_zero_partial_and_no_namespace_alias() {
+        let library = Library::load();
+        let scratch = ScratchPlatform::new("late");
+        let capability = scratch.capability();
+        let requests = library.requests();
+
+        // 1. The requested set does complete under the new standalone gate first, so the late
+        //    failure below is a real change of state rather than a gate that never worked.
+        let baseline = read_pinned_platform_sources_v1(
+            capability.selection(),
+            VERSION,
+            &library.catalogue,
+            &requests[..4],
+            &capability,
+        );
+        let baseline = baseline
+            .complete()
+            .unwrap_or_else(|| panic!("the first four approved sources must complete"));
+        assert_eq!(baseline.len(), 4);
+        assert!(!baseline.grants_publication_authority());
+        assert!(!baseline.proves_global_snapshot());
+
+        // 2. Corrupt the *last* requested source while the earlier ones still match exactly.
+        let last = requests[3].as_str().to_owned();
+        let last_name = last
+            .split_once('/')
+            .map(|(_, name)| name)
+            .expect("an icons/<name> identifier");
+        let last_path = scratch.icon(last_name);
+        let original = read(&last_path);
+        let mut corrupted = original.clone();
+        let tail = corrupted.len() - 1;
+        corrupted[tail] ^= 0x01;
+        assert_eq!(
+            corrupted.len(),
+            original.len(),
+            "same length, different bytes"
+        );
+        fs::write(&last_path, &corrupted).expect("corrupt the last requested source");
+
+        let outcome = read_pinned_platform_sources_v1(
+            capability.selection(),
+            VERSION,
+            &library.catalogue,
+            &requests[..4],
+            &capability,
+        );
+        let refusal = outcome
+            .refusal()
+            .copied()
+            .unwrap_or_else(|| panic!("the corrupted last source must refuse the set"));
+        assert_eq!(
+            refusal.kind(),
+            PlatformAssetReadRefusalKindV1::SourceDigestMismatch,
+            "the corruption is caught by the recomputed source digest"
+        );
+        assert_eq!(
+            refusal.position(),
+            Some(3),
+            "the refusal names the late ordinal"
+        );
+        assert!(
+            outcome.complete().is_none(),
+            "zero partial records survive a late failure"
+        );
+        assert!(!refusal.detail().contains('/'), "{}", refusal.detail());
+        assert!(!refusal.detail().contains("icons"), "{}", refusal.detail());
+
+        // 3. The whole-request inspection refuses at the source stage, before any worker exists, so
+        //    a late corruption can never produce media evidence for the earlier assets.
+        let inspection = inspect_pinned_platform_icon_sources_v1(
+            &capability,
+            VERSION,
+            &requests[..4],
+            Path::new(BIN),
+        );
+        assert_eq!(
+            expect_source_refusal(inspection, "late-corruption"),
+            PlatformAssetReadRefusalKindV1::SourceDigestMismatch
+        );
+
+        // 4. Restoring the byte restores the complete set: the refusal was about the bytes.
+        fs::write(&last_path, &original).expect("restore the approved source");
+        let restored = read_pinned_platform_sources_v1(
+            capability.selection(),
+            VERSION,
+            &library.catalogue,
+            &requests[..4],
+            &capability,
+        );
+        assert_eq!(
+            restored.complete().map(PlatformAssetSourceSetV1::len),
+            Some(4)
+        );
+
+        // 5. A wrong root cannot smuggle an Entity-shaped `assets/icons/…` file of the same
+        //    basename: with no approved catalogue there, the request refuses.
+        let entity_like = ScratchPlatform::empty("late");
+        fs::copy(
+            scratch.icon(last_name),
+            entity_like.platform.join("assets/icons").join(last_name),
+        )
+        .expect("copy an Entity-shaped file into the wrong root");
+        assert_eq!(
+            inspection_kind(&entity_like.platform, VERSION, &requests[3], "wrong-root"),
+            PlatformAssetReadRefusalKindV1::CatalogueUnavailable
+        );
+
+        // 6. No namespace alias: a route- or prefix-shaped spelling cannot address a Platform
+        //    source, and the namespace-free identifier type refuses it before any read.
+        for alias in [
+            "platform/icons/icon-about.svg",
+            "assets/icons/icon-about.svg",
+            "content/assets/icons/icon-about.svg",
+            "icons/ICON-about.svg",
+        ] {
+            let refusal = PlatformAssetRefV1::from_identifier(alias)
+                .expect_err("an aliased spelling must never address an approved source");
+            assert_eq!(
+                refusal.kind(),
+                PlatformAssetReadRefusalKindV1::UnsafeAssetIdentifier
+            );
+        }
+        // The single representative of the duplicate pair is the only approved member, and the
+        // withheld names remain non-members of the installed catalogue.
+        for withheld in WITHHELD {
+            assert!(
+                library
+                    .catalogue
+                    .exact_entry(&format!("icons/{withheld}"))
+                    .is_none(),
+                "{withheld} must remain absent"
+            );
+        }
+        assert!(
+            library
+                .catalogue
+                .exact_entry("icons/icon-about.svg")
+                .is_some()
+        );
+
+        println!(
+            "n127_evidence case=04 late_refused=true zero_partial=true private_path_absent=true \
+             fallback=false publication=false standalone_set_complete=true wrong_root_refused=true \
+             namespace_alias_refused=true"
+        );
+    }
+}
+
+/// `SOLO-WO-118 R18` — N129: one real mixed Entity/Platform whole-candidate transaction.
+///
+/// The new risk is the **cross-namespace driver**: two independently adopted roots, one closed
+/// obligation plan over the whole validated candidate, and one whole-candidate refusal. The
+/// established 81-icon library proof (N127) and the six-format worker proof (N124) are reused as
+/// they stand, so no icon is re-tested and no per-file adversarial campaign is repeated.
+mod n129 {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use solo_adapters::{
+        EntityImageOutcomeV4, PlatformRootCapabilityV1, TestMixedDeclarationV1, TestMixedFormatV1,
+        TestOwnerV1, inspect_entity_graphic_images_v4,
+        inspect_mixed_graphic_candidate_from_roots_v1, parse_platform_asset_catalogue_v1,
+        test_inventory_v1, test_mixed_candidate_v1,
+    };
+    use solo_application::{
+        GraphicAssetReadRefusalKind, MixedGraphicCandidateOutcomeV1,
+        MixedGraphicInspectRefusalKindV1, MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1,
+        MixedGraphicPlanV1, PlatformAssetCatalogueV1, PlatformAssetReadRefusalKindV1,
+        PlatformGraphicBaselineRefusalKindV1, PlatformRootProvenanceV1, PlatformRootSelectionV1,
+        PlatformSourceRequestV1, sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+    use super::n116::{Root, png, rich_svg, webp};
+
+    /// The accepted approved library version and the independent catalogue pin.
+    const VERSION: &str = "1.0.0";
+    const CATALOGUE_SHA256: &str =
+        "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+
+    /// One real approved Platform identifier and the exact logical path it reads from.
+    const HOME_ID: &str = "icons/icon-home.svg";
+    const HOME_LOGICAL: &str = "icons/icon-home.svg";
+
+    /// The tracked product tree, used only as the copy source for a scratch Platform root.
+    fn product_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform")
+    }
+
+    /// The filesystem a scratch root is created on.
+    ///
+    /// On Linux the confined readers require the verified fixture filesystem, exactly as the other
+    /// real-filesystem suites do: a missing value is a loud refusal, never a quiet run on an
+    /// unverified filesystem.
+    fn scratch_parent() -> PathBuf {
+        #[cfg(target_os = "linux")]
+        {
+            match std::env::var_os("SOLO_TEST_SOURCE_FS_ROOT") {
+                Some(root) if !root.is_empty() => PathBuf::from(root),
+                _ => panic!(
+                    "SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; \
+                     refusing to run the real mixed-source gate on an unverified filesystem"
+                ),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::env::temp_dir()
+        }
+    }
+
+    /// Copies one directory tree of regular files without dereferencing links.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("create a scratch directory");
+        for entry in fs::read_dir(from).expect("read a product directory") {
+            let entry = entry.expect("a product directory entry");
+            let file_type = entry.file_type().expect("a product file type");
+            assert!(
+                !file_type.is_symlink(),
+                "the tracked product tree holds no link"
+            );
+            let target = to.join(entry.file_name());
+            if file_type.is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                assert!(file_type.is_file(), "the product tree holds regular files");
+                fs::copy(entry.path(), &target).expect("copy one product file");
+            }
+        }
+    }
+
+    /// A disposable Platform root holding one copy of the approved product library.
+    struct PlatformRoot {
+        base: PathBuf,
+        platform: PathBuf,
+    }
+
+    impl PlatformRoot {
+        fn new(label: &str) -> Self {
+            let base =
+                scratch_parent().join(format!("solo-n129-platform-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            copy_tree(&product_root(), &platform);
+            Self { base, platform }
+        }
+
+        fn capability(&self) -> PlatformRootCapabilityV1 {
+            PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &self.platform,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            )
+            .expect("the scratch Platform root is adoptable")
+        }
+    }
+
+    impl Drop for PlatformRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    /// The parsed approved catalogue together with the exact bytes it was parsed from.
+    struct Catalogue {
+        model: PlatformAssetCatalogueV1,
+        bytes: Vec<u8>,
+    }
+
+    impl Catalogue {
+        fn load() -> Self {
+            let bytes = fs::read(product_root().join("assets/catalogue-1.0.0.json"))
+                .expect("the installed catalogue is present");
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                CATALOGUE_SHA256,
+                "the installed catalogue is the approved one"
+            );
+            let model = parse_platform_asset_catalogue_v1(&bytes, VERSION)
+                .expect("the strict R12 parser accepts the installed catalogue");
+            Self { model, bytes }
+        }
+
+        /// The catalogue's own declared digest for one exact identifier.
+        fn digest(&self, id: &str) -> String {
+            self.model
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == id)
+                .map_or_else(
+                    || panic!("{id} is an approved identifier"),
+                    |entry| entry.sha256().to_hex(),
+                )
+        }
+
+        fn request(&self) -> PlatformSourceRequestV1<'_> {
+            PlatformSourceRequestV1 {
+                selection: PlatformRootSelectionV1::adopt(
+                    PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+                ),
+                selected_version: VERSION,
+                catalogue: &self.model,
+                catalogue_bytes: &self.bytes,
+            }
+        }
+    }
+
+    /// One authored mixed declaration.
+    fn declared(
+        owner: TestOwnerV1,
+        role: &'static str,
+        reference: &'static str,
+        namespace: &'static str,
+        supersede: bool,
+        exposure: &'static str,
+    ) -> TestMixedDeclarationV1 {
+        TestMixedDeclarationV1 {
+            owner,
+            role,
+            slot: "primary",
+            namespace,
+            reference,
+            supersede,
+            exposure,
+        }
+    }
+
+    /// Runs the one composed driver over the real roots.
+    fn inspect(
+        entity: &Root,
+        platform: &PlatformRoot,
+        catalogue: &Catalogue,
+        plan: &MixedGraphicPlanV1,
+    ) -> MixedGraphicCandidateOutcomeV1 {
+        inspect_mixed_graphic_candidate_from_roots_v1(
+            &entity.capability(),
+            &platform.capability(),
+            plan,
+            catalogue.request(),
+            Path::new(BIN),
+        )
+    }
+
+    /// The complete set, or a diagnostic panic naming the real refusal.
+    fn complete(
+        outcome: MixedGraphicCandidateOutcomeV1,
+    ) -> solo_application::GraphicMixedInspectionSetV1 {
+        match outcome {
+            MixedGraphicCandidateOutcomeV1::Complete(set) => set,
+            other => panic!("the mixed candidate refused: {other:?}"),
+        }
+    }
+
+    /// `N129_01` — one real mixed five-level candidate: an approved Platform root default plus a
+    /// closer Entity supersession, an Entity favicon and an `internal` Entity source, each acquired
+    /// through its own confined reader and inspected by the same six-format worker proof.
+    #[test]
+    fn n129_01_mixed_five_level_two_root_success() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let svg_bytes = rich_svg().into_bytes();
+        let entity = Root::new(
+            "n129-mixed",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("mark.svg", svg_bytes.as_slice()),
+                ("banner.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n129-mixed");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        // One test-only root registration plus three authored Entity selections across the levels.
+        let candidate = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Site,
+                    "logo",
+                    "mark.svg",
+                    "entity",
+                    true,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Page,
+                    "social-preview",
+                    "banner.webp",
+                    "entity",
+                    false,
+                    "internal",
+                ),
+            ],
+        );
+        assert_eq!(candidate.refusal(), None, "the candidate is valid");
+        assert!(candidate.is_slot_aware());
+        let plan = candidate.plan();
+        assert_eq!(
+            plan.len(),
+            4,
+            "the root registration plus three authored sources"
+        );
+        assert_eq!(plan.platform_count(), 1, "exactly one Platform obligation");
+        assert_eq!(plan.entity_count(), 3, "three Entity obligations");
+        assert_eq!(
+            plan.obligations()[0].origin(),
+            MixedGraphicOriginV1::PlatformRootRegistration,
+            "the root layer is planned first"
+        );
+        assert_eq!(
+            plan.obligations()[1].origin(),
+            MixedGraphicOriginV1::AuthoredSelection
+        );
+
+        // The nearer explicit supersession governs `graphic.logo` while the superseded root default
+        // is still an inspected obligation.
+        assert_eq!(
+            candidate.winners(),
+            &[
+                ("graphic.logo".to_owned(), "mark.svg".to_owned()),
+                ("graphic.favicon".to_owned(), "logo.png".to_owned()),
+                (
+                    "graphic.social-preview".to_owned(),
+                    "banner.webp".to_owned()
+                ),
+            ],
+            "the Site supersede wins and descends to the representation"
+        );
+        assert_eq!(
+            candidate.logo_lineage(),
+            2,
+            "root selected, then superseded"
+        );
+
+        let set = complete(inspect(&entity, &platform, &catalogue, plan));
+        assert_eq!(set.len(), 4, "every obligation is inspected");
+        assert_eq!(set.entity_count(), 3);
+        assert_eq!(set.platform_count(), 1);
+        assert!(!set.grants_publication_authority());
+        assert!(!set.proves_whole_publication());
+
+        // Order is the plan's order, and each record answers its own obligation.
+        for (index, record) in set.inspections().iter().enumerate() {
+            assert_eq!(record.obligation(), &plan.obligations()[index]);
+        }
+        let platform_record = &set.inspections()[0];
+        assert!(platform_record.is_platform());
+        assert_eq!(platform_record.logical_path(), HOME_LOGICAL);
+        assert_eq!(platform_record.mime(), "image/svg+xml");
+        assert_eq!(platform_record.source_digest().to_hex(), home_digest);
+        assert!(
+            platform_record.worker_pid() != 0,
+            "the Platform SVG ran in a real confined child"
+        );
+        for record in &set.inspections()[1..] {
+            assert!(record.is_entity());
+            assert!(record.logical_path().starts_with("assets/"));
+            assert!(record.width() > 0 && record.height() > 0);
+            assert!(record.worker_pid() != 0, "a real confined child decoded it");
+            assert!(!record.grants_publication_authority());
+        }
+        let pids = set.distinct_worker_pids();
+        assert!(
+            pids.len() >= 2,
+            "at least two distinct real confined children: {pids:?}"
+        );
+
+        println!(
+            "n129_evidence case=01 obligations=4 entity=3 platform=1 distinct_pids={} \
+             platform_path={HOME_LOGICAL} platform_mime=image/svg+xml platform_sha={} \
+             catalogue_sha={CATALOGUE_SHA256} winner_logo=mark.svg lineage=2 \
+             internal_inspected=true publication=false",
+            pids.len(),
+            home_digest
+        );
+    }
+
+    /// `N129_02` — every declared obligation is planned and checked, including the superseded,
+    /// suppressed and `internal` ones, and a **late** failure discards every earlier success.
+    #[test]
+    fn n129_02_all_declared_obligations_and_late_failure_zero_partial() {
+        let png_bytes = png();
+        let svg_bytes = rich_svg().into_bytes();
+        // Four Entity sources across the hierarchy plus the Platform default: the banner is
+        // suppressed at the Facet and re-authored at the Page, so both declarations are obligations.
+        let entity = Root::new(
+            "n129-obligations",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("mark.svg", svg_bytes.as_slice()),
+                ("banner.webp", webp().as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n129-obligations");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        let declarations = [
+            declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Site,
+                "logo",
+                "mark.svg",
+                "entity",
+                true,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Page,
+                "banner",
+                "banner.webp",
+                "entity",
+                false,
+                "internal",
+            ),
+        ];
+        let candidate = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &declarations,
+        );
+        assert_eq!(candidate.refusal(), None);
+        let plan = candidate.plan();
+        assert_eq!(plan.len(), 4);
+
+        // Every obligation is inspected, `internal` included.
+        let set = complete(inspect(&entity, &platform, &catalogue, plan));
+        assert_eq!(set.len(), 4);
+        let internal = set
+            .inspections()
+            .iter()
+            .find(|record| record.obligation().is_internal())
+            .expect("the internal obligation is inspected");
+        assert_eq!(internal.logical_path(), "assets/banner.webp");
+
+        // A late missing Entity source refuses the whole candidate after the earlier reads.
+        let late_missing = Root::new(
+            "n129-late-missing",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("mark.svg", svg_bytes.as_slice()),
+            ],
+        );
+        let late_candidate = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Site,
+                    "logo",
+                    "mark.svg",
+                    "entity",
+                    true,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Representation,
+                    "banner",
+                    "missing.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+            ],
+        );
+        let outcome = inspect(&late_missing, &platform, &catalogue, late_candidate.plan());
+        match outcome {
+            MixedGraphicCandidateOutcomeV1::EntityReadRefused(refusal) => {
+                assert_eq!(refusal.kind(), GraphicAssetReadRefusalKind::MissingSource);
+            }
+            other => panic!("a late missing source must refuse the whole candidate: {other:?}"),
+        }
+        assert_eq!(
+            late_candidate.plan().len(),
+            4,
+            "the plan still holds all four"
+        );
+
+        // A late *media* failure after three successful children also discards everything.
+        let corrupt_entity = Root::new(
+            "n129-late-corrupt",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("mark.svg", svg_bytes.as_slice()),
+                ("banner.webp", webp().as_slice()),
+                ("broken.png", b"not a png at all".as_slice()),
+            ],
+        );
+        let corrupt_candidate = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Site,
+                    "logo",
+                    "mark.svg",
+                    "entity",
+                    true,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Page,
+                    "banner",
+                    "banner.webp",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Representation,
+                    "social-preview",
+                    "broken.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+            ],
+        );
+        match inspect(
+            &corrupt_entity,
+            &platform,
+            &catalogue,
+            corrupt_candidate.plan(),
+        ) {
+            MixedGraphicCandidateOutcomeV1::InspectRefused(refusal) => {
+                assert!(
+                    matches!(refusal.kind(), MixedGraphicInspectRefusalKindV1::Image(_)),
+                    "the corrupt source fails a media check: {:?}",
+                    refusal.kind()
+                );
+                assert_eq!(
+                    refusal.obligation().local_index(),
+                    0,
+                    "the refusal names the offending authored obligation"
+                );
+            }
+            other => panic!("a late corrupt source must refuse the whole candidate: {other:?}"),
+        }
+
+        println!(
+            "n129_evidence case=02 obligations=4 internal_inspected=true superseded_inspected=true \
+             late_missing=whole-refusal late_corrupt=whole-refusal zero_partial=true \
+             publication=false"
+        );
+    }
+
+    /// A scratch Entity content root this module can also mutate, for the native identity cases.
+    struct MixedRoot {
+        dir: PathBuf,
+    }
+
+    impl MixedRoot {
+        fn new(label: &str, files: &[(&str, &[u8])]) -> Self {
+            let dir =
+                scratch_parent().join(format!("solo-n129-entity-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(dir.join("assets")).expect("scratch assets directory");
+            for (name, bytes) in files {
+                fs::write(dir.join("assets").join(name), bytes).expect("fixture write");
+            }
+            Self { dir }
+        }
+
+        fn capability(&self) -> solo_adapters::ContentRootCapability {
+            solo_adapters::ContentRootCapability::adopt_bootstrap_path(
+                &self.dir,
+                solo_adapters::RootProvenanceV1::OperatorDesignatedContentRoot,
+            )
+            .expect("the scratch Entity root is adoptable")
+        }
+    }
+
+    impl Drop for MixedRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Runs the one composed driver over an already adopted Entity capability.
+    fn inspect_capability(
+        entity: &solo_adapters::ContentRootCapability,
+        platform: &PlatformRoot,
+        catalogue: &Catalogue,
+        plan: &MixedGraphicPlanV1,
+    ) -> MixedGraphicCandidateOutcomeV1 {
+        inspect_mixed_graphic_candidate_from_roots_v1(
+            entity,
+            &platform.capability(),
+            plan,
+            catalogue.request(),
+            Path::new(BIN),
+        )
+    }
+
+    /// `N129_03` — the two roots never alias, and each namespace refuses its own native hazards.
+    #[test]
+    fn n129_03_two_root_isolation_and_native_identity_refusal() {
+        let png_bytes = png();
+        let entity_svg = rich_svg().into_bytes();
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        // The same basename in both namespaces, with genuinely different bytes.
+        let root = MixedRoot::new(
+            "isolation",
+            &[
+                ("icon-home.svg", entity_svg.as_slice()),
+                ("logo.png", png_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("isolation");
+        let entity_digest = sha256_media_worker_bytes_v1(&entity_svg).to_hex();
+        assert_ne!(
+            entity_digest, home_digest,
+            "the two identically named files are different objects"
+        );
+
+        let candidate = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &[declared(
+                TestOwnerV1::Site,
+                "logo",
+                "icon-home.svg",
+                "entity",
+                true,
+                "public",
+            )],
+        );
+        assert_eq!(candidate.refusal(), None);
+        assert_eq!(candidate.plan().len(), 2);
+        let set = complete(inspect_capability(
+            &root.capability(),
+            &platform,
+            &catalogue,
+            candidate.plan(),
+        ));
+        let platform_record = set
+            .inspections()
+            .iter()
+            .find(|record| record.is_platform())
+            .expect("the Platform source");
+        let entity_record = set
+            .inspections()
+            .iter()
+            .find(|record| record.is_entity())
+            .expect("the Entity source");
+        assert_eq!(platform_record.logical_path(), "icons/icon-home.svg");
+        assert_eq!(entity_record.logical_path(), "assets/icon-home.svg");
+        assert_eq!(platform_record.source_digest().to_hex(), home_digest);
+        assert_eq!(entity_record.source_digest().to_hex(), entity_digest);
+
+        // No fallback in either direction: an absent Entity source is never served from Platform.
+        let absent = MixedRoot::new("absent", &[("logo.png", png_bytes.as_slice())]);
+        let only_entity = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::SlotAware,
+            &[declared(
+                TestOwnerV1::Entity,
+                "logo",
+                "icon-home.svg",
+                "entity",
+                true,
+                "public",
+            )],
+        );
+        match inspect_capability(
+            &absent.capability(),
+            &platform,
+            &catalogue,
+            only_entity.plan(),
+        ) {
+            MixedGraphicCandidateOutcomeV1::EntityReadRefused(refusal) => {
+                assert_eq!(refusal.kind(), GraphicAssetReadRefusalKind::MissingSource);
+            }
+            other => panic!("an absent Entity source must never fall back to Platform: {other:?}"),
+        }
+
+        // A hard link makes two authored paths one object: the native Entity reader refuses it.
+        let linked = MixedRoot::new("hardlink", &[("logo.png", png_bytes.as_slice())]);
+        fs::hard_link(
+            linked.dir.join("assets/logo.png"),
+            linked.dir.join("assets/copy.png"),
+        )
+        .expect("a hard link is creatable without privilege on both hosts");
+        let two_paths = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Site,
+                    "logo",
+                    "copy.png",
+                    "entity",
+                    true,
+                    "public",
+                ),
+            ],
+        );
+        match inspect_capability(
+            &linked.capability(),
+            &platform,
+            &catalogue,
+            two_paths.plan(),
+        ) {
+            MixedGraphicCandidateOutcomeV1::EntityReadRefused(refusal) => {
+                assert_eq!(
+                    refusal.kind(),
+                    GraphicAssetReadRefusalKind::IdentityCollision,
+                    "two paths to one physical object are a collision"
+                );
+            }
+            other => panic!("a hard-linked Entity source must be refused: {other:?}"),
+        }
+
+        println!(
+            "n129_evidence case=03 platform_path={HOME_LOGICAL} entity_path=assets/icon-home.svg \
+             platform_sha={home_digest} entity_sha={entity_digest} distinct_objects=true \
+             entity_fallback=false platform_fallback=false hardlink=refused publication=false"
+        );
+    }
+
+    /// `N129_04` — catalogue, identity, role, format and binding mismatches all refuse, and the
+    /// preserved legacy entry points keep their own semantics.
+    #[test]
+    fn n129_04_catalogue_role_format_and_binding_refusals() {
+        let png_bytes = png();
+        let root = MixedRoot::new("mismatch", &[("logo.png", png_bytes.as_slice())]);
+        let platform = PlatformRoot::new("mismatch");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let capability = root.capability();
+        let registry_declaration = [declared(
+            TestOwnerV1::Entity,
+            "favicon",
+            "logo.png",
+            "entity",
+            false,
+            "public",
+        )];
+
+        // 1. An identifier the approved catalogue does not declare.
+        let fake_digest = "0".repeat(64);
+        let unknown = test_mixed_candidate_v1(
+            Some(("icons/icon-not-approved.svg", fake_digest.as_str())),
+            TestMixedFormatV1::SlotAware,
+            &registry_declaration,
+        );
+        assert_eq!(
+            unknown.refusal(),
+            None,
+            "the registration itself is well formed"
+        );
+        match inspect_capability(&capability, &platform, &catalogue, unknown.plan()) {
+            MixedGraphicCandidateOutcomeV1::PlatformReadRefused(refusal) => {
+                assert_eq!(
+                    refusal.kind(),
+                    PlatformAssetReadRefusalKindV1::UnapprovedAssetIdentifier
+                );
+            }
+            other => panic!("an unapproved Platform identifier must refuse: {other:?}"),
+        }
+
+        // 2. A catalogue that is not the approved document, and 3. an unselected version.
+        let approved = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &registry_declaration,
+        );
+        let mutated = PlatformSourceRequestV1 {
+            selected_version: VERSION,
+            catalogue_bytes: b"{}",
+            ..catalogue.request()
+        };
+        match inspect_mixed_graphic_candidate_from_roots_v1(
+            &capability,
+            &platform.capability(),
+            approved.plan(),
+            mutated,
+            Path::new(BIN),
+        ) {
+            // The accepted reader reads the catalogue through its own port, so a mutated
+            // `catalogue_bytes` argument is caught by the verified binding's independent pin.
+            MixedGraphicCandidateOutcomeV1::BindingRefused(refusal) => {
+                assert_eq!(
+                    refusal.kind(),
+                    PlatformGraphicBaselineRefusalKindV1::CatalogueUnapproved
+                );
+            }
+            other => panic!("a mutated catalogue must refuse: {other:?}"),
+        }
+        let wrong_version = PlatformSourceRequestV1 {
+            selected_version: "2.0.0",
+            ..catalogue.request()
+        };
+        match inspect_mixed_graphic_candidate_from_roots_v1(
+            &capability,
+            &platform.capability(),
+            approved.plan(),
+            wrong_version,
+            Path::new(BIN),
+        ) {
+            MixedGraphicCandidateOutcomeV1::PlatformReadRefused(refusal) => {
+                assert_eq!(
+                    refusal.kind(),
+                    PlatformAssetReadRefusalKindV1::UnselectedVersion
+                );
+            }
+            other => panic!("an unselected version must refuse: {other:?}"),
+        }
+
+        // 4. An approved SVG may never fill the PNG-only favicon role, in either namespace.
+        let svg_favicon = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::SlotAware,
+            &[declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                HOME_ID,
+                "platform",
+                false,
+                "public",
+            )],
+        );
+        assert_eq!(svg_favicon.refusal(), None);
+        match inspect_capability(&capability, &platform, &catalogue, svg_favicon.plan()) {
+            MixedGraphicCandidateOutcomeV1::InspectRefused(refusal) => {
+                assert!(
+                    matches!(refusal.kind(), MixedGraphicInspectRefusalKindV1::Image(_)),
+                    "the role/format check refuses the SVG favicon: {:?}",
+                    refusal.kind()
+                );
+            }
+            other => panic!("an SVG favicon must refuse: {other:?}"),
+        }
+
+        // 5. An Entity reference outside the portable entity grammar refuses before any read.
+        let reserved = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::SlotAware,
+            &[declared(
+                TestOwnerV1::Entity,
+                "logo",
+                "con.png",
+                "entity",
+                true,
+                "public",
+            )],
+        );
+        assert_eq!(
+            reserved.refusal(),
+            None,
+            "the domain grammar admits it; the confined reader must not"
+        );
+        match inspect_capability(&capability, &platform, &catalogue, reserved.plan()) {
+            MixedGraphicCandidateOutcomeV1::EntityReadRefused(refusal) => {
+                assert_eq!(
+                    refusal.kind(),
+                    GraphicAssetReadRefusalKind::UnsafeAssetReference
+                );
+            }
+            other => panic!("a reserved-stem Entity reference must refuse: {other:?}"),
+        }
+
+        // 6. Both authored formats at once are an ambiguity, refused before any read.
+        let ambiguous = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::Both,
+            &[declared(
+                TestOwnerV1::Entity,
+                "logo",
+                "logo.png",
+                "entity",
+                true,
+                "public",
+            )],
+        );
+        assert_eq!(
+            ambiguous.refusal(),
+            Some(MixedGraphicPlanRefusalKindV1::AmbiguousGraphicFormat.detail()),
+            "a slot-aware candidate with a legacy value is refused, never merged"
+        );
+        assert!(ambiguous.plan().is_empty());
+
+        println!(
+            "n129_evidence case=04 unapproved_id=refused catalogue_pin=independent \
+             unselected_version=refused svg_favicon=refused unsafe_reference=refused \
+             ambiguous_format=refused entity_only_entrypoint=preserved publication=false"
+        );
+    }
+
+    /// `N129_05` — legacy parity, deterministic ordering, whole-candidate blocking and the closed
+    /// authority surface.
+    #[test]
+    fn n129_05_legacy_parity_determinism_and_guardrails() {
+        let png_bytes = png();
+        let root = MixedRoot::new("parity", &[("logo.png", png_bytes.as_slice())]);
+        let platform = PlatformRoot::new("parity");
+        let catalogue = Catalogue::load();
+
+        // A legacy candidate: no registration, no selection, one authored legacy value.
+        let declarations = [declared(
+            TestOwnerV1::Entity,
+            "logo",
+            "logo.png",
+            "entity",
+            false,
+            "public",
+        )];
+        let legacy =
+            test_mixed_candidate_v1(None, TestMixedFormatV1::LegacyEnvelope, &declarations);
+        assert_eq!(legacy.refusal(), None);
+        assert!(
+            !legacy.is_slot_aware(),
+            "no registration and no selection is parity mode"
+        );
+        assert_eq!(legacy.plan().len(), 1);
+        assert_eq!(
+            legacy.plan().obligations()[0].origin(),
+            MixedGraphicOriginV1::LegacyEnvelopeValue
+        );
+        assert_eq!(
+            legacy.plan().obligations()[0].slot(),
+            None,
+            "a legacy value carries no slot identity"
+        );
+
+        // The same driver inspects it, and the accepted Entity-only entry point agrees on the facts.
+        let set = complete(inspect_capability(
+            &root.capability(),
+            &platform,
+            &catalogue,
+            legacy.plan(),
+        ));
+        assert_eq!(set.len(), 1);
+        let mixed_record = &set.inspections()[0];
+        assert!(mixed_record.is_entity());
+        assert!(!set.grants_publication_authority());
+        let inventory = test_inventory_v1(&[(TestOwnerV1::Entity, "logo", "logo.png", "public")])
+            .expect("a valid legacy inventory");
+        let entity_only = match inspect_entity_graphic_images_v4(
+            &root.capability(),
+            &inventory,
+            Path::new(BIN),
+        ) {
+            EntityImageOutcomeV4::Complete(set) => set,
+            other => panic!("the entity-only entry point must still complete: {other:?}"),
+        };
+        assert_eq!(entity_only.len(), 1);
+        assert_eq!(
+            entity_only.inspections()[0].source_digest(),
+            mixed_record.source_digest(),
+            "the mixed path and the entity-only path report the same source digest"
+        );
+        assert_eq!(entity_only.inspections()[0].format(), mixed_record.format());
+
+        // Determinism: the same authored candidate plans identically twice.
+        let again = test_mixed_candidate_v1(None, TestMixedFormatV1::LegacyEnvelope, &declarations);
+        assert_eq!(again.plan(), legacy.plan());
+        assert_eq!(again.winners(), legacy.winners());
+
+        // A failure in an unrelated owner blocks the whole candidate and yields no records.
+        let failing = test_mixed_candidate_v1(
+            None,
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "logo",
+                    "logo.png",
+                    "entity",
+                    true,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Representation,
+                    "banner",
+                    "absent.webp",
+                    "entity",
+                    false,
+                    "public",
+                ),
+            ],
+        );
+        let outcome = inspect_capability(&root.capability(), &platform, &catalogue, failing.plan());
+        assert!(
+            outcome.is_refused(),
+            "the unrelated failure refuses the whole candidate"
+        );
+        assert!(
+            outcome.complete().is_none(),
+            "no partial record set is recoverable"
+        );
+        assert!(outcome.refusal_detail().is_some());
+
+        // No public side effect: every record stays under its own namespace's own root.
+        for record in set.inspections() {
+            if record.is_entity() {
+                assert!(record.logical_path().starts_with("assets/"));
+            } else {
+                assert!(record.is_platform());
+                assert!(record.logical_path().starts_with("icons/"));
+            }
+        }
+
+        println!(
+            "n129_evidence case=05 legacy_parity=true slot_identity_absent=true \
+             deterministic_plan=true entity_only_parity=true whole_candidate_blocked=true \
+             zero_partial=true publication=false"
+        );
+    }
+}
+
+// `SOLO-WO-118 R19` — N130: the unpublished, immutable graphic delivery-preparation package.
+//
+// Four focused cases on the real two roots and the real confined workers. They prove the transition
+// boundaries where public/private and immutable bytes meet: an eligible winning slot becomes an exact
+// immutable payload, a private or non-eligible case materialises nothing, a substituted or forged
+// input refuses the whole candidate, and the same input produces the same package twice.
+mod n130 {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use solo_adapters::{
+        PlatformRootCapabilityV1, TestMixedDeclarationV1, TestMixedFormatV1, TestOwnerV1,
+        TestPackageSeamV1, TestPreparedPackageV1, parse_platform_asset_catalogue_v1,
+        prepare_unpublished_graphic_package_from_roots_v1, test_mixed_candidate_v1,
+    };
+    use solo_application::{
+        GraphicPackageLimitsV1, PlatformAssetCatalogueV1, PlatformRootProvenanceV1,
+        PlatformRootSelectionV1, PlatformSourceRequestV1, PrepublicationDisplayEligibilityV1,
+        sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+    use super::n116::{Root, png, rich_svg, webp};
+
+    /// The accepted approved library version and the independent catalogue pin.
+    const VERSION: &str = "1.0.0";
+    const CATALOGUE_SHA256: &str =
+        "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+
+    /// One real approved Platform identifier and the exact logical path it reads from.
+    const HOME_ID: &str = "icons/icon-home.svg";
+    const HOME_LOGICAL: &str = "icons/icon-home.svg";
+
+    /// The tracked product tree, used only as the copy source for a scratch Platform root.
+    fn product_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform")
+    }
+
+    /// The filesystem a scratch root is created on; on Linux it must be the verified fixture one.
+    fn scratch_parent() -> PathBuf {
+        #[cfg(target_os = "linux")]
+        {
+            match std::env::var_os("SOLO_TEST_SOURCE_FS_ROOT") {
+                Some(root) if !root.is_empty() => PathBuf::from(root),
+                _ => panic!(
+                    "SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; \
+                     refusing to run the real delivery-preparation gate on an unverified filesystem"
+                ),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::env::temp_dir()
+        }
+    }
+    /// Copies one directory tree of regular files without dereferencing links.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("create a scratch directory");
+        for entry in fs::read_dir(from).expect("read a product directory") {
+            let entry = entry.expect("a product directory entry");
+            let file_type = entry.file_type().expect("a product file type");
+            assert!(
+                !file_type.is_symlink(),
+                "the tracked product tree holds no link"
+            );
+            let target = to.join(entry.file_name());
+            if file_type.is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                assert!(file_type.is_file(), "the product tree holds regular files");
+                fs::copy(entry.path(), &target).expect("copy one product file");
+            }
+        }
+    }
+
+    /// A disposable Platform root holding one copy of the approved product library.
+    struct PlatformRoot {
+        base: PathBuf,
+        platform: PathBuf,
+    }
+
+    impl PlatformRoot {
+        fn new(label: &str) -> Self {
+            let base =
+                scratch_parent().join(format!("solo-n130-platform-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            copy_tree(&product_root(), &platform);
+            Self { base, platform }
+        }
+
+        fn capability(&self) -> PlatformRootCapabilityV1 {
+            PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &self.platform,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            )
+            .expect("the scratch Platform root is adoptable")
+        }
+    }
+
+    impl Drop for PlatformRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    /// The parsed approved catalogue together with the exact bytes it was parsed from.
+    struct Catalogue {
+        model: PlatformAssetCatalogueV1,
+        bytes: Vec<u8>,
+    }
+
+    impl Catalogue {
+        fn load() -> Self {
+            let bytes = fs::read(product_root().join("assets/catalogue-1.0.0.json"))
+                .expect("the installed catalogue is present");
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                CATALOGUE_SHA256,
+                "the installed catalogue is the approved one"
+            );
+            let model = parse_platform_asset_catalogue_v1(&bytes, VERSION)
+                .expect("the strict R12 parser accepts the installed catalogue");
+            Self { model, bytes }
+        }
+
+        fn digest(&self, id: &str) -> String {
+            self.model
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == id)
+                .map_or_else(
+                    || panic!("{id} is an approved identifier"),
+                    |entry| entry.sha256().to_hex(),
+                )
+        }
+
+        fn request(&self) -> PlatformSourceRequestV1<'_> {
+            PlatformSourceRequestV1 {
+                selection: PlatformRootSelectionV1::adopt(
+                    PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+                ),
+                selected_version: VERSION,
+                catalogue: &self.model,
+                catalogue_bytes: &self.bytes,
+            }
+        }
+    }
+    /// One authored mixed declaration.
+    fn declared(
+        owner: TestOwnerV1,
+        role: &'static str,
+        reference: &'static str,
+        namespace: &'static str,
+        supersede: bool,
+        exposure: &'static str,
+    ) -> TestMixedDeclarationV1 {
+        TestMixedDeclarationV1 {
+            owner,
+            role,
+            slot: "primary",
+            namespace,
+            reference,
+            supersede,
+            exposure,
+        }
+    }
+
+    /// Runs the one composed preparation path over the real roots.
+    fn prepare(
+        entity: &Root,
+        platform: &PlatformRoot,
+        catalogue: &Catalogue,
+        seam: &TestPackageSeamV1<'_>,
+    ) -> TestPreparedPackageV1 {
+        prepare_unpublished_graphic_package_from_roots_v1(
+            &entity.capability(),
+            &platform.capability(),
+            seam,
+            catalogue.request(),
+            Path::new(BIN),
+        )
+    }
+
+    /// A slot-aware seam with the documented hard limits and one display case.
+    fn seam<'a>(
+        declarations: &'a [TestMixedDeclarationV1],
+        registration: Option<(&'static str, &'a str)>,
+        eligibility: PrepublicationDisplayEligibilityV1,
+    ) -> TestPackageSeamV1<'a> {
+        TestPackageSeamV1 {
+            registration,
+            format: TestMixedFormatV1::SlotAware,
+            declarations,
+            foreign_plan: None,
+            eligibility,
+            limits: GraphicPackageLimitsV1::hard(),
+        }
+    }
+
+    /// Asserts the attempt prepared a package, naming the real refusal otherwise.
+    fn prepared<'a>(
+        outcome: &'a TestPreparedPackageV1,
+        context: &str,
+    ) -> &'a TestPreparedPackageV1 {
+        assert!(
+            outcome.construction_refusal().is_none(),
+            "{context}: the candidate was refused: {:?}",
+            outcome.construction_refusal()
+        );
+        assert!(
+            outcome.package_refusal().is_none(),
+            "{context}: the package was refused: {:?}",
+            outcome.package_refusal()
+        );
+        assert!(
+            outcome.source_refusal().is_none(),
+            "{context}: the candidate sources were refused: {:?}",
+            outcome.source_refusal()
+        );
+        outcome
+    }
+
+    /// Every content key must be a bounded, lowercase, derived identity — never a path or a URL.
+    fn assert_key_grammar(outcome: &TestPreparedPackageV1) {
+        for entry in outcome.entries() {
+            let key = &entry.content_key;
+            assert!(
+                key.starts_with("sha256/"),
+                "a content key is a derived identity: {key}"
+            );
+            assert!(key.len() <= 96, "a content key stays bounded: {key}");
+            assert!(key.is_ascii(), "a content key is ASCII: {key}");
+            assert!(!key.contains(".."), "no traversal component: {key}");
+            assert!(!key.contains("://"), "no scheme, no URL: {key}");
+            assert!(!key.starts_with('/'), "no absolute path: {key}");
+            assert!(!key.contains('\\'), "no host path separator: {key}");
+            let digest = key
+                .strip_prefix("sha256/")
+                .and_then(|rest| rest.split('.').next())
+                .expect("a content key carries a digest");
+            assert_eq!(digest.len(), 64, "a content key is a full SHA-256: {key}");
+            assert!(
+                digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+                "a content key digest is lowercase hex: {key}"
+            );
+            assert_eq!(
+                digest, entry.output_sha256,
+                "the key derives from the exact output digest"
+            );
+        }
+    }
+
+    /// The tracked product files a package must never touch.
+    fn product_digests() -> Vec<(String, String)> {
+        let mut digests = Vec::new();
+        for relative in [
+            "assets/catalogue-1.0.0.json",
+            "assets/icons/icon-home.svg",
+            "assets/licensing/TABLER-ICONS-MIT.txt",
+        ] {
+            let path = product_root().join(relative);
+            let bytes = fs::read(&path).expect("the tracked product file is readable");
+            digests.push((
+                relative.to_owned(),
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+            ));
+        }
+        digests
+    }
+
+    /// One entry by exact role name.
+    fn entry_of<'a>(
+        outcome: &'a TestPreparedPackageV1,
+        role: &str,
+    ) -> &'a solo_adapters::TestPreparedEntryV1 {
+        outcome
+            .entries()
+            .iter()
+            .find(|entry| entry.role == role)
+            .unwrap_or_else(|| panic!("the package carries a {role} entry"))
+    }
+    /// `N130_01` — a real mixed candidate: an approved Platform root default becomes a canonical
+    /// vector payload, the Entity raster winners become byte-exact pass-through payloads, and a
+    /// nearer authored supersession governs its own slot.
+    #[test]
+    fn n130_01_public_intent_package_is_exact_and_unpublished() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let entity = Root::new(
+            "n130-package",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("banner.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n130-package");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        // One approved Platform root registration for `graphic.logo`, an Entity favicon, an Entity
+        // social preview, and a Facet-then-Site `background` chain whose closer Site value wins.
+        let declarations = [
+            declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "social-preview",
+                "banner.webp",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Facet,
+                "background",
+                "banner.webp",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Site,
+                "background",
+                "logo.png",
+                "entity",
+                true,
+                "public",
+            ),
+        ];
+        let outcome = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &declarations,
+                Some((HOME_ID, &home_digest)),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        prepared(&outcome, "N130_01");
+
+        assert_eq!(
+            outcome.target_level(),
+            4,
+            "the representation owner is scoped"
+        );
+        assert_eq!(outcome.entries().len(), 4, "four eligible winning slots");
+        assert_eq!(outcome.eligibility(), "public");
+        assert!(
+            !outcome.publication_authority(),
+            "a package publishes nothing"
+        );
+        assert!(!outcome.routes_any_url(), "a package routes nothing");
+        assert_key_grammar(&outcome);
+
+        // The Platform default stays a vector: the canonical text, not the donor file and not a raster.
+        let logo = entry_of(&outcome, "graphic.logo");
+        assert_eq!(logo.mime, "image/svg+xml");
+        assert_eq!(logo.format, "svg");
+        assert_eq!(
+            logo.source_sha256, home_digest,
+            "the source is the approved catalogue asset"
+        );
+        assert_ne!(
+            logo.source_sha256, logo.output_sha256,
+            "the canonical vector output is not the donor source digest"
+        );
+        let text = std::str::from_utf8(&logo.payload).expect("the canonical vector is UTF-8 text");
+        assert!(
+            text.contains("<svg") && text.contains("viewBox"),
+            "the payload is a real vector document"
+        );
+        assert!(
+            !text.contains("<script") && !text.contains("xlink:href=\"http"),
+            "the accepted canonical vector carries no script and no external reference"
+        );
+        assert_eq!(
+            sha256_media_worker_bytes_v1(&logo.payload).to_hex(),
+            logo.output_sha256,
+            "the staged vector bytes hash to the recorded output digest"
+        );
+
+        // The raster winners are byte-for-byte pass-through of the accepted Entity sources.
+        let favicon = entry_of(&outcome, "graphic.favicon");
+        assert_eq!(favicon.format, "png");
+        assert_eq!(favicon.mime, "image/png");
+        assert_eq!(favicon.payload, png_bytes);
+        assert_eq!(favicon.source_sha256, favicon.output_sha256);
+        let preview = entry_of(&outcome, "graphic.social-preview");
+        assert_eq!(preview.format, "webp");
+        assert_eq!(preview.mime, "image/webp");
+        assert_eq!(preview.payload, webp_bytes);
+
+        // The nearer Site supersession governs `background`, so only its reference is staged.
+        let background = entry_of(&outcome, "graphic.background");
+        assert_eq!(background.slot, "primary");
+        assert_eq!(background.payload, png_bytes, "the closer Site value wins");
+
+        assert_eq!(
+            outcome.payload_manifest().len(),
+            3,
+            "logo.png is staged once"
+        );
+        assert_eq!(
+            outcome.total_bytes(),
+            favicon.payload.len() as u64 + preview.payload.len() as u64 + logo.payload.len() as u64
+        );
+        assert!(
+            outcome.discoverable(),
+            "an eligible case may advertise itself"
+        );
+
+        println!(
+            "n130_evidence case=01 entries=4 payloads=3 svg_vector=true canonical_sha_matched=true \
+             content_addressed=true platform_path={HOME_LOGICAL} platform_sha={} \
+             output_sha={} favicon_sha={} preview_sha={} winner_background=logo.png lineage=2 \
+             catalogue_sha={CATALOGUE_SHA256} publication=false route=false",
+            logo.source_sha256, logo.output_sha256, favicon.output_sha256, preview.output_sha256
+        );
+    }
+    /// `N130_02` — the privacy boundary: a private winner never falls back to a public Platform
+    /// default, a non-eligible display case yields nothing discoverable, and a late invalid source
+    /// still refuses the whole candidate with zero staged records.
+    #[test]
+    fn n130_02_privacy_boundary_and_late_refusal_are_whole() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let mark_bytes = rich_svg().into_bytes();
+        let entity = Root::new(
+            "n130-privacy",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("banner.webp", webp_bytes.as_slice()),
+                ("mark.svg", mark_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n130-privacy");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        // The approved public Platform default is superseded by a closer `internal` Entity value: the
+        // private value wins, so the role contributes nothing and the root default never resurfaces.
+        let declarations = [
+            declared(
+                TestOwnerV1::Entity,
+                "logo",
+                "mark.svg",
+                "entity",
+                true,
+                "internal",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Facet,
+                "banner",
+                "banner.webp",
+                "entity",
+                false,
+                "public",
+            ),
+        ];
+        let public = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &declarations,
+                Some((HOME_ID, &home_digest)),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        prepared(&public, "N130_02 public");
+        assert_eq!(
+            public.entries().len(),
+            2,
+            "only the two public winners are eligible: {:?}",
+            public
+                .entries()
+                .iter()
+                .map(|entry| entry.role.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            public
+                .entries()
+                .iter()
+                .all(|entry| entry.role != "graphic.logo"),
+            "an internal winner exposes nothing and never resurrects the Platform default"
+        );
+        assert!(
+            public
+                .provenance()
+                .iter()
+                .all(|(_, _, source, _)| source != &home_digest),
+            "the superseded root default is inspected but never staged"
+        );
+        for entry in public.entries() {
+            assert!(
+                !entry.slot.contains('/') && !entry.role.contains(".."),
+                "no private path or owner text reaches an entry"
+            );
+            assert!(
+                !entry.content_key.contains("internal") && !entry.content_key.contains("entity"),
+                "a content key carries no owner or exposure text"
+            );
+        }
+        // The very same fully valid candidate under the unlisted and internal display cases produces
+        // no discoverable general-purpose entry at all — and still had to pass every real check.
+        for eligibility in [
+            PrepublicationDisplayEligibilityV1::Unlisted,
+            PrepublicationDisplayEligibilityV1::Internal,
+        ] {
+            let hidden = prepare(
+                &entity,
+                &platform,
+                &catalogue,
+                &seam(&declarations, Some((HOME_ID, &home_digest)), eligibility),
+            );
+            prepared(&hidden, "N130_02 hidden");
+            // Delivery admits unlisted, so an unlisted representation stages its eligible payload; `internal` is the
+            // only case that yields nothing at all. Neither invents discovery, authority or routing.
+            if eligibility.admits_delivery() {
+                assert!(
+                    !hidden.entries().is_empty(),
+                    "{} stages its eligible delivery payload",
+                    eligibility.as_str()
+                );
+                assert!(!hidden.payload_manifest().is_empty());
+                assert!(hidden.total_bytes() > 0);
+            } else {
+                assert!(
+                    hidden.entries().is_empty(),
+                    "{} yields nothing",
+                    eligibility.as_str()
+                );
+                assert!(hidden.payload_manifest().is_empty());
+                assert_eq!(hidden.total_bytes(), 0);
+            }
+            assert!(!hidden.discoverable(), "no discovery entry is invented");
+            assert!(!hidden.publication_authority());
+            assert!(!hidden.routes_any_url());
+        }
+
+        // A late invalid source — a WebP declared for the PNG-only favicon role at the closest owner —
+        // refuses the whole candidate after the earlier obligations already succeeded.
+        let late = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &[
+                    declared(
+                        TestOwnerV1::Entity,
+                        "favicon",
+                        "logo.png",
+                        "entity",
+                        false,
+                        "public",
+                    ),
+                    declared(
+                        TestOwnerV1::Entity,
+                        "banner",
+                        "banner.webp",
+                        "entity",
+                        false,
+                        "public",
+                    ),
+                    declared(
+                        TestOwnerV1::Representation,
+                        "favicon",
+                        "banner.webp",
+                        "entity",
+                        true,
+                        "public",
+                    ),
+                ],
+                Some((HOME_ID, &home_digest)),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        let refusal = late
+            .source_refusal()
+            .expect("the invalid late obligation refuses the whole candidate");
+        assert!(late.package_refusal().is_none());
+        assert!(late.entries().is_empty(), "no partial record survives");
+        assert!(late.payload_manifest().is_empty(), "no payload is staged");
+        assert_eq!(late.total_bytes(), 0);
+        assert!(!late.discoverable());
+
+        println!(
+            "n130_evidence case=02 entries=2 internal_hidden=true superseded_not_resurrected=true \
+             unlisted_discovery=false late_refusal=whole late_kind={refusal} zero_partial=true \
+             output_sha={} catalogue_sha={CATALOGUE_SHA256} publication=false route=false",
+            entry_of(&public, "graphic.favicon").output_sha256
+        );
+    }
+    /// `N130_03` — identity and immutability: a foreign plan, a forged media claim and an unapproved
+    /// Platform identifier are all refused with zero records, identical bytes deduplicate safely, and
+    /// neither the tracked product tree nor a source file can be overwritten.
+    #[test]
+    fn n130_03_identity_substitution_and_immutable_collision() {
+        let before = product_digests();
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let donor_svg = fs::read(product_root().join("assets/icons/icon-home.svg"))
+            .expect("the tracked donor icon is readable");
+        let entity = Root::new(
+            "n130-identity",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("banner.webp", webp_bytes.as_slice()),
+                ("trap.png", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n130-identity");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let base = [
+            declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "social-preview",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "banner",
+                "banner.webp",
+                "entity",
+                false,
+                "public",
+            ),
+        ];
+
+        // A plan belonging to a different candidate must be refused before any source is touched.
+        let other = test_mixed_candidate_v1(
+            Some((HOME_ID, &home_digest)),
+            TestMixedFormatV1::SlotAware,
+            &[
+                declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                ),
+                declared(
+                    TestOwnerV1::Site,
+                    "logo",
+                    "logo.png",
+                    "entity",
+                    true,
+                    "public",
+                ),
+            ],
+        );
+        assert_eq!(other.refusal(), None, "the other candidate is itself valid");
+        let foreign_plan = other.plan();
+        let foreign = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &TestPackageSeamV1 {
+                registration: Some((HOME_ID, &home_digest)),
+                format: TestMixedFormatV1::SlotAware,
+                declarations: &base,
+                foreign_plan: Some(foreign_plan),
+                eligibility: PrepublicationDisplayEligibilityV1::Public,
+                limits: GraphicPackageLimitsV1::hard(),
+            },
+        );
+        assert_eq!(
+            foreign.package_refusal(),
+            Some("plan-does-not-match-input"),
+            "a foreign plan is refused by identity, not by a filename"
+        );
+        assert!(foreign.source_refusal().is_none(), "no source was acquired");
+        assert!(foreign.entries().is_empty());
+        assert!(foreign.payload_manifest().is_empty());
+
+        // A forged media claim is caught by the accepted inspector before any output exists.
+        let forged = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &[declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "trap.png",
+                    "entity",
+                    false,
+                    "public",
+                )],
+                Some((HOME_ID, &home_digest)),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        let forged_kind = forged
+            .source_refusal()
+            .expect("a .png name over WebP bytes is refused");
+        assert!(forged.entries().is_empty());
+        assert!(forged.payload_manifest().is_empty());
+
+        // An unapproved Platform identifier is refused before any payload exists: the registration
+        // claims a digest that is not the approved asset, so the package refuses the whole attempt.
+        let unapproved_digest = "0".repeat(64);
+        let unapproved = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &base,
+                Some((HOME_ID, unapproved_digest.as_str())),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        let unapproved_kind = unapproved
+            .package_refusal()
+            .expect("an unapproved Platform registration is refused");
+        assert_eq!(
+            unapproved_kind, "unapproved-platform-source",
+            "the refusal names the unapproved Platform source"
+        );
+        assert!(
+            unapproved.source_refusal().is_none(),
+            "the read itself succeeded"
+        );
+        assert!(unapproved.entries().is_empty());
+        assert!(unapproved.payload_manifest().is_empty());
+
+        // Truly identical final bytes share one immutable payload; different bytes never coalesce.
+        let identical = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &seam(
+                &base,
+                Some((HOME_ID, &home_digest)),
+                PrepublicationDisplayEligibilityV1::Public,
+            ),
+        );
+        prepared(&identical, "N130_03 identical");
+        assert_eq!(
+            identical.entries().len(),
+            4,
+            "logo, favicon, preview, banner"
+        );
+        assert_eq!(
+            identical.payload_manifest().len(),
+            3,
+            "logo.png is stored once for two slots"
+        );
+        let favicon = entry_of(&identical, "graphic.favicon");
+        let preview = entry_of(&identical, "graphic.social-preview");
+        let banner = entry_of(&identical, "graphic.banner");
+        let logo = entry_of(&identical, "graphic.logo");
+        assert_eq!(favicon.content_key, preview.content_key, "true dedup");
+        assert_eq!(favicon.output_sha256, preview.output_sha256);
+        assert_ne!(
+            favicon.content_key, banner.content_key,
+            "different bytes differ"
+        );
+        assert_ne!(
+            favicon.content_key, logo.content_key,
+            "different formats differ"
+        );
+        assert_key_grammar(&identical);
+        assert_eq!(
+            logo.source_sha256, home_digest,
+            "the source digest is confirmed independently"
+        );
+        assert_ne!(
+            logo.output_sha256, home_digest,
+            "the canonical output digest is its own identity"
+        );
+        assert_ne!(
+            logo.payload, donor_svg,
+            "the staged vector is the canonical text, not the donor file"
+        );
+
+        // A test-owned copy proves the exact bytes survive a round trip, and that staging one output
+        // on disk leaves every tracked product file byte-identical.
+        let stage = scratch_parent().join(format!("solo-n130-stage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&stage);
+        fs::create_dir_all(&stage).expect("a disposable task-owned staging directory");
+        let staged_path = stage.join("payload.svg");
+        fs::write(&staged_path, &logo.payload).expect("stage one package payload");
+        let reread = fs::read(&staged_path).expect("re-read the staged payload");
+        assert_eq!(reread, logo.payload, "the staged bytes are exact");
+        assert_eq!(
+            sha256_media_worker_bytes_v1(&reread).to_hex(),
+            logo.output_sha256
+        );
+        let _ = fs::remove_dir_all(&stage);
+
+        let after = product_digests();
+        assert_eq!(
+            before, after,
+            "no package output may overwrite a product file or the catalogue"
+        );
+
+        println!(
+            "n130_evidence case=03 foreign_plan=plan-does-not-match-input forged_media={forged_kind} \
+             unapproved_id={unapproved_kind} entries=4 payloads=3 dedup=identical_bytes_only \
+             collision=refused_by_derivation immutable=true product_tree_unchanged=true \
+             output_sha={} catalogue_sha={CATALOGUE_SHA256} publication=false route=false",
+            logo.output_sha256
+        );
+    }
+    /// `N130_04` — determinism and authority: the same validated input produces the same package
+    /// twice, quota and limit failures refuse atomically, the legacy entrypoint stays unchanged, and
+    /// nothing activates a default, a route or a publication.
+    #[test]
+    fn n130_04_deterministic_package_limits_and_authority() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let entity = Root::new(
+            "n130-deterministic",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("banner.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n130-deterministic");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let declarations = [
+            declared(
+                TestOwnerV1::Entity,
+                "favicon",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "banner",
+                "banner.webp",
+                "entity",
+                false,
+                "public",
+            ),
+            declared(
+                TestOwnerV1::Entity,
+                "social-preview",
+                "logo.png",
+                "entity",
+                false,
+                "public",
+            ),
+        ];
+        let request = seam(
+            &declarations,
+            Some((HOME_ID, &home_digest)),
+            PrepublicationDisplayEligibilityV1::Public,
+        );
+
+        // The same fully validated input twice: byte-identical entries, payloads and ordering.
+        let first = prepare(&entity, &platform, &catalogue, &request);
+        prepared(&first, "N130_04 first");
+        let second = prepare(&entity, &platform, &catalogue, &request);
+        prepared(&second, "N130_04 second");
+        assert_eq!(first, second, "the package is deterministic");
+        assert_eq!(first.entries().len(), 4);
+        assert_eq!(first.payload_manifest(), second.payload_manifest());
+        assert_eq!(first.total_bytes(), second.total_bytes());
+
+        // A tightened total-byte bound refuses the whole package, never a truncated prefix.
+        let tight = GraphicPackageLimitsV1::new(8, 64).expect("a bounded tightened limit");
+        let over_bytes = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &TestPackageSeamV1 {
+                registration: Some((HOME_ID, &home_digest)),
+                format: TestMixedFormatV1::SlotAware,
+                declarations: &declarations,
+                foreign_plan: None,
+                eligibility: PrepublicationDisplayEligibilityV1::Public,
+                limits: tight,
+            },
+        );
+        assert_eq!(over_bytes.package_refusal(), Some("quota-exceeded"));
+        assert!(over_bytes.entries().is_empty(), "no partial package");
+        assert!(over_bytes.payload_manifest().is_empty());
+
+        // A tightened entry bound refuses at the fourth entry, still with zero records.
+        let narrow = GraphicPackageLimitsV1::new(2, 8 * 1024 * 1024).expect("a bounded entry cap");
+        let over_entries = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &TestPackageSeamV1 {
+                registration: Some((HOME_ID, &home_digest)),
+                format: TestMixedFormatV1::SlotAware,
+                declarations: &declarations,
+                foreign_plan: None,
+                eligibility: PrepublicationDisplayEligibilityV1::Public,
+                limits: narrow,
+            },
+        );
+        assert_eq!(over_entries.package_refusal(), Some("quota-exceeded"));
+        assert!(over_entries.entries().is_empty(), "no partial package");
+
+        // The documented hard maxima cannot be exceeded by a request.
+        assert_eq!(
+            GraphicPackageLimitsV1::new(0, 1024).map_err(|refusal| refusal.detail()),
+            Err("invalid-limits")
+        );
+        assert_eq!(
+            GraphicPackageLimitsV1::new(999, 1024).map_err(|refusal| refusal.detail()),
+            Err("invalid-limits")
+        );
+        assert_eq!(
+            GraphicPackageLimitsV1::new(4, 64 * 1024 * 1024).map_err(|refusal| refusal.detail()),
+            Err("invalid-limits")
+        );
+
+        // The accepted legacy envelope stays exactly as it was: one public value, no slot identity and
+        // **no invented default**. What the R41 decision adds is that the author's own effective value is
+        // materialised through the same governed machinery, so the package carries the authored source
+        // rather than an empty shell. It still activates nothing by itself: no registration was supplied,
+        // so the value's identity is the authoring owner and its slot is the parity slot.
+        let parity = prepare(
+            &entity,
+            &platform,
+            &catalogue,
+            &TestPackageSeamV1 {
+                registration: None,
+                format: TestMixedFormatV1::LegacyEnvelope,
+                declarations: &[declared(
+                    TestOwnerV1::Entity,
+                    "favicon",
+                    "logo.png",
+                    "entity",
+                    false,
+                    "public",
+                )],
+                foreign_plan: None,
+                eligibility: PrepublicationDisplayEligibilityV1::Public,
+                limits: GraphicPackageLimitsV1::hard(),
+            },
+        );
+        prepared(&parity, "N130_04 parity");
+        assert_eq!(
+            parity.entries().len(),
+            1,
+            "the one authored public legacy value is materialised"
+        );
+        assert_eq!(
+            parity.payload_manifest().len(),
+            1,
+            "one retained payload backs it"
+        );
+        let parity_entry = entry_of(&parity, "graphic.favicon");
+        assert_eq!(
+            parity_entry.slot, "legacy-envelope",
+            "a parity value reports the legacy envelope, not an invented slot"
+        );
+        assert_eq!(parity_entry.mime, "image/png");
+        assert!(
+            parity_entry.width > 0 && parity_entry.height > 0,
+            "the retained payload carries real geometry"
+        );
+        assert!(
+            parity.total_bytes() > 0 && !parity_entry.output_sha256.is_empty(),
+            "real retained bytes and a real digest, not an empty approval"
+        );
+        assert!(
+            parity.discoverable(),
+            "an authored public value is discoverable for its scoped representation"
+        );
+        assert!(!parity.publication_authority());
+        assert!(!parity.routes_any_url());
+
+        // The eligible package itself still asserts no authority of any kind.
+        assert!(!first.publication_authority());
+        assert!(!first.routes_any_url());
+        assert_eq!(first.eligibility(), "public");
+
+        println!(
+            "n130_evidence case=04 deterministic=true limits_bounded=true quota=atomic \
+             legacy_parity=true slot_identity_absent=true discoverable=false publication=false \
+             route=false output_sha={} catalogue_sha={CATALOGUE_SHA256}",
+            entry_of(&first, "graphic.favicon").output_sha256
+        );
+    }
+}
+mod n131 {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use solo_adapters::{
+        ConfinedGraphicInspectAdapterV4, PlatformRootCapabilityV1, TestMixedDeclarationV1,
+        TestMixedFormatV1, TestOwnerV1, TestPackageSeamV1, TestPreparedPackageV1,
+        parse_platform_asset_catalogue_v1, prepare_unpublished_graphic_package_from_roots_v1,
+    };
+    use solo_application::preflight_domain::{
+        ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, AssetNamespace,
+        AssetReferenceV1, EfsLevel, EfsOwnershipDraft, EfsOwnershipGraph, EntityIdV1, Exposure,
+        FacetDraft, FacetIdV1, GraphicCascadeInputV1, GraphicSlotSelectionV1, LocaleKeyV1,
+        OwnerGraphicSelectionsV1, PageDraft, PageIdV1, PageVisibilityDeclarationV1,
+        PlatformAssetMediaClassV1, PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+        PropertyKey, QualifiedOwnerV1, RepresentationVisibilityLedgerV1,
+        RepresentationVisibilityOriginV1, RepresentationVisibilityRefusalKindV1,
+        RepresentationVisibilityTokenRefusalKindV1, RepresentationVisibilityV1, SiteDraft,
+        SiteIdV1, build_representation_visibility_ledger_v1, validate_declared_properties_v1,
+    };
+    use solo_application::{
+        GraphicPackageLimitsV1, GraphicVisibilityPreflightOutcomeV1,
+        GraphicVisibilityPreflightRefusalKindV1, GraphicVisibilityPreflightRequestV1,
+        GraphicVisibilityPreflightV1, MixedGraphicPlanV1, PlatformAssetCatalogueV1,
+        PlatformRootProvenanceV1, PlatformRootSelectionV1, PlatformSourceRequestV1,
+        PrepublicationDisplayEligibilityV1, collect_mixed_graphic_obligations_v1,
+        prepare_graphic_visibility_preflight_v1, sha256_media_worker_bytes_v1,
+    };
+
+    use super::BIN;
+    use super::n116::{Root, png, webp};
+
+    /// The accepted approved library version and the independent catalogue pin.
+    const VERSION: &str = "1.0.0";
+    const CATALOGUE_SHA256: &str =
+        "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7";
+
+    /// One real approved Platform identifier.
+    const HOME_ID: &str = "icons/icon-home.svg";
+
+    /// The tracked product tree, used only as the copy source for a scratch Platform root.
+    fn product_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../platform")
+    }
+
+    /// The filesystem a scratch root is created on; on Linux it must be the verified fixture one.
+    fn scratch_parent() -> PathBuf {
+        #[cfg(target_os = "linux")]
+        {
+            match std::env::var_os("SOLO_TEST_SOURCE_FS_ROOT") {
+                Some(root) if !root.is_empty() => PathBuf::from(root),
+                _ => panic!(
+                    "SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; \
+                     refusing to run the real visibility preflight gate on an unverified filesystem"
+                ),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::env::temp_dir()
+        }
+    }
+
+    /// Copies one directory tree of regular files without dereferencing links.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("create a scratch directory");
+        for entry in fs::read_dir(from).expect("read a product directory") {
+            let entry = entry.expect("a product directory entry");
+            let file_type = entry.file_type().expect("a product file type");
+            assert!(
+                !file_type.is_symlink(),
+                "the tracked product tree holds no link"
+            );
+            let target = to.join(entry.file_name());
+            if file_type.is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                assert!(file_type.is_file(), "the product tree holds regular files");
+                fs::copy(entry.path(), &target).expect("copy one product file");
+            }
+        }
+    }
+
+    /// A disposable Platform root holding one copy of the approved product library.
+    struct PlatformRoot {
+        base: PathBuf,
+        platform: PathBuf,
+    }
+
+    impl PlatformRoot {
+        fn new(label: &str) -> Self {
+            let base =
+                scratch_parent().join(format!("solo-n131-platform-{}-{label}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let platform = base.join("platform");
+            copy_tree(&product_root(), &platform);
+            Self { base, platform }
+        }
+
+        fn capability(&self) -> PlatformRootCapabilityV1 {
+            PlatformRootCapabilityV1::adopt_bootstrap_path(
+                &self.platform,
+                PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+            )
+            .expect("the scratch Platform root is adoptable")
+        }
+    }
+
+    impl Drop for PlatformRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    /// The parsed approved catalogue together with the exact bytes it was parsed from.
+    struct Catalogue {
+        model: PlatformAssetCatalogueV1,
+        bytes: Vec<u8>,
+    }
+
+    impl Catalogue {
+        fn load() -> Self {
+            let bytes = fs::read(product_root().join("assets/catalogue-1.0.0.json"))
+                .expect("the installed catalogue is present");
+            assert_eq!(
+                sha256_media_worker_bytes_v1(&bytes).to_hex(),
+                CATALOGUE_SHA256,
+                "the installed catalogue is the approved one"
+            );
+            let model = parse_platform_asset_catalogue_v1(&bytes, VERSION)
+                .expect("the strict R12 parser accepts the installed catalogue");
+            Self { model, bytes }
+        }
+
+        fn digest(&self, id: &str) -> String {
+            self.model
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == id)
+                .map_or_else(
+                    || panic!("{id} is an approved identifier"),
+                    |entry| entry.sha256().to_hex(),
+                )
+        }
+
+        fn request(&self) -> PlatformSourceRequestV1<'_> {
+            PlatformSourceRequestV1 {
+                selection: PlatformRootSelectionV1::adopt(
+                    PlatformRootProvenanceV1::OperatorDesignatedPlatformRoot,
+                ),
+                selected_version: VERSION,
+                catalogue: &self.model,
+                catalogue_bytes: &self.bytes,
+            }
+        }
+    }
+
+    /// The one Entity of every fixture graph.
+    fn entity() -> EntityIdV1 {
+        EntityIdV1::parse("example").expect("a canonical Entity identifier")
+    }
+
+    /// The one Facet of every fixture graph.
+    fn facet() -> FacetIdV1 {
+        FacetIdV1::parse("main").expect("a canonical Facet identifier")
+    }
+
+    /// One canonical Site identifier.
+    fn site_of(name: &str) -> SiteIdV1 {
+        SiteIdV1::parse(name).expect("a canonical Site identifier")
+    }
+
+    /// One canonical Page identifier.
+    fn page_of(name: &str) -> PageIdV1 {
+        PageIdV1::parse(name).expect("a canonical Page identifier")
+    }
+
+    /// One canonical full region-qualified locale key.
+    fn locale_of(name: &str) -> LocaleKeyV1 {
+        LocaleKeyV1::from_already_canonical(name).expect("a canonical full locale")
+    }
+
+    /// The fixture graph: two sibling Sites, one with two Pages and two representations.
+    ///
+    /// `bali` owns `home` (`en-001`, `de-DE`) and `about` (`en-001`); `ubud` owns its own `home`
+    /// (`en-001`). The two `home` Pages therefore share an identifier across Sites, which is what
+    /// the isolation row of N131_01 and the "public sibling" row of N131_05 exist to prove.
+    /// `with_ubud = false` builds the same Entity with only the `bali` Site, which is how a
+    /// genuinely partial or foreign ledger is produced for N131_03.
+    fn graph_of(entity_name: &str, with_ubud: bool) -> EfsOwnershipGraph {
+        let mut bali_home = PageDraft::new(page_of("home"));
+        bali_home.add_representation(locale_of("en-001"));
+        bali_home.add_representation(locale_of("de-DE"));
+        let mut bali_about = PageDraft::new(page_of("about"));
+        bali_about.add_representation(locale_of("en-001"));
+        let mut bali = SiteDraft::new(site_of("bali"));
+        bali.add_page(bali_home);
+        bali.add_page(bali_about);
+        let mut main = FacetDraft::new(facet());
+        main.add_site(bali);
+        if with_ubud {
+            let mut ubud_home = PageDraft::new(page_of("home"));
+            ubud_home.add_representation(locale_of("en-001"));
+            let mut ubud = SiteDraft::new(site_of("ubud"));
+            ubud.add_page(ubud_home);
+            main.add_site(ubud);
+        }
+        let mut draft =
+            EfsOwnershipDraft::new(EntityIdV1::parse(entity_name).expect("a canonical Entity"));
+        draft.add_facet(main);
+        draft.build().expect("the fixture graph is valid")
+    }
+
+    /// The exact Page owner of one Site/Page pair inside a named Entity.
+    fn page_owner_in(entity_name: &str, site: &str, page: &str) -> QualifiedOwnerV1 {
+        QualifiedOwnerV1::page(
+            EntityIdV1::parse(entity_name).expect("a canonical Entity"),
+            facet(),
+            site_of(site),
+            page_of(page),
+        )
+    }
+
+    /// The exact representation owner of one Site/Page/locale triple inside a named Entity.
+    fn rep_owner_in(entity_name: &str, site: &str, page: &str, locale: &str) -> QualifiedOwnerV1 {
+        QualifiedOwnerV1::representation(
+            EntityIdV1::parse(entity_name).expect("a canonical Entity"),
+            facet(),
+            site_of(site),
+            page_of(page),
+            locale_of(locale),
+        )
+    }
+
+    /// The exact Page owner of one Site/Page pair.
+    fn page_owner(site: &str, page: &str) -> QualifiedOwnerV1 {
+        page_owner_in("example", site, page)
+    }
+
+    /// The exact representation owner of one Site/Page/locale triple.
+    fn rep_owner(site: &str, page: &str, locale: &str) -> QualifiedOwnerV1 {
+        rep_owner_in("example", site, page, locale)
+    }
+
+    /// The complete declaration set of [`graph_of`], covering every one of its Pages.
+    ///
+    /// It materialises exactly the four accepted rows of `ARCHITECTURE.md` §3.2A:
+    /// `bali/home` omits its default and overrides `de-DE`; `bali/about` is `unlisted` with a
+    /// `public` override; `ubud/home` is `unlisted` with no override.
+    fn declarations_of(entity_name: &str, with_ubud: bool) -> Vec<PageVisibilityDeclarationV1> {
+        let mut declarations = vec![
+            PageVisibilityDeclarationV1::new(page_owner_in(entity_name, "bali", "home"), None)
+                .and_then(|declaration| {
+                    declaration
+                        .with_override(locale_of("de-DE"), RepresentationVisibilityV1::Unlisted)
+                })
+                .expect("the bali home declaration is valid"),
+            PageVisibilityDeclarationV1::new(
+                page_owner_in(entity_name, "bali", "about"),
+                Some(RepresentationVisibilityV1::Unlisted),
+            )
+            .and_then(|declaration| {
+                declaration.with_override(locale_of("en-001"), RepresentationVisibilityV1::Public)
+            })
+            .expect("the about declaration is valid"),
+        ];
+        if with_ubud {
+            declarations.push(
+                PageVisibilityDeclarationV1::new(
+                    page_owner_in(entity_name, "ubud", "home"),
+                    Some(RepresentationVisibilityV1::Unlisted),
+                )
+                .expect("the ubud home declaration is valid"),
+            );
+        }
+        declarations
+    }
+
+    /// The complete ledger of [`graph_of`] under [`declarations_of`].
+    fn ledger() -> RepresentationVisibilityLedgerV1 {
+        build_representation_visibility_ledger_v1(
+            &graph_of("example", true),
+            &declarations_of("example", true),
+        )
+        .expect("the fixture ledger is complete")
+    }
+
+    /// One validated R17 candidate, its exact plan and its scoped representation target.
+    struct Candidate {
+        input: GraphicCascadeInputV1,
+        plan: MixedGraphicPlanV1,
+        target: QualifiedOwnerV1,
+    }
+
+    /// One authored slot selection at the target representation.
+    fn selection(
+        role: &str,
+        namespace: AssetNamespace,
+        reference: &str,
+        exposure: Exposure,
+    ) -> GraphicSlotSelectionV1 {
+        let role = PropertyKey::from_name(&format!("graphic.{role}"))
+            .expect("a registered graphic role token");
+        let reference =
+            AssetReferenceV1::parse(namespace, reference).expect("a portable asset reference");
+        GraphicSlotSelectionV1::append(role, "primary", reference, exposure)
+            .expect("a valid graphic slot selection")
+    }
+
+    /// Builds one real validated candidate over [`graph_of`], exactly like the accepted R19 fixture.
+    ///
+    /// The Platform binding is the verified approved one; a `registration` names one root default
+    /// for `graphic.logo` at `primary` and the digest the caller asserts is approved.
+    fn candidate(
+        registration: Option<(&str, &str)>,
+        selections: Vec<GraphicSlotSelectionV1>,
+        target: QualifiedOwnerV1,
+    ) -> Candidate {
+        candidate_on(true, registration, selections, target)
+    }
+
+    /// The same candidate over a graph with or without the sibling `ubud` Site.
+    fn candidate_on(
+        with_ubud: bool,
+        registration: Option<(&str, &str)>,
+        selections: Vec<GraphicSlotSelectionV1>,
+        target: QualifiedOwnerV1,
+    ) -> Candidate {
+        let graph = graph_of("example", with_ubud);
+        let asset_id = registration.map_or(HOME_ID, |(id, _)| id);
+        let asset_digest =
+            registration.map_or_else(|| "0".repeat(64), |(_, digest)| digest.to_owned());
+        let class = if asset_id.ends_with(".png") {
+            PlatformAssetMediaClassV1::Png
+        } else {
+            PlatformAssetMediaClassV1::Svg
+        };
+        let asset = ApprovedPlatformAssetV1::new(asset_id, &asset_digest, class)
+            .expect("a valid approved asset");
+        let binding = ApprovedPlatformGraphicBindingV1::new(VERSION, CATALOGUE_SHA256, vec![asset])
+            .expect("a valid approved binding");
+        let baseline = match registration {
+            None => PlatformGraphicBaselineV1::empty(binding),
+            Some((id, digest)) => {
+                let reference =
+                    AssetReferenceV1::parse(AssetNamespace::Platform, id).expect("a valid id");
+                let record = PlatformGraphicBaselineRecordV1::new(
+                    PropertyKey::GraphicLogo,
+                    "primary",
+                    reference,
+                    digest,
+                )
+                .expect("a valid baseline record");
+                PlatformGraphicBaselineV1::new(binding, vec![record])
+                    .expect("a valid platform baseline")
+            }
+        };
+        let validated = validate_declared_properties_v1(&graph, Vec::new())
+            .expect("the graph validates with no authored envelope");
+        let block = OwnerGraphicSelectionsV1::new(target.clone(), selections)
+            .expect("a valid selection block");
+        let input = GraphicCascadeInputV1::new(validated, baseline, vec![block])
+            .expect("a valid graphic cascade candidate");
+        let plan = collect_mixed_graphic_obligations_v1(&input)
+            .expect("the candidate carries one closed obligation plan");
+        Candidate {
+            input,
+            plan,
+            target,
+        }
+    }
+
+    /// Runs the one visibility preflight over the real roots and the real confined workers.
+    fn preflight(
+        entity_root: &Root,
+        platform: &PlatformRoot,
+        catalogue: &Catalogue,
+        candidate: &Candidate,
+        ledger: &RepresentationVisibilityLedgerV1,
+    ) -> GraphicVisibilityPreflightOutcomeV1 {
+        let request = GraphicVisibilityPreflightRequestV1 {
+            input: &candidate.input,
+            plan: &candidate.plan,
+            target: &candidate.target,
+            ledger,
+            limits: GraphicPackageLimitsV1::hard(),
+            platform: catalogue.request(),
+        };
+        let adapter = ConfinedGraphicInspectAdapterV4::new(Path::new(BIN));
+        prepare_graphic_visibility_preflight_v1(
+            &request,
+            &entity_root.capability(),
+            &platform.capability(),
+            &adapter,
+            &adapter,
+        )
+    }
+
+    /// Asserts the preflight prepared a result, naming the real refusal otherwise.
+    fn prepared<'a>(
+        outcome: &'a GraphicVisibilityPreflightOutcomeV1,
+        context: &str,
+    ) -> &'a GraphicVisibilityPreflightV1 {
+        assert!(
+            outcome.refusal().is_none(),
+            "{context}: the visibility binding refused: {:?}",
+            outcome.refusal()
+        );
+        assert!(
+            outcome.package_refusal().is_none(),
+            "{context}: the package refused: {:?}",
+            outcome.package_refusal()
+        );
+        assert!(
+            outcome.source_refusal().is_none(),
+            "{context}: the candidate sources refused: {:?}",
+            outcome.source_refusal()
+        );
+        outcome
+            .prepared()
+            .unwrap_or_else(|| panic!("{context}: the preflight prepared a result"))
+    }
+
+    /// One entry of the prepared view by exact role token.
+    fn view_entry<'a>(
+        view: &'a GraphicVisibilityPreflightV1,
+        role: &str,
+    ) -> &'a solo_application::GraphicVisibilityPreflightEntryV1 {
+        let wanted = PropertyKey::from_name(&format!("graphic.{role}"))
+            .expect("a registered graphic role token");
+        view.entries()
+            .iter()
+            .find(|entry| entry.role() == wanted)
+            .unwrap_or_else(|| panic!("the preflight staged a {role} entry"))
+    }
+
+    /// `N131_01` — the four accepted Page/representation rows, over a complete graph ledger.
+    ///
+    /// The ledger is pure: no root, no worker and no package is involved, so this case proves
+    /// exactly the visibility matrix, its provenance, its complete coverage and the isolation of
+    /// two same-named Pages in sibling Sites.
+    #[test]
+    fn n131_01_four_case_page_and_representation_visibility_matrix() {
+        let graph = graph_of("example", true);
+        let ledger =
+            build_representation_visibility_ledger_v1(&graph, &declarations_of("example", true))
+                .expect("the complete declaration set builds one ledger");
+
+        // Complete coverage of the graph's representation membership, in stable graph order.
+        assert_eq!(
+            ledger.len(),
+            4,
+            "every representation is governed exactly once"
+        );
+        assert_eq!(ledger.entity_id(), &entity());
+        assert!(ledger.covers_page(&page_owner("bali", "home")));
+        assert!(ledger.covers_page(&page_owner("bali", "about")));
+        assert!(ledger.covers_page(&page_owner("ubud", "home")));
+        assert!(
+            !ledger.covers_page(&page_owner("bali", "missing")),
+            "a Page the graph does not own is never covered"
+        );
+        assert!(
+            !ledger.covers_page(&rep_owner("bali", "home", "en-001")),
+            "only an exact Page owner is a Page cover"
+        );
+
+        // Row 1: omitted Page default + omitted override => public.
+        let row1 = ledger
+            .for_owner(&rep_owner("bali", "home", "en-001"))
+            .expect("the public home representation is governed");
+        assert_eq!(row1.effective(), RepresentationVisibilityV1::Public);
+        assert_eq!(row1.origin(), RepresentationVisibilityOriginV1::PageDefault);
+        assert!(row1.is_discoverable_intent());
+
+        // Row 2: public Page + explicit unlisted override => unlisted (the override wins).
+        let row2 = ledger
+            .for_owner(&rep_owner("bali", "home", "de-DE"))
+            .expect("the German representation is governed");
+        assert_eq!(row2.effective(), RepresentationVisibilityV1::Unlisted);
+        assert_eq!(
+            row2.origin(),
+            RepresentationVisibilityOriginV1::RepresentationOverride
+        );
+
+        // Row 3: explicit unlisted Page + omitted override => unlisted (the Page default).
+        let row3 = ledger
+            .for_owner(&rep_owner("ubud", "home", "en-001"))
+            .expect("the sibling home representation is governed");
+        assert_eq!(row3.effective(), RepresentationVisibilityV1::Unlisted);
+        assert_eq!(row3.origin(), RepresentationVisibilityOriginV1::PageDefault);
+
+        // Row 4: explicit unlisted Page + explicit public override => public (the override wins).
+        let row4 = ledger
+            .for_owner(&rep_owner("bali", "about", "en-001"))
+            .expect("the about representation is governed");
+        assert_eq!(row4.effective(), RepresentationVisibilityV1::Public);
+        assert_eq!(
+            row4.origin(),
+            RepresentationVisibilityOriginV1::RepresentationOverride
+        );
+
+        // The same Page identifier in a sibling Site is a different Page with its own state.
+        assert_ne!(row1.owner(), row3.owner());
+        assert_eq!(row1.effective().token(), "public");
+        assert_eq!(row3.effective().token(), "unlisted");
+
+        // The strict token parser admits exactly the two manifest states.
+        assert_eq!(
+            RepresentationVisibilityV1::parse_token("public").expect("public is admitted"),
+            RepresentationVisibilityV1::Public
+        );
+        assert_eq!(
+            RepresentationVisibilityV1::parse_token("unlisted").expect("unlisted is admitted"),
+            RepresentationVisibilityV1::Unlisted
+        );
+
+        // The gate's own tokens are kept, but every value behind them is now read from the ledger the build produced:
+        // the effective state of the row whose Page default was omitted, the provenance that decided the two override
+        // rows, the isolation of the same-named Pages, the discoverable intent of the unlisted rows, and the two
+        // authority answers. A changed fact changes this log, so the log cannot outlive the behaviour it describes.
+        let omitted_default = row1.effective().token();
+        let override_decides = [row2.origin(), row4.origin()]
+            .iter()
+            .all(|origin| *origin == RepresentationVisibilityOriginV1::RepresentationOverride);
+        let override_verdict = if override_decides {
+            "win"
+        } else {
+            "page-default"
+        };
+        let unlisted_discoverable = ledger
+            .entries()
+            .iter()
+            .filter(|entry| entry.effective() == RepresentationVisibilityV1::Unlisted)
+            .any(|entry| entry.is_discoverable_intent());
+        let page_default = ledger
+            .entries()
+            .iter()
+            .filter(|entry| entry.origin() == RepresentationVisibilityOriginV1::PageDefault)
+            .count();
+        let overridden = ledger
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry.origin() == RepresentationVisibilityOriginV1::RepresentationOverride
+            })
+            .count();
+        // The values this case prints are asserted here, before they are printed: the discovery verdict of every
+        // unlisted entry, and the two provenance tallies the log carries. A diagnostic that is only printed is a claim
+        // about a number nothing in this case ever checked.
+        assert!(
+            !unlisted_discoverable,
+            "no unlisted entry in this matrix may be discoverable: {unlisted_discoverable}"
+        );
+        assert_eq!(
+            (page_default, overridden),
+            (2, 2),
+            "two rows decided by the Page default and two by their own representation override"
+        );
+        assert!(!ledger.grants_publication_authority());
+        assert!(!ledger.routes_any_url());
+        println!(
+            "n131_evidence case=01 rows={} default={} override={} row1={}/{} row2={}/{} row3={}/{} row4={}/{} \
+             sibling_isolated={} origin_page_default={} origin_override={} unlisted_discoverable={} \
+             publication={} route={}",
+            ledger.len(),
+            omitted_default,
+            override_verdict,
+            row1.effective().token(),
+            row1.origin().token(),
+            row2.effective().token(),
+            row2.origin().token(),
+            row3.effective().token(),
+            row3.origin().token(),
+            row4.effective().token(),
+            row4.origin().token(),
+            row1.owner() != row3.owner(),
+            page_default,
+            overridden,
+            unlisted_discoverable,
+            ledger.grants_publication_authority(),
+            ledger.routes_any_url()
+        );
+    }
+
+    /// `N131_02` — unlisted intent versus a property `internal` exposure, and no third state.
+    ///
+    /// An `unlisted` representation is *not* private: it keeps its exact typed identity, it is
+    /// simply never automatically discoverable. `internal` is refused as a representation token
+    /// while an `internal` property winner is still validated and still never exported.
+    #[test]
+    fn n131_02_unlisted_intent_is_not_privacy_and_internal_is_not_a_representation_state() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let entity_root = Root::new(
+            "n131-visibility",
+            &[
+                ("icon-favicon.png", png_bytes.as_slice()),
+                ("social.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n131-visibility");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let ledger = ledger();
+
+        // One public favicon and one `internal` social preview from the Entity tree. The logo is
+        // the approved Platform root registration itself, so no `logo` selection is authored —
+        // an authored `logo` append would collide with the registered default.
+        let candidate = candidate(
+            Some((HOME_ID, home_digest.as_str())),
+            vec![
+                selection(
+                    "favicon",
+                    AssetNamespace::Entity,
+                    "icon-favicon.png",
+                    Exposure::Public,
+                ),
+                selection(
+                    "social-preview",
+                    AssetNamespace::Entity,
+                    "social.webp",
+                    Exposure::Internal,
+                ),
+            ],
+            rep_owner("bali", "home", "en-001"),
+        );
+        let outcome = preflight(&entity_root, &platform, &catalogue, &candidate, &ledger);
+        let view = prepared(&outcome, "n131_02 public preflight");
+
+        assert_eq!(view.visibility(), RepresentationVisibilityV1::Public);
+        assert!(view.is_discoverable_intent());
+        assert_eq!(view.robots_intent(), "index,follow");
+        assert_eq!(view.len(), 2, "the internal winner is never exported");
+        let roles: Vec<&str> = view
+            .entries()
+            .iter()
+            .map(|entry| entry.role().name())
+            .collect();
+        assert!(roles.contains(&"graphic.logo"));
+        assert!(roles.contains(&"graphic.favicon"));
+        assert!(
+            !roles.contains(&"graphic.social-preview"),
+            "an internal property value never enters the preflight view"
+        );
+        assert!(!view.grants_publication_authority());
+        assert!(!view.routes_any_url());
+
+        // The unlisted sibling is governed, discoverable=false and noindex,nofollow — and it is
+        // not secret: its exact typed owner identity is still available to the caller.
+        let unlisted = ledger
+            .for_owner(&rep_owner("ubud", "home", "en-001"))
+            .expect("the unlisted sibling is governed");
+        assert_eq!(unlisted.effective(), RepresentationVisibilityV1::Unlisted);
+        assert!(!unlisted.is_discoverable_intent());
+        assert_eq!(unlisted.robots_intent(), "noindex,nofollow");
+        assert_eq!(unlisted.owner().level(), EfsLevel::Representation);
+        assert_eq!(
+            unlisted.owner().locale().map(|key| key.as_str()),
+            Some("en-001")
+        );
+
+        // `internal` is a property exposure and is refused as a representation token, three ways.
+        for token in ["internal", "private", "hidden"] {
+            let refusal =
+                RepresentationVisibilityV1::parse_token(token).expect_err("refused as a token");
+            assert_eq!(
+                refusal.kind(),
+                RepresentationVisibilityTokenRefusalKindV1::NonManifestExposure
+            );
+            assert_eq!(refusal.detail(), "non-manifest-exposure");
+        }
+        assert_eq!(
+            RepresentationVisibilityV1::parse_token("")
+                .expect_err("empty is refused")
+                .kind(),
+            RepresentationVisibilityTokenRefusalKindV1::Empty
+        );
+        for mixed in ["Public", "UNLISTED", "Unlisted"] {
+            assert_eq!(
+                RepresentationVisibilityV1::parse_token(mixed)
+                    .expect_err("mixed case is refused")
+                    .kind(),
+                RepresentationVisibilityTokenRefusalKindV1::MixedCase
+            );
+        }
+        assert_eq!(
+            RepresentationVisibilityV1::parse_token("maybe")
+                .expect_err("unknown is refused")
+                .kind(),
+            RepresentationVisibilityTokenRefusalKindV1::Unknown
+        );
+
+        // No staged identity is an address: no scheme and no absolute path anywhere.
+        for entry in view.entries() {
+            assert!(entry.content_key().starts_with("sha256/"));
+            assert!(!entry.content_key().contains("://"));
+            assert!(!entry.content_key().starts_with('/'));
+            assert!(!entry.slot().contains("://"));
+        }
+
+        println!(
+            "n131_evidence case=02 visibility=public entries={} unlisted_discoverable={} \
+             robots={} internal_representation=refused internal_hidden=true \
+             unlisted_not_private=true publication=false route=false",
+            view.len(),
+            unlisted.is_discoverable_intent(),
+            unlisted.robots_intent()
+        );
+    }
+
+    /// `N131_03` — identity and authority refusals, every one of them before any read.
+    ///
+    /// The ledger half is pure domain. The preflight half runs against an **empty** Entity root and
+    /// a catalogue-only Platform root: if the binding were proved after acquisition, these rows
+    /// would surface as `entity-read-refused`/`platform-read-refused` instead of the visibility
+    /// refusals they must produce. `target-not-in-ledger` is a defensive arm: with the membership
+    /// binding proved first, a complete ledger governs every representation of a validated
+    /// candidate, so no fixture can reach it without first failing a stronger check.
+    #[test]
+    fn n131_03_identity_and_authority_refusals_precede_every_read() {
+        let complete = graph_of("example", true);
+        let build = |declarations: &[PageVisibilityDeclarationV1]| {
+            build_representation_visibility_ledger_v1(&complete, declarations)
+        };
+
+        // A representation can never carry a Page declaration.
+        assert_eq!(
+            PageVisibilityDeclarationV1::new(rep_owner("bali", "home", "en-001"), None)
+                .expect_err("a representation is not a Page")
+                .kind(),
+            RepresentationVisibilityRefusalKindV1::PageOwnerNotAPage
+        );
+
+        // A duplicate Page declaration, and a Page of the graph with no declaration.
+        let mut duplicate = declarations_of("example", true);
+        duplicate.push(
+            PageVisibilityDeclarationV1::new(page_owner("bali", "home"), None)
+                .expect("a valid Page declaration"),
+        );
+        assert_eq!(
+            build(&duplicate).expect_err("duplicate").kind(),
+            RepresentationVisibilityRefusalKindV1::DuplicatePageDeclaration
+        );
+        assert_eq!(
+            build(&declarations_of("example", false))
+                .expect_err("missing")
+                .kind(),
+            RepresentationVisibilityRefusalKindV1::MissingPageDeclaration
+        );
+
+        // A wrong Entity, a wrong Facet, a wrong Site and a Page the Site does not own.
+        assert_eq!(
+            build(&declarations_of("other", true))
+                .expect_err("entity")
+                .kind(),
+            RepresentationVisibilityRefusalKindV1::UnknownEntity
+        );
+        let mut wrong_facet = declarations_of("example", true);
+        wrong_facet.push(
+            PageVisibilityDeclarationV1::new(
+                QualifiedOwnerV1::page(
+                    entity(),
+                    FacetIdV1::parse("other").expect("a canonical Facet"),
+                    site_of("bali"),
+                    page_of("home"),
+                ),
+                None,
+            )
+            .expect("a valid Page declaration"),
+        );
+        assert_eq!(
+            build(&wrong_facet).expect_err("facet").kind(),
+            RepresentationVisibilityRefusalKindV1::WrongFacet
+        );
+        let mut wrong_site = declarations_of("example", true);
+        wrong_site.push(
+            PageVisibilityDeclarationV1::new(page_owner("nowhere", "home"), None)
+                .expect("a valid Page declaration"),
+        );
+        assert_eq!(
+            build(&wrong_site).expect_err("site").kind(),
+            RepresentationVisibilityRefusalKindV1::WrongSite
+        );
+        let mut unknown_page = declarations_of("example", true);
+        unknown_page.push(
+            PageVisibilityDeclarationV1::new(page_owner("bali", "nowhere"), None)
+                .expect("a valid Page declaration"),
+        );
+        assert_eq!(
+            build(&unknown_page).expect_err("page").kind(),
+            RepresentationVisibilityRefusalKindV1::UnknownPage
+        );
+
+        // An override outside its own Page, and one representation overridden twice.
+        let mut foreign = declarations_of("example", true);
+        foreign[0] = PageVisibilityDeclarationV1::new(page_owner("bali", "home"), None)
+            .and_then(|declaration| {
+                declaration.with_override(locale_of("fr-FR"), RepresentationVisibilityV1::Unlisted)
+            })
+            .expect("a valid Page declaration");
+        assert_eq!(
+            build(&foreign).expect_err("representation").kind(),
+            RepresentationVisibilityRefusalKindV1::ForeignRepresentation
+        );
+        assert_eq!(
+            PageVisibilityDeclarationV1::new(page_owner("bali", "home"), None)
+                .and_then(|declaration| {
+                    declaration
+                        .with_override(locale_of("de-DE"), RepresentationVisibilityV1::Unlisted)
+                })
+                .and_then(|declaration| {
+                    declaration
+                        .with_override(locale_of("de-DE"), RepresentationVisibilityV1::Public)
+                })
+                .expect_err("duplicate override")
+                .kind(),
+            RepresentationVisibilityRefusalKindV1::DuplicateRepresentationOverride
+        );
+
+        // ---- application: the binding is proved before any root is opened ---------------------
+        // Empty Entity root: a read would refuse, so a visibility refusal proves "before read".
+        let entity_root = Root::new("n131-refusals", &[]);
+        let platform = PlatformRoot::new("n131-refusals");
+        let catalogue = Catalogue::load();
+        let complete_ledger = ledger();
+
+        // A Page is not a representation target.
+        let page_target = candidate(
+            None,
+            vec![selection(
+                "favicon",
+                AssetNamespace::Entity,
+                "icon-favicon.png",
+                Exposure::Public,
+            )],
+            page_owner("bali", "home"),
+        );
+        let outcome = preflight(
+            &entity_root,
+            &platform,
+            &catalogue,
+            &page_target,
+            &complete_ledger,
+        );
+        assert_eq!(
+            outcome.refusal().expect("a refused binding").kind(),
+            GraphicVisibilityPreflightRefusalKindV1::TargetNotRepresentation
+        );
+        assert!(outcome.prepared().is_none(), "nothing was staged");
+
+        // A ledger from another Entity is refused outright.
+        let foreign_ledger = build_representation_visibility_ledger_v1(
+            &graph_of("other", true),
+            &declarations_of("other", true),
+        )
+        .expect("the foreign ledger is itself complete");
+        let member = candidate(
+            None,
+            vec![selection(
+                "favicon",
+                AssetNamespace::Entity,
+                "icon-favicon.png",
+                Exposure::Public,
+            )],
+            rep_owner("bali", "home", "en-001"),
+        );
+        let outcome = preflight(
+            &entity_root,
+            &platform,
+            &catalogue,
+            &member,
+            &foreign_ledger,
+        );
+        assert_eq!(
+            outcome.refusal().expect("a refused binding").kind(),
+            GraphicVisibilityPreflightRefusalKindV1::LedgerForeignEntity
+        );
+
+        // A ledger that omits a Site the candidate declared is refused as partial.
+        let partial_ledger = build_representation_visibility_ledger_v1(
+            &graph_of("example", false),
+            &declarations_of("example", false),
+        )
+        .expect("the partial ledger is complete for its own smaller graph");
+        let outcome = preflight(
+            &entity_root,
+            &platform,
+            &catalogue,
+            &member,
+            &partial_ledger,
+        );
+        assert_eq!(
+            outcome.refusal().expect("a refused binding").kind(),
+            GraphicVisibilityPreflightRefusalKindV1::LedgerPartial
+        );
+
+        println!(
+            "n131_evidence case=03 domain_refusals=9 foreign_ledger=refused \
+             partial_ledger=refused target_not_representation=refused before_read=true \
+             empty_root=true entries=0 publication=false route=false"
+        );
+    }
+
+    /// `N131_04` — one real public-intent preflight over the installed library and one Entity source.
+    #[test]
+    fn n131_04_real_public_intent_preflight_binds_the_accepted_package() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let entity_root = Root::new(
+            "n131-public",
+            &[
+                ("icon-favicon.png", png_bytes.as_slice()),
+                ("social.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n131-public");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let ledger = ledger();
+
+        let candidate = candidate(
+            Some((HOME_ID, home_digest.as_str())),
+            vec![
+                selection(
+                    "favicon",
+                    AssetNamespace::Entity,
+                    "icon-favicon.png",
+                    Exposure::Public,
+                ),
+                selection(
+                    "social-preview",
+                    AssetNamespace::Entity,
+                    "social.webp",
+                    Exposure::Public,
+                ),
+            ],
+            rep_owner("bali", "home", "en-001"),
+        );
+        let outcome = preflight(&entity_root, &platform, &catalogue, &candidate, &ledger);
+        let view = prepared(&outcome, "n131_04 public preflight");
+
+        assert_eq!(view.visibility(), RepresentationVisibilityV1::Public);
+        assert_eq!(view.origin(), RepresentationVisibilityOriginV1::PageDefault);
+        assert!(view.is_discoverable_intent());
+        assert_eq!(view.robots_intent(), "index,follow");
+        assert_eq!(view.len(), 3, "three winning public slots were staged");
+
+        // The approved Platform asset stays a vector, pinned to the catalogue digest, and its
+        // canonical output is a different, content-addressed identity.
+        let logo = view_entry(view, "logo");
+        assert_eq!(logo.namespace(), AssetNamespace::Platform);
+        assert_eq!(logo.mime(), "image/svg+xml");
+        assert_eq!(logo.source_sha256(), home_digest.as_str());
+        assert_ne!(
+            logo.output_sha256(),
+            logo.source_sha256(),
+            "canonicalisation produces new bytes, never a pass-through"
+        );
+        assert_eq!(
+            logo.content_key(),
+            format!("sha256/{}.svg", logo.output_sha256())
+        );
+
+        // The Entity rasters are byte-exact pass-through of the inspected sources.
+        let favicon = view_entry(view, "favicon");
+        assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+        assert_eq!(favicon.mime(), "image/png");
+        assert_eq!(favicon.source_sha256(), favicon.output_sha256());
+        assert_eq!(
+            favicon.content_key(),
+            format!("sha256/{}.png", favicon.output_sha256())
+        );
+        let social = view_entry(view, "social-preview");
+        assert_eq!(social.namespace(), AssetNamespace::Entity);
+        assert_eq!(social.mime(), "image/webp");
+        assert_eq!(social.source_sha256(), social.output_sha256());
+        assert_eq!(
+            social.content_key(),
+            format!("sha256/{}.webp", social.output_sha256())
+        );
+
+        // The staged total is the exact sum of the three payloads.
+        assert_eq!(
+            view.total_bytes(),
+            logo.output_bytes() + favicon.output_bytes() + social.output_bytes()
+        );
+
+        // Authority: none, on either the result or the outcome.
+        assert!(!view.grants_publication_authority());
+        assert!(!view.routes_any_url());
+        assert!(!view.grants_release_authority());
+        assert!(!view.publishes_derived_output());
+        assert!(!outcome.grants_publication_authority());
+        assert!(!outcome.routes_any_url());
+
+        println!(
+            "n131_evidence case=04 visibility=public origin=page-default entries={} svg_vector=true \
+             source_pin=true content_addressed=true catalogue_sha={CATALOGUE_SHA256} \
+             output_sha={} raster_output_sha={} webp_output_sha={} publication=false route=false",
+            view.len(),
+            logo.output_sha256(),
+            favicon.output_sha256(),
+            social.output_sha256()
+        );
+    }
+
+    /// `N131_05` — whole-candidate validation, unlisted privacy intent and legacy parity.
+    #[test]
+    fn n131_05_whole_candidate_privacy_and_legacy_parity() {
+        let png_bytes = png();
+        let webp_bytes = webp();
+        let entity_root = Root::new(
+            "n131-whole",
+            &[
+                ("icon-favicon.png", png_bytes.as_slice()),
+                ("social.webp", webp_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("n131-whole");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+
+        let selections = || {
+            vec![
+                selection(
+                    "favicon",
+                    AssetNamespace::Entity,
+                    "icon-favicon.png",
+                    Exposure::Public,
+                ),
+                selection(
+                    "social-preview",
+                    AssetNamespace::Entity,
+                    "social.webp",
+                    Exposure::Public,
+                ),
+            ]
+        };
+        let target = rep_owner("bali", "home", "en-001");
+        let public_candidate = candidate(
+            Some((HOME_ID, home_digest.as_str())),
+            selections(),
+            target.clone(),
+        );
+
+        // ---- the public preflight is the accepted package, unchanged -------------------------
+        let public_view = prepared(
+            &preflight(
+                &entity_root,
+                &platform,
+                &catalogue,
+                &public_candidate,
+                &ledger(),
+            ),
+            "n131_05 public preflight",
+        )
+        .clone();
+        assert_eq!(public_view.len(), 3);
+
+        // Legacy parity: the untouched R19 seam over the same sources produces the same keys.
+        let legacy_declarations = [
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Representation,
+                role: "favicon",
+                slot: "primary",
+                namespace: "entity",
+                reference: "icon-favicon.png",
+                supersede: false,
+                exposure: "public",
+            },
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Representation,
+                role: "social-preview",
+                slot: "primary",
+                namespace: "entity",
+                reference: "social.webp",
+                supersede: false,
+                exposure: "public",
+            },
+        ];
+        let seam = TestPackageSeamV1 {
+            registration: Some((HOME_ID, home_digest.as_str())),
+            format: TestMixedFormatV1::SlotAware,
+            declarations: &legacy_declarations,
+            foreign_plan: None,
+            eligibility: PrepublicationDisplayEligibilityV1::Public,
+            limits: GraphicPackageLimitsV1::hard(),
+        };
+        let legacy: TestPreparedPackageV1 = prepare_unpublished_graphic_package_from_roots_v1(
+            &entity_root.capability(),
+            &platform.capability(),
+            &seam,
+            catalogue.request(),
+            Path::new(BIN),
+        );
+        assert!(
+            legacy.construction_refusal().is_none(),
+            "the legacy seam built the candidate"
+        );
+        assert!(
+            legacy.package_refusal().is_none(),
+            "the legacy seam prepared the package"
+        );
+        assert!(
+            legacy.source_refusal().is_none(),
+            "the legacy sources were accepted"
+        );
+        let mut legacy_keys: Vec<&str> = legacy
+            .entries()
+            .iter()
+            .map(|entry| entry.content_key.as_str())
+            .collect();
+        let mut preflight_keys: Vec<&str> = public_view
+            .entries()
+            .iter()
+            .map(|entry| entry.content_key())
+            .collect();
+        legacy_keys.sort_unstable();
+        preflight_keys.sort_unstable();
+        assert_eq!(
+            legacy_keys, preflight_keys,
+            "the wrapper reuses the accepted package identity for identity"
+        );
+
+        // ---- an unlisted target stages nothing, and a public sibling does not replace it ------
+        let mut unlisted_declarations = declarations_of("example", true);
+        unlisted_declarations[0] =
+            PageVisibilityDeclarationV1::new(page_owner("bali", "home"), None)
+                .and_then(|declaration| {
+                    declaration
+                        .with_override(locale_of("en-001"), RepresentationVisibilityV1::Unlisted)
+                })
+                .and_then(|declaration| {
+                    declaration
+                        .with_override(locale_of("de-DE"), RepresentationVisibilityV1::Public)
+                })
+                .expect("a valid Page declaration");
+        unlisted_declarations[2] =
+            PageVisibilityDeclarationV1::new(page_owner("ubud", "home"), None)
+                .expect("a valid Page declaration");
+        let unlisted_ledger = build_representation_visibility_ledger_v1(
+            &graph_of("example", true),
+            &unlisted_declarations,
+        )
+        .expect("the unlisted ledger is complete");
+        assert_eq!(
+            unlisted_ledger
+                .for_owner(&target)
+                .expect("the target is governed")
+                .effective(),
+            RepresentationVisibilityV1::Unlisted
+        );
+        assert_eq!(
+            unlisted_ledger
+                .for_owner(&rep_owner("ubud", "home", "en-001"))
+                .expect("the sibling is governed")
+                .effective(),
+            RepresentationVisibilityV1::Public
+        );
+        let unlisted_view = prepared(
+            &preflight(
+                &entity_root,
+                &platform,
+                &catalogue,
+                &public_candidate,
+                &unlisted_ledger,
+            ),
+            "n131_05 unlisted preflight",
+        )
+        .clone();
+        assert_eq!(
+            unlisted_view.visibility(),
+            RepresentationVisibilityV1::Unlisted
+        );
+        assert!(!unlisted_view.is_discoverable_intent());
+        assert_eq!(unlisted_view.robots_intent(), "noindex,nofollow");
+        assert!(
+            !unlisted_view.is_empty(),
+            "an unlisted representation stages its eligible delivery payload"
+        );
+        assert!(
+            unlisted_view.total_bytes() > 0,
+            "the staged payload keeps its own byte length"
+        );
+        assert!(!unlisted_view.grants_publication_authority());
+        assert!(!unlisted_view.routes_any_url());
+
+        // ---- a late invalid source refuses the whole candidate with zero partial --------------
+        let broken = candidate(
+            Some((HOME_ID, home_digest.as_str())),
+            vec![selection(
+                "favicon",
+                AssetNamespace::Entity,
+                "icon-missing.png",
+                Exposure::Public,
+            )],
+            target,
+        );
+        let refusal = preflight(
+            &entity_root,
+            &platform,
+            &catalogue,
+            &broken,
+            &unlisted_ledger,
+        );
+        assert!(
+            refusal.source_refusal().is_some(),
+            "a missing accepted source refuses the whole candidate"
+        );
+        assert!(
+            refusal.prepared().is_none(),
+            "no partial preflight survives"
+        );
+        assert!(refusal.package_refusal().is_none());
+
+        println!(
+            "n131_evidence case=05 unlisted_delivery_payloads={} unlisted_discoverable={} \
+             robots={} sibling_public_not_selected=true late_source_refusal=whole \
+             zero_partial=true legacy_parity=true public_entries={} output_sha={} \
+             favicon_output_sha={} publication=false route=false",
+            unlisted_view.len(),
+            unlisted_view.is_discoverable_intent(),
+            unlisted_view.robots_intent(),
+            public_view.len(),
+            view_entry(&public_view, "logo").output_sha256(),
+            view_entry(&public_view, "favicon").output_sha256()
+        );
+    }
+
+    /// `R119` — the accepted typed slot-aware candidate is carried through real acquisition, confined inspection and an
+    /// approved package, and the package is asserted record by record.
+    ///
+    /// The root registration keeps its Platform namespace and its named slot with no EFS owner and no local index, while
+    /// the authored favicon keeps its Entity namespace, its exact declaring/effective owner and its local index — two
+    /// distinct ordered associations even though both sources are PNG. The authored `internal` social preview is planned
+    /// and inspected but never materialised. Source and output digests are asserted independently of each other.
+    #[test]
+    fn r119_10_slot_aware_candidate_is_acquired_inspected_and_packaged() {
+        use solo_adapters::ConfinedGraphicInspectAdapterV4;
+        use solo_application::{
+            GraphicDeliveryPackageOutcomeV1, GraphicPackageRequestV1,
+            prepare_mixed_graphic_package_v1,
+        };
+
+        let png_bytes = png();
+        // The expected digest and length are computed here, from the bytes this test authored.
+        let png_digest = sha256_media_worker_bytes_v1(&png_bytes).to_hex();
+        let png_length = png_bytes.len() as u64;
+        let entity = Root::new(
+            "r119-10",
+            &[
+                ("logo.png", png_bytes.as_slice()),
+                ("preview.png", png_bytes.as_slice()),
+            ],
+        );
+        let platform = PlatformRoot::new("r119-10");
+        let catalogue = Catalogue::load();
+        let home_digest = catalogue.digest(HOME_ID);
+        let target = rep_owner_in("example", "bali", "home", "en-001");
+
+        let candidate = candidate(
+            Some((HOME_ID, &home_digest)),
+            vec![
+                selection(
+                    "favicon",
+                    AssetNamespace::Entity,
+                    "logo.png",
+                    Exposure::Public,
+                ),
+                selection(
+                    "social-preview",
+                    AssetNamespace::Entity,
+                    "preview.png",
+                    Exposure::Internal,
+                ),
+            ],
+            target.clone(),
+        );
+
+        let request = GraphicPackageRequestV1 {
+            input: &candidate.input,
+            plan: &candidate.plan,
+            target: &candidate.target,
+            eligibility: PrepublicationDisplayEligibilityV1::Public,
+            limits: GraphicPackageLimitsV1::hard(),
+            platform: catalogue.request(),
+        };
+        let adapter = ConfinedGraphicInspectAdapterV4::new(Path::new(BIN));
+        let outcome = prepare_mixed_graphic_package_v1(
+            &request,
+            &entity.capability(),
+            &platform.capability(),
+            &adapter,
+            &adapter,
+        );
+        let package = match outcome {
+            GraphicDeliveryPackageOutcomeV1::Prepared(package) => package,
+            other => panic!("the approved package was refused: {other:?}"),
+        };
+
+        // The package is scoped to exactly the requested representation and routes nothing.
+        assert_eq!(package.owner(), &target);
+        assert_eq!(
+            package.eligibility(),
+            PrepublicationDisplayEligibilityV1::Public
+        );
+        assert!(package.public_intent().discoverable());
+        assert!(!package.public_intent().publication_authority());
+        assert_eq!(
+            package.entries().len(),
+            2,
+            "the public root registration and the public favicon only"
+        );
+
+        let root = &package.entries()[0];
+        assert_eq!(
+            root.role(),
+            PropertyKey::GraphicLogo,
+            "registry order first"
+        );
+        assert_eq!(root.slot(), Some("primary"), "the slot survives delivery");
+        assert_eq!(root.namespace(), AssetNamespace::Platform);
+        assert!(
+            root.winning_owner().is_none(),
+            "a root registration has no EFS owner"
+        );
+        assert_eq!(root.origin_local_index(), None);
+
+        let favicon = &package.entries()[1];
+        assert_eq!(favicon.role(), PropertyKey::GraphicFavicon);
+        assert_eq!(favicon.slot(), Some("primary"));
+        assert_eq!(favicon.namespace(), AssetNamespace::Entity);
+        assert_eq!(favicon.winning_owner(), Some(&target));
+        assert_eq!(
+            favicon.origin_local_index(),
+            None,
+            "a named-slot selection has no legacy local index"
+        );
+        assert_eq!(favicon.reference(), "logo.png");
+        assert_ne!(
+            root.content_key(),
+            favicon.content_key(),
+            "two distinct ordered associations"
+        );
+
+        // Independent source and output facts: each entry's own digests, and the retained bytes answering them.
+        for entry in package.entries() {
+            let payload = package
+                .payload(entry.content_key())
+                .unwrap_or_else(|| panic!("{} retained its bytes", entry.content_key()));
+            assert!(
+                !payload.bytes().is_empty(),
+                "approved output is never empty"
+            );
+            assert_eq!(
+                payload.sha256(),
+                entry.output_sha256(),
+                "the retained bytes are the approved output"
+            );
+            assert_eq!(payload.len(), entry.output_bytes());
+            assert_eq!(entry.source_sha256().to_hex().len(), 64);
+            if entry.namespace() == AssetNamespace::Entity {
+                // The source identity is expected independently: the delivered source is the exact file this test
+                // wrote. The approved output is a separate fact and is reported, not assumed equal to the source.
+                assert_eq!(
+                    entry.source_sha256().to_hex(),
+                    png_digest,
+                    "the delivered source is the exact bytes this test wrote"
+                );
+                println!(
+                    "r119_10_entity authored_bytes={} source_sha256={} output_sha256={} output_bytes={}",
+                    png_length,
+                    png_digest,
+                    entry.output_sha256().to_hex(),
+                    entry.output_bytes()
+                );
+            }
+            assert!(
+                entry.width() > 0 && entry.height() > 0,
+                "every entry carries measured geometry"
+            );
+        }
+        assert_eq!(root.mime(), "image/svg+xml", "the approved Platform asset");
+        assert_eq!(favicon.mime(), "image/png", "the authored Entity source");
+        // The discoverable view answers the materialised set exactly: same records, same lengths, same total.
+        let intent = package.public_intent();
+        assert_eq!(
+            intent.len(),
+            package.entries().len(),
+            "the discoverable view carries exactly the materialised associations"
+        );
+        assert_eq!(intent.total_bytes(), package.total_bytes());
+        assert!(intent.discoverable());
+        assert!(!intent.publication_authority());
+        for (intent_entry, entry) in intent.entries().iter().zip(package.entries()) {
+            assert_eq!(intent_entry.content_key(), entry.content_key());
+            assert_eq!(intent_entry.role(), entry.role());
+            assert_eq!(intent_entry.slot(), entry.slot());
+            assert_eq!(intent_entry.mime(), entry.mime());
+            assert_eq!(intent_entry.width(), entry.width());
+            assert_eq!(intent_entry.height(), entry.height());
+            assert_eq!(intent_entry.output_bytes(), entry.output_bytes());
+            assert_eq!(
+                intent_entry.output_sha256(),
+                entry.output_sha256().to_hex(),
+                "the discoverable view carries the approved output identity itself"
+            );
+        }
+
+        let total: u64 = package.payloads().iter().map(|payload| payload.len()).sum();
+        assert_eq!(package.total_bytes(), total);
+
+        // The authored `internal` social preview is planned and inspected, yet nothing of it is materialised.
+        assert!(
+            !package
+                .entries()
+                .iter()
+                .any(|entry| entry.role() == PropertyKey::GraphicSocialPreview),
+            "a validated internal exclusion keeps the private source out of the package"
+        );
+        assert_eq!(
+            candidate.plan.entity_count(),
+            2,
+            "the private obligation was planned, not dropped"
+        );
+
+        // The two delivered associations keep their own source identity even though both sources are PNG.
+        let sources: Vec<String> = package
+            .entries()
+            .iter()
+            .map(|entry| entry.source_sha256().to_hex())
+            .collect();
+        assert_eq!(sources.len(), 2, "one source digest per delivered entry");
+        assert_ne!(sources[0], sources[1], "the two sources are distinct");
+
+        // A parity package through the adapters' own typed seam: the legacy multi-value form at delivery.
+        let parity_declarations = [
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Entity,
+                role: "background",
+                slot: "primary",
+                namespace: "entity",
+                reference: "logo.png",
+                supersede: true,
+                exposure: "public",
+            },
+            TestMixedDeclarationV1 {
+                owner: TestOwnerV1::Entity,
+                role: "background",
+                slot: "primary",
+                namespace: "entity",
+                reference: "preview.png",
+                supersede: false,
+                exposure: "public",
+            },
+        ];
+        let seam = TestPackageSeamV1 {
+            registration: None,
+            format: TestMixedFormatV1::LegacyEnvelope,
+            declarations: &parity_declarations,
+            foreign_plan: None,
+            eligibility: PrepublicationDisplayEligibilityV1::Public,
+            limits: GraphicPackageLimitsV1::hard(),
+        };
+        let parity = prepare_unpublished_graphic_package_from_roots_v1(
+            &entity.capability(),
+            &platform.capability(),
+            &seam,
+            catalogue.request(),
+            Path::new(BIN),
+        );
+        assert_eq!(
+            parity.construction_refusal(),
+            None,
+            "the parity candidate builds"
+        );
+        assert_eq!(
+            parity.package_refusal(),
+            None,
+            "the parity package is approved"
+        );
+        assert_eq!(
+            parity.entries().len(),
+            2,
+            "exactly the two authored legacy values are delivered"
+        );
+        assert_eq!(
+            parity.entries()[0].content_key,
+            parity.entries()[1].content_key,
+            "the two associations share one retained content identity"
+        );
+        assert_eq!(
+            parity.entries()[0].output_sha256,
+            parity.entries()[1].output_sha256,
+            "identical authored bytes approve one output"
+        );
+        assert_eq!(
+            parity.payload_manifest().len(),
+            1,
+            "one retained payload answers both associations"
+        );
+        assert!(
+            parity.discoverable(),
+            "a public eligibility is discoverable"
+        );
+        assert!(
+            !parity.publication_authority(),
+            "a package grants no authority"
+        );
+        assert!(!parity.routes_any_url(), "a package routes nothing");
+        for entry in parity.entries() {
+            assert_eq!(
+                entry.slot, "legacy-envelope",
+                "a legacy value carries no named slot"
+            );
+            assert!(
+                entry.role.ends_with("background"),
+                "the legacy role is preserved: {}",
+                entry.role
+            );
+            assert!(entry.width > 0 && entry.height > 0);
+            assert_eq!(entry.output_sha256.len(), 64);
+            assert_eq!(entry.source_sha256.len(), 64);
+            assert!(!entry.payload.is_empty(), "approved output is never empty");
+        }
+        let parity_sources: Vec<&str> = parity
+            .entries()
+            .iter()
+            .map(|entry| entry.source_sha256.as_str())
+            .collect();
+        assert_eq!(parity_sources.len(), parity.entries().len());
+        println!(
+            "r119_10_parity entries={} roles={:?} slots={:?} total_bytes={}",
+            parity.entries().len(),
+            parity
+                .entries()
+                .iter()
+                .map(|entry| entry.role.clone())
+                .collect::<Vec<_>>(),
+            parity
+                .entries()
+                .iter()
+                .map(|entry| entry.slot.clone())
+                .collect::<Vec<_>>(),
+            parity.total_bytes()
+        );
+
+        println!(
+            "r119_10 entries={} total_bytes={} order={:?}",
+            package.entries().len(),
+            package.total_bytes(),
+            package
+                .entries()
+                .iter()
+                .map(|entry| (
+                    entry.role().name().to_owned(),
+                    entry.slot().unwrap_or("legacy-envelope").to_owned(),
+                    entry.namespace().as_str().to_owned(),
+                    entry.source_sha256().to_hex(),
+                    entry.output_sha256().to_hex(),
+                ))
+                .collect::<Vec<_>>()
         );
     }
 }

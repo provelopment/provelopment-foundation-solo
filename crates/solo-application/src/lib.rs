@@ -12,11 +12,41 @@
 
 #![forbid(unsafe_code)]
 
+/// The exact domain vocabulary the visibility preflight's closed signature speaks.
+///
+/// `SOLO-WO-118 R20` — [`graphic_visibility_preflight`] takes one already validated
+/// `GraphicCascadeInputV1`, its exact mixed plan, one fully qualified representation and the
+/// graph-bound `RepresentationVisibilityLedgerV1`. A composition root that must *name* those
+/// exact types (today: the native host-test seam) therefore needs this vocabulary, and this
+/// module is the one bounded place it comes from. Nothing here is re-implemented, wrapped or
+/// widened: every name is the domain's own item, re-exported unchanged, and this crate still
+/// depends only on the pure domain crate plus the standard library.
+pub mod preflight_domain {
+    pub use solo_domain::{
+        ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, AssetNamespace,
+        AssetReferenceV1, EfsLevel, EfsOwnershipDraft, EfsOwnershipGraph, EntityIdV1, Exposure,
+        FacetDraft, FacetIdV1, GraphicCascadeInputV1, GraphicSlotSelectionV1, LocaleKeyV1,
+        OwnerGraphicSelectionsV1, PageDraft, PageIdV1, PageVisibilityDeclarationV1,
+        PlatformAssetMediaClassV1, PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+        PropertyKey, QualifiedOwnerV1, RepresentationVisibilityEntryV1,
+        RepresentationVisibilityLedgerV1, RepresentationVisibilityOriginV1,
+        RepresentationVisibilityRefusalKindV1, RepresentationVisibilityRefusalV1,
+        RepresentationVisibilityTokenRefusalKindV1, RepresentationVisibilityTokenRefusalV1,
+        RepresentationVisibilityV1, SiteDraft, SiteIdV1, build_representation_visibility_ledger_v1,
+        validate_declared_properties_v1,
+    };
+}
+
 mod bootstrap_preflight;
 mod graphic_asset_inventory;
 mod graphic_asset_read;
+mod graphic_delivery_preparation;
 mod graphic_image_inspection;
+mod graphic_visibility_preflight;
 mod media_worker;
+mod platform_asset_catalogue;
+mod platform_asset_read;
+mod platform_graphic_baseline;
 mod property_resolution;
 mod source_read;
 
@@ -26,7 +56,10 @@ pub use bootstrap_preflight::{
 };
 pub use graphic_asset_inventory::{
     GRAPHIC_ASSET_INVENTORY_GRANTS_PUBLICATION_AUTHORITY, GraphicAssetObligationInventoryV1,
-    GraphicAssetObligationV1, collect_graphic_asset_obligations_v1,
+    GraphicAssetObligationV1, MAX_MIXED_GRAPHIC_OBLIGATIONS_V1, MixedGraphicObligationV1,
+    MixedGraphicOperationV1, MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1,
+    MixedGraphicPlanRefusalV1, MixedGraphicPlanV1, collect_graphic_asset_obligations_v1,
+    collect_mixed_graphic_obligations_v1,
 };
 pub use graphic_asset_read::{
     ENTITY_ASSET_NAMESPACE_SEGMENT, EntityAssetPathV1, EntityAssetSourceV1,
@@ -34,6 +67,28 @@ pub use graphic_asset_read::{
     GraphicAssetReadPort, GraphicAssetReadRefusalKind, GraphicAssetReadRefusalV1,
     GraphicAssetReadSetOutcomeV1, GraphicAssetSourceEvidenceV1, GraphicAssetSourceSetV1,
     MAX_GRAPHIC_SOURCE_BYTES, read_graphic_asset_bytes_v1,
+};
+pub use graphic_delivery_preparation::{
+    CheckedMixedGraphicCandidateV1, CheckedPlatformPinV1,
+    GRAPHIC_PACKAGE_GRANTS_PUBLICATION_AUTHORITY_V1, GRAPHIC_PACKAGE_ROUTES_ANY_URL_V1,
+    GraphicDeliveryPackageOutcomeV1, GraphicDeliveryPackageV1, GraphicPackageEntryV1,
+    GraphicPackageLimitsV1, GraphicPackagePayloadV1, GraphicPackageRefusalKindV1,
+    GraphicPackageRefusalV1, GraphicPackageRequestV1, MAX_PACKAGE_CONTENT_KEY_BYTES_V1,
+    MAX_PACKAGE_ENTRIES_V1, MAX_PACKAGE_TOTAL_BYTES_V1, PACKAGE_KEY_PREFIX_V1,
+    PrepublicationDisplayEligibilityV1, PublicGraphicPackageEntryV1, PublicGraphicPackageV1,
+    delivered_extension_v1, inspect_checked_mixed_graphic_candidate_v1,
+    materialise_mixed_graphic_package_v1, prepare_mixed_graphic_package_v1,
+};
+pub use graphic_image_inspection::{
+    AvifEvidenceV4, AvifPlaneEvidenceV4, GRAPHIC_IMAGE_INSPECTION_V4_GRANTS_PUBLICATION_AUTHORITY,
+    GRAPHIC_IMAGE_INSPECTION_V4_PROVES_WHOLE_PUBLICATION, GraphicImageInspectRefusalKindV4,
+    GraphicImageInspectRefusalV4, GraphicImageInspectionOutcomeV4, GraphicImageInspectionSetV4,
+    GraphicImageInspectionV4, GraphicImagePayloadV4, GraphicMixedInspectionSetV1,
+    GraphicMixedInspectionV1, MIXED_GRAPHIC_INSPECTION_GRANTS_PUBLICATION_AUTHORITY_V1,
+    MIXED_GRAPHIC_INSPECTION_PROVES_WHOLE_PUBLICATION_V1, MixedGraphicCandidateOutcomeV1,
+    MixedGraphicInspectRefusalKindV1, MixedGraphicInspectRefusalV1, PlatformSourceRequestV1,
+    inspect_graphic_image_source_set_v4, inspect_mixed_graphic_candidate_staged_v1,
+    inspect_mixed_graphic_candidate_v1,
 };
 pub use graphic_image_inspection::{
     GIF87A_SIGNATURE_V2, GIF89A_SIGNATURE_V2,
@@ -67,6 +122,13 @@ pub use graphic_image_inspection::{
     GraphicImagePayloadV3, GraphicVectorEvidenceV3, IMAGE_MIME_GIF_V3, StillImageEvidenceV3,
     inspect_graphic_image_source_set_v3, role_admits_format_v3,
 };
+pub use graphic_visibility_preflight::{
+    GRAPHIC_VISIBILITY_PREFLIGHT_GRANTS_PUBLICATION_AUTHORITY_V1,
+    GRAPHIC_VISIBILITY_PREFLIGHT_ROUTES_ANY_URL_V1, GraphicVisibilityPreflightEntryV1,
+    GraphicVisibilityPreflightOutcomeV1, GraphicVisibilityPreflightRefusalKindV1,
+    GraphicVisibilityPreflightRefusalV1, GraphicVisibilityPreflightRequestV1,
+    GraphicVisibilityPreflightV1, prepare_graphic_visibility_preflight_v1,
+};
 pub use media_worker::{
     MEDIA_WORKER_GRANTS_PUBLICATION_AUTHORITY_V1, MEDIA_WORKER_MAX_DECODED_BYTES_V1,
     MEDIA_WORKER_MAX_ENVELOPE_BYTES_V1, MEDIA_WORKER_MAX_SOURCE_BYTES_V1,
@@ -79,6 +141,37 @@ pub use media_worker::{
     MediaWorkerRefusalV1, MediaWorkerRequestV1, MediaWorkerRunV1, MediaWorkerStatusV1,
     inspect_media_worker_source_set_v1, media_worker_output_sha256_v1,
     sha256_media_worker_bytes_v1,
+};
+pub use platform_asset_catalogue::{
+    MAX_PLATFORM_ASSET_ID_BYTES_V1, MAX_PLATFORM_ASSET_ID_SEGMENTS_V1,
+    MAX_PLATFORM_ASSET_PIXELS_V1, MAX_PLATFORM_ASSET_SIDE_V1, MAX_PLATFORM_CATALOGUE_ENTRIES_V1,
+    MAX_PLATFORM_RIGHTS_SCALARS_V1, PLATFORM_ASSET_CATALOGUE_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PLATFORM_ASSET_CATALOGUE_PLATFORM_SOURCE_READABLE_V1,
+    PLATFORM_ASSET_CATALOGUE_PROVES_MEDIA_CORRECTNESS_V1,
+    PLATFORM_ASSET_CATALOGUE_RIGHTS_REVIEWED_V1, PLATFORM_ASSET_LIBRARY_VERSION_V1,
+    PlatformAssetCatalogueEntryV1, PlatformAssetCatalogueV1, PlatformAssetDeclarationV1,
+    PlatformAssetLicenceV1, PlatformAssetMediaClassV1, PlatformAssetProvenanceV1,
+    PlatformCatalogueBindingScopeV1, PlatformCatalogueBindingV1, PlatformCatalogueMatchRefusalV1,
+    PlatformCatalogueMatchV1, PlatformCatalogueRefusalV1, bind_catalogue_to_v4_evidence_v1,
+    match_catalogue_entry_to_v4_evidence_v1,
+};
+pub use platform_asset_read::{
+    APPROVED_PLATFORM_ASSET_COUNT_V1, APPROVED_PLATFORM_CATALOGUE_SHA256_V1,
+    APPROVED_PLATFORM_LIBRARY_VERSION_V1, MAX_PLATFORM_CATALOGUE_BYTES_V1,
+    MAX_PLATFORM_SOURCE_BYTES_V1, PLATFORM_ASSET_NAMESPACE_SEGMENT_V1,
+    PLATFORM_ASSET_READ_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PLATFORM_ASSET_READ_PROVES_GLOBAL_SNAPSHOT_V1, PLATFORM_ASSET_READ_PROVES_MEDIA_V1,
+    PLATFORM_ICON_DIRECTORY_V1, PLATFORM_IMAGE_EXTENSION_V1, PlatformAssetLibraryReadPortV1,
+    PlatformAssetReadRefusalKindV1, PlatformAssetReadRefusalV1, PlatformAssetRefV1,
+    PlatformAssetSourceEvidenceV1, PlatformAssetSourceSetV1, PlatformAssetSourceV1,
+    PlatformCatalogueSourceV1, PlatformLibraryReadOutcomeV1, PlatformRootProvenanceV1,
+    PlatformRootSelectionV1, approve_transferred_catalogue_v1, read_pinned_platform_sources_v1,
+};
+
+pub use platform_graphic_baseline::{
+    PLATFORM_GRAPHIC_BASELINE_GRANTS_PUBLICATION_AUTHORITY_V1,
+    PlatformGraphicBaselineRefusalKindV1, PlatformGraphicBaselineRefusalV1,
+    approved_platform_graphic_binding_v1,
 };
 pub use property_resolution::{
     PROPERTY_CANDIDATE_GRANTS_PUBLICATION_AUTHORITY, PropertyResolutionCandidateV1,

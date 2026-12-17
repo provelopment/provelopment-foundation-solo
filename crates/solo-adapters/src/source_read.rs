@@ -170,6 +170,11 @@ impl ContentRootCapability {
 }
 
 impl SourceReadPort for ContentRootCapability {
+    /// The held handle's own identity: the one root every read through this capability is relative to.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        Some(self.identity())
+    }
+
     fn probe_candidate(
         &self,
         member: SourceCandidateKind,
@@ -247,6 +252,11 @@ impl SourceReadPort for ContentRootCapability {
 /// transfers one immutable instant of it and re-observes the same handle afterwards. A file whose
 /// link count is not exactly one is refused, because a hardlink makes ownership ambiguous here.
 impl GraphicAssetReadPort for ContentRootCapability {
+    /// The held handle is the root: every read through this capability is relative to this physical object.
+    fn root_evidence(&self) -> Option<PhysicalIdentityV1> {
+        Some(self.identity())
+    }
+
     fn read_entity_asset(
         &self,
         reference: &AssetReferenceV1,
@@ -324,6 +334,12 @@ fn map_asset_native(error: NativeError) -> GraphicAssetReadRefusalV1 {
         NativeError::Changed => GraphicAssetReadRefusalKind::ChangedDuringRead,
         NativeError::OtherIo => GraphicAssetReadRefusalKind::OtherIo,
         NativeError::Unsupported => GraphicAssetReadRefusalKind::Unsupported,
+        // A create-collision cannot arise on a read path; if one is ever reported here it is an I/O-class failure rather
+        // than an unsafe location, because nothing about the path was shown to be defective.
+        NativeError::Collision => GraphicAssetReadRefusalKind::OtherIo,
+        // Neither occupation nor an untrusted write parent can arise on a read path, and neither says anything about the
+        // location that was read.
+        NativeError::UntrustedParent => GraphicAssetReadRefusalKind::OtherIo,
     };
     GraphicAssetReadRefusalV1::of(kind)
 }
@@ -339,6 +355,10 @@ fn map_native(error: NativeError, member: Option<SourceCandidateKind>) -> Source
         NativeError::Changed => SourceReadRefusalKind::ChangedDuringRead,
         NativeError::OtherIo => SourceReadRefusalKind::OtherIo,
         NativeError::Unsupported => SourceReadRefusalKind::Unsupported,
+        // As above: a collision is occupation, not a defective location, so it never becomes `UnsafeLocation`.
+        NativeError::Collision => SourceReadRefusalKind::OtherIo,
+        // As above: a create-time outcome is not a statement about the location that was read.
+        NativeError::UntrustedParent => SourceReadRefusalKind::OtherIo,
     };
     SourceReadRefusalV1::new(kind, member)
 }

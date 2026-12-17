@@ -917,3 +917,474 @@ fn r03c1_10_inventory_is_nonpublishing_repeatable_and_empty_safe() {
     // that certainly does not exist on disk still inventories exactly once.
     assert_eq!(obligation.reference_text(), "bg/internal.png");
 }
+
+/// `r119_09` — the typed cascade plans named slots, and a legacy multi-value role, each in its own candidate.
+///
+/// The first half proves the slot-aware form: the approved Platform root registration at its named `primary` slot with
+/// no EFS owner, authored named-slot selections with their exact owner, namespace, reference and exposure, and a
+/// **private** authored value planned and marked internal rather than dropped. The second half proves the legacy
+/// multi-value form in a parity candidate: two independent obligations, no invented slot identity, exact local indices.
+/// The third step proves the guard between them: a candidate that carries both forms is refused as an ambiguous graphic
+/// format, so the two forms can never be double-counted.
+#[test]
+fn r119_09_named_slots_and_a_legacy_multi_value_role_are_planned_in_their_own_candidates() {
+    use solo_application::{
+        MixedGraphicOperationV1, MixedGraphicOriginV1, MixedGraphicPlanRefusalKindV1,
+        collect_mixed_graphic_obligations_v1,
+    };
+    use solo_domain::{
+        ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, GraphicCascadeInputV1,
+        GraphicSlotSelectionV1, OwnerGraphicSelectionsV1, PlatformAssetMediaClassV1,
+        PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+        validate_declared_properties_v1,
+    };
+
+    let digest = "a".repeat(64);
+    let asset = ApprovedPlatformAssetV1::new("logo.png", &digest, PlatformAssetMediaClassV1::Png)
+        .expect("an approved Platform asset");
+    let binding = || {
+        ApprovedPlatformGraphicBindingV1::new("1.0.0", &"b".repeat(64), vec![asset.clone()])
+            .expect("an approved Platform binding")
+    };
+    let registration = || {
+        PlatformGraphicBaselineV1::new(
+            binding(),
+            vec![
+                PlatformGraphicBaselineRecordV1::new(
+                    PropertyKey::GraphicLogo,
+                    "primary",
+                    AssetReferenceV1::parse(AssetNamespace::Platform, "logo.png")
+                        .expect("a Platform reference"),
+                    &digest,
+                )
+                .expect("a root registration at the primary slot"),
+            ],
+        )
+        .expect("a valid Platform baseline")
+    };
+
+    let selection = |role: PropertyKey, reference: &str, exposure: Exposure| {
+        GraphicSlotSelectionV1::append(
+            role,
+            "primary",
+            AssetReferenceV1::parse(AssetNamespace::Entity, reference)
+                .expect("an Entity reference"),
+            exposure,
+        )
+        .expect("a valid named slot selection")
+    };
+    let selections = || {
+        vec![
+            selection(
+                PropertyKey::GraphicFavicon,
+                "icons/favicon.png",
+                Exposure::Public,
+            ),
+            selection(
+                PropertyKey::GraphicSocialPreview,
+                "social/preview.png",
+                Exposure::Internal,
+            ),
+        ]
+    };
+    let legacy_declarations = || {
+        vec![declared(
+            bali_en_owner(),
+            vec![(
+                PropertyKey::GraphicBackground,
+                inherit(vec![
+                    authored(entity_asset("bg/one.png"), Exposure::Public),
+                    authored(entity_asset("bg/two.png"), Exposure::Public),
+                ]),
+            )],
+        )]
+    };
+
+    // 1. The slot-aware candidate: no legacy value at all.
+    let slot_input = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), Vec::new()).expect("the graph validates"),
+        registration(),
+        vec![
+            OwnerGraphicSelectionsV1::new(bali_en_owner(), selections())
+                .expect("one selection block"),
+        ],
+    )
+    .expect("a valid slot-aware candidate");
+    assert!(
+        slot_input.is_slot_aware(),
+        "the candidate carries slot identity"
+    );
+    let plan = collect_mixed_graphic_obligations_v1(&slot_input).expect("the plan collects");
+
+    let root = &plan.obligations()[0];
+    assert_eq!(
+        root.origin(),
+        MixedGraphicOriginV1::PlatformRootRegistration
+    );
+    assert_eq!(root.namespace(), AssetNamespace::Platform);
+    assert_eq!(root.slot(), Some("primary"));
+    assert!(
+        root.declaring_owner().is_none(),
+        "a root registration has no EFS owner"
+    );
+    assert_eq!(root.local_index(), 0);
+    assert_eq!(root.role(), PropertyKey::GraphicLogo);
+    assert_eq!(root.exposure(), Exposure::Public);
+    assert_eq!(plan.platform_count(), 1);
+    assert_eq!(plan.entity_count(), 2, "two authored named slots");
+
+    for (role, reference, exposure, internal) in [
+        (
+            PropertyKey::GraphicFavicon,
+            "icons/favicon.png",
+            Exposure::Public,
+            false,
+        ),
+        (
+            PropertyKey::GraphicSocialPreview,
+            "social/preview.png",
+            Exposure::Internal,
+            true,
+        ),
+    ] {
+        let obligation = plan
+            .obligations()
+            .iter()
+            .find(|obligation| obligation.role() == role)
+            .unwrap_or_else(|| panic!("{} is planned", role.name()));
+        assert_eq!(obligation.origin(), MixedGraphicOriginV1::AuthoredSelection);
+        assert_eq!(
+            obligation.slot(),
+            Some("primary"),
+            "{} keeps its slot",
+            role.name()
+        );
+        assert_eq!(obligation.declaring_owner(), Some(&bali_en_owner()));
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.reference().reference(), reference);
+        assert_eq!(obligation.exposure(), exposure);
+        assert_eq!(obligation.is_internal(), internal);
+    }
+
+    // 2. The parity candidate: a legacy multi-value role, with no slot identity invented for either value.
+    let legacy_input = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), legacy_declarations())
+            .expect("the legacy declarations validate"),
+        PlatformGraphicBaselineV1::empty(binding()),
+        Vec::new(),
+    )
+    .expect("a valid parity candidate");
+    assert!(
+        !legacy_input.is_slot_aware(),
+        "a legacy candidate is parity"
+    );
+    let legacy_plan =
+        collect_mixed_graphic_obligations_v1(&legacy_input).expect("the legacy plan collects");
+    assert_eq!(legacy_plan.len(), 2, "one obligation per authored value");
+    assert_eq!(legacy_plan.platform_count(), 0);
+    for (index, obligation) in legacy_plan.obligations().iter().enumerate() {
+        assert_eq!(obligation.slot(), None, "a legacy value names no slot");
+        assert_eq!(obligation.local_index(), index);
+        assert_eq!(obligation.declaring_owner(), Some(&bali_en_owner()));
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.exposure(), Exposure::Public);
+        assert!(!obligation.is_internal());
+        // The exact authored form of every one of these values, stated per obligation rather than inferred from the
+        // fact that two of them agree with each other.
+        assert_eq!(
+            obligation.origin(),
+            MixedGraphicOriginV1::LegacyEnvelopeValue,
+            "a parity value is an accepted legacy envelope value"
+        );
+        assert_eq!(
+            obligation.operation(),
+            MixedGraphicOperationV1::LegacyAdd,
+            "its authored operation is the legacy add"
+        );
+    }
+    let references: Vec<&str> = legacy_plan
+        .obligations()
+        .iter()
+        .map(|obligation| obligation.reference().reference())
+        .collect();
+    assert_eq!(references, vec!["bg/one.png", "bg/two.png"]);
+
+    // 3. Both forms in one candidate is refused: the two formats would be double-counted.
+    let mixed = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(&graph(), legacy_declarations())
+            .expect("the legacy declarations validate"),
+        registration(),
+        vec![
+            OwnerGraphicSelectionsV1::new(bali_en_owner(), selections())
+                .expect("one selection block"),
+        ],
+    )
+    .expect("the mixed candidate is constructed");
+    let refusal = collect_mixed_graphic_obligations_v1(&mixed)
+        .err()
+        .unwrap_or_else(|| panic!("a slot-aware candidate carrying a legacy value must refuse"));
+    assert_eq!(
+        refusal.kind(),
+        MixedGraphicPlanRefusalKindV1::AmbiguousGraphicFormat,
+        "a candidate that carries both formats is refused, never double-counted"
+    );
+
+    // 4. Both plans are deterministic and authorize nothing.
+    let slot_again =
+        collect_mixed_graphic_obligations_v1(&slot_input).expect("the plan collects again");
+    let legacy_again = collect_mixed_graphic_obligations_v1(&legacy_input)
+        .expect("the legacy plan collects again");
+    assert_eq!(
+        format!("{slot_again:?}"),
+        format!("{plan:?}"),
+        "the slot plan is deterministic"
+    );
+    assert_eq!(format!("{legacy_again:?}"), format!("{legacy_plan:?}"));
+    assert!(!plan.grants_publication_authority());
+    assert!(!legacy_plan.grants_publication_authority());
+
+    // 5. Two owners at different levels, each authoring a legacy value for the same role: the private validated
+    //    selection keeps the graph's own effective order, every declaring owner, and **each owner's own** local
+    //    ordinal. Nothing is flattened into one list and no index is renumbered across owners.
+    let layered = GraphicCascadeInputV1::new(
+        validate_declared_properties_v1(
+            &graph(),
+            vec![
+                declared(
+                    bali_en_owner(),
+                    vec![(
+                        PropertyKey::GraphicBackground,
+                        inherit(vec![authored(
+                            entity_asset("bg/locale.png"),
+                            Exposure::Public,
+                        )]),
+                    )],
+                ),
+                declared(
+                    entity_owner(),
+                    vec![(
+                        PropertyKey::GraphicBackground,
+                        inherit(vec![authored(
+                            entity_asset("bg/entity.png"),
+                            Exposure::Internal,
+                        )]),
+                    )],
+                ),
+            ],
+        )
+        .expect("the layered declarations validate"),
+        PlatformGraphicBaselineV1::empty(binding()),
+        Vec::new(),
+    )
+    .expect("a valid layered parity candidate");
+    let layered_plan =
+        collect_mixed_graphic_obligations_v1(&layered).expect("the layered plan collects");
+    let mut references = Vec::new();
+    let mut owners = Vec::new();
+    let mut ordinals = Vec::new();
+    let mut internal = Vec::new();
+    for obligation in layered_plan.obligations() {
+        references.push(obligation.reference().reference().to_owned());
+        owners.push(
+            obligation
+                .declaring_owner()
+                .cloned()
+                .expect("a legacy value is authored by an EFS owner"),
+        );
+        ordinals.push(obligation.local_index());
+        internal.push(obligation.is_internal());
+        // Both values are the same authored legacy form, stated per obligation: a legacy envelope value added by the
+        // accepted legacy operation. Nothing about one obligation is inferred from another's value.
+        assert_eq!(
+            obligation.origin(),
+            MixedGraphicOriginV1::LegacyEnvelopeValue,
+            "each layered value is an accepted legacy envelope value"
+        );
+        assert_eq!(
+            obligation.operation(),
+            MixedGraphicOperationV1::LegacyAdd,
+            "each layered value is authored by the legacy add operation"
+        );
+        assert_eq!(
+            obligation.slot(),
+            None,
+            "a legacy value never gains a slot identity from another layer"
+        );
+        assert_eq!(obligation.namespace(), AssetNamespace::Entity);
+        assert_eq!(obligation.role(), PropertyKey::GraphicBackground);
+    }
+    assert_eq!(
+        references,
+        vec!["bg/entity.png".to_owned(), "bg/locale.png".to_owned()],
+        "the effective order is the graph's own: the entity layer before the locale layer"
+    );
+    assert_eq!(
+        owners,
+        vec![entity_owner(), bali_en_owner()],
+        "each value keeps the owner that authored it"
+    );
+    assert_eq!(
+        ordinals,
+        vec![0, 0],
+        "each owner's own authored ordinal, not one flattening counter"
+    );
+    assert_eq!(
+        internal,
+        vec![true, false],
+        "exposure is the authored per-value exposure"
+    );
+    assert_eq!(layered_plan.len(), 2, "one obligation per authored value");
+    assert!(!layered_plan.grants_publication_authority());
+
+    // 6. The same layered candidate resolved by the accepted typed cascade. The plan above enumerates the authored
+    //    values; this resolves them, and the two must be the same selection. For the **nearest** owner the
+    //    target-effective legacy slice is the graph's own order, every value keeps the owner that declared it and that
+    //    owner's own ordinal, and the record the slice belongs to is the effective owner — so an inherited value is
+    //    effective here while it was declared one level up.
+    let cascade = layered
+        .resolve_graphic_cascade_all_v1()
+        .unwrap_or_else(|failure| panic!("the layered cascade resolves: {failure}"));
+    let target_record = cascade
+        .for_owner(&bali_en_owner())
+        .expect("the locale representation is a resolved owner");
+    assert_eq!(
+        target_record.owner(),
+        &bali_en_owner(),
+        "the effective owner of this slice is the nearest owner"
+    );
+    let target_role = target_record
+        .role(PropertyKey::GraphicBackground)
+        .expect("the nearest owner carries the background role");
+    assert!(
+        target_role.slots().is_empty(),
+        "a parity role never invents a slot identity"
+    );
+    assert_eq!(
+        target_role.suppressed_at(),
+        None,
+        "no layer suppressed the role, so the slice is the authored cascade itself"
+    );
+    let mut effective = Vec::new();
+    for value in target_role.legacy() {
+        let PropertyValueV1::Graphic(reference) = value.data() else {
+            panic!("every effective background value is a graphic reference");
+        };
+        effective.push((
+            reference.reference().to_owned(),
+            value.origin_owner().clone(),
+            value.origin_local_index(),
+            value.exposure(),
+        ));
+    }
+    assert_eq!(
+        effective,
+        vec![
+            (
+                "bg/entity.png".to_owned(),
+                entity_owner(),
+                0,
+                Exposure::Internal
+            ),
+            (
+                "bg/locale.png".to_owned(),
+                bali_en_owner(),
+                0,
+                Exposure::Public
+            ),
+        ],
+        "the target-effective slice is the graph's order, with each value's own declaring owner, ordinal and exposure"
+    );
+    assert_eq!(
+        target_role.legacy()[0].origin_owner(),
+        &entity_owner(),
+        "the inherited value is effective at the representation but declared by the Entity layer"
+    );
+    // The Entity layer's own record holds only what that layer authored: one level up, declared and effective coincide.
+    let entity_role = cascade
+        .for_owner(&entity_owner())
+        .expect("the Entity layer is a resolved owner")
+        .role(PropertyKey::GraphicBackground)
+        .expect("the Entity layer carries the background role");
+    let entity_effective: Vec<(&str, usize)> = entity_role
+        .legacy()
+        .iter()
+        .map(|value| {
+            (
+                value
+                    .data()
+                    .asset_reference()
+                    .expect("a graphic value")
+                    .reference(),
+                value.origin_local_index(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        entity_effective,
+        vec![("bg/entity.png", 0)],
+        "the Entity layer's own slice holds exactly the one value it authored"
+    );
+
+    // The plan enumerates exactly that target-effective slice, in that order, so the sources verified at acquisition
+    // are the ones the nearest owner actually resolves — no more, and no fewer.
+    let planned: Vec<(String, QualifiedOwnerV1, usize, Exposure)> = layered_plan
+        .obligations()
+        .iter()
+        .filter(|obligation| obligation.role() == PropertyKey::GraphicBackground)
+        .map(|obligation| {
+            (
+                obligation.reference().reference().to_owned(),
+                obligation
+                    .declaring_owner()
+                    .cloned()
+                    .expect("a legacy value has a declaring owner"),
+                obligation.local_index(),
+                obligation.exposure(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        planned, effective,
+        "the private acquisition plan enumerates exactly the target-effective legacy selection"
+    );
+
+    // Validated private exclusion: the `internal` value is authored, planned, acquired and resolved — it is never
+    // omitted — and the public subset of the same role is exactly the public value. Exclusion is selection, and it is
+    // decided from the value's own typed exposure.
+    let public: Vec<&str> = target_role
+        .legacy()
+        .iter()
+        .filter(|value| value.exposure().is_public())
+        .map(|value| {
+            value
+                .data()
+                .asset_reference()
+                .expect("a graphic value")
+                .reference()
+        })
+        .collect();
+    assert_eq!(
+        public,
+        vec!["bg/locale.png"],
+        "the internal inherited value is excluded from the public subset of the role"
+    );
+    assert_eq!(
+        target_role
+            .legacy()
+            .iter()
+            .filter(|value| value.exposure().is_public())
+            .count(),
+        target_role.legacy().len() - 1,
+        "one of the two effective values is private, and the private one is still present"
+    );
+
+    println!(
+        "r119_09 slot_obligations={} legacy_obligations={} layered_effective={} layered_public={} \
+         layered_declaring_owners={} mixed=refused",
+        plan.len(),
+        legacy_plan.len(),
+        effective.len(),
+        public.len(),
+        owners.len()
+    );
+}

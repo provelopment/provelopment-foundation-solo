@@ -18,3 +18,16 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+crates/solo-cli/tests/fixtures/foundation-donor-icons/** -text
+platform/assets/** -text
+
+# The pinned Unicode conformance corpus is byte-identical upstream data and is verified
+# by SHA-256, so it must never be line-ending converted on any host.
+crates/solo-adapters/tests/data/unicode18/** -text
+
+# The pinned IDNA corpus is the same: upstream Unicode and WPT data, digest-verified, so it must
+# stay byte-identical on every host.
+crates/solo-adapters/tests/data/idna/** -text
+# The vendored conformance corpora are byte-exact fixtures: they are never line-ending converted, so the
+# SHA-256 the suite asserts at run time is the same on every host and matches the committed blob.
+crates/solo-adapters/tests/data/markdown/*.jsonl -text

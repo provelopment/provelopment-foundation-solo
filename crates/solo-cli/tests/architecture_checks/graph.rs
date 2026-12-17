@@ -38,10 +38,37 @@ pub const APPROVED_DEV_OWNER: &str = "solo-cli";
 /// only for `cfg(target_os = "linux")` and `windows-sys` only for `cfg(windows)` — so a
 /// single host never compiles both, and the locked graph therefore carries exactly one
 /// `windows-sys`, which is what keeps `multiple-versions = "deny"` satisfied.
-pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 9] = [
+///
+/// The five `icu_*` roots are the pinned ICU4X 2.4.0 Unicode 18 / CLDR 49 data roots approved
+/// by `SOLO-WO-118 R23` for the nonpublishing locale and route-literal preflight. They are
+/// ordinary safe data/string APIs of the outer adapter: no I/O, no native library and no
+/// second Unicode version enters the graph through them.
+///
+/// `idna` and `idna_adapter` are the two IDNA / UTS #46 roots the archived charter §6A.7 selects by
+/// exact version (`1.1.0` and `1.2.2`) for the concurrent Site address boundary. `idna_adapter` is
+/// declared directly so the locked graph cannot drift onto a different Unicode data source. Their
+/// `icu_normalizer`/`icu_properties` requirement resolves onto the same 2.4.0 family already
+/// listed above, so they add no second ICU4X version, no second Unicode version, no native
+/// library, no I/O and no network access.
+///
+/// `comrak` is the archived charter §6A.2 / §6A.10 Markdown grammar pin (`=0.56.0`) for the
+/// Markdown profile adapter. It is compiled with no default feature, is given only the admitted GFM
+/// extensions at run time, and its syntax tree is inspected and refused before rendering. It performs no
+/// I/O, starts no process, resolves no schema and opens no socket; its sixteen locked transitive nodes are
+/// enumerated in [`APPROVED_ADAPTER_CLOSURE`] so none can appear silently.
+pub const APPROVED_ADAPTER_EXTERNAL_NORMAL: [&str; 18] = [
+    "comrak",
     "gif",
+    "icu_casemap",
+    "icu_locale",
+    "icu_locale_core",
+    "icu_normalizer",
+    "icu_properties",
+    "idna",
+    "idna_adapter",
     "image",
     "libc",
+    "oxideav-avif",
     "quick-xml",
     "rustix",
     "serde",
@@ -58,37 +85,72 @@ pub const APPROVED_ADAPTER_EXTERNAL_OWNER: &str = "solo-adapters";
 ///
 /// It is enumerated rather than computed so that a new transitive component cannot
 /// appear silently: an unlisted node is an unapproved reachability and is refused.
-pub const APPROVED_ADAPTER_CLOSURE: [&str; 47] = [
+pub const APPROVED_ADAPTER_CLOSURE: [&str; 100] = [
     "adler2",
     "arrayvec",
     "autocfg",
     "bitflags",
     "bytemuck",
     "byteorder-lite",
+    "caseless",
     "cfg-if",
+    "comrak",
     "crc32fast",
+    "displaydoc",
+    "entities",
     "errno",
     "euclid",
+    "fastrand",
     "fdeflate",
+    "fearless_simd",
+    "fearless_simd_macros",
+    "finl_unicode",
     "flate2",
     "gif",
+    "icu_casemap",
+    "icu_casemap_data",
+    "icu_collections",
+    "icu_locale",
+    "icu_locale_core",
+    "icu_locale_data",
+    "icu_locale_fallback",
+    "icu_locale_fallback_data",
+    "icu_normalizer",
+    "icu_normalizer_data",
+    "icu_properties",
+    "icu_properties_data",
+    "icu_provider",
+    "idna",
+    "idna_adapter",
     "image",
     "image-webp",
     "itoa",
     "kurbo",
     "libc",
     "linux-raw-sys",
+    "litemap",
     "memchr",
+    "memchr-n",
     "miniz_oxide",
     "moxcms",
     "num-traits",
+    "oxideav-av1",
+    "oxideav-avif",
+    "oxideav-core",
+    "oxideav-heif",
+    "phf",
+    "phf_codegen",
+    "phf_generator",
+    "phf_shared",
     "png",
     "polycool",
+    "potential_utf",
     "proc-macro2",
     "pxfm",
     "quick-error",
     "quick-xml",
     "quote",
+    "rustc-hash",
     "rustix",
     "serde",
     "serde_core",
@@ -97,12 +159,30 @@ pub const APPROVED_ADAPTER_CLOSURE: [&str; 47] = [
     "simd-adler32",
     "siphasher",
     "smallvec",
+    "stable_deref_trait",
     "svgtypes",
     "syn",
+    "synstructure",
+    "thiserror",
+    "thiserror-impl",
+    "tinystr",
+    "tinyvec",
+    "typed-arena",
     "unicode-ident",
+    "unicode-normalization",
+    "utf8_iter",
+    "utf_types",
     "weezl",
     "windows-link",
     "windows-sys",
+    "writeable",
+    "yoke",
+    "yoke-derive",
+    "zerofrom",
+    "zerofrom-derive",
+    "zerotrie",
+    "zerovec",
+    "zerovec-derive",
     "zmij",
     "zune-core",
     "zune-jpeg",

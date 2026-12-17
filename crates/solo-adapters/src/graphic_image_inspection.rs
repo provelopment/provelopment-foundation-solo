@@ -682,6 +682,25 @@ pub fn run_internal_image_worker_v1(args: &[std::ffi::OsString]) -> Option<u8> {
         }
         return Some(run_svg_worker_child_v1(claimed, mode));
     }
+    // The AVIF still worker is its own closed token: the accepted five-format V3 arm below stays
+    // exactly as it is, so no V3 path can reach this decoder.
+    if args.get(2).and_then(|token| token.to_str())
+        == Some(crate::graphic_avif_inspection::AVIF_WORKER_TOKEN_V1)
+    {
+        let Some(claimed) = args
+            .get(3)
+            .and_then(|token| token.to_str())
+            .and_then(MediaWorkerDigestV1::parse_lower_hex)
+        else {
+            return Some(IMAGE_WORKER_EXIT_REFUSED_V1);
+        };
+        if args.len() > 4 {
+            return Some(IMAGE_WORKER_EXIT_REFUSED_V1);
+        }
+        return Some(crate::graphic_avif_inspection::run_avif_worker_child_v1(
+            claimed,
+        ));
+    }
     let Some(format) = args
         .get(2)
         .and_then(|token| token.to_str())
@@ -1493,6 +1512,398 @@ pub fn inspect_entity_graphic_images_v2(
             EntityImageOutcomeV2::Refused(EntityImageRefusalV2::Inspection(refusal))
         }
     }
+}
+
+/// The authored format one host-test mixed candidate uses (`SOLO-WO-118 R18`).
+///
+/// A **slot-aware** candidate uses R17 slot selections; a **legacy** candidate uses the accepted
+/// property envelope's unqualified graphic values, which is the byte-identical parity case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestMixedFormatV1 {
+    /// R17 slot selections (`supersede`/`append`), the opt-in format.
+    SlotAware,
+    /// The accepted legacy envelope format, which carries no slot identity.
+    LegacyEnvelope,
+    /// Both formats at once. The closed obligation plan must refuse this ambiguity rather than
+    /// double-count or silently reinterpret one of them.
+    Both,
+}
+
+/// One authored declaration for the closed R18 host-test seam.
+#[derive(Debug, Clone, Copy)]
+pub struct TestMixedDeclarationV1 {
+    /// The EFS owner that authored it.
+    pub owner: TestOwnerV1,
+    /// The registered graphic role token: `logo`, `favicon`, `banner`, `background` or
+    /// `social-preview`.
+    pub role: &'static str,
+    /// The explicit slot: `primary` for a singular role, any named slot for `background`.
+    pub slot: &'static str,
+    /// The explicit namespace: `entity` or `platform`. Never inferred from the reference text.
+    pub namespace: &'static str,
+    /// The authored reference text, with no namespace prefix.
+    pub reference: &'static str,
+    /// Whether the slot-aware selection supersedes rather than appends.
+    pub supersede: bool,
+    /// `public` or `internal`.
+    pub exposure: &'static str,
+}
+
+/// The closed result of the R18 host-test seam.
+///
+/// It carries the accepted plan plus the resolved facts a host test needs, all as plain strings, so
+/// the `solo-cli` integration-test crate can prove the real cascade and the real plan without a
+/// `solo-domain` dependency of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestMixedCandidateV1 {
+    plan: solo_application::MixedGraphicPlanV1,
+    refusal: Option<&'static str>,
+    slot_aware: bool,
+    winners: Vec<(String, String)>,
+    logo_lineage: usize,
+    banner_suppressed: bool,
+}
+
+impl TestMixedCandidateV1 {
+    /// The accepted plan, or an empty plan when the candidate itself was refused.
+    #[must_use]
+    pub const fn plan(&self) -> &solo_application::MixedGraphicPlanV1 {
+        &self.plan
+    }
+
+    /// The stable token of the first construction/plan refusal, when the candidate was refused.
+    #[must_use]
+    pub const fn refusal(&self) -> Option<&'static str> {
+        self.refusal
+    }
+
+    /// Whether the candidate is in the opt-in slot-aware format.
+    #[must_use]
+    pub const fn is_slot_aware(&self) -> bool {
+        self.slot_aware
+    }
+
+    /// The representation's winning `(role, reference)` pairs, in registry then slot order.
+    #[must_use]
+    pub fn winners(&self) -> &[(String, String)] {
+        &self.winners
+    }
+
+    /// The `graphic.logo` winner's lineage length at the representation, when one resolved.
+    #[must_use]
+    pub const fn logo_lineage(&self) -> usize {
+        self.logo_lineage
+    }
+
+    /// Whether `graphic.banner` carries a recorded suppression at or above the representation.
+    #[must_use]
+    pub const fn banner_suppressed(&self) -> bool {
+        self.banner_suppressed
+    }
+}
+
+/// Builds one **real** validated R17 mixed candidate for the host tests (`SOLO-WO-118 R18`).
+///
+/// It runs the production constructors — the validated declaration stage, the verified approved
+/// binding, the closed registration table, the slot selections, the whole-candidate resolution and
+/// the closed obligation plan — and returns the accepted plan plus the resolved facts as plain
+/// strings. It opens no file, reads no catalogue and grants no authority; the host test supplies
+/// the real roots and the real reader separately.
+#[must_use]
+pub fn test_mixed_candidate_v1(
+    registration: Option<(&'static str, &str)>,
+    format: TestMixedFormatV1,
+    declarations: &[TestMixedDeclarationV1],
+) -> TestMixedCandidateV1 {
+    match build_test_candidate_v1(registration, format, declarations) {
+        Ok(built) => TestMixedCandidateV1 {
+            plan: built.plan,
+            refusal: None,
+            slot_aware: built.slot_aware,
+            winners: built.winners,
+            logo_lineage: built.logo_lineage,
+            banner_suppressed: built.banner_suppressed,
+        },
+        Err(token) => TestMixedCandidateV1 {
+            plan: solo_application::MixedGraphicPlanV1::empty(),
+            refusal: Some(token),
+            slot_aware: format == TestMixedFormatV1::SlotAware,
+            winners: Vec::new(),
+            logo_lineage: 0,
+            banner_suppressed: false,
+        },
+    }
+}
+
+/// The real validated candidate the host tests can build, kept opaque to the caller.
+///
+/// `SOLO-WO-118 R19` needs the accepted `GraphicCascadeInputV1` itself plus its scoped owner so the
+/// real delivery-preparation path can run. The candidate stays here, inside the adapter crate: the
+/// `solo-cli` test crate never names a domain type and never constructs one.
+pub struct TestBuiltCandidateV1 {
+    /// The validated R17 candidate.
+    pub input: solo_domain::GraphicCascadeInputV1,
+    /// The one representation owner the package is scoped to.
+    pub target: solo_domain::QualifiedOwnerV1,
+    /// The whole-graph mixed plan.
+    pub plan: solo_application::MixedGraphicPlanV1,
+    /// Whether the candidate opted into R17 slot awareness.
+    pub slot_aware: bool,
+    /// The representation's winning `(role, reference)` pairs.
+    pub winners: Vec<(String, String)>,
+    /// The `graphic.logo` winner's lineage length.
+    pub logo_lineage: usize,
+    /// Whether `graphic.banner` carries a recorded suppression.
+    pub banner_suppressed: bool,
+}
+
+/// Builds one real validated candidate, or the stable token of its first refusal.
+fn build_test_candidate_v1(
+    registration: Option<(&'static str, &str)>,
+    format: TestMixedFormatV1,
+    declarations: &[TestMixedDeclarationV1],
+) -> Result<TestBuiltCandidateV1, &'static str> {
+    use solo_application::collect_mixed_graphic_obligations_v1;
+    use solo_domain::{ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1};
+    use solo_domain::{
+        AuthoredPropertyValueV1, CurrentContextV1, DeclaredOwnerPropertiesV1, EfsOwnershipDraft,
+        EntityIdV1, FacetDraft, FacetIdV1, GraphicCascadeInputV1, GraphicSlotSelectionV1,
+        Inheritance, LocaleKeyV1, OwnerGraphicSelectionsV1, PageDraft, PageIdV1,
+        PlatformAssetMediaClassV1, PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+        PropertyDeclarationV1, PropertyKey, PropertyValueV1, SiteDraft, SiteIdV1,
+        validate_declared_properties_v1,
+    };
+
+    let entity = EntityIdV1::parse("example").expect("a canonical Entity identifier");
+    let mut page = PageDraft::new(PageIdV1::parse("home").expect("a canonical Page identifier"));
+    page.add_representation(
+        LocaleKeyV1::from_already_canonical("en-001").expect("a canonical full locale"),
+    );
+    let mut site = SiteDraft::new(SiteIdV1::parse("bali").expect("a canonical Site identifier"));
+    site.add_page(page);
+    let mut facet =
+        FacetDraft::new(FacetIdV1::parse("main").expect("a canonical Facet identifier"));
+    facet.add_site(site);
+    let mut draft = EfsOwnershipDraft::new(entity.clone());
+    draft.add_facet(facet);
+    let graph = match draft.build() {
+        Ok(graph) => graph,
+        Err(_) => return Err("graph-invalid"),
+    };
+
+    // The verified approved binding: one asset when a registration is requested, otherwise a
+    // binding that registers nothing. The digest text is the caller's, so a host test can pin the
+    // real catalogue value or deliberately supply an unapproved one.
+    let asset_id = registration.map_or("icons/icon-home.svg", |(id, _)| id);
+    let asset_digest = registration.map_or_else(|| "0".repeat(64), |(_, digest)| digest.to_owned());
+    let class = if asset_id.ends_with(".png") {
+        PlatformAssetMediaClassV1::Png
+    } else {
+        PlatformAssetMediaClassV1::Svg
+    };
+    let asset = match ApprovedPlatformAssetV1::new(asset_id, &asset_digest, class) {
+        Ok(asset) => asset,
+        Err(_) => return Err("binding-invalid"),
+    };
+    let binding = match ApprovedPlatformGraphicBindingV1::new(
+        "1.0.0",
+        "ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7",
+        vec![asset],
+    ) {
+        Ok(binding) => binding,
+        Err(_) => return Err("binding-invalid"),
+    };
+    let baseline = match registration {
+        None => PlatformGraphicBaselineV1::empty(binding),
+        Some((id, digest)) => {
+            let reference = match solo_domain::AssetReferenceV1::parse(
+                solo_domain::AssetNamespace::Platform,
+                id,
+            ) {
+                Ok(reference) => reference,
+                Err(_) => return Err("registration-invalid"),
+            };
+            let record = match PlatformGraphicBaselineRecordV1::new(
+                PropertyKey::GraphicLogo,
+                "primary",
+                reference,
+                digest,
+            ) {
+                Ok(record) => record,
+                Err(refusal) => return Err(refusal.detail()),
+            };
+            match PlatformGraphicBaselineV1::new(binding, vec![record]) {
+                Ok(baseline) => baseline,
+                Err(refusal) => return Err(refusal.detail()),
+            }
+        }
+    };
+    let mut declared: Vec<DeclaredOwnerPropertiesV1> = Vec::new();
+    let mut blocks: Vec<OwnerGraphicSelectionsV1> = Vec::new();
+    for owner in [
+        TestOwnerV1::Entity,
+        TestOwnerV1::Facet,
+        TestOwnerV1::Site,
+        TestOwnerV1::Page,
+        TestOwnerV1::Representation,
+    ] {
+        let entries: Vec<&TestMixedDeclarationV1> = declarations
+            .iter()
+            .filter(|declaration| declaration.owner == owner)
+            .collect();
+        if entries.is_empty() {
+            continue;
+        }
+        let wants_selections = matches!(
+            format,
+            TestMixedFormatV1::SlotAware | TestMixedFormatV1::Both
+        );
+        let wants_envelope = matches!(
+            format,
+            TestMixedFormatV1::LegacyEnvelope | TestMixedFormatV1::Both
+        );
+        if wants_selections {
+            let mut selections = Vec::new();
+            for entry in &entries {
+                let Some(role) = role_of(entry.role) else {
+                    return Err("role-invalid");
+                };
+                let Some(namespace) = namespace_of(entry.namespace) else {
+                    return Err("namespace-invalid");
+                };
+                let Ok(reference) =
+                    solo_domain::AssetReferenceV1::parse(namespace, entry.reference)
+                else {
+                    return Err("reference-invalid");
+                };
+                let Some(exposure) = exposure_of(entry.exposure) else {
+                    return Err("exposure-invalid");
+                };
+                let selection = if entry.supersede {
+                    GraphicSlotSelectionV1::supersede(role, entry.slot, reference, exposure)
+                } else {
+                    GraphicSlotSelectionV1::append(role, entry.slot, reference, exposure)
+                };
+                match selection {
+                    Ok(selection) => selections.push(selection),
+                    Err(refusal) => return Err(refusal.detail()),
+                }
+            }
+            match OwnerGraphicSelectionsV1::new(owner.owner_v1(), selections) {
+                Ok(block) => blocks.push(block),
+                Err(refusal) => return Err(refusal.detail()),
+            }
+        }
+        if wants_envelope {
+            {
+                let mut per_role: Vec<(PropertyKey, Vec<AuthoredPropertyValueV1>)> = Vec::new();
+                for entry in &entries {
+                    let Some(role) = role_of(entry.role) else {
+                        return Err("role-invalid");
+                    };
+                    let Some(namespace) = namespace_of(entry.namespace) else {
+                        return Err("namespace-invalid");
+                    };
+                    let Ok(reference) =
+                        solo_domain::AssetReferenceV1::parse(namespace, entry.reference)
+                    else {
+                        return Err("reference-invalid");
+                    };
+                    let Some(exposure) = exposure_of(entry.exposure) else {
+                        return Err("exposure-invalid");
+                    };
+                    let Ok(authored) =
+                        AuthoredPropertyValueV1::new(PropertyValueV1::graphic(reference), exposure)
+                    else {
+                        return Err("authored-invalid");
+                    };
+                    match per_role.iter_mut().find(|(key, _)| *key == role) {
+                        Some((_, values)) => values.push(authored),
+                        None => per_role.push((role, vec![authored])),
+                    }
+                }
+                let entries_v1: Vec<(PropertyKey, PropertyDeclarationV1)> = per_role
+                    .into_iter()
+                    .map(|(role, values)| {
+                        (
+                            role,
+                            PropertyDeclarationV1::new(
+                                Inheritance::Inherit,
+                                CurrentContextV1::Values(values),
+                            ),
+                        )
+                    })
+                    .collect();
+                match DeclaredOwnerPropertiesV1::new(owner.owner_v1(), entries_v1) {
+                    Ok(set) => declared.push(set),
+                    Err(refusal) => return Err(refusal.detail()),
+                }
+            }
+        }
+    }
+
+    let validated = match validate_declared_properties_v1(&graph, declared) {
+        Ok(validated) => validated,
+        Err(refusal) => return Err(refusal.detail()),
+    };
+    let input = match GraphicCascadeInputV1::new(validated, baseline, blocks) {
+        Ok(input) => input,
+        Err(refusal) => return Err(refusal.detail()),
+    };
+    let slot_aware = input.is_slot_aware();
+    let plan = match collect_mixed_graphic_obligations_v1(&input) {
+        Ok(plan) => plan,
+        Err(refusal) => return Err(refusal.detail()),
+    };
+    let resolved = match input.resolve_graphic_cascade_all_v1() {
+        Ok(resolved) => resolved,
+        Err(failure) => return Err(failure.detail()),
+    };
+    let target = TestOwnerV1::Representation.owner_v1();
+    let Some(record) = resolved.for_owner(&target) else {
+        return Err("resolution-incomplete");
+    };
+    let mut winners: Vec<(String, String)> = Vec::new();
+    let mut logo_lineage = 0_usize;
+    let mut banner_suppressed = false;
+    for role in PropertyKey::ALL.into_iter().filter(|key| key.is_graphic()) {
+        let Some(role_record) = record.role(role) else {
+            continue;
+        };
+        for slot in role_record.slots() {
+            winners.push((role.name().to_owned(), slot.source().reference().to_owned()));
+            if role == PropertyKey::GraphicLogo {
+                logo_lineage = slot.lineage().len();
+            }
+        }
+        if role == PropertyKey::GraphicBanner && role_record.suppressed_at().is_some() {
+            banner_suppressed = true;
+        }
+    }
+    Ok(TestBuiltCandidateV1 {
+        input,
+        target,
+        plan,
+        slot_aware,
+        winners,
+        logo_lineage,
+        banner_suppressed,
+    })
+}
+
+/// Maps one host-test role token to the registered graphic role.
+fn role_of(token: &str) -> Option<solo_domain::PropertyKey> {
+    solo_domain::PropertyKey::from_name(&format!("graphic.{token}"))
+}
+
+/// Maps one host-test namespace token to the explicit namespace.
+fn namespace_of(token: &str) -> Option<solo_domain::AssetNamespace> {
+    solo_domain::AssetNamespace::from_name(token)
+}
+
+/// Maps one host-test exposure token to the authored exposure.
+fn exposure_of(token: &str) -> Option<solo_domain::Exposure> {
+    solo_domain::Exposure::from_name(token)
 }
 
 /// Which EFS owner a host-test declaration is authored on.
@@ -3139,4 +3550,442 @@ pub fn inspect_entity_graphic_images_v3(
             EntityImageOutcomeV3::Refused(refusal)
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// `SOLO-WO-118 R11` — the V4 six-format whole-candidate composition.
+//
+// V4 adds no decoder and no second child. It composes the two already-accepted confined ports —
+// the V3 five-format adapter and the R10 AVIF V1 adapter — behind one read of the real confined
+// source set, and hands their results to the inward V4 whole-set validator. The V3 entrypoints and
+// their historic `avif-unsupported-v3` refusal are untouched.
+// ---------------------------------------------------------------------------------------------
+
+/// The composed six-format inspection adapter: five legacy formats plus the confined AVIF class.
+pub struct ConfinedGraphicInspectAdapterV4 {
+    legacy: ConfinedGraphicInspectAdapterV3,
+    avif: crate::graphic_avif_inspection::ConfinedAvifInspectAdapterV1,
+}
+
+impl ConfinedGraphicInspectAdapterV4 {
+    /// Binds both halves to the one already-trusted `solo-cli` executable.
+    ///
+    /// No second binary, decoder or process launcher exists: the V3 half starts the accepted
+    /// PNG/JPEG/WebP/GIF/SVG child paths and the AVIF half starts the accepted R10 child path.
+    #[must_use]
+    pub fn new(executable: &Path) -> Self {
+        Self {
+            legacy: ConfinedGraphicInspectAdapterV3::new(executable),
+            avif: crate::graphic_avif_inspection::ConfinedAvifInspectAdapterV1::new(
+                executable.to_path_buf(),
+            ),
+        }
+    }
+
+    /// Every child process the AVIF half actually observed, in launch order.
+    ///
+    /// This is reported host evidence for tests; it grants nothing and is never consulted by a
+    /// decision. The V3 half reports its own identifiers inside each observation.
+    #[must_use]
+    pub fn observed_avif_pids_v1(&self) -> Vec<u32> {
+        self.avif.observed_pids_v1()
+    }
+}
+
+impl solo_application::GraphicImageInspectPortV3 for ConfinedGraphicInspectAdapterV4 {
+    fn inspect_v3(
+        &self,
+        request: &solo_application::GraphicImageInspectRequestV3,
+    ) -> solo_application::GraphicImageInspectPortOutcomeV3 {
+        self.legacy.inspect_v3(request)
+    }
+}
+
+impl solo_application::MediaWorkerPortV1 for ConfinedGraphicInspectAdapterV4 {
+    fn inspect_avif(
+        &self,
+        request: &solo_application::MediaWorkerRequestV1<'_>,
+    ) -> solo_application::MediaWorkerRunV1 {
+        self.avif.inspect_avif(request)
+    }
+}
+
+/// One whole-owner V4 outcome: every obligation inspected, or one attributable refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntityImageOutcomeV4 {
+    /// Every declared obligation was inspected across all six formats.
+    Complete(solo_application::GraphicImageInspectionSetV4),
+    /// The confined source read failed with its own typed refusal.
+    ReadRefused(solo_application::GraphicAssetReadRefusalV1),
+    /// One obligation was refused; no partial result exists.
+    Refused(solo_application::GraphicImageInspectRefusalV4),
+}
+
+/// Reads the real confined sources once, then inspects the whole six-format candidate.
+///
+/// The chain is the accepted one: validated inventory, one real confined source read over the
+/// owner's capability, one freshly supervised single-use child per source in exactly the accepted
+/// form for that format, then the inward whole-set validator. Nothing here decodes in the parent,
+/// infers a format from bytes, or substitutes a reader.
+#[must_use]
+pub fn inspect_entity_graphic_images_v4(
+    root: &ContentRootCapability,
+    inventory: &GraphicAssetObligationInventoryV1,
+    executable: &Path,
+) -> EntityImageOutcomeV4 {
+    use solo_application::GraphicAssetReadSetOutcomeV1;
+    let source_set = match read_graphic_asset_bytes_v1(inventory, root) {
+        GraphicAssetReadSetOutcomeV1::Complete(set) => set,
+        GraphicAssetReadSetOutcomeV1::Refused(refusal) => {
+            return EntityImageOutcomeV4::ReadRefused(refusal);
+        }
+    };
+    let adapter = ConfinedGraphicInspectAdapterV4::new(executable);
+    match solo_application::inspect_graphic_image_source_set_v4(&source_set, &adapter, &adapter) {
+        solo_application::GraphicImageInspectionOutcomeV4::Complete(set) => {
+            EntityImageOutcomeV4::Complete(set)
+        }
+        solo_application::GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+            EntityImageOutcomeV4::Refused(refusal)
+        }
+    }
+}
+
+/// The authored shape one `SOLO-WO-118 R19` host-test package request uses.
+///
+/// It is a **test seam**, not a product surface: it builds the same real candidate the R18 seam
+/// builds, then runs the real delivery-preparation path over the two real roots. It cannot create a
+/// route, a server or a published asset.
+pub struct TestPackageSeamV1<'a> {
+    /// The optional root-layer Platform registration.
+    pub registration: Option<(&'static str, &'a str)>,
+    /// The authored format of the candidate.
+    pub format: TestMixedFormatV1,
+    /// The authored declarations.
+    pub declarations: &'a [TestMixedDeclarationV1],
+    /// A deliberately foreign plan, to prove the identity binding refuses it.
+    pub foreign_plan: Option<&'a solo_application::MixedGraphicPlanV1>,
+    /// The test-only prepublication display eligibility case.
+    pub eligibility: solo_application::PrepublicationDisplayEligibilityV1,
+    /// The bounded package limits.
+    pub limits: solo_application::GraphicPackageLimitsV1,
+}
+
+/// One prepared entry as the host tests see it: outward facts plus its exact bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestPreparedEntryV1 {
+    /// The deterministic content-addressed key.
+    pub content_key: String,
+    /// The graphic role name.
+    pub role: String,
+    /// The named slot.
+    pub slot: String,
+    /// The confirmed MIME type.
+    pub mime: &'static str,
+    /// The stable format token.
+    pub format: &'static str,
+    /// The accepted intrinsic width.
+    pub width: u32,
+    /// The accepted intrinsic height.
+    pub height: u32,
+    /// The exact output digest.
+    pub output_sha256: String,
+    /// The exact source digest that passed inspection.
+    pub source_sha256: String,
+    /// Exactly the staged output bytes.
+    pub payload: Vec<u8>,
+}
+
+/// The closed result of one host-test package attempt, as plain values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestPreparedPackageV1 {
+    construction_refusal: Option<&'static str>,
+    package_refusal: Option<&'static str>,
+    source_refusal: Option<&'static str>,
+    entries: Vec<TestPreparedEntryV1>,
+    payload_manifest: Vec<(String, u64, String)>,
+    total_bytes: u64,
+    discoverable: bool,
+    publication_authority: bool,
+    routes_any_url: bool,
+    target_level: usize,
+    eligibility: &'static str,
+}
+
+impl TestPreparedPackageV1 {
+    /// The stable token of a candidate-construction refusal.
+    #[must_use]
+    pub const fn construction_refusal(&self) -> Option<&'static str> {
+        self.construction_refusal
+    }
+
+    /// The closed package refusal token.
+    #[must_use]
+    pub const fn package_refusal(&self) -> Option<&'static str> {
+        self.package_refusal
+    }
+
+    /// The unchanged mixed-driver refusal token.
+    #[must_use]
+    pub const fn source_refusal(&self) -> Option<&'static str> {
+        self.source_refusal
+    }
+
+    /// Every prepared entry, in selection order.
+    #[must_use]
+    pub fn entries(&self) -> &[TestPreparedEntryV1] {
+        &self.entries
+    }
+
+    /// The deduplicated payload manifest as `(content key, byte length, digest)`.
+    #[must_use]
+    pub fn payload_manifest(&self) -> &[(String, u64, String)] {
+        &self.payload_manifest
+    }
+
+    /// The exact aggregate payload bytes.
+    #[must_use]
+    pub const fn total_bytes(&self) -> u64 {
+        self.total_bytes
+    }
+
+    /// Whether the outward view may advertise itself as a discovery source.
+    #[must_use]
+    pub const fn discoverable(&self) -> bool {
+        self.discoverable
+    }
+
+    /// Whether holding this package grants publication authority. Always `false`.
+    #[must_use]
+    pub const fn publication_authority(&self) -> bool {
+        self.publication_authority
+    }
+
+    /// Whether this package assigns a routable address. Always `false`.
+    #[must_use]
+    pub const fn routes_any_url(&self) -> bool {
+        self.routes_any_url
+    }
+
+    /// The EFS depth of the scoped owner (evidence that an explicit owner was used).
+    #[must_use]
+    pub const fn target_level(&self) -> usize {
+        self.target_level
+    }
+
+    /// The applied display eligibility token.
+    #[must_use]
+    pub const fn eligibility(&self) -> &'static str {
+        self.eligibility
+    }
+
+    /// The exact `(role, slot, source digest, output digest)` provenance of every entry.
+    #[must_use]
+    pub fn provenance(&self) -> Vec<(String, String, String, String)> {
+        self.entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.role.clone(),
+                    entry.slot.clone(),
+                    entry.source_sha256.clone(),
+                    entry.output_sha256.clone(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// `SOLO-WO-118 R19` — builds one unpublished package from the two real roots.
+///
+/// It composes only already-accepted parts: the validated R17 candidate, the closed mixed plan, the
+/// accepted two-root acquisition and confined workers, and the closed delivery-preparation rules. It
+/// writes nothing outside memory and grants no authority.
+#[must_use]
+pub fn prepare_unpublished_graphic_package_from_roots_v1(
+    entity_root: &ContentRootCapability,
+    platform_root: &crate::platform_asset_read::PlatformRootCapabilityV1,
+    seam: &TestPackageSeamV1<'_>,
+    request: solo_application::PlatformSourceRequestV1<'_>,
+    executable: &Path,
+) -> TestPreparedPackageV1 {
+    let refused = |token: &'static str| TestPreparedPackageV1 {
+        construction_refusal: Some(token),
+        package_refusal: None,
+        source_refusal: None,
+        entries: Vec::new(),
+        payload_manifest: Vec::new(),
+        total_bytes: 0,
+        discoverable: false,
+        publication_authority: false,
+        routes_any_url: false,
+        target_level: 0,
+        eligibility: seam.eligibility.as_str(),
+    };
+
+    let built = match build_test_candidate_v1(seam.registration, seam.format, seam.declarations) {
+        Ok(built) => built,
+        Err(token) => return refused(token),
+    };
+    let plan = seam.foreign_plan.unwrap_or(&built.plan);
+    let package_request = solo_application::GraphicPackageRequestV1 {
+        input: &built.input,
+        plan,
+        target: &built.target,
+        eligibility: seam.eligibility,
+        limits: seam.limits,
+        platform: request,
+    };
+    let adapter = ConfinedGraphicInspectAdapterV4::new(executable);
+    let outcome = solo_application::prepare_mixed_graphic_package_v1(
+        &package_request,
+        entity_root,
+        platform_root,
+        &adapter,
+        &adapter,
+    );
+    let target_level = built.target.level_index();
+
+    let assembled = match &outcome {
+        solo_application::GraphicDeliveryPackageOutcomeV1::Prepared(package) => {
+            let view = package.public_intent();
+            let entries: Vec<TestPreparedEntryV1> = package
+                .entries()
+                .iter()
+                .map(|entry| TestPreparedEntryV1 {
+                    content_key: entry.content_key().to_owned(),
+                    role: entry.role().name().to_owned(),
+                    slot: entry.slot().unwrap_or("legacy-envelope").to_owned(),
+                    mime: entry.mime(),
+                    format: format_token_v3(entry.format()),
+                    width: entry.width(),
+                    height: entry.height(),
+                    output_sha256: entry.output_sha256().to_hex(),
+                    source_sha256: entry.source_sha256().to_hex(),
+                    payload: package
+                        .payload(entry.content_key())
+                        .map_or_else(Vec::new, |payload| payload.bytes().to_vec()),
+                })
+                .collect();
+            let manifest: Vec<(String, u64, String)> = package
+                .payloads()
+                .iter()
+                .map(|payload| {
+                    (
+                        payload.content_key().to_owned(),
+                        payload.len(),
+                        payload.sha256().to_hex(),
+                    )
+                })
+                .collect();
+            TestPreparedPackageV1 {
+                construction_refusal: None,
+                package_refusal: None,
+                source_refusal: None,
+                entries,
+                payload_manifest: manifest,
+                total_bytes: package.total_bytes(),
+                discoverable: view.discoverable(),
+                publication_authority: view.publication_authority(),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                eligibility: seam.eligibility.as_str(),
+            }
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::Refused(refusal) => {
+            TestPreparedPackageV1 {
+                package_refusal: Some(refusal.detail()),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("refused")
+            }
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::SourceRefused(driver) => {
+            TestPreparedPackageV1 {
+                source_refusal: Some(source_refusal_token(driver)),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("source-refused")
+            }
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::CascadeRefused(_failure) => {
+            TestPreparedPackageV1 {
+                construction_refusal: Some("cascade-refused"),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("cascade-refused")
+            }
+        }
+        solo_application::GraphicDeliveryPackageOutcomeV1::OwnerNotProjected => {
+            TestPreparedPackageV1 {
+                construction_refusal: Some("owner-not-projected"),
+                routes_any_url: outcome.routes_any_url(),
+                target_level,
+                ..refused("owner-not-projected")
+            }
+        }
+    };
+    TestPreparedPackageV1 {
+        construction_refusal: None,
+        ..assembled
+    }
+}
+
+/// The stable token of one unchanged mixed-driver refusal.
+fn source_refusal_token(
+    outcome: &solo_application::MixedGraphicCandidateOutcomeV1,
+) -> &'static str {
+    use solo_application::MixedGraphicCandidateOutcomeV1 as Outcome;
+    match outcome {
+        Outcome::Complete(_) => "complete",
+        Outcome::PlanRefused(_) => "plan-refused",
+        Outcome::EntityReadRefused(_) => "entity-read-refused",
+        Outcome::PlatformReadRefused(_) => "platform-read-refused",
+        Outcome::BindingRefused(_) => "binding-refused",
+        Outcome::InspectRefused(refusal) => refusal.kind().detail(),
+    }
+}
+
+/// The stable token of one confirmed image format.
+const fn format_token_v3(format: solo_application::GraphicImageFormatV3) -> &'static str {
+    use solo_application::GraphicImageFormatV3 as Format;
+    match format {
+        Format::Png => "png",
+        Format::Jpeg => "jpeg",
+        Format::WebP => "webp",
+        Format::Gif => "gif",
+        Format::Svg => "svg",
+        Format::Avif => "avif",
+    }
+}
+
+/// `SOLO-WO-118 R18` — acquires and inspects one **mixed** Entity/Platform candidate.
+///
+/// This is the outward wiring of exactly one composed application path. It takes the two
+/// independently adopted roots — the Entity content root and the separate Platform library root —
+/// and never substitutes one for the other, never builds an external path from an asset identifier
+/// and never infers a namespace from a filename, a route or a locale. Every Entity source is read
+/// through the accepted confined Entity reader that `ContentRootCapability` already implements;
+/// every Platform source is read through the accepted pinned Platform reader that
+/// `PlatformRootCapabilityV1` already implements; every decode happens in the accepted confined
+/// worker child.
+///
+/// A refusal is a whole-candidate refusal: no earlier successful read or worker result survives.
+/// Nothing here publishes, derives, routes or authorizes; the returned set is inert evidence.
+pub fn inspect_mixed_graphic_candidate_from_roots_v1(
+    entity_root: &ContentRootCapability,
+    platform_root: &crate::platform_asset_read::PlatformRootCapabilityV1,
+    plan: &solo_application::MixedGraphicPlanV1,
+    request: solo_application::PlatformSourceRequestV1<'_>,
+    executable: &Path,
+) -> solo_application::MixedGraphicCandidateOutcomeV1 {
+    let adapter = ConfinedGraphicInspectAdapterV4::new(executable);
+    solo_application::inspect_mixed_graphic_candidate_v1(
+        plan,
+        entity_root,
+        platform_root,
+        request,
+        &adapter,
+        &adapter,
+    )
 }

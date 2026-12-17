@@ -36,7 +36,7 @@ on:
   # workflow material still runs the whole workflow, so no technical change can be hidden. The
   # scheduled advisory recheck and manual dispatch are unaffected by path filters.
   push:
-    branches: [main]
+    branches: [main, solo-wo-118-avif-v4-r01]
     paths-ignore:
       - ".documents/**"
       - "AGENTS.md"
@@ -908,6 +908,185 @@ jobs:
           (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba', '2222222222222222222222222222222222222222222222222222222222222222') } | Set-Content -LiteralPath $probe
           if (Test-N116Log -Path $probe) { throw 'wrong digest accepted' }
           Write-Output 'n116_gate mutations=rejected-all'
+      # Mandatory `SOLO-WO-118 R06` N121 gate. The two cases start the actual confined `solo-cli`
+      # child; every match is a fixed string because `--nocapture` interleaves a case's stdout onto
+      # its own `test <name> ...` line. The same verifier must reject altered copies of the log.
+      - name: Confined AVIF coded-plane worker gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n121() {
+            local log="$1"
+            grep -qF 'test n121::n121_01_four_coded_plane_goldens_cross_worker_and_parent ' "$log" || return 1
+            grep -qF 'test n121::n121_02_real_worker_and_hostile_claim_refusals ' "$log" || return 1
+            [ "$(grep -Ec '^test n121::n121_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 2 ] || return 1
+            grep -qF 'test result: ok. 2 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            grep -qF 'n121_evidence case=01' "$log" || return 1
+            grep -qF 'n121_evidence case=02' "$log" || return 1
+            # The authorised R10 migration: the valid associated-alpha still is no longer an
+            # out-of-scope refusal, so the honest count is ten and that label must be absent.
+            grep -qF 'refused=10 labels=["source-empty-before-launch", "source-oversize-before-launch", "graphic-favicon-not-png", "bad-magic.avif", "truncated.avif", "alpha-noirot.avif", "clap-irot-imir.avif", "whole-set-discarded-by-representation", "platform-namespace-refused-at-acquisition", "unconfined-direct-invocation"]' "$log" || return 1
+            ! grep -qF 'refused=11' "$log" || return 1
+            ! grep -qF 'alpha-irot.avif' "$log" || return 1
+            grep -qF 'orientation=unverified publication=false records=4' "$log" || return 1
+            grep -qF 'counterfeits_refused=true' "$log" || return 1
+            grep -qF 'whole_set_discarded=true' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n121-two.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n121_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n121 "$log" || { echo 'authentic N121 2/2 run rejected'; exit 1; }
+          echo 'n121_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n121-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n121_02_real_worker_and_hostile_claim_refusals/d' "$probe"
+          if check_n121 "$probe"; then echo 'missing N121 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/2 passed; 0 failed; 0 ignored/1 passed; 1 filtered out; 0 ignored/' "$probe"
+          if check_n121 "$probe"; then echo 'partial N121 run accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/counterfeits_refused=true/counterfeits_refused=false/' "$probe"
+          if check_n121 "$probe"; then echo 'corrupted N121 evidence accepted'; exit 1; fi
+          echo 'n121_gate mutation=rejected'
+      - name: Confined AVIF coded-plane worker gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n121_01_four_coded_plane_goldens_cross_worker_and_parent',
+            'n121_02_real_worker_and_hostile_claim_refusals')
+          $tokens = @(
+            'n121_evidence case=01',
+            'n121_evidence case=02',
+            'refused=10 labels=["source-empty-before-launch", "source-oversize-before-launch", "graphic-favicon-not-png", "bad-magic.avif", "truncated.avif", "alpha-noirot.avif", "clap-irot-imir.avif", "whole-set-discarded-by-representation", "platform-namespace-refused-at-acquisition", "unconfined-direct-invocation"]',
+            'orientation=unverified publication=false records=4',
+            'counterfeits_refused=true',
+            'whole_set_discarded=true')
+          $forbidden = @('refused=11', 'alpha-irot.avif')
+          function Test-N121Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n121::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n121::n121_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 2) { return $false }
+            if (-not $text.Contains('test result: ok. 2 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            foreach ($token in $forbidden) {
+              if ($text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n121-two.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n121_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'N121 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N121Log -Path $log)) { throw 'authentic N121 2/2 run rejected' }
+          Write-Output 'n121_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n121-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n121_02_real_worker_and_hostile_claim_refusals') }) | Set-Content -LiteralPath $probe
+          if (Test-N121Log -Path $probe) { throw 'missing N121 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('2 passed; 0 failed; 0 ignored', '1 passed; 1 filtered out; 0 ignored') } | Set-Content -LiteralPath $probe
+          if (Test-N121Log -Path $probe) { throw 'partial N121 run accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('counterfeits_refused=true', 'counterfeits_refused=false') } | Set-Content -LiteralPath $probe
+          if (Test-N121Log -Path $probe) { throw 'corrupted N121 evidence accepted' }
+          Write-Output 'n121_gate mutation=rejected'
+      - name: AVIF alpha-transform decoder differential gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n123() {
+            local log="$1"
+            grep -qF 'test n123_associated_alpha_irot_decoder_differential_is_measured ' "$log" || return 1
+            [ "$(grep -Ec '^test n123_[A-Za-z0-9_]*( |$)' "$log")" -eq 1 ] || return 1
+            grep -qF 'test result: ok. 1 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            grep -qF 'n123_decoder repair_verified=true' "$log" || return 1
+            if grep -qF 'n123_decoder measured=true' "$log"; then return 1; fi
+            grep -qF 'positive_matches=true' "$log" || return 1
+            grep -qF 'alpha_differences=0 rgb_differences=0' "$log" || return 1
+            grep -qF 'plane_alpha_differences=0' "$log" || return 1
+            grep -qF 'positive_rgba=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744' "$log" || return 1
+            grep -qF 'positive_alpha_nonopaque=123952' "$log" || return 1
+            grep -qF 'positive_alpha_min=128' "$log" || return 1
+            grep -qF 'positive_alpha_max=255' "$log" || return 1
+            ! grep -qF 'alpha_differences=14460' "$log" || return 1
+            return 0
+          }
+          log="$RUNNER_TEMP/n123-differential.txt"
+          cargo test -p solo-adapters --test graphic_avif_inspection --locked n123_ -- --nocapture >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n123 "$log" || { echo 'authentic repaired n123 run rejected'; exit 1; }
+          echo 'n123_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n123-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n123_decoder repair_verified=true/d' "$probe"
+          if check_n123 "$probe"; then echo 'missing n123 repair evidence accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/alpha_differences=0 rgb_differences=0/alpha_differences=14460 rgb_differences=0/' "$probe"
+          if check_n123 "$probe"; then echo 'historical defect evidence accepted as repaired'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/positive_rgba=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744/positive_rgba=a03a44d4ed770e3f9448889ec3df6577d86ffce02f893309d09629de4a4690fa/' "$probe"
+          if check_n123 "$probe"; then echo 'forged positive digest accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/1 passed; 0 failed; 0 ignored/0 passed; 1 failed; 0 ignored/' "$probe"
+          if check_n123 "$probe"; then echo 'failed n123 run accepted'; exit 1; fi
+          echo 'n123_gate mutation=rejected'
+      - name: AVIF alpha-transform decoder differential gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'n123_decoder repair_verified=true',
+            'positive_matches=true',
+            'alpha_differences=0 rgb_differences=0',
+            'plane_alpha_differences=0',
+            'positive_rgba=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744',
+            'positive_alpha_min=128',
+            'positive_alpha_max=255',
+            'positive_alpha_nonopaque=123952')
+          $forbidden = @('n123_decoder measured=true', 'alpha_differences=14460')
+          function Test-N123Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            if (-not $text.Contains('test n123_associated_alpha_irot_decoder_differential_is_measured ')) { return $false }
+            if (([regex]::Matches($text, '(?m)^test n123_[A-Za-z0-9_]*( |$)')).Count -ne 1) { return $false }
+            if (-not $text.Contains('test result: ok. 1 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            foreach ($token in $forbidden) {
+              if ($text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n123-differential.txt'
+          cargo test -p solo-adapters --test graphic_avif_inspection --locked n123_ -- --nocapture *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the repaired n123 differential did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N123Log -Path $log)) { throw 'authentic repaired n123 run rejected' }
+          Write-Output 'n123_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n123-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n123_decoder repair_verified=true') }) | Set-Content -LiteralPath $probe
+          if (Test-N123Log -Path $probe) { throw 'missing n123 repair evidence accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('alpha_differences=0 rgb_differences=0', 'alpha_differences=14460 rgb_differences=0') } | Set-Content -LiteralPath $probe
+          if (Test-N123Log -Path $probe) { throw 'historical defect evidence accepted as repaired' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('positive_rgba=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744', 'positive_rgba=a03a44d4ed770e3f9448889ec3df6577d86ffce02f893309d09629de4a4690fa') } | Set-Content -LiteralPath $probe
+          if (Test-N123Log -Path $probe) { throw 'forged positive digest accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('1 passed; 0 failed; 0 ignored', '0 passed; 1 failed; 0 ignored') } | Set-Content -LiteralPath $probe
+          if (Test-N123Log -Path $probe) { throw 'failed n123 run accepted' }
+          Write-Output 'n123_gate mutation=rejected'
       - name: Deliberate RED oracle sensitivity
         shell: bash
         run: |
@@ -918,7 +1097,1512 @@ jobs:
           grep -q 'canonical sha-256 oracle' "$RUNNER_TEMP/n116-red.txt"
           cargo test -p solo-cli --test media_worker_host_smoke --locked n116_04 >"$RUNNER_TEMP/n116-green.txt" 2>&1 || { cat "$RUNNER_TEMP/n116-green.txt"; exit 1; }
           grep -q 'test result: ok\. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/n116-green.txt"
-      # Mandatory `SOLO-WO-105 R01` Windows canaries. These four cases drive the real production
+      # Mandatory `SOLO-WO-118 R10` N122 gate: the one admitted associated-alpha class through the
+      # real confined child on this host. Every match is a fixed string because `--nocapture`
+      # interleaves a case's stdout onto its own `test <name> ...` line; the same verifier must
+      # reject altered copies of the real run before printing its verdict.
+      - name: Confined associated-alpha N122 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n122() {
+            local log="$1"
+            for name in n122_01_valid_alpha_irot_confined_display_rgba_oracle n122_02_mismatched_alpha_and_nonessential_transform_refused n122_03_five_level_avif_mix_and_late_private_failure; do
+              grep -qF "test n122::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n122::n122_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 3 ] || return 1
+            grep -qF 'test result: ok. 3 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            [ "$(grep -cF 'n122_evidence case=01' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n122_evidence case=02' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n122_evidence case=03' "$log")" -eq 1 ] || return 1
+            grep -qF 'display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744' "$log" || return 1
+            grep -qF 'alpha_nonopaque=123952' "$log" || return 1
+            grep -qF 'planes_match_pinned=true' "$log" || return 1
+            grep -qF 'counterfeits=15 counterfeits_refused=true' "$log" || return 1
+            grep -qF 'whole_set_discarded=true unconfined_decoded=false' "$log" || return 1
+            grep -qF 'partial_records=0 private_path_absent=true' "$log" || return 1
+            grep -qF 'publication=false proves_media=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n122-three.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n122_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n122 "$log" || { echo 'authentic N122 3/3 run rejected'; exit 1; }
+          echo 'n122_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n122-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n122_03_five_level_avif_mix_and_late_private_failure/d' "$probe"
+          if check_n122 "$probe"; then echo 'missing N122 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744/display_sha_pinned=0000000000000000000000000000000000000000000000000000000000000000/' "$probe"
+          sed -i 's/alpha_nonopaque=123952/alpha_nonopaque=123000/' "$probe"
+          if check_n122 "$probe"; then echo 'forged RGBA/alpha evidence accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/3 passed; 0 failed; 0 ignored/2 passed; 1 failed; 0 ignored/' "$probe"
+          if check_n122 "$probe"; then echo 'partial or failed N122 run accepted'; exit 1; fi
+          echo 'n122_gate mutation=rejected'
+      - name: Confined associated-alpha N122 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n122_01_valid_alpha_irot_confined_display_rgba_oracle',
+            'n122_02_mismatched_alpha_and_nonessential_transform_refused',
+            'n122_03_five_level_avif_mix_and_late_private_failure')
+          $tokens = @(
+            'display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744',
+            'alpha_nonopaque=123952',
+            'planes_match_pinned=true',
+            'counterfeits=15 counterfeits_refused=true',
+            'whole_set_discarded=true unconfined_decoded=false',
+            'partial_records=0 private_path_absent=true',
+            'publication=false proves_media=false')
+          function Test-N122Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n122::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n122::n122_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 3) { return $false }
+            if (-not $text.Contains('test result: ok. 3 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($marker in @('n122_evidence case=01', 'n122_evidence case=02', 'n122_evidence case=03')) {
+              if (([regex]::Matches($text, [regex]::Escape($marker))).Count -ne 1) { return $false }
+            }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n122-three.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n122_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the N122 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N122Log -Path $log)) { throw 'authentic N122 3/3 run rejected' }
+          Write-Output 'n122_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n122-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n122_03_five_level_avif_mix_and_late_private_failure') }) | Set-Content -LiteralPath $probe
+          if (Test-N122Log -Path $probe) { throw 'missing N122 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744', 'display_sha_pinned=0000000000000000000000000000000000000000000000000000000000000000').Replace('alpha_nonopaque=123952', 'alpha_nonopaque=123000') } | Set-Content -LiteralPath $probe
+          if (Test-N122Log -Path $probe) { throw 'forged RGBA/alpha evidence accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('3 passed; 0 failed; 0 ignored', '2 passed; 1 failed; 0 ignored') } | Set-Content -LiteralPath $probe
+          if (Test-N122Log -Path $probe) { throw 'partial or failed N122 run accepted' }
+          Write-Output 'n122_gate mutation=rejected'
+      - name: Six-format V4 whole-candidate N124 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n124_01_six_formats_five_levels_real_confined_workers',
+            'n124_02_six_format_late_private_alpha_refusal_and_no_partial_records',
+            'n124_03_hostile_format_role_and_source_gate_matrix',
+            'n124_04_seven_format_obligations_two_avif_classes_and_adversarial_ports')
+          $tokens = @(
+            'distinct_pids=6',
+            'distinct_pids=7',
+            'alpha_display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744',
+            'svg_canonical_sha256=0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba',
+            'whole_set_discarded=true',
+            'partial_records=0 private_path_absent=true',
+            'publication=false')
+          function Test-N124Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n124::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n124::n124_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 4) { return $false }
+            if (-not $text.Contains('test result: ok. 4 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($marker in @('n124_evidence case=01', 'n124_evidence case=02', 'n124_evidence case=03', 'n124_evidence case=04')) {
+              if (([regex]::Matches($text, [regex]::Escape($marker))).Count -ne 1) { return $false }
+            }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n124-four.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n124_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the N124 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N124Log -Path $log)) { throw 'authentic N124 4/4 run rejected' }
+          Write-Output 'n124_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n124-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n124_04_seven_format_obligations_two_avif_classes_and_adversarial_ports') }) | Set-Content -LiteralPath $probe
+          if (Test-N124Log -Path $probe) { throw 'missing N124 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('4 passed; 0 failed; 0 ignored', '3 passed; 1 failed; 0 ignored') } | Set-Content -LiteralPath $probe
+          if (Test-N124Log -Path $probe) { throw 'false 3-of-4 result accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('alpha_display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744', 'alpha_display_sha_pinned=0000000000000000000000000000000000000000000000000000000000000000').Replace('svg_canonical_sha256=0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba', 'svg_canonical_sha256=1111111111111111111111111111111111111111111111111111111111111111') } | Set-Content -LiteralPath $probe
+          if (Test-N124Log -Path $probe) { throw 'changed digest claim accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('private_path_absent=true', 'private_path_absent=false').Replace('whole_set_discarded=true', 'whole_set_discarded=false') } | Set-Content -LiteralPath $probe
+          if (Test-N124Log -Path $probe) { throw 'false privacy or whole-set flag accepted' }
+          Write-Output 'n124_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R12` N125 gate: the strict inert Platform catalogue contract and its
+      # V4 fact binding on this host, exercised over synthetic, explicitly unapproved test records.
+      # The same verifier must reject four altered copies of the real log before its verdict.
+      - name: Strict inert Platform catalogue N125 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n125() {
+            local log="$1"
+            for name in n125_01_six_format_catalogue_matches_real_v4_evidence_for_review n125_02_closed_catalogue_parser_and_version_refusal_matrix n125_03_late_inert_catalogue_mismatch_discards_entire_candidate n125_04_real_entity_reader_still_refuses_platform_and_no_unapproved_library; do
+              grep -qF "test n125::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n125::n125_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            [ "$(grep -cF 'n125_evidence case=01' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n125_evidence case=02' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n125_evidence case=03' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n125_evidence case=04' "$log")" -eq 1 ] || return 1
+            grep -qF 'review_only=true platform_read=false publication=false' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'duplicate_keys=refused version_mismatch=refused' "$log" || return 1
+            grep -qF 'approval=false' "$log" || return 1
+            grep -qF 'platform=unverified' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n125-four.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n125_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n125 "$log" || { echo 'authentic N125 4/4 run rejected'; exit 1; }
+          echo 'n125_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n125-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n125_04_real_entity_reader_still_refuses_platform_and_no_unapproved_library/d' "$probe"
+          if check_n125 "$probe"; then echo 'missing N125 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/4 passed; 0 failed; 0 ignored/3 passed; 1 failed; 0 ignored/' "$probe"
+          if check_n125 "$probe"; then echo 'false 3-of-4 result accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/platform_read=false/platform_read=true/g; s/publication=false/publication=true/g' "$probe"
+          if check_n125 "$probe"; then echo 'forged approval flag accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/duplicate_keys=refused/duplicate_keys=accepted/; s/zero_partial=true/zero_partial=false/' "$probe"
+          if check_n125 "$probe"; then echo 'corrupted refusal evidence accepted'; exit 1; fi
+          echo 'n125_gate mutation=rejected'
+      - name: Strict inert Platform catalogue N125 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n125_01_six_format_catalogue_matches_real_v4_evidence_for_review',
+            'n125_02_closed_catalogue_parser_and_version_refusal_matrix',
+            'n125_03_late_inert_catalogue_mismatch_discards_entire_candidate',
+            'n125_04_real_entity_reader_still_refuses_platform_and_no_unapproved_library')
+          $tokens = @(
+            'review_only=true platform_read=false publication=false',
+            'zero_partial=true',
+            'duplicate_keys=refused version_mismatch=refused',
+            'approval=false',
+            'platform=unverified')
+          function Test-N125Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n125::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n125::n125_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 4) { return $false }
+            if (-not $text.Contains('test result: ok. 4 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($marker in @('n125_evidence case=01', 'n125_evidence case=02', 'n125_evidence case=03', 'n125_evidence case=04')) {
+              if (([regex]::Matches($text, [regex]::Escape($marker))).Count -ne 1) { return $false }
+            }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n125-four.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n125_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the N125 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N125Log -Path $log)) { throw 'authentic N125 4/4 run rejected' }
+          Write-Output 'n125_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n125-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n125_04_real_entity_reader_still_refuses_platform_and_no_unapproved_library') }) | Set-Content -LiteralPath $probe
+          if (Test-N125Log -Path $probe) { throw 'missing N125 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('4 passed; 0 failed; 0 ignored', '3 passed; 1 failed; 0 ignored') } | Set-Content -LiteralPath $probe
+          if (Test-N125Log -Path $probe) { throw 'false 3-of-4 result accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('platform_read=false', 'platform_read=true').Replace('publication=false', 'publication=true') } | Set-Content -LiteralPath $probe
+          if (Test-N125Log -Path $probe) { throw 'forged approval flag accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('duplicate_keys=refused', 'duplicate_keys=accepted').Replace('zero_partial=true', 'zero_partial=false') } | Set-Content -LiteralPath $probe
+          if (Test-N125Log -Path $probe) { throw 'corrupted refusal evidence accepted' }
+          Write-Output 'n125_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R13` N126 gate: the pinned Foundation donor icon packet reviewed
+      # through 81 genuine confined SVG children. Review-only fixtures: no Platform read, no
+      # publication authority, no approval. The same verifier must reject four altered copies.
+      - name: Foundation donor icon packet N126 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n126() {
+            local log="$1"
+            for name in n126_01_exact_eighty_one_tabler_donor_vectors_real_confined_workers n126_02_pinned_mit_provenance_and_r12_catalogue_review_only n126_03_forged_source_alias_missing_notice_and_platform_authority_refused; do
+              grep -qF "test n126::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n126::n126_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 3 ] || return 1
+            grep -qF 'test result: ok. 3 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            [ "$(grep -cF 'n126_evidence case=01' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n126_evidence case=02' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n126_evidence case=03' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n126_row id=icons/' "$log")" -eq 81 ] || return 1
+            grep -qF 'originals=81 inspected=81 real_children=81 geometry=24x24 donor_pinned=true source_scope=review-fixture publication=false' "$log" || return 1
+            grep -qF 'aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca' "$log" || return 1
+            grep -qF 'entries=81 mit_covered=81 originals_withheld=1 duplicate_aliases_withheld=2 review_only=true platform_read=false publication=false' "$log" || return 1
+            grep -qF 'forgeries_refused=true alias_digest_refused=true licence_missing_refused=true donor_drift_refused=true platform_unavailable=true zero_authority=true' "$log" || return 1
+            grep -qF 'donor_commit=fa599973a88ff77f6a8e012f3266c3c139b52c17' "$log" || return 1
+            grep -qF 'mit_sha=b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n126-three.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n126_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n126 "$log" || { echo 'authentic N126 3/3 run rejected'; exit 1; }
+          echo 'n126_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n126-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n126_03_forged_source_alias_missing_notice_and_platform_authority_refused/d' "$probe"
+          if check_n126 "$probe"; then echo 'missing N126 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/originals=81 inspected=81/originals=80 inspected=80/; s/real_children=81/real_children=80/' "$probe"
+          if check_n126 "$probe"; then echo 'false 80-asset count accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/g; s/platform_read=false/platform_read=true/g' "$probe"
+          if check_n126 "$probe"; then echo 'forged publication flag accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/mit_sha=b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db/mit_sha=0000000000000000000000000000000000000000000000000000000000000000/' "$probe"
+          if check_n126 "$probe"; then echo 'corrupted licence evidence accepted'; exit 1; fi
+          echo 'n126_gate mutation=rejected'
+      - name: Foundation donor icon packet N126 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n126_01_exact_eighty_one_tabler_donor_vectors_real_confined_workers',
+            'n126_02_pinned_mit_provenance_and_r12_catalogue_review_only',
+            'n126_03_forged_source_alias_missing_notice_and_platform_authority_refused')
+          $tokens = @(
+            'originals=81 inspected=81 real_children=81 geometry=24x24 donor_pinned=true source_scope=review-fixture publication=false',
+            'aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca',
+            'entries=81 mit_covered=81 originals_withheld=1 duplicate_aliases_withheld=2 review_only=true platform_read=false publication=false',
+            'forgeries_refused=true alias_digest_refused=true licence_missing_refused=true donor_drift_refused=true platform_unavailable=true zero_authority=true',
+            'donor_commit=fa599973a88ff77f6a8e012f3266c3c139b52c17',
+            'mit_sha=b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db')
+          function Test-N126Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n126::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n126::n126_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 3) { return $false }
+            if (-not $text.Contains('test result: ok. 3 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($marker in @('n126_evidence case=01', 'n126_evidence case=02', 'n126_evidence case=03')) {
+              if (([regex]::Matches($text, [regex]::Escape($marker))).Count -ne 1) { return $false }
+            }
+            if (([regex]::Matches($text, 'n126_row id=icons/')).Count -ne 81) { return $false }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n126-three.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n126_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the N126 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N126Log -Path $log)) { throw 'authentic N126 3/3 run rejected' }
+          Write-Output 'n126_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n126-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n126_03_forged_source_alias_missing_notice_and_platform_authority_refused') }) | Set-Content -LiteralPath $probe
+          if (Test-N126Log -Path $probe) { throw 'missing N126 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('originals=81 inspected=81', 'originals=80 inspected=80').Replace('real_children=81', 'real_children=80') } | Set-Content -LiteralPath $probe
+          if (Test-N126Log -Path $probe) { throw 'false 80-asset count accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('publication=false', 'publication=true').Replace('platform_read=false', 'platform_read=true') } | Set-Content -LiteralPath $probe
+          if (Test-N126Log -Path $probe) { throw 'forged publication flag accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('mit_sha=b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db', 'mit_sha=0000000000000000000000000000000000000000000000000000000000000000') } | Set-Content -LiteralPath $probe
+          if (Test-N126Log -Path $probe) { throw 'corrupted licence evidence accepted' }
+          Write-Output 'n126_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R15` N127 gate: the **installed** Owner-approved Platform library
+      # `1.0.0`, read through the separate native Platform capability and inspected by 81 genuine
+      # confined SVG children. The same verifier must reject four altered copies of the real log.
+      - name: Owner-approved Platform library N127 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n127() {
+            local log="$1"
+            for name in n127_01_owner_approved_platform_81_real_confined_svg_sources n127_02_version_catalogue_licence_and_scope_refusal_matrix n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused n127_04_late_hidden_platform_failure_zero_partial_and_no_namespace_alias; do
+              grep -qF "test n127::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n127::n127_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            [ "$(grep -cF 'n127_evidence case=01' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n127_evidence case=02' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n127_evidence case=03' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n127_evidence case=04' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n127_row id=' "$log")" -eq 81 ] || return 1
+            grep -qF 'approved=81 read=81 real_children=81 version=1.0.0 exact_sha=true' "$log" || return 1
+            grep -qF 'aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca' "$log" || return 1
+            grep -qF 'publication=false source_root=platform' "$log" || return 1
+            grep -qF 'pin_refused=true licence_refused=true provenance_refused=true entity_fallback=false' "$log" || return 1
+            grep -qF 'confinement=true hardlink_refused=true unsafe_refused=true' "$log" || return 1
+            grep -qF 'late_refused=true zero_partial=true private_path_absent=true fallback=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n127-four.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n127_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n127 "$log" || { echo 'authentic N127 4/4 run rejected'; exit 1; }
+          echo 'n127_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n127-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n127_04_late_hidden_platform_failure_zero_partial_and_no_namespace_alias/d' "$probe"
+          if check_n127 "$probe"; then echo 'missing N127 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/approved=81 read=81/approved=80 read=80/; s/real_children=81/real_children=80/' "$probe"
+          if check_n127 "$probe"; then echo 'false 80-asset count accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/g; s/fallback=false/fallback=true/g' "$probe"
+          if check_n127 "$probe"; then echo 'forged publication or fallback flag accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca/aggregate=0000000000000000000000000000000000000000000000000000000000000000/' "$probe"
+          sed -i 's/zero_partial=true/zero_partial=false/' "$probe"
+          if check_n127 "$probe"; then echo 'corrupted aggregate or partial-set claim accepted'; exit 1; fi
+          echo 'n127_gate mutation=rejected'
+      - name: Owner-approved Platform library N127 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $required = @(
+            'n127_01_owner_approved_platform_81_real_confined_svg_sources',
+            'n127_02_version_catalogue_licence_and_scope_refusal_matrix',
+            'n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused',
+            'n127_04_late_hidden_platform_failure_zero_partial_and_no_namespace_alias')
+          $tokens = @(
+            'approved=81 read=81 real_children=81 version=1.0.0 exact_sha=true',
+            'aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca',
+            'publication=false source_root=platform',
+            'pin_refused=true licence_refused=true provenance_refused=true entity_fallback=false',
+            'confinement=true hardlink_refused=true unsafe_refused=true',
+            'late_refused=true zero_partial=true private_path_absent=true fallback=false')
+          function Test-N127Log {
+            param([string]$Path)
+            $text = Get-Content -LiteralPath $Path -Raw
+            foreach ($name in $required) {
+              if (-not $text.Contains('test n127::' + $name + ' ')) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n127::n127_0[0-9]_[A-Za-z0-9_]*( |$)')).Count -ne 4) { return $false }
+            if (-not $text.Contains('test result: ok. 4 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED') -or $text.Contains('... ignored') -or $text.Contains('test result: FAILED')) { return $false }
+            foreach ($marker in @('n127_evidence case=01', 'n127_evidence case=02', 'n127_evidence case=03', 'n127_evidence case=04')) {
+              if (([regex]::Matches($text, [regex]::Escape($marker))).Count -ne 1) { return $false }
+            }
+            if (([regex]::Matches($text, 'n127_row id=')).Count -ne 81) { return $false }
+            foreach ($token in $tokens) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n127-four.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n127_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'the N127 suite did not exit zero' }
+          Get-Content -LiteralPath $log
+          if (-not (Test-N127Log -Path $log)) { throw 'authentic N127 4/4 run rejected' }
+          Write-Output 'n127_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n127-probe.txt'
+          (Get-Content -LiteralPath $log | Where-Object { -not $_.Contains('n127_04_late_hidden_platform_failure_zero_partial_and_no_namespace_alias') }) | Set-Content -LiteralPath $probe
+          if (Test-N127Log -Path $probe) { throw 'missing N127 case accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('approved=81 read=81', 'approved=80 read=80').Replace('real_children=81', 'real_children=80') } | Set-Content -LiteralPath $probe
+          if (Test-N127Log -Path $probe) { throw 'false 80-asset count accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('publication=false', 'publication=true').Replace('fallback=false', 'fallback=true') } | Set-Content -LiteralPath $probe
+          if (Test-N127Log -Path $probe) { throw 'forged publication or fallback flag accepted' }
+          (Get-Content -LiteralPath $log) | ForEach-Object { $_.Replace('aggregate=3c34fe9919341862a5a70a87d205fbfc942741dec5f3996514d3edd0aeb1aaca', 'aggregate=0000000000000000000000000000000000000000000000000000000000000000').Replace('zero_partial=true', 'zero_partial=false') } | Set-Content -LiteralPath $probe
+          if (Test-N127Log -Path $probe) { throw 'corrupted aggregate or partial-set claim accepted' }
+          Write-Output 'n127_gate mutation=rejected'
+
+          echo 'n127_gate mutation=rejected'
+
+      # Mandatory `SOLO-WO-118 R17` N128 gate: the governed Platform-first graphic cascade. The risk
+      # is cascade precedence, privacy and source identity, not re-decoding 81 validated icons, so
+      # this focused matrix runs the seven N128 cases and then requires the instrumented log to
+      # reject four altered copies of itself before printing its verdict.
+      - name: Governed Platform graphic cascade N128 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/n128-matrix.txt"
+          cargo test -p solo-domain --test property_resolution --locked n128_domain -- --nocapture 2>&1 | tee "$log"
+          cargo test -p solo-application --test platform_graphic_baseline --locked n128_07 -- --nocapture 2>&1 | tee -a "$log"
+          check_n128() {
+            local file="$1"
+            for token in \
+              'test result: ok. 6 passed; 0 failed; 0 ignored' \
+              'test result: ok. 1 passed; 0 failed; 0 ignored' \
+              'n128_evidence case=01 root=visible_at_entity=true descends=5' \
+              'n128_evidence case=02 nearer=win still_nearer=win lineage=3' \
+              'n128_evidence case=03 root_suppress=cleared descendant_suppress=final' \
+              'n128_evidence case=04 slot_replaced=1 others_preserved=2 order=stable max=4' \
+              'n128_evidence case=05 unregistered=absent wrong_role=refused' \
+              'n128_evidence case=06 internal_hidden=true no_public_reappearance=true' \
+              'n128_evidence case=07 binding=exact read=2 digest_matched=true' \
+              'publication_authority=false'; do
+              grep -qF "$token" "$file" || return 1
+            done
+            [ "$(grep -cF 'n128_evidence case=' "$file")" -ge 7 ] || return 1
+            ! grep -qF '... FAILED' "$file" || return 1
+            ! grep -qF 'test result: FAILED' "$file" || return 1
+          }
+          check_n128 "$log" || { echo 'authentic N128 run rejected'; exit 1; }
+          echo 'n128_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n128-probe.txt"
+          cp "$log" "$probe"
+          sed -i 's/case=02 nearer=win still_nearer=win lineage=3/case=02 nearer=win still_nearer=win lineage=1/' "$probe"
+          if check_n128 "$probe"; then echo 'forged precedence lineage accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/case=06 internal_hidden=true/case=06 internal_hidden=false/; s/publication_authority=false/publication_authority=true/' "$probe"
+          if check_n128 "$probe"; then echo 'forged privacy or publication claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i '/n128_evidence case=04 /d' "$probe"
+          if check_n128 "$probe"; then echo 'missing case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/test result: ok. 6 passed/test result: ok. 5 passed/' "$probe"
+          if check_n128 "$probe"; then echo 'partial run accepted'; exit 1; fi
+          echo 'n128_gate mutation=rejected'
+      # The same focused N128 matrix and authentic/mutation gate on the native Windows host.
+      - name: Governed Platform graphic cascade N128 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'n128-matrix.txt'
+          cargo test -p solo-domain --test property_resolution --locked n128_domain -- --nocapture 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n128 domain matrix failed' }
+          cargo test -p solo-application --test platform_graphic_baseline --locked n128_07 -- --nocapture 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { throw 'n128 binding case failed' }
+          $tokens = @(
+            'test result: ok. 6 passed; 0 failed; 0 ignored',
+            'test result: ok. 1 passed; 0 failed; 0 ignored',
+            'n128_evidence case=01 root=visible_at_entity=true descends=5',
+            'n128_evidence case=02 nearer=win still_nearer=win lineage=3',
+            'n128_evidence case=03 root_suppress=cleared descendant_suppress=final',
+            'n128_evidence case=04 slot_replaced=1 others_preserved=2 order=stable max=4',
+            'n128_evidence case=05 unregistered=absent wrong_role=refused',
+            'n128_evidence case=06 internal_hidden=true no_public_reappearance=true',
+            'n128_evidence case=07 binding=exact read=2 digest_matched=true',
+            'publication_authority=false')
+          function Test-N128([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n128_evidence case=')).Count -lt 7) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          if (-not (Test-N128 $log)) { throw 'authentic N128 run rejected' }
+          Write-Output 'n128_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n128-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          Set-Content -LiteralPath $probe -NoNewline -Value $authentic.Replace('lineage=3', 'lineage=1')
+          if (Test-N128 $probe) { throw 'forged precedence lineage accepted' }
+          $forgedPrivacy = $authentic.Replace('internal_hidden=true', 'internal_hidden=false').Replace('publication_authority=false', 'publication_authority=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $forgedPrivacy
+          if (Test-N128 $probe) { throw 'forged privacy or publication claim accepted' }
+          $missingCase = [regex]::Replace($authentic, '(?m)^.*n128_evidence case=04.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missingCase
+          if (Test-N128 $probe) { throw 'missing case accepted' }
+          Set-Content -LiteralPath $probe -NoNewline -Value $authentic.Replace('test result: ok. 6 passed', 'test result: ok. 5 passed')
+          if (Test-N128 $probe) { throw 'partial run accepted' }
+          Write-Output 'n128_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R18` N129 gate: the mixed Entity/Platform whole-candidate driver.
+      # The five focused cases run against the real roots and the real confined workers; the gate
+      # then requires the instrumented log to reject four altered copies of itself.
+      - name: Mixed Entity/Platform candidate N129 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n129() {
+            local log="$1"
+            for name in n129_01_mixed_five_level_two_root_success n129_02_all_declared_obligations_and_late_failure_zero_partial n129_03_two_root_isolation_and_native_identity_refusal n129_04_catalogue_role_format_and_binding_refusals n129_05_legacy_parity_determinism_and_guardrails; do
+              grep -qF "test n129::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n129::n129_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 5 ] || return 1
+            grep -qF 'test result: ok. 5 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05; do
+              [ "$(grep -cF "n129_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'obligations=4 entity=3 platform=1' "$log" || return 1
+            grep -qF 'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7' "$log" || return 1
+            grep -qF 'platform_path=icons/icon-home.svg' "$log" || return 1
+            grep -qF 'entity_path=assets/icon-home.svg' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n129-five.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n129_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n129 "$log" || { echo 'authentic N129 5/5 run rejected'; exit 1; }
+          echo 'n129_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n129-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n129_05_legacy_parity_determinism_and_guardrails/d' "$probe"
+          if check_n129 "$probe"; then echo 'missing N129 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/platform_path=icons\/icon-home.svg/platform_path=assets\/icon-home.svg/; s/entity_path=assets\/icon-home.svg/entity_path=icons\/icon-home.svg/' "$probe"
+          if check_n129 "$probe"; then echo 'forged namespace or wrong-root claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/zero_partial=true/zero_partial=false/; s/publication=false/publication=true/g' "$probe"
+          if check_n129 "$probe"; then echo 'forged partial-set or publication claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7/catalogue_sha=0000000000000000000000000000000000000000000000000000000000000000/; s/entity=3 platform=1/entity=1 platform=3/' "$probe"
+          if check_n129 "$probe"; then echo 'altered catalogue pin or obligation count accepted'; exit 1; fi
+          echo 'n129_gate mutation=rejected'
+      # The same five-case N129 matrix and authentic/mutation gate on the native Windows host.
+      - name: Mixed Entity/Platform candidate N129 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = @(
+            'test n129::n129_01_mixed_five_level_two_root_success ',
+            'test n129::n129_02_all_declared_obligations_and_late_failure_zero_partial ',
+            'test n129::n129_03_two_root_isolation_and_native_identity_refusal ',
+            'test n129::n129_04_catalogue_role_format_and_binding_refusals ',
+            'test n129::n129_05_legacy_parity_determinism_and_guardrails ',
+            'test result: ok. 5 passed; 0 failed; 0 ignored',
+            'n129_evidence case=01 obligations=4 entity=3 platform=1',
+            'n129_evidence case=02 obligations=4 internal_inspected=true',
+            'n129_evidence case=03 platform_path=icons/icon-home.svg entity_path=assets/icon-home.svg',
+            'n129_evidence case=04 unapproved_id=refused',
+            'n129_evidence case=05 legacy_parity=true',
+            'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7',
+            'zero_partial=true',
+            'publication=false')
+          function Test-N129([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n129_evidence case=')).Count -lt 5) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n129-five.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n129_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n129 five-case run failed' }
+          if (-not (Test-N129 $log)) { throw 'authentic N129 5/5 run rejected' }
+          Write-Output 'n129_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n129-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n129_05_legacy_parity_determinism_and_guardrails.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N129 $probe) { throw 'missing N129 case accepted' }
+          $forged = $authentic.Replace('platform_path=icons/icon-home.svg entity_path=assets/icon-home.svg', 'platform_path=assets/icon-home.svg entity_path=icons/icon-home.svg')
+          Set-Content -LiteralPath $probe -NoNewline -Value $forged
+          if (Test-N129 $probe) { throw 'forged namespace or wrong-root claim accepted' }
+          $partial = $authentic.Replace('zero_partial=true', 'zero_partial=false').Replace('publication=false', 'publication=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $partial
+          if (Test-N129 $probe) { throw 'forged partial-set or publication claim accepted' }
+          $altered = $authentic.Replace('catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7', 'catalogue_sha=0000000000000000000000000000000000000000000000000000000000000000').Replace('obligations=4 entity=3 platform=1', 'obligations=4 entity=1 platform=3')
+          Set-Content -LiteralPath $probe -NoNewline -Value $altered
+          if (Test-N129 $probe) { throw 'altered catalogue pin or obligation count accepted' }
+          Write-Output 'n129_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R19` N130 gate: the unpublished immutable delivery-preparation package.
+      # The four focused cases run over the real roots and the real confined workers; the gate then
+      # requires the instrumented log to reject four altered copies of itself.
+      - name: Unpublished graphic package N130 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n130() {
+            local log="$1"
+            for name in n130_01_public_intent_package_is_exact_and_unpublished n130_02_privacy_boundary_and_late_refusal_are_whole n130_03_identity_substitution_and_immutable_collision n130_04_deterministic_package_limits_and_authority; do
+              grep -qF "test n130::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n130::n130_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04; do
+              [ "$(grep -cF "n130_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'svg_vector=true' "$log" || return 1
+            grep -qF 'canonical_sha_matched=true' "$log" || return 1
+            grep -qF 'content_addressed=true' "$log" || return 1
+            grep -qF 'internal_hidden=true' "$log" || return 1
+            grep -qF 'unlisted_discovery=false' "$log" || return 1
+            grep -qF 'late_refusal=whole' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'immutable=true' "$log" || return 1
+            grep -qF 'product_tree_unchanged=true' "$log" || return 1
+            grep -qF 'legacy_parity=true' "$log" || return 1
+            grep -qF 'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+            grep -qF 'route=false' "$log" || return 1
+            [ "$(grep -Eo 'output_sha=[0-9a-f]{64}' "$log" | wc -l)" -ge 4 ] || return 1
+            ! grep -qE 'output_sha=0{64}' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n130-four.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n130_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n130 "$log" || { echo 'authentic N130 4/4 run rejected'; exit 1; }
+          echo 'n130_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n130-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n130_04_deterministic_package_limits_and_authority/d' "$probe"
+          if check_n130 "$probe"; then echo 'missing N130 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/internal_hidden=true/internal_hidden=false/; s/unlisted_discovery=false/unlisted_discovery=true/' "$probe"
+          if check_n130 "$probe"; then echo 'forged privacy claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -E -i 's/output_sha=[0-9a-f]{64}/output_sha=0000000000000000000000000000000000000000000000000000000000000000/g' "$probe"
+          if check_n130 "$probe"; then echo 'forged output digest accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/g; s/zero_partial=true/zero_partial=false/g' "$probe"
+          if check_n130 "$probe"; then echo 'forged authority or partial-package claim accepted'; exit 1; fi
+          echo 'n130_gate mutation=rejected'
+      # The same four-case N130 matrix and authentic/mutation gate on the native Windows host.
+      - name: Unpublished graphic package N130 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n130::n130_01_public_intent_package_is_exact_and_unpublished ',
+            'test n130::n130_02_privacy_boundary_and_late_refusal_are_whole ',
+            'test n130::n130_03_identity_substitution_and_immutable_collision ',
+            'test n130::n130_04_deterministic_package_limits_and_authority ',
+            'test result: ok. 4 passed; 0 failed; 0 ignored',
+            'n130_evidence case=01',
+            'n130_evidence case=02',
+            'n130_evidence case=03',
+            'n130_evidence case=04',
+            'svg_vector=true',
+            'canonical_sha_matched=true',
+            'content_addressed=true',
+            'internal_hidden=true',
+            'unlisted_discovery=false',
+            'late_refusal=whole',
+            'zero_partial=true',
+            'immutable=true',
+            'product_tree_unchanged=true',
+            'legacy_parity=true',
+            'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7',
+            'publication=false',
+            'route=false')
+          function Test-N130([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n130_evidence case=')).Count -lt 4) { return $false }
+            if (([regex]::Matches($text, 'output_sha=[0-9a-f]{64}')).Count -lt 4) { return $false }
+            if (([regex]::Matches($text, 'output_sha=0{64}')).Count -gt 0) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n130-four.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n130_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n130 four-case run failed' }
+          if (-not (Test-N130 $log)) { throw 'authentic N130 4/4 run rejected' }
+          Write-Output 'n130_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n130-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n130_04_deterministic_package_limits_and_authority.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N130 $probe) { throw 'missing N130 case accepted' }
+          $privacy = $authentic.Replace('internal_hidden=true', 'internal_hidden=false').Replace('unlisted_discovery=false', 'unlisted_discovery=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $privacy
+          if (Test-N130 $probe) { throw 'forged privacy claim accepted' }
+          $digest = [regex]::Replace($authentic, 'output_sha=[0-9a-f]{64}', 'output_sha=' + ('0' * 64))
+          Set-Content -LiteralPath $probe -NoNewline -Value $digest
+          if (Test-N130 $probe) { throw 'forged output digest accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('zero_partial=true', 'zero_partial=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N130 $probe) { throw 'forged authority or partial-package claim accepted' }
+          Write-Output 'n130_gate mutation=rejected'
+      # The same five-case N131 matrix and authentic/mutation gate on the native Windows host.
+      - name: Representation visibility preflight N131 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n131::n131_01_four_case_page_and_representation_visibility_matrix ',
+            'test n131::n131_02_unlisted_intent_is_not_privacy_and_internal_is_not_a_representation_state ',
+            'test n131::n131_03_identity_and_authority_refusals_precede_every_read ',
+            'test n131::n131_04_real_public_intent_preflight_binds_the_accepted_package ',
+            'test n131::n131_05_whole_candidate_privacy_and_legacy_parity ',
+            'test result: ok. 5 passed; 0 failed; 0 ignored',
+            'n131_evidence case=01',
+            'n131_evidence case=02',
+            'n131_evidence case=03',
+            'n131_evidence case=04',
+            'n131_evidence case=05',
+            'rows=4 default=public override=win',
+            'sibling_isolated=true',
+            'unlisted_discoverable=false',
+            'robots=noindex,nofollow',
+            'internal_representation=refused',
+            'internal_hidden=true',
+            'foreign_ledger=refused',
+            'partial_ledger=refused',
+            'before_read=true',
+            'svg_vector=true',
+            'source_pin=true',
+            'zero_partial=true',
+            'legacy_parity=true',
+            'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7',
+            'publication=false',
+            'route=false')
+          function Test-N131([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            # The discovery verdict is **Case 01's own** verdict, so it is required on that case's evidence line. A log
+            # in which only some other case carries the token says nothing about the matrix this gate exists for, and a
+            # mutation of the Case 01 verdict alone must not survive on another case's copy of the same token.
+            $case01 = @($text -split "`r?`n" | Where-Object { $_.Contains('n131_evidence case=01') })
+            if ($case01.Count -ne 1) { return $false }
+            if (-not $case01[0].Contains('unlisted_discoverable=false')) { return $false }
+            if (([regex]::Matches($text, 'n131_evidence case=')).Count -ne 5) { return $false }
+            if (([regex]::Matches($text, '^test n131::n131_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 5) { return $false }
+            if (([regex]::Matches($text, 'output_sha=[0-9a-f]{64}')).Count -lt 4) { return $false }
+            if (([regex]::Matches($text, 'output_sha=0{64}')).Count -gt 0) { return $false }
+            # Delivery stages an unlisted representation's eligible payload; discovery still yields no entry for it.
+          if (([regex]::Matches($text, 'unlisted_delivery_payloads=[1-9][0-9]*')).Count -ne 1) { return $false }
+          if (([regex]::Matches($text, 'unlisted_entry=[1-9]')).Count -gt 0) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n131-five.txt'
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n131_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n131 five-case run failed' }
+          if (-not (Test-N131 $log)) { throw 'authentic N131 5/5 run rejected' }
+          Write-Output 'n131_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n131-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n131_05_whole_candidate_privacy_and_legacy_parity.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N131 $probe) { throw 'missing N131 case accepted' }
+          # The mutation changes **only** Case 01's verdict: every other case keeps its authentic line, exactly the
+          # shape a gate that merely grepped the whole log would accept.
+          $discoverable = [regex]::Replace($authentic, '(?m)^(.*n131_evidence case=01.*)unlisted_discoverable=false(.*)$', '${1}unlisted_discoverable=true${2}')
+          if ($discoverable -eq $authentic) { throw 'the discoverable-verdict mutation changed nothing to reject' }
+          Set-Content -LiteralPath $probe -NoNewline -Value $discoverable
+          if (Test-N131 $probe) { throw 'forced discoverable claim accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route=false', 'route=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N131 $probe) { throw 'forged authority claim accepted' }
+          $partial = $authentic.Replace('zero_partial=true', 'zero_partial=false').Replace('source_pin=true', 'source_pin=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $partial
+          if (Test-N131 $probe) { throw 'forged partial-set or source-pin claim accepted' }
+          Write-Output 'n131_gate mutation=rejected'
+
+      # Mandatory `SOLO-WO-118 R20` N131 gate: the typed Page/representation visibility preflight
+      # bound to the unchanged unpublished graphic package. The five focused cases run on the real
+      # graph, the real roots and the real confined workers; the gate then requires the instrumented
+      # log to reject four directly altered copies of itself.
+      - name: Representation visibility preflight N131 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n131() {
+            local log="$1"
+            for name in n131_01_four_case_page_and_representation_visibility_matrix n131_02_unlisted_intent_is_not_privacy_and_internal_is_not_a_representation_state n131_03_identity_and_authority_refusals_precede_every_read n131_04_real_public_intent_preflight_binds_the_accepted_package n131_05_whole_candidate_privacy_and_legacy_parity; do
+              grep -qF "test n131::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n131::n131_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 5 ] || return 1
+            grep -qF 'test result: ok. 5 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05; do
+              [ "$(grep -cF "n131_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'rows=4 default=public override=win' "$log" || return 1
+            grep -qF 'sibling_isolated=true' "$log" || return 1
+            # The discovery verdict is **Case 01's own** verdict, required on that case's evidence line: a log where
+            # only another case carries the token says nothing about this matrix, and a mutation of Case 01 alone must
+            # not survive on a sibling case's copy of the same token.
+            [ "$(grep -c -F 'n131_evidence case=01' "$log" || true)" -eq 1 ] || return 1
+            case01="$(grep -F 'n131_evidence case=01' "$log" || true)"
+            case "$case01" in *'unlisted_discoverable=false'*) ;; *) return 1 ;; esac
+            grep -qF 'unlisted_discoverable=false' "$log" || return 1
+            grep -qF 'robots=noindex,nofollow' "$log" || return 1
+            grep -qF 'internal_representation=refused' "$log" || return 1
+            grep -qF 'internal_hidden=true' "$log" || return 1
+            grep -qF 'foreign_ledger=refused' "$log" || return 1
+            grep -qF 'partial_ledger=refused' "$log" || return 1
+            grep -qF 'before_read=true' "$log" || return 1
+            grep -qF 'svg_vector=true' "$log" || return 1
+            grep -qF 'source_pin=true' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'legacy_parity=true' "$log" || return 1
+            grep -qF 'catalogue_sha=ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+            grep -qF 'route=false' "$log" || return 1
+            [ "$(grep -Eo 'output_sha=[0-9a-f]{64}' "$log" | wc -l)" -ge 4 ] || return 1
+            ! grep -qE 'output_sha=0{64}' "$log" || return 1
+            [ "$(grep -Ec 'unlisted_delivery_payloads=[1-9][0-9]*' "$log")" -eq 1 ] || return 1
+            ! grep -qE 'unlisted_entry=[1-9]' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n131-five.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n131_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n131 "$log" || { echo 'authentic N131 5/5 run rejected'; exit 1; }
+          echo 'n131_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n131-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n131_05_whole_candidate_privacy_and_legacy_parity/d' "$probe"
+          if check_n131 "$probe"; then echo 'missing N131 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          # Only Case 01's verdict changes; every other case keeps its authentic line.
+          sed -i '/n131_evidence case=01/ s/unlisted_discoverable=false/unlisted_discoverable=true/' "$probe"
+          cmp -s "$log" "$probe" && { echo 'the discoverable-verdict mutation changed nothing to reject'; exit 1; }
+          if check_n131 "$probe"; then echo 'forced discoverable claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/; s/route=false/route=true/' "$probe"
+          if check_n131 "$probe"; then echo 'forged authority claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/zero_partial=true/zero_partial=false/; s/source_pin=true/source_pin=false/' "$probe"
+          if check_n131 "$probe"; then echo 'forged partial-set or source-pin claim accepted'; exit 1; fi
+          echo 'n131_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R21` N132 gate: the strict manifest parser bridged to one EFS graph,
+      # one complete R20 visibility ledger and a narrow EFS-membership scope check. The four focused
+      # cases run on real manifest bytes through the accepted parser; the gate then requires the
+      # instrumented log to reject four directly altered copies of itself.
+      - name: Manifest visibility bridge N132 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n132() {
+            local log="$1"
+            for name in n132_01_manifest_converts_to_one_complete_visibility_ledger n132_02_strict_parser_is_retained_and_the_bridge_adds_no_escape n132_03_foreign_partial_and_sibling_scope_is_refused n132_04_binding_determinism_provenance_and_nonauthority; do
+              grep -qF "test n132_manifest_visibility::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n132_manifest_visibility::n132_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04; do
+              [ "$(grep -cF "n132_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'rows=4' "$log" || return 1
+            grep -qF 'sibling_isolated=true' "$log" || return 1
+            grep -qF 'manifest_sha_pinned=true' "$log" || return 1
+            grep -qF 'duplicate_decoded_key=refused' "$log" || return 1
+            grep -qF 'internal_representation=refused' "$log" || return 1
+            grep -qF 'locale_profile=restricted' "$log" || return 1
+            grep -qF 'parser_accepts_locale=true' "$log" || return 1
+            grep -qF 'scope_exact=true' "$log" || return 1
+            grep -qF 'foreign_refused=true' "$log" || return 1
+            grep -qF 'sibling_refused=true' "$log" || return 1
+            grep -qF 'entity_only_insufficient=true' "$log" || return 1
+            grep -qF 'before_read=true' "$log" || return 1
+            grep -qF 'unlisted_not_private=true' "$log" || return 1
+            grep -qF 'ledger_stable=true' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+            grep -qF 'route=false' "$log" || return 1
+            [ "$(grep -Eo 'manifest_sha=[0-9a-f]{64}' "$log" | wc -l)" -eq 1 ] || return 1
+            ! grep -qE 'manifest_sha=0{64}' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n132-four.txt"
+          cargo test -p solo-adapters --test publication_manifest --locked n132_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n132 "$log" || { echo 'authentic N132 4/4 run rejected'; exit 1; }
+          echo 'n132_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n132-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n132_04_binding_determinism_provenance_and_nonauthority/d' "$probe"
+          if check_n132 "$probe"; then echo 'missing N132 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/unlisted_not_private=true/unlisted_not_private=false/' "$probe"
+          if check_n132 "$probe"; then echo 'forged unlisted claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/scope_exact=true/scope_exact=false/; s/foreign_refused=true/foreign_refused=false/' "$probe"
+          if check_n132 "$probe"; then echo 'forged scope claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/; s/route=false/route=true/; s/zero_partial=true/zero_partial=false/' "$probe"
+          if check_n132 "$probe"; then echo 'forged authority or partial-result claim accepted'; exit 1; fi
+          echo 'n132_gate mutation=rejected'
+
+      # The same four-case N132 matrix and authentic/mutation gate on the native Windows host.
+      - name: Manifest visibility bridge N132 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n132_manifest_visibility::n132_01_manifest_converts_to_one_complete_visibility_ledger ',
+            'test n132_manifest_visibility::n132_02_strict_parser_is_retained_and_the_bridge_adds_no_escape ',
+            'test n132_manifest_visibility::n132_03_foreign_partial_and_sibling_scope_is_refused ',
+            'test n132_manifest_visibility::n132_04_binding_determinism_provenance_and_nonauthority ',
+            'test result: ok. 4 passed; 0 failed; 0 ignored',
+            'n132_evidence case=01',
+            'n132_evidence case=02',
+            'n132_evidence case=03',
+            'n132_evidence case=04',
+            'rows=4',
+            'sibling_isolated=true',
+            'manifest_sha_pinned=true',
+            'duplicate_decoded_key=refused',
+            'internal_representation=refused',
+            'locale_profile=restricted',
+            'parser_accepts_locale=true',
+            'scope_exact=true',
+            'foreign_refused=true',
+            'sibling_refused=true',
+            'entity_only_insufficient=true',
+            'before_read=true',
+            'unlisted_not_private=true',
+            'ledger_stable=true',
+            'zero_partial=true',
+            'publication=false',
+            'route=false')
+          function Test-N132([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n132_evidence case=')).Count -ne 4) { return $false }
+            if (([regex]::Matches($text, '^test n132_manifest_visibility::n132_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 4) { return $false }
+            if (([regex]::Matches($text, 'manifest_sha=[0-9a-f]{64}')).Count -ne 1) { return $false }
+            if (([regex]::Matches($text, 'manifest_sha=0{64}')).Count -gt 0) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n132-four.txt'
+          cargo test -p solo-adapters --test publication_manifest --locked n132_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n132 four-case run failed' }
+          if (-not (Test-N132 $log)) { throw 'authentic N132 4/4 run rejected' }
+          Write-Output 'n132_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n132-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n132_04_binding_determinism_provenance_and_nonauthority.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N132 $probe) { throw 'missing N132 case accepted' }
+          $unlisted = $authentic.Replace('unlisted_not_private=true', 'unlisted_not_private=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $unlisted
+          if (Test-N132 $probe) { throw 'forged unlisted claim accepted' }
+          $scope = $authentic.Replace('scope_exact=true', 'scope_exact=false').Replace('foreign_refused=true', 'foreign_refused=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $scope
+          if (Test-N132 $probe) { throw 'forged scope claim accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route=false', 'route=true').Replace('zero_partial=true', 'zero_partial=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N132 $probe) { throw 'forged authority or partial-result claim accepted' }
+          Write-Output 'n132_gate mutation=rejected'
+
+      # Mandatory `SOLO-WO-118 R22` N133 gate: the manifest-bound, nonpublishing pre-route
+      # route/visibility policy preflight. The four focused cases run real strict JSON bytes through
+      # the accepted R21 bridge and then the new policy; the gate then requires the instrumented log
+      # to reject four directly altered copies of itself.
+      - name: Manifest route/visibility policy N133 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n133() {
+            local log="$1"
+            for name in n133_01_four_case_matrix_keeps_intent_provenance_and_sibling_identity n133_02_unlisted_leakage_and_unsafe_authoring_are_blocked n133_03_exact_landing_and_same_page_missing_translation_guard n133_04_determinism_provenance_and_nonauthority; do
+              grep -qF "test n133_manifest_route_visibility::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n133_manifest_route_visibility::n133_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04; do
+              [ "$(grep -cF "n133_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'records=6' "$log" || return 1
+            grep -qF 'sibling_isolated=true' "$log" || return 1
+            grep -qF 'exact_unlisted=3' "$log" || return 1
+            grep -qF 'unlisted_aliases=refused' "$log" || return 1
+            grep -qF 'unlisted_only_entry_paths=refused' "$log" || return 1
+            grep -qF 'landing_unlisted_unavailable=1' "$log" || return 1
+            grep -qF 'default_conditional=2' "$log" || return 1
+            grep -qF 'explicit_refusals=4' "$log" || return 1
+            grep -qF 'foreign_scope=refused' "$log" || return 1
+            grep -qF 'manifest_sha_pinned=true' "$log" || return 1
+            grep -qF 'locale_profile=restricted' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'no_source_bytes=true' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+            grep -qF 'route=false' "$log" || return 1
+            grep -qF 'http=false' "$log" || return 1
+            grep -qF 'release=false' "$log" || return 1
+            grep -qF 'deployment=false' "$log" || return 1
+            ! grep -qE 'manifest_sha=0{64}' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n133-four.txt"
+          cargo test -p solo-adapters --test publication_manifest --locked n133_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n133 "$log" || { echo 'authentic N133 4/4 run rejected'; exit 1; }
+          echo 'n133_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n133-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n133_03_exact_landing_and_same_page_missing_translation_guard/d' "$probe"
+          if check_n133 "$probe"; then echo 'missing N133 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/unlisted_aliases=refused/unlisted_aliases=accepted/; s/exact_unlisted=3/exact_unlisted=0/' "$probe"
+          if check_n133 "$probe"; then echo 'forged unlisted acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/landing_unlisted_unavailable=1/landing_unlisted_unavailable=0/; s/default_conditional=2/default_conditional=0/' "$probe"
+          if check_n133 "$probe"; then echo 'forged landing or fallback acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/; s/route=false/route=true/; s/zero_partial=true/zero_partial=false/; s/manifest_sha_pinned=true/manifest_sha=0000000000000000000000000000000000000000000000000000000000000000/' "$probe"
+          if check_n133 "$probe"; then echo 'forged authority, partial or digest claim accepted'; exit 1; fi
+          echo 'n133_gate mutation=rejected'
+
+      # The same four-case N133 matrix and authentic/mutation gate on the native Windows host.
+      - name: Manifest route/visibility policy N133 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n133_manifest_route_visibility::n133_01_four_case_matrix_keeps_intent_provenance_and_sibling_identity ',
+            'test n133_manifest_route_visibility::n133_02_unlisted_leakage_and_unsafe_authoring_are_blocked ',
+            'test n133_manifest_route_visibility::n133_03_exact_landing_and_same_page_missing_translation_guard ',
+            'test n133_manifest_route_visibility::n133_04_determinism_provenance_and_nonauthority ',
+            'test result: ok. 4 passed; 0 failed; 0 ignored',
+            'n133_evidence case=01',
+            'n133_evidence case=02',
+            'n133_evidence case=03',
+            'n133_evidence case=04',
+            'records=6',
+            'sibling_isolated=true',
+            'exact_unlisted=3',
+            'unlisted_aliases=refused',
+            'unlisted_only_entry_paths=refused',
+            'landing_unlisted_unavailable=1',
+            'default_conditional=2',
+            'explicit_refusals=4',
+            'foreign_scope=refused',
+            'manifest_sha_pinned=true',
+            'locale_profile=restricted',
+            'zero_partial=true',
+            'no_source_bytes=true',
+            'publication=false',
+            'route=false',
+            'http=false',
+            'release=false',
+            'deployment=false')
+          function Test-N133([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n133_evidence case=')).Count -ne 4) { return $false }
+            if (([regex]::Matches($text, '^test n133_manifest_route_visibility::n133_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 4) { return $false }
+            if (([regex]::Matches($text, 'manifest_sha=0{64}')).Count -gt 0) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n133-four.txt'
+          cargo test -p solo-adapters --test publication_manifest --locked n133_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n133 four-case run failed' }
+          if (-not (Test-N133 $log)) { throw 'authentic N133 4/4 run rejected' }
+          Write-Output 'n133_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n133-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n133_03_exact_landing_and_same_page_missing_translation_guard.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N133 $probe) { throw 'missing N133 case accepted' }
+          $unlisted = $authentic.Replace('unlisted_aliases=refused', 'unlisted_aliases=accepted').Replace('exact_unlisted=3', 'exact_unlisted=0')
+          Set-Content -LiteralPath $probe -NoNewline -Value $unlisted
+          if (Test-N133 $probe) { throw 'forged unlisted acceptance accepted' }
+          $landing = $authentic.Replace('landing_unlisted_unavailable=1', 'landing_unlisted_unavailable=0').Replace('default_conditional=2', 'default_conditional=0')
+          Set-Content -LiteralPath $probe -NoNewline -Value $landing
+          if (Test-N133 $probe) { throw 'forged landing or fallback acceptance accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route=false', 'route=true').Replace('zero_partial=true', 'zero_partial=false').Replace('manifest_sha_pinned=true', 'manifest_sha=0000000000000000000000000000000000000000000000000000000000000000')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N133 $probe) { throw 'forged authority, partial or digest claim accepted' }
+          Write-Output 'n133_gate mutation=rejected'
+
+      # Mandatory `SOLO-WO-118 R23` N134 gate: the pinned Unicode 18 / ICU4X locale and route-literal
+      # preflight. The five focused cases run real strict JSON bytes through the accepted R21 bridge,
+      # the accepted R22 policy and then the new validator. The gate consumes the captured output — it
+      # never echoes its own expectation — and then requires that same verifier to reject four directly
+      # altered copies of it.
+      - name: Manifest Unicode route-literal N134 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n134() {
+            local log="$1"
+            for name in n134_01_unicode18_fold_and_lowercase_keys_differ n134_02_full_locale_authored_contract n134_03_route_grammar_and_unsafe_inputs n134_04_ownership_aliases_and_page_entries n134_05_deterministic_and_nonauthority_boundary; do
+              grep -qF "test n134_manifest_unicode_route_literals::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n134_manifest_unicode_route_literals::n134_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 5 ] || return 1
+            grep -qF 'test result: ok. 5 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05; do
+              [ "$(grep -cF "n134_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            grep -qF 'unicode_data=18' "$log" || return 1
+            grep -qF 'cldr=49' "$log" || return 1
+            grep -qF 'fold_not_lower=true' "$log" || return 1
+            grep -qF 'sensitive_exact=true' "$log" || return 1
+            grep -qF 'fold_key_shared=true' "$log" || return 1
+            grep -qF 'canonical_spelling_distinct=true' "$log" || return 1
+            grep -qF 'greek_final_sigma=true' "$log" || return 1
+            grep -qF 'dotted_i_default=true' "$log" || return 1
+            grep -qF 'locales_checked=true' "$log" || return 1
+            grep -qF 'unsupported_profile=refused' "$log" || return 1
+            grep -qF 'deprecated_alias=refused' "$log" || return 1
+            grep -qF 'site_default_checked=true' "$log" || return 1
+            grep -qF 'no_inferred_default=true' "$log" || return 1
+            grep -qF 'invalid_route=refused' "$log" || return 1
+            grep -qF 'refused=20' "$log" || return 1
+            grep -qF 'whole_input_refusal=true' "$log" || return 1
+            grep -qF 'percent_not_decoded=true' "$log" || return 1
+            grep -qF 'nfd_accepted=true' "$log" || return 1
+            grep -qF 'sibling_isolated=true' "$log" || return 1
+            grep -qF 'aliases_bound=true' "$log" || return 1
+            grep -qF 'entry_locale_less=true' "$log" || return 1
+            grep -qF 'entry_not_representation=true' "$log" || return 1
+            grep -qF 'reserved_entry=refused' "$log" || return 1
+            grep -qF 'invalid_alias=refused' "$log" || return 1
+            grep -qF 'before_read=true' "$log" || return 1
+            grep -qF 'deterministic=true' "$log" || return 1
+            grep -qF 'collision_preserved=true' "$log" || return 1
+            grep -qF 'zero_partial=true' "$log" || return 1
+            grep -qF 'debug_redacted=true' "$log" || return 1
+            ! grep -qE '(publication|public_route_authority|route_ledger|http|release|deployment)=(true|yes|1)' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n134-five.txt"
+          cargo test -p solo-adapters --test publication_manifest --locked n134_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n134 "$log" || { echo 'authentic N134 5/5 run rejected'; exit 1; }
+          echo 'n134_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n134-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n134_03_route_grammar_and_unsafe_inputs/d' "$probe"
+          if check_n134 "$probe"; then echo 'missing N134 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/fold_not_lower=true/fold_not_lower=false/; s/sensitive_exact=true/sensitive_exact=false/' "$probe"
+          if check_n134 "$probe"; then echo 'forged fold-or-lowercase equality accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/invalid_route=refused/invalid_route=accepted/; s/unsupported_profile=refused/unsupported_profile=accepted/' "$probe"
+          if check_n134 "$probe"; then echo 'forged route or locale acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/publication=false/publication=true/; s/route_ledger=false/route_ledger=true/; s/zero_partial=true/zero_partial=false/' "$probe"
+          if check_n134 "$probe"; then echo 'forged authority, ledger or partial claim accepted'; exit 1; fi
+          echo 'n134_gate mutation=rejected'
+      # Mandatory `SOLO-WO-118 R24` N135 gate: the concurrent Site addressing foundation. The nine
+      # focused cases run real strict JSON 2.0.0 bytes through the accepted parser and then the one
+      # address authority. The gate consumes the captured output — it never echoes its own
+      # expectation — and then requires that same verifier to reject three directly altered copies.
+      - name: Concurrent Site addressing N135 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n135() {
+            local log="$1"
+            for name in n135_01_single_site_bare_and_prefixed_origins n135_02_concurrent_sites_are_independently_addressable n135_03_explicit_and_absent_default_site n135_04_aliases_and_same_manifest_binding n135_05_unsafe_addresses_are_refused n135_06_normalised_collisions_and_nesting n135_07_idna_order_migration_and_boundary n135_08_explicit_v1_to_v2_address_migration n135_09_migration_refuses_what_it_cannot_preserve n135_10_browser_numeric_host_ambiguity n135_11_one_source_binds_address_visibility_and_route_literals; do
+              grep -qF "test $name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n135_(0[0-9]|1[01])_[A-Za-z0-9_]*( |$)' "$log")" -eq 11 ] || return 1
+            grep -qF 'test result: ok. 11 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            for case in 01 02 03 04 05 06 07 08 09 10 11; do
+              [ "$(grep -cF "n135_evidence case=$case" "$log")" -eq 1 ] || return 1
+            done
+            for token in \
+              n135_host_canonical=true n135_default_port_collapsed=true \
+              n135_trailing_slash_normalized=true n135_port_preserved=true \
+              n135_sites=3 n135_origins=2 n135_missing_binding=refused \
+              n135_duplicate_binding=refused n135_foreign_owner=refused \
+              n135_default_explicit=true n135_default_absent=true \
+              n135_unbound_default=refused n135_aliases=3 n135_claims=4 \
+              n135_alias_bound=true n135_alias_budget=refused n135_refused=23 \
+              n135_whole_candidate_refusal=true n135_no_authored_text=true \
+              n135_legal_prefix=accepted n135_duplicate=refused n135_nested=refused \
+              n135_root_overlap=refused n135_siblings=accepted n135_cross_origin=accepted \
+              n135_alias_in_index=refused n135_idna_alabel=true n135_idna_deviation=true \
+              n135_idna_nonlatin=true n135_ip_literal=true n135_order_independent=true \
+              n135_deterministic=true n135_pins_locked=true n135_migration_preserved=true \
+              n135_migration_default_absent=true n135_migration_address_accepted=true \
+              n135_multi_site=refused n135_landing_locale=refused \
+              n135_landing_foreign=refused n135_landing_unresolved=refused \
+              n135_legacy_unsafe=refused \
+              n135_numeric_refused=30 n135_numeric_canonical=4 \
+              n135_nonnumeric_dns=8 n135_fullwidth_numeric=refused \
+              n135_bare_hex_refused=true \
+              n135_snapshot_digest_bound=true n135_snapshot_sites_isolated=true \
+              n135_snapshot_revisions_distinct=true n135_mixed_snapshot=refused \
+              n135_unsafe_claim=refused n135_landing_not_eligible=refused \
+              n135_qualified_landing=refused n135_facet_isolated_counts=true \
+              n135_v1_evidence_preserved=true ; do
+              grep -qF "$token" "$log" || return 1
+            done
+            grep -qF 'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n135-nine.txt"
+          cargo test -p solo-adapters --test site_addressing --locked n135_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n135 "$log" || { echo 'authentic N135 11/11 run rejected'; exit 1; }
+          echo 'n135_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n135-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n135_06_normalised_collisions_and_nesting/d' "$probe"
+          if check_n135 "$probe"; then echo 'missing N135 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_duplicate=refused/n135_duplicate=accepted/; s/n135_nested=refused/n135_nested=accepted/; s/n135_root_overlap=refused/n135_root_overlap=accepted/' "$probe"
+          if check_n135 "$probe"; then echo 'forged collision acceptance accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_whole_candidate_refusal=true/n135_whole_candidate_refusal=false/; s/publication=false/publication=true/; s/release=false/release=true/' "$probe"
+          if check_n135 "$probe"; then echo 'forged authority or partial claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/n135_numeric_refused=30/n135_numeric_refused=0/; s/n135_fullwidth_numeric=refused/n135_fullwidth_numeric=accepted/; s/n135_mixed_snapshot=refused/n135_mixed_snapshot=accepted/' "$probe"
+          if check_n135 "$probe"; then echo 'forged numeric or mixed-snapshot acceptance accepted'; exit 1; fi
+          echo 'n135_gate mutation=rejected'
+
+
+
+      # The same five-case N134 matrix and authentic/mutation gate on the native Windows host. It
+      # consumes the captured run output only, and every assertion mirrors the Linux step exactly.
+      - name: Manifest Unicode route-literal N134 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = @(
+            'test n134_manifest_unicode_route_literals::n134_01_unicode18_fold_and_lowercase_keys_differ ',
+            'test n134_manifest_unicode_route_literals::n134_02_full_locale_authored_contract ',
+            'test n134_manifest_unicode_route_literals::n134_03_route_grammar_and_unsafe_inputs ',
+            'test n134_manifest_unicode_route_literals::n134_04_ownership_aliases_and_page_entries ',
+            'test n134_manifest_unicode_route_literals::n134_05_deterministic_and_nonauthority_boundary ',
+            'test result: ok. 5 passed; 0 failed; 0 ignored',
+            'n134_evidence case=01',
+            'n134_evidence case=02',
+            'n134_evidence case=03',
+            'n134_evidence case=04',
+            'n134_evidence case=05',
+            'unicode_data=18',
+            'cldr=49',
+            'fold_not_lower=true',
+            'sensitive_exact=true',
+            'fold_key_shared=true',
+            'canonical_spelling_distinct=true',
+            'greek_final_sigma=true',
+            'dotted_i_default=true',
+            'locales_checked=true',
+            'unsupported_profile=refused',
+            'deprecated_alias=refused',
+            'site_default_checked=true',
+            'no_inferred_default=true',
+            'invalid_route=refused',
+            'refused=20',
+            'whole_input_refusal=true',
+            'percent_not_decoded=true',
+            'nfd_accepted=true',
+            'sibling_isolated=true',
+            'aliases_bound=true',
+            'entry_locale_less=true',
+            'entry_not_representation=true',
+            'reserved_entry=refused',
+            'invalid_alias=refused',
+            'before_read=true',
+            'deterministic=true',
+            'collision_preserved=true',
+            'zero_partial=true',
+            'debug_redacted=true')
+          function Test-N134([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($token in $tokens) { if (-not $text.Contains($token)) { return $false } }
+            if (([regex]::Matches($text, 'n134_evidence case=')).Count -ne 5) { return $false }
+            if (([regex]::Matches($text, '^test n134_manifest_unicode_route_literals::n134_0[0-9]_[A-Za-z0-9_]*( |$)', 'Multiline')).Count -ne 5) { return $false }
+            if ($text -match '(publication|public_route_authority|route_ledger|http|release|deployment)=(true|yes|1)') { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('... ignored')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n134-five.txt'
+          cargo test -p solo-adapters --test publication_manifest --locked n134_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n134 five-case run failed' }
+          if (-not (Test-N134 $log)) { throw 'authentic N134 5/5 run rejected' }
+          Write-Output 'n134_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n134-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n134_03_route_grammar_and_unsafe_inputs.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N134 $probe) { throw 'missing N134 case accepted' }
+          $folded = $authentic.Replace('fold_not_lower=true', 'fold_not_lower=false').Replace('sensitive_exact=true', 'sensitive_exact=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $folded
+          if (Test-N134 $probe) { throw 'forged fold-or-lowercase equality accepted' }
+          $accepted = $authentic.Replace('invalid_route=refused', 'invalid_route=accepted').Replace('unsupported_profile=refused', 'unsupported_profile=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $accepted
+          if (Test-N134 $probe) { throw 'forged route or locale acceptance accepted' }
+          $authority = $authentic.Replace('publication=false', 'publication=true').Replace('route_ledger=false', 'route_ledger=true').Replace('zero_partial=true', 'zero_partial=false')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N134 $probe) { throw 'forged authority, ledger or partial claim accepted' }
+          Write-Output 'n134_gate mutation=rejected'
+      # The same nine-case N135 matrix and authentic/mutation gate on the native Windows host. It
+      # consumes the captured run output only, and every assertion mirrors the Linux step exactly.
+      - name: Concurrent Site addressing N135 gate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Test-N135([string] $path) {
+            $text = Get-Content -Raw -LiteralPath $path
+            foreach ($name in @(
+              'n135_01_single_site_bare_and_prefixed_origins ',
+              'n135_02_concurrent_sites_are_independently_addressable ',
+              'n135_03_explicit_and_absent_default_site ',
+              'n135_04_aliases_and_same_manifest_binding ',
+              'n135_05_unsafe_addresses_are_refused ',
+              'n135_06_normalised_collisions_and_nesting ',
+              'n135_07_idna_order_migration_and_boundary ',
+              'n135_08_explicit_v1_to_v2_address_migration ',
+              'n135_09_migration_refuses_what_it_cannot_preserve ',
+              'n135_10_browser_numeric_host_ambiguity ',
+              'n135_11_one_source_binds_address_visibility_and_route_literals ')) {
+              if (-not $text.Contains("test $name")) { return $false }
+            }
+            if (([regex]::Matches($text, '(?m)^test n135_(0[0-9]|1[01])_[A-Za-z0-9_]*( |$)')).Count -ne 11) { return $false }
+            if (-not $text.Contains('test result: ok. 11 passed; 0 failed; 0 ignored')) { return $false }
+            if ($text.Contains('... FAILED')) { return $false }
+            if ($text.Contains('test result: FAILED')) { return $false }
+            foreach ($case in @('01','02','03','04','05','06','07','08','09','10','11')) {
+              if (([regex]::Matches($text, [regex]::Escape("n135_evidence case=$case"))).Count -ne 1) { return $false }
+            }
+            foreach ($token in @(
+              'n135_host_canonical=true', 'n135_default_port_collapsed=true',
+              'n135_trailing_slash_normalized=true', 'n135_port_preserved=true',
+              'n135_sites=3', 'n135_origins=2', 'n135_missing_binding=refused',
+              'n135_duplicate_binding=refused', 'n135_foreign_owner=refused',
+              'n135_default_explicit=true', 'n135_default_absent=true',
+              'n135_unbound_default=refused', 'n135_aliases=3', 'n135_claims=4',
+              'n135_alias_bound=true', 'n135_alias_budget=refused', 'n135_refused=23',
+              'n135_whole_candidate_refusal=true', 'n135_no_authored_text=true',
+              'n135_legal_prefix=accepted', 'n135_duplicate=refused', 'n135_nested=refused',
+              'n135_root_overlap=refused', 'n135_siblings=accepted', 'n135_cross_origin=accepted',
+              'n135_alias_in_index=refused', 'n135_idna_alabel=true', 'n135_idna_deviation=true',
+              'n135_idna_nonlatin=true', 'n135_ip_literal=true', 'n135_order_independent=true',
+              'n135_deterministic=true', 'n135_pins_locked=true', 'n135_migration_preserved=true',
+              'n135_migration_default_absent=true', 'n135_migration_address_accepted=true',
+              'n135_multi_site=refused', 'n135_landing_locale=refused',
+              'n135_landing_foreign=refused', 'n135_landing_unresolved=refused',
+              'n135_legacy_unsafe=refused',
+              'n135_numeric_refused=30', 'n135_numeric_canonical=4',
+              'n135_nonnumeric_dns=8', 'n135_fullwidth_numeric=refused',
+              'n135_bare_hex_refused=true',
+              'n135_snapshot_digest_bound=true', 'n135_snapshot_sites_isolated=true',
+              'n135_snapshot_revisions_distinct=true', 'n135_mixed_snapshot=refused',
+              'n135_unsafe_claim=refused', 'n135_landing_not_eligible=refused',
+              'n135_qualified_landing=refused', 'n135_facet_isolated_counts=true',
+              'n135_v1_evidence_preserved=true',
+              'n135_authority publication=false public_route_authority=false http=false derived_output=false release=false deployment=false')) {
+              if (-not $text.Contains($token)) { return $false }
+            }
+            return $true
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'n135-nine.txt'
+          cargo test -p solo-adapters --test site_addressing --locked n135_ -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'n135 eleven-case run failed' }
+          if (-not (Test-N135 $log)) { throw 'authentic N135 11/11 run rejected' }
+          Write-Output 'n135_gate authentic=accepted'
+          $probe = Join-Path $env:RUNNER_TEMP 'n135-probe.txt'
+          $authentic = Get-Content -Raw -LiteralPath $log
+          $missing = [regex]::Replace($authentic, '(?m)^.*n135_06_normalised_collisions_and_nesting.*$\r?\n', '')
+          Set-Content -LiteralPath $probe -NoNewline -Value $missing
+          if (Test-N135 $probe) { throw 'missing N135 case accepted' }
+          $collisions = $authentic.Replace('n135_duplicate=refused', 'n135_duplicate=accepted').Replace('n135_nested=refused', 'n135_nested=accepted').Replace('n135_root_overlap=refused', 'n135_root_overlap=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $collisions
+          if (Test-N135 $probe) { throw 'forged collision acceptance accepted' }
+          $authority = $authentic.Replace('n135_whole_candidate_refusal=true', 'n135_whole_candidate_refusal=false').Replace('publication=false', 'publication=true').Replace('release=false', 'release=true')
+          Set-Content -LiteralPath $probe -NoNewline -Value $authority
+          if (Test-N135 $probe) { throw 'forged authority or partial claim accepted' }
+          $numeric = $authentic.Replace('n135_numeric_refused=30', 'n135_numeric_refused=0').Replace('n135_fullwidth_numeric=refused', 'n135_fullwidth_numeric=accepted').Replace('n135_mixed_snapshot=refused', 'n135_mixed_snapshot=accepted')
+          Set-Content -LiteralPath $probe -NoNewline -Value $numeric
+          if (Test-N135 $probe) { throw 'forged numeric or mixed-snapshot acceptance accepted' }
+          Write-Output 'n135_gate mutation=rejected'
+
+
+
+
+
+      # Mandatory `SOLO-WO-118 R11` N124 gate: the V4 six-format whole-candidate composition on this
+      # host, including the associated-alpha AVIF class beside the five legacy formats. The same
+      # verifier must reject four altered copies of the real log before printing its verdict.
+      - name: Six-format V4 whole-candidate N124 gate (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_n124() {
+            local log="$1"
+            for name in n124_01_six_formats_five_levels_real_confined_workers n124_02_six_format_late_private_alpha_refusal_and_no_partial_records n124_03_hostile_format_role_and_source_gate_matrix n124_04_seven_format_obligations_two_avif_classes_and_adversarial_ports; do
+              grep -qF "test n124::$name " "$log" || return 1
+            done
+            [ "$(grep -Ec '^test n124::n124_0[0-9]_[A-Za-z0-9_]*( |$)' "$log")" -eq 4 ] || return 1
+            grep -qF 'test result: ok. 4 passed; 0 failed; 0 ignored' "$log" || return 1
+            ! grep -qF '... FAILED' "$log" || return 1
+            ! grep -qF '... ignored' "$log" || return 1
+            ! grep -qF 'test result: FAILED' "$log" || return 1
+            [ "$(grep -cF 'n124_evidence case=01' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n124_evidence case=02' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n124_evidence case=03' "$log")" -eq 1 ] || return 1
+            [ "$(grep -cF 'n124_evidence case=04' "$log")" -eq 1 ] || return 1
+            grep -qF 'distinct_pids=6' "$log" || return 1
+            grep -qF 'distinct_pids=7' "$log" || return 1
+            grep -qF 'alpha_display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744' "$log" || return 1
+            grep -qF 'svg_canonical_sha256=0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba' "$log" || return 1
+            grep -qF 'whole_set_discarded=true' "$log" || return 1
+            grep -qF 'partial_records=0 private_path_absent=true' "$log" || return 1
+            grep -qF 'publication=false' "$log" || return 1
+          }
+          log="$RUNNER_TEMP/n124-four.txt"
+          cargo test -p solo-cli --test media_worker_host_smoke --locked n124_ -- --nocapture --test-threads=1 >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          check_n124 "$log" || { echo 'authentic N124 4/4 run rejected'; exit 1; }
+          echo 'n124_gate authentic=accepted'
+          probe="$RUNNER_TEMP/n124-probe.txt"
+          cp "$log" "$probe"
+          sed -i '/n124_04_seven_format_obligations_two_avif_classes_and_adversarial_ports/d' "$probe"
+          if check_n124 "$probe"; then echo 'missing N124 case accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/4 passed; 0 failed; 0 ignored/3 passed; 1 failed; 0 ignored/' "$probe"
+          if check_n124 "$probe"; then echo 'false 3-of-4 result accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/alpha_display_sha_pinned=950be879c536c208d4e2dc0cdb8aa698e73922b4a57e8070c4fea389c84cc744/alpha_display_sha_pinned=0000000000000000000000000000000000000000000000000000000000000000/' "$probe"
+          sed -i 's/svg_canonical_sha256=0403e0677a174ccafe18191a8a9f1c5a30993477bb074f49078b005f513caaba/svg_canonical_sha256=1111111111111111111111111111111111111111111111111111111111111111/' "$probe"
+          if check_n124 "$probe"; then echo 'changed digest claim accepted'; exit 1; fi
+          cp "$log" "$probe"
+          sed -i 's/private_path_absent=true/private_path_absent=false/' "$probe"
+          sed -i 's/whole_set_discarded=true/whole_set_discarded=false/' "$probe"
+          if check_n124 "$probe"; then echo 'false privacy or whole-set flag accepted'; exit 1; fi
+          echo 'n124_gate mutation=rejected'
+      # Mandatory `SOLO-WO-105 R01` Windows canaries. These six cases drive the real production
       # `CreateProcessW` / attribute-list / Job Object / minimal-environment path, so a Windows job is
       # the only place such facts exist. The gate fails when a required case is absent, filtered,
       # ignored or failing: the exact names and the exact passing count are both asserted, and a
@@ -931,7 +2615,9 @@ jobs:
             'n102_01_extra_inheritable_handle_is_excluded',
             'n102_02_parent_environment_is_excluded',
             'n102_03_native_failures_refuse_and_cleanup',
-            'n102_04_a_concurrent_worker_is_unaffected_by_a_fault'
+            'n102_04_a_concurrent_worker_is_unaffected_by_a_fault',
+            'n102_05_each_refusal_branch_names_itself',
+            'n102_06_observation_path_is_repeatable'
           )
           $log = Join-Path $env:RUNNER_TEMP 'n102-canaries.txt'
           cargo test -p solo-cli --test media_worker_host_smoke --locked n102_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log
@@ -943,10 +2629,20 @@ jobs:
               throw "required N102 case did not execute on this host: $name"
             }
           }
-          if ($text -notmatch 'test result: ok\. 4 passed; 0 failed; 0 ignored') {
-            throw 'the N102 run did not execute exactly four passing, non-ignored cases'
+          # Each pre-probe refusal branch must print one line naming only itself, and the ordinary
+          # observation must never print a refusal at all: those two facts are what make the R84
+          # transient attributable rather than opaque, so they are asserted here and not only in Rust.
+          foreach ($branch in @('refused=token', 'refused=canary', 'refused=arity')) {
+            if ($text -notmatch [regex]::Escape($branch)) {
+              throw "the helper parent never reported its own branch: $branch"
+            }
           }
-          Write-Output 'N102 gate: four required canaries executed and passed.'
+          if ($text -notmatch 'n102_05 branch=refused=token single_line=true') { throw 'n102_05 reported no single-line token branch evidence' }
+          if ($text -notmatch 'n102_06 repeats=3 refusals=0') { throw 'n102_06 reported no repeatability evidence' }
+          if ($text -notmatch 'test result: ok\. 6 passed; 0 failed; 0 ignored') {
+            throw 'the N102 run did not execute exactly six passing, non-ignored cases'
+          }
+          Write-Output 'N102 gate: six required canaries executed and passed.'
 
       # `SOLO-WO-111 R01` — the repaired object-identity canary must be stable, not lucky. The
       # corrected `n102_01` runs twelve consecutive times on real Windows hardware, each run asserting
@@ -982,7 +2678,10 @@ jobs:
           cat "$RUNNER_TEMP/arch-real.txt"
           grep -q 'architecture=legal packages=4' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::unexpected package set in real-tree report"; exit 1; }
-          grep -q 'edges=81' "$RUNNER_TEMP/arch-real.txt" \
+          # 222 = 198 + the 24 edges the §6A.2 Markdown pin (comrak =0.56.0) and its sixteen
+          # enumerated closure nodes add to the two approved adapter roots. The number is still exact:
+          # any further graph change fails this gate.
+          grep -q 'edges=222' "$RUNNER_TEMP/arch-real.txt" \
             || { echo "::error::approved edge count changed: $(grep -o 'edges=[0-9]*' "$RUNNER_TEMP/arch-real.txt" | head -n 1)"; exit 1; }
 
       - name: Architecture checker on the real checkout (Windows)
@@ -994,7 +2693,7 @@ jobs:
           if ($code -ne 0) { throw "real-tree architecture check refused (exit $code)" }
           $text = Get-Content "$env:RUNNER_TEMP/arch-real.txt" -Raw
           if ($text -notmatch 'architecture=legal packages=4') { throw "unexpected package set in real-tree report" }
-          if ($text -notmatch 'edges=81') {
+          if ($text -notmatch 'edges=222') {
             $measured = [regex]::Match($text, 'edges=[0-9]+').Value
             throw "approved edge count changed: $measured"
           }
@@ -1436,4 +3135,353 @@ jobs:
             fi
           done
           echo "r03_fixture_cleanup=complete"
+
+
+  # ---------------------------------------------------------------------------------
+  # Test-only independent AVIF reference oracle (SOLO-WO-118 R03).
+  #
+  # Purpose: produce independent, reproducible reference measurements for the pinned
+  # AVIF fixtures using libavif's `avifdec` with the `dav1d` decoder, plus Pillow for
+  # display-oriented RGBA. It adds no product dependency, links nothing into any crate,
+  # writes nothing to the repository and grants no publication authority. Its result is
+  # reported separately from `verify`: an oracle pass is never technical AVIF V4
+  # acceptance, and a red `verify` job is never waived by it.
+  # ---------------------------------------------------------------------------------
+  avif-reference-oracle:
+    if: github.ref == 'refs/heads/solo-wo-118-avif-v4-r01' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      FIXTURES: crates/solo-cli/tests/fixtures/avif
+    steps:
+      - name: Check out the exact branch revision without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install the test-only reference tool and record its exact identity
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/measured" "$RUNNER_TEMP/tool"
+          MANIFEST="$FIXTURES/reference-goldens.json"
+          STATE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["state"])' "$MANIFEST")
+          PIN_LIB=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["tool"]["libavif_package"])' "$MANIFEST")
+          PIN_PIL=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["tool"]["pillow_package"])' "$MANIFEST")
+          echo "manifest_state=$STATE"
+          sudo apt-get update
+          if [ "$STATE" = "pinned" ]; then
+            test -n "$PIN_LIB"
+            test -n "$PIN_PIL"
+            sudo apt-get install -y --no-install-recommends "libavif-bin=$PIN_LIB" "python3-pil=$PIN_PIL"
+          else
+            echo "::warning::discovery run: installing floating test-only reference tools"
+            sudo apt-get install -y --no-install-recommends libavif-bin python3-pil
+          fi
+          command -v avifdec
+          avifdec --version | tee "$RUNNER_TEMP/tool/avifdec-version.txt"
+          avifdec --help > "$RUNNER_TEMP/tool/avifdec-help.txt" 2>&1 || true
+          for flag in --codec --jobs; do
+            grep -q -- "$flag" "$RUNNER_TEMP/tool/avifdec-help.txt" \
+              || { echo "::error::this avifdec lacks the $flag option"; exit 1; }
+          done
+          sha256sum "$(readlink -f "$(command -v avifdec)")" | tee "$RUNNER_TEMP/tool/avifdec-sha256.txt"
+          dpkg-query -W -f='${Package}=${Version}\n' 'libavif*' 'libdav1d*' 'python3-pil' | tee "$RUNNER_TEMP/tool/packages.txt"
+          ldd "$(command -v avifdec)" | tee "$RUNNER_TEMP/tool/ldd.txt"
+          for lib in $(ldd "$(command -v avifdec)" | awk '/libavif|libdav1d/{print $3}'); do
+            sha256sum "$lib"
+          done | tee "$RUNNER_TEMP/tool/ldd-sha256.txt"
+          /usr/bin/python3 --version | tee "$RUNNER_TEMP/tool/python-version.txt"
+          /usr/bin/python3 -c 'import importlib.metadata as m;print("pillow="+m.version("Pillow"))' \
+            | tee "$RUNNER_TEMP/tool/pillow.txt"
+          echo "checkout_sha=$(git rev-parse HEAD)" | tee "$RUNNER_TEMP/tool/checkout.txt"
+          sha256sum "$FIXTURES"/*.avif | tee "$RUNNER_TEMP/tool/fixture-sha256.txt"
+
+      - name: Extract independent Y4M planes and display-oriented RGBA
+        run: |
+          set -euo pipefail
+          M="$RUNNER_TEMP/measured"
+          F="$FIXTURES"
+          for name in white_1x1 fox-profile0.8bpc.yuv420 fox-profile0.10bpc.yuv420 fox-profile2.12bpc.yuv420; do
+            avifdec --codec dav1d --jobs 1 "$F/$name.avif" "$M/$name.avif.y4m"
+          done
+          PNG="$M/abc_color_irot_alpha_irot.avif.png"
+          if grep -q -- '--depth' "$RUNNER_TEMP/tool/avifdec-help.txt"; then
+            avifdec --codec dav1d --jobs 1 --depth 8 "$F/abc_color_irot_alpha_irot.avif" "$PNG"
+          else
+            avifdec --codec dav1d --jobs 1 "$F/abc_color_irot_alpha_irot.avif" "$PNG"
+          fi
+          NEGPNG="$M/abc_color_irot_alpha_NOirot.avif.png"
+          if grep -q -- '--depth' "$RUNNER_TEMP/tool/avifdec-help.txt"; then
+            avifdec --codec dav1d --jobs 1 --depth 8 "$F/abc_color_irot_alpha_NOirot.avif" "$NEGPNG"
+          else
+            avifdec --codec dav1d --jobs 1 "$F/abc_color_irot_alpha_NOirot.avif" "$NEGPNG"
+          fi
+          # Both references are measured; the negative is never treated as a valid positive.
+          test -s "$PNG"
+          test -s "$NEGPNG"
+          test "$PNG" != "$NEGPNG"
+          for produced in "$M"/*.y4m; do
+            python3 "$F/reference_oracle.py" y4m "$produced" > "$produced.json"
+          done
+          python3 "$F/reference_oracle.py" png "$PNG" > "$PNG.json"
+          echo "--- measured fixtures ---"
+          for produced in "$M"/*.json; do basename "$produced"; done
+
+
+      - name: Prove the independent parser on synthetic and deliberately invalid input
+        run: |
+          set -euo pipefail
+          python3 "$FIXTURES/reference_oracle.py" self-test
+          set +e
+          python3 "$FIXTURES/reference_oracle.py" y4m "$RUNNER_TEMP/absent.y4m" >/dev/null 2>&1
+          absent_rc=$?
+          python3 "$FIXTURES/reference_oracle.py" png "$RUNNER_TEMP/absent.png" >/dev/null 2>&1
+          absent_png_rc=$?
+          set -e
+          test "$absent_rc" -eq 2 || { echo "::error::absent Y4M must be a checked refusal, got $absent_rc"; exit 1; }
+          test "$absent_png_rc" -eq 2 || { echo "::error::absent PNG must be a checked refusal, got $absent_png_rc"; exit 1; }
+          echo "parser_refusals=verified"
+
+      - name: Recompute every pinned fact and prove three mutation rejections
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import copy
+          import hashlib
+          import json
+          import os
+          import sys
+
+          FIXTURES = os.environ["FIXTURES"]
+          TMP = os.environ["RUNNER_TEMP"]
+          MANIFEST = os.path.join(FIXTURES, "reference-goldens.json")
+          CLOSED_TOP = {"schema", "state", "note", "tool", "fixtures", "negatives"}
+          Y4M_FIELDS = ("width", "height", "chroma", "depth", "aggregate_sha256")
+          PLANE_FIELDS = ("ordinal", "name", "columns", "rows", "stride", "length", "sha256")
+          PNG_FIELDS = ("png_sha256", "rgba_sha256", "alpha_min", "alpha_max",
+                        "alpha_non_opaque_samples")
+          DISPLAY_FIELDS = ("display_width", "display_height", "rgba_display_sha256")
+          TOOL_FIELDS = ("avifdec_sha256", "avifdec_version", "libavif_package",
+                         "libdav1d_package", "pillow_package", "python_version")
+
+          # The pinned reference tool writes the *coded* image: its PNG for the
+          # alpha fixture is 512x256 and does not apply `irot`. Display geometry is
+          # therefore recovered by an explicitly audited mapping: `irot = 1` is a
+          # 90 degree anticlockwise rotation, applied here to the reference RGBA
+          # bytes with Pillow, never inferred from the candidate decoder.
+          def display_facts(name):
+              from PIL import Image
+              path = os.path.join(TMP, "measured", name + ".png")
+              with Image.open(path) as image:
+                  rotated = image.convert("RGBA").transpose(Image.ROTATE_90)
+                  return {
+                      "display_width": rotated.size[0],
+                      "display_height": rotated.size[1],
+                      "rgba_display_sha256": hashlib.sha256(rotated.tobytes()).hexdigest(),
+                  }
+
+          def load(path):
+              with open(path, "r", encoding="utf-8") as handle:
+                  return json.load(handle)
+
+          def sha256_file(path):
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          def read_text(path):
+              with open(path, "r", encoding="utf-8") as handle:
+                  return handle.read().strip()
+
+          manifest = load(MANIFEST)
+          if set(manifest) != CLOSED_TOP:
+              sys.exit("refused: unexpected manifest key set %s"
+                       % sorted(set(manifest) ^ CLOSED_TOP))
+          if manifest["schema"] != "solo-avif-oracle-v1":
+              sys.exit("refused: unexpected schema %r" % manifest["schema"])
+          if manifest["state"] not in ("discovery", "pinned"):
+              sys.exit("refused: unexpected state %r" % manifest["state"])
+
+          facts = {}
+          measured_dir = os.path.join(TMP, "measured")
+          for name in sorted(os.listdir(measured_dir)):
+              if not name.endswith(".json"):
+                  continue
+              key = name[: -len(".json")]
+              for suffix in (".y4m", ".png"):
+                  if key.endswith(suffix):
+                      facts[key[: -len(suffix)]] = load(os.path.join(measured_dir, name))
+                      break
+
+          packages = {}
+          for line in read_text(os.path.join(TMP, "tool", "packages.txt")).splitlines():
+              if "=" in line:
+                  package, version = line.split("=", 1)
+                  packages[package.strip()] = version.strip()
+          facts["_tool"] = {
+              "avifdec_sha256": read_text(os.path.join(TMP, "tool", "avifdec-sha256.txt")).split()[0],
+              "avifdec_version": read_text(os.path.join(TMP, "tool", "avifdec-version.txt")),
+              "libavif_package": packages.get("libavif-bin", ""),
+              "libdav1d_package": next(
+                  (value for key, value in packages.items() if key.startswith("libdav1d")), ""),
+              "pillow_package": packages.get("python3-pil", ""),
+              "python_version": read_text(os.path.join(TMP, "tool", "python-version.txt")),
+          }
+          sources = {}
+          for name in list(manifest["fixtures"]) + list(manifest["negatives"]):
+              sources[name] = sha256_file(os.path.join(FIXTURES, name))
+          def check(man, observed, source_hashes):
+              errors = []
+              for name, spec in man["fixtures"].items():
+                  fact = observed.get(name)
+                  if fact is None:
+                      errors.append("no independent measurement for %s" % name)
+                      continue
+                  if spec.get("source_sha256") != source_hashes[name]:
+                      errors.append("%s source digest differs" % name)
+                  kind = spec.get("kind")
+                  if kind == "y4m":
+                      for field in Y4M_FIELDS:
+                          if spec.get(field) != fact.get(field):
+                              errors.append("%s %s differs" % (name, field))
+                      expected_planes = spec.get("planes") or []
+                      actual_planes = fact.get("planes") or []
+                      if len(expected_planes) != len(actual_planes):
+                          errors.append("%s plane count differs" % name)
+                      else:
+                          for expected, actual in zip(expected_planes, actual_planes):
+                              for field in PLANE_FIELDS:
+                                  if expected.get(field) != actual.get(field):
+                                      errors.append("%s plane %s %s differs"
+                                                    % (name, actual.get("ordinal"), field))
+                  elif kind == "png":
+                      for field in PNG_FIELDS:
+                          if spec.get(field) != fact.get(field):
+                              errors.append("%s %s differs" % (name, field))
+                      derived = display_facts(name)
+                      for field in DISPLAY_FIELDS:
+                          if spec.get(field) != derived[field]:
+                              errors.append("%s %s differs" % (name, field))
+                  else:
+                      errors.append("%s has unknown kind %r" % (name, kind))
+              for name, spec in man["negatives"].items():
+                  if spec.get("source_sha256") != source_hashes[name]:
+                      errors.append("%s negative source digest differs" % name)
+                  if not spec.get("refusal"):
+                      errors.append("%s has no recorded normative refusal" % name)
+              for field in TOOL_FIELDS:
+                  if man["tool"].get(field) != observed["_tool"].get(field):
+                      errors.append("tool %s differs" % field)
+              return errors
+
+          if manifest["state"] == "discovery":
+              candidate = copy.deepcopy(manifest)
+              candidate["state"] = "pinned"
+              candidate["tool"] = dict(facts["_tool"])
+              for name, spec in candidate["fixtures"].items():
+                  fact = facts[name]
+                  spec["source_sha256"] = sources[name]
+                  if spec["kind"] == "y4m":
+                      for field in Y4M_FIELDS:
+                          spec[field] = fact[field]
+                      spec["planes"] = [
+                          {field: plane[field] for field in PLANE_FIELDS}
+                          for plane in fact["planes"]
+                      ]
+                  else:
+                      for field in PNG_FIELDS:
+                          spec[field] = fact[field]
+                      spec.update(display_facts(name))
+              for name, spec in candidate["negatives"].items():
+                  spec["source_sha256"] = sources[name]
+              print("CANONICAL_MANIFEST_BEGIN")
+              print(json.dumps(candidate, indent=2, sort_keys=True))
+              print("CANONICAL_MANIFEST_END")
+              print("discovery_only=true")
+              sys.exit(0)
+
+          errors = check(manifest, facts, sources)
+          if errors:
+              for error in errors:
+                  print("::error::" + error)
+              sys.exit(1)
+          print("pristine_manifest_matches=true")
+
+          mutations = []
+          mutated_source = copy.deepcopy(manifest)
+          first_fixture = sorted(mutated_source["fixtures"])[0]
+          mutated_source["fixtures"][first_fixture]["source_sha256"] = "0" * 64
+          mutations.append(("source_sha256", mutated_source))
+
+          mutated_plane = copy.deepcopy(manifest)
+          for name in sorted(mutated_plane["fixtures"]):
+              spec = mutated_plane["fixtures"][name]
+              if spec["kind"] == "y4m" and spec.get("planes"):
+                  spec["planes"][0]["sha256"] = "0" * 64
+                  break
+          mutations.append(("plane_sha256", mutated_plane))
+
+          mutated_rgba = copy.deepcopy(manifest)
+          for name in sorted(mutated_rgba["fixtures"]):
+              spec = mutated_rgba["fixtures"][name]
+              if spec["kind"] == "png":
+                  spec["rgba_sha256"] = "0" * 64
+                  break
+          mutations.append(("rgba_sha256", mutated_rgba))
+
+          for label, mutated in mutations:
+              if not check(mutated, facts, sources):
+                  print("::error::mutated manifest %s was accepted" % label)
+                  sys.exit(1)
+              print("mutation_rejected=" + label)
+          print("mutation_rejections=3/3")
+          PY
+
+      - name: Adjudicate the associated-alpha irot reference independently
+        run: |
+          set -euo pipefail
+          M="$RUNNER_TEMP/measured"
+          F="$FIXTURES"
+          log="$RUNNER_TEMP/n123-reference.txt"
+          python3 "$F/alpha_transform_referee.py" \
+            "$F/reference-goldens.json" \
+            "$F/abc_color_irot_alpha_irot.avif" "$M/abc_color_irot_alpha_irot.avif.png" \
+            "$F/abc_color_irot_alpha_NOirot.avif" "$M/abc_color_irot_alpha_NOirot.avif.png" \
+            >"$log" 2>&1 || { cat "$log"; exit 1; }
+          cat "$log"
+          grep -qF 'n123_reference positive_pin=matched' "$log" || { echo 'referee did not match the pinned positive'; exit 1; }
+          grep -qF 'n123_reference negative_measured=true' "$log" || { echo 'referee did not measure the negative'; exit 1; }
+          grep -qF 'n123_reference same_coded_rgba=' "$log" || { echo 'referee omitted the reference comparison'; exit 1; }
+          grep -qF 'alpha_differences=' "$log" || { echo 'referee omitted the alpha differential'; exit 1; }
+          grep -qF 'n123_reference mutation_rejections=2/2' "$log" || { echo 'referee mutation proof absent'; exit 1; }
+          grep -qF 'n123_reference cleanup=complete' "$log" || { echo 'referee cleanup not reported'; exit 1; }
+          set +e
+          python3 "$F/alpha_transform_referee.py" \
+            "$F/reference-goldens.json" \
+            "$F/abc_color_irot_alpha_irot.avif" "$M/abc_color_irot_alpha_irot.avif.png" \
+            "$F/abc_color_irot_alpha_NOirot.avif" "$M/abc_color_irot_alpha_irot.avif.png" \
+            >/dev/null 2>&1
+          alias_rc=$?
+          set -e
+          test "$alias_rc" -eq 1 || { echo "::error::aliasing the two references must be a checked refusal, got $alias_rc"; exit 1; }
+          echo 'n123_reference alias_refusal=verified'
+          echo 'n123_gate reference=accepted'
+      - name: Remove task-owned reference material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/measured" "$RUNNER_TEMP/tool"
+          rm -f "$RUNNER_TEMP/n123-reference.txt" "$RUNNER_TEMP/n123-reference-probe.txt"
+          for leftover in "$RUNNER_TEMP/measured" "$RUNNER_TEMP/tool" \
+            "$RUNNER_TEMP/n123-reference.txt"; do
+            if [ -e "$leftover" ]; then
+              echo "::error::cleanup left $leftover behind"
+              exit 1
+            fi
+          done
+          echo "oracle_cleanup=complete"
 

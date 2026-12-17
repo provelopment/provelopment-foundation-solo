@@ -10,8 +10,8 @@ publish.workspace = true
 [dependencies]
 solo-application = { workspace = true }
 solo-domain = { workspace = true }
-serde = "=1.0.229"
-serde_json = "=1.0.154"
+serde = "=1.0.230"
+serde_json = "=1.0.157"
 
 # The single approved offline still-image codec (`SOLO-WO-097 R01`, Architecture §6A).
 #
@@ -47,8 +47,59 @@ gif = { version = "=0.14.2", default-features = false, features = ["std"] }
 # data, no codec and no alternate version.
 quick-xml = "=0.42.0"
 svgtypes = "=0.16.1"
+
+# The single pinned pure-Rust AVIF decoder approved by `SOLO-WO-118 R01` section 3.1, upgraded to
+# the published upstream repair by `SOLO-WO-118 R09` section 1.
+#
+# Exact version only, minimum decode surface: the `registry` feature is what wires the
+# AV1 pixel decoder; no encoder, no hardware acceleration, no external plugin and no
+# native `*-sys` node is enabled. Decoding is still invoked only inside the already
+# confined child over owned in-memory bytes.
+#
+# 0.0.18 (2026-11-10, MIT, MSRV 1.95) fixes upstream's associated-alpha composition: an alpha
+# auxiliary carrying its own transformative properties is attached to the already-transformed
+# colour image instead of being resized onto the reconstructed image and transformed a second
+# time. With 0.0.16 the valid `abc_color_irot_alpha_irot.avif` produced 14,460 wrong alpha
+# samples; with 0.0.18 it reproduces the independent reference display RGBA exactly. This
+# changes only the decoder used for inspection evidence: the confined child still refuses every
+# `has_alpha=true` image until a separately authorized order.
+oxideav-avif = { version = "=0.0.18", default-features = false, features = ["registry"] }
+
+# The five pinned ICU4X 2.4.0 Unicode roots approved by `SOLO-WO-118 R23` section 2.1, for the
+# nonpublishing Unicode 18 / CLDR 49 locale and route-literal preflight only.
+#
+# One coherent 2.4.0 family, exact versions, no default features, and no `icu` umbrella crate: the
+# `compiled_data` feature is what embeds the Unicode 18 / CLDR 49 tables in the binary, so the
+# validated keys come from tracked, locked, in-process data and never from a platform ICU library, a
+# data file or a locale environment table. `icu_locale_core` carries the `Locale`/`LanguageIdentifier`
+# types and needs no feature of its own. None of these roots performs I/O, decodes media or opens a
+# file; they are pure data and string operations reached only from the trusted parent.
+icu_casemap = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+icu_locale = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+icu_locale_core = { version = "=2.4.0", default-features = false }
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+
+# The two pinned IDNA / UTS #46 roots the archived charter §6A.7 selects by exact version for
+# base-host canonicalization: `idna` is the UTS #46 implementation and `idna_adapter` is pinned
+# directly so the locked graph cannot drift onto a different Unicode data source than the one
+# this contract is tested against.
+#
+# No default features: `alloc` plus `compiled_data` is the same shape the ICU4X roots above use,
+# so the UTS #46 tables come from the tracked, locked, in-process Unicode 18 / CLDR 49 data and
+# never from a platform ICU library, a data file, an environment table or a network fetch.
+# `idna_adapter` 1.2.2 requires `icu_normalizer`/`icu_properties` 2.2+, which resolve onto the
+# 2.4.0 family already locked, so this adds no second ICU4X version, no second Unicode version
+# and no new transitive package beyond the two named here. Validation performs no DNS, TLS or
+# HTTP lookup, and no IDNA rule is transcribed by hand into this project.
+idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
+idna_adapter = { version = "=1.2.2", default-features = false, features = ["compiled_data"] }
+# Charter §6A.2 / §6A.10: the exact Markdown grammar pin. Only the admitted GFM extensions are
+# enabled at run time; no CLI, syntax-highlighting, resolver or shortcode feature is compiled in.
+comrak = { version = "=0.56.0", default-features = false }
+
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std"] }
 
 # `libc` supplies the two `getrlimit` observations behind the Linux limit-readback seam. It is
 # already a node of the locked graph at this exact version, so this adds a direct dependency
@@ -65,6 +116,7 @@ windows-sys = { version = "=0.61.2", default-features = false, features = [
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_JobObjects",

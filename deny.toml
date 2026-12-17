@@ -46,6 +46,11 @@ allow = [
     "Apache-2.0",
     "MIT",
     "Unlicense",
+    # The §6A.2 Markdown pin `comrak =0.56.0` is BSD-2-Clause; `tinyvec` is Zlib-or-permissive and
+    # `finl_unicode` adds Unicode-DFS-2016, whose attribution obligation joins the Unicode-3.0 one below.
+    "BSD-2-Clause",
+    "Zlib",
+    "Unicode-DFS-2016",
     # `unicode-ident` is (MIT OR Apache-2.0) AND Unicode-3.0. The Unicode-3.0
     # attribution/NOTICE obligation remains an open release prerequisite.
     "Unicode-3.0",

@@ -1435,7 +1435,80 @@ pub fn inspect_media_worker_source_set_v1<P: MediaWorkerPortV1 + ?Sized>(
 /// The check order is fixed so a refusal category is deterministic for a given hostile input. Every
 /// host fact is evaluated before any envelope field, so a run that did not demonstrably complete
 /// under the agreed limits is refused without ever reading its claim.
-fn check_observation_v1(
+/// Whether every plane claim carries the canonical columns/rows/stride of one admitted layout.
+///
+/// The parent derives the shape from the **claimed** width, height, depth and sub-sampling alone;
+/// a worker's own `stride`/`rows` are checked against that derivation rather than trusted. Only
+/// complete 4:4:4 or 4:2:0 three-plane layouts can match, so a mixed, 4:2:2, monochrome or padded
+/// claim is refused.
+fn canonical_layout_matches_v1(
+    planes: &[MediaWorkerPlaneClaimV1],
+    width: u32,
+    height: u32,
+    sub_x: u64,
+    sub_y: u64,
+    bytes_per_sample: u64,
+) -> bool {
+    if planes.len() != 3 {
+        return false;
+    }
+    let Some(y_stride) = u64::from(width).checked_mul(bytes_per_sample) else {
+        return false;
+    };
+    let Some(c_columns) = u64::from(width)
+        .checked_add(sub_x - 1)
+        .and_then(|value| value.checked_div(sub_x))
+    else {
+        return false;
+    };
+    let Some(c_rows) = u64::from(height)
+        .checked_add(sub_y - 1)
+        .and_then(|value| value.checked_div(sub_y))
+    else {
+        return false;
+    };
+    let Some(c_stride) = c_columns.checked_mul(bytes_per_sample) else {
+        return false;
+    };
+    let layout = [
+        (y_stride, u64::from(height)),
+        (c_stride, c_rows),
+        (c_stride, c_rows),
+    ];
+    planes
+        .iter()
+        .zip(layout)
+        .all(|(claim, (stride, rows))| claim.stride() == stride && claim.rows() == rows)
+}
+
+/// Whether every plane claim carries the canonical full-resolution layout of one 8-bit YUVA 4:4:4
+/// picture: `Y`, `U`, `V`, `A` in that order, each `width` bytes wide and `height` rows tall.
+///
+/// The parent derives this shape from the claimed geometry alone; a worker's own stride/rows are
+/// checked against the derivation rather than trusted, so a sub-sampled, padded, swapped or
+/// three-plane alpha claim can never be retained.
+fn canonical_yuva_layout_matches_v1(
+    planes: &[MediaWorkerPlaneClaimV1],
+    width: u32,
+    height: u32,
+) -> bool {
+    if planes.len() != 4 {
+        return false;
+    }
+    let stride = u64::from(width);
+    let rows = u64::from(height);
+    let Some(length) = stride.checked_mul(rows) else {
+        return false;
+    };
+    planes.iter().enumerate().all(|(index, claim)| {
+        claim.ordinal() == u32::try_from(index).unwrap_or(u32::MAX)
+            && claim.stride() == stride
+            && claim.rows() == rows
+            && claim.length() == length
+    })
+}
+
+pub(crate) fn check_observation_v1(
     obligation: &GraphicAssetObligationV1,
     request: &MediaWorkerRequestV1<'_>,
     observation: &MediaWorkerObservationV1,
@@ -1522,6 +1595,44 @@ fn check_observation_v1(
         if total_output > MEDIA_WORKER_MAX_DECODED_BYTES_V1 {
             return Err(MediaWorkerRefusalKindV1::WorkerOutputOversize);
         }
+    }
+
+    // Only after the per-claim arithmetic and the total bound: the parent recognizes the admitted
+    // complete layouts from the measured geometry. Every claim must carry the canonical
+    // columns/rows/stride of 4:4:4, of 4:2:0 at this depth, or — for the one admitted alpha class —
+    // of a full-resolution four-plane 8-bit YUVA 4:4:4 picture. A worker cannot substitute its own
+    // trusted stride/rows, a mixed layout, a sub-sampled alpha or a 4:2:2/monochrome shape and
+    // still be retained.
+    let bytes_per_sample = if envelope.bit_depth() == 8 { 1 } else { 2 };
+    let canonical = if envelope.color_model() == MediaWorkerColorModelV1::Yuva {
+        // One depth, one orientation claim and four full-resolution planes: nothing else is
+        // admitted, so a 10/12-bit or `transposed`/`unverified` alpha claim is refused here.
+        envelope.bit_depth() == 8
+            && envelope.orientation() == MediaWorkerOrientationV1::Identity
+            && canonical_yuva_layout_matches_v1(
+                envelope.planes(),
+                envelope.width(),
+                envelope.height(),
+            )
+    } else {
+        canonical_layout_matches_v1(
+            envelope.planes(),
+            envelope.width(),
+            envelope.height(),
+            1,
+            1,
+            bytes_per_sample,
+        ) || canonical_layout_matches_v1(
+            envelope.planes(),
+            envelope.width(),
+            envelope.height(),
+            2,
+            2,
+            bytes_per_sample,
+        )
+    };
+    if !canonical {
+        return Err(MediaWorkerRefusalKindV1::WorkerPlaneInvalid);
     }
 
     for (index, claim) in planes.iter().enumerate() {

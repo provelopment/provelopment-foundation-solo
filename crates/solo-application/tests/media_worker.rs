@@ -17,15 +17,19 @@ use std::cell::RefCell;
 use solo_application::{
     EntityAssetSourceV1, GraphicAssetObligationInventoryV1, GraphicAssetReadPort,
     GraphicAssetReadRefusalKind, GraphicAssetReadRefusalV1, GraphicAssetReadSetOutcomeV1,
-    GraphicAssetSourceSetV1, MAX_GRAPHIC_SOURCE_BYTES, MEDIA_WORKER_MAX_SOURCE_BYTES_V1,
-    MEDIA_WORKER_PROTOCOL_VERSION_V1, MediaWorkerBoundaryOutcomeV1, MediaWorkerColorModelV1,
-    MediaWorkerDigestV1, MediaWorkerEnvelopeV1, MediaWorkerExitV1, MediaWorkerFormatV1,
-    MediaWorkerLimitsV1, MediaWorkerMimeV1, MediaWorkerObservationV1, MediaWorkerOrientationV1,
-    MediaWorkerPlaneClaimV1, MediaWorkerPortV1, MediaWorkerRefusalKindV1, MediaWorkerRequestV1,
-    MediaWorkerRunV1, MediaWorkerStatusV1, PhysicalIdentityV1, PropertyResolutionRequestV1,
-    collect_graphic_asset_obligations_v1, fingerprint_of, inspect_media_worker_source_set_v1,
-    media_worker_output_sha256_v1, read_graphic_asset_bytes_v1, resolve_declared_properties_v1,
-    sha256_media_worker_bytes_v1,
+    GraphicAssetSourceSetV1, GraphicImageFormatV1, GraphicImageFormatV3,
+    GraphicImageInspectPortOutcomeV3, GraphicImageInspectPortV3, GraphicImageInspectRequestV3,
+    GraphicImageInspectionOutcomeV4, GraphicImageObservationV3, GraphicImagePayloadV3,
+    GraphicImagePayloadV4, GraphicImageWorkerObservationV1, MAX_GRAPHIC_SOURCE_BYTES,
+    MEDIA_WORKER_MAX_SOURCE_BYTES_V1, MEDIA_WORKER_PROTOCOL_VERSION_V1,
+    MediaWorkerBoundaryOutcomeV1, MediaWorkerColorModelV1, MediaWorkerDigestV1,
+    MediaWorkerEnvelopeV1, MediaWorkerExitV1, MediaWorkerFormatV1, MediaWorkerLimitsV1,
+    MediaWorkerMimeV1, MediaWorkerObservationV1, MediaWorkerOrientationV1, MediaWorkerPlaneClaimV1,
+    MediaWorkerPortV1, MediaWorkerRefusalKindV1, MediaWorkerRequestV1, MediaWorkerRunV1,
+    MediaWorkerStatusV1, PhysicalIdentityV1, PropertyResolutionRequestV1,
+    collect_graphic_asset_obligations_v1, fingerprint_of, inspect_graphic_image_source_set_v4,
+    inspect_media_worker_source_set_v1, media_worker_output_sha256_v1, read_graphic_asset_bytes_v1,
+    resolve_declared_properties_v1, sha256_media_worker_bytes_v1,
 };
 use solo_domain::{
     AssetNamespace, AssetReferenceV1, AuthoredPropertyValueV1, CurrentContextV1,
@@ -965,4 +969,528 @@ fn aggregate_digest_encoding_is_exactly_the_documented_v1_layout() {
         sha256_media_worker_bytes_v1(&expected),
         "ordinal:u32 LE || stride:u64 LE || rows:u64 LE || length:u64 LE || bytes"
     );
+}
+
+/// Four deterministic full-resolution alpha planes for a 32×32 displayed YUVA 4:4:4 claim.
+fn yuva_planes() -> Vec<Vec<u8>> {
+    vec![
+        vec![0x41u8; 32 * 32],
+        vec![0x42u8; 32 * 32],
+        vec![0x43u8; 32 * 32],
+        vec![0x80u8; 32 * 32],
+    ]
+}
+
+/// The plane claims that exactly describe [`yuva_planes`].
+fn yuva_claims(planes: &[Vec<u8>]) -> Vec<MediaWorkerPlaneClaimV1> {
+    planes
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| {
+            MediaWorkerPlaneClaimV1::new(
+                u32::try_from(index).expect("ordinal"),
+                32,
+                32,
+                1024,
+                sha256_media_worker_bytes_v1(bytes),
+            )
+        })
+        .collect()
+}
+
+/// The accepted four-plane baseline claim for the given source bytes.
+fn yuva_claim(source: &[u8], planes: &[Vec<u8>]) -> Claim {
+    let claims = yuva_claims(planes);
+    Claim {
+        protocol_version: MEDIA_WORKER_PROTOCOL_VERSION_V1,
+        status: MediaWorkerStatusV1::Decoded,
+        format: MediaWorkerFormatV1::Avif,
+        mime: MediaWorkerMimeV1::ImageAvif,
+        source_length: source.len() as u64,
+        source_sha256: sha256_media_worker_bytes_v1(source),
+        width: 32,
+        height: 32,
+        bit_depth: 8,
+        color_model: MediaWorkerColorModelV1::Yuva,
+        has_alpha: true,
+        is_grid: false,
+        is_sequence: false,
+        orientation: MediaWorkerOrientationV1::Identity,
+        output_sha256: media_worker_output_sha256_v1(&claims, planes),
+        planes: claims,
+    }
+}
+
+#[test]
+fn the_four_plane_yuva_transport_shape_is_checked_and_grants_nothing() {
+    let source = source_body(0x51);
+    let set = source_set(&[("media/alpha.avif", Exposure::Public, source.clone())]);
+    let planes = yuva_planes();
+    let claim = yuva_claim(&source, &planes);
+    let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(observation(
+        &claim,
+        planes.clone(),
+    ))]);
+
+    let outcome = inspect_media_worker_source_set_v1(&set, &port);
+    let records = outcome.checked().expect("the four-plane claim is retained");
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.plane_count(), 4, "all four planes were transported");
+    assert_eq!(record.color_model(), MediaWorkerColorModelV1::Yuva);
+    assert_eq!(
+        (record.width(), record.height(), record.bit_depth()),
+        (32, 32, 8)
+    );
+    assert_eq!(
+        record.source_sha256(),
+        sha256_media_worker_bytes_v1(&source),
+        "the parent rehashed its own bytes"
+    );
+    assert_eq!(record.output_sha256(), claim.output_sha256);
+    assert!(
+        !record.grants_publication_authority() && !record.proves_media_correctness(),
+        "a transported four-plane observation still proves and grants nothing"
+    );
+}
+
+#[test]
+fn every_hostile_four_plane_claim_is_refused_by_category() {
+    let source = source_body(0x52);
+    let set = source_set(&[("media/alpha.avif", Exposure::Public, source.clone())]);
+    let planes = yuva_planes();
+    let base = yuva_claim(&source, &planes);
+
+    fn expect(
+        set: &GraphicAssetSourceSetV1,
+        label: &str,
+        claim: &Claim,
+        buffers: Vec<Vec<u8>>,
+        kind: MediaWorkerRefusalKindV1,
+    ) {
+        let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(observation(
+            claim, buffers,
+        ))]);
+        let outcome = inspect_media_worker_source_set_v1(set, &port);
+        assert_eq!(
+            refusal_summary(&outcome),
+            (kind.code().to_owned(), Some(0)),
+            "{label}: expected {kind:?}"
+        );
+    }
+
+    // (A) Plane count and the alpha flag must agree with the claimed colour model.
+    let mut four_without_alpha = yuva_claim(&source, &planes);
+    four_without_alpha.has_alpha = false;
+    expect(
+        &set,
+        "four-planes-has-alpha-false",
+        &four_without_alpha,
+        planes.clone(),
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+    let mut three_with_alpha = valid_claim(&source, &yuv_planes());
+    three_with_alpha.color_model = MediaWorkerColorModelV1::Yuva;
+    three_with_alpha.has_alpha = true;
+    expect(
+        &set,
+        "three-planes-yuva-claim",
+        &three_with_alpha,
+        yuv_planes(),
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+
+    // (B) The fourth plane's digest and bytes are verified like any other plane's.
+    let mut false_alpha_digest = yuva_claim(&source, &planes);
+    false_alpha_digest.planes[3] =
+        MediaWorkerPlaneClaimV1::new(3, 32, 32, 1024, sha256_media_worker_bytes_v1(&[0u8; 1024]));
+    expect(
+        &set,
+        "false-alpha-digest",
+        &false_alpha_digest,
+        planes.clone(),
+        MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+    );
+    let mut forged_buffers = planes.clone();
+    forged_buffers[3] = vec![0x7fu8; 1024];
+    expect(
+        &set,
+        "false-alpha-bytes",
+        &base,
+        forged_buffers,
+        MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+    );
+
+    // (C) The layout is derived from the geometry: a sub-sampled fourth plane cannot pass.
+    let mut sub_sampled = yuva_claim(&source, &planes);
+    sub_sampled.planes[3] = MediaWorkerPlaneClaimV1::new(
+        3,
+        16,
+        16,
+        256,
+        sha256_media_worker_bytes_v1(&planes[3][..256]),
+    );
+    let mut sub_sampled_buffers = planes.clone();
+    sub_sampled_buffers[3] = planes[3][..256].to_vec();
+    sub_sampled.output_sha256 =
+        media_worker_output_sha256_v1(&sub_sampled.planes, &sub_sampled_buffers);
+    expect(
+        &set,
+        "sub-sampled-alpha-plane",
+        &sub_sampled,
+        sub_sampled_buffers,
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+}
+
+#[test]
+fn the_alpha_class_admits_only_eight_bit_identity_and_exact_payloads() {
+    let source = source_body(0x53);
+    let set = source_set(&[("media/alpha.avif", Exposure::Public, source.clone())]);
+    let planes = yuva_planes();
+
+    fn expect(
+        set: &GraphicAssetSourceSetV1,
+        label: &str,
+        claim: &Claim,
+        buffers: Vec<Vec<u8>>,
+        kind: MediaWorkerRefusalKindV1,
+    ) {
+        let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(observation(
+            claim, buffers,
+        ))]);
+        let outcome = inspect_media_worker_source_set_v1(set, &port);
+        assert_eq!(
+            refusal_summary(&outcome),
+            (kind.code().to_owned(), Some(0)),
+            "{label}: expected {kind:?}"
+        );
+    }
+
+    // (D) One depth and one orientation claim only: 10/12-bit and `transposed`/`unverified` are out.
+    let mut ten_bit = yuva_claim(&source, &planes);
+    ten_bit.bit_depth = 10;
+    ten_bit.planes = (0..4)
+        .map(|index| {
+            MediaWorkerPlaneClaimV1::new(
+                index,
+                64,
+                32,
+                2048,
+                sha256_media_worker_bytes_v1(&vec![0x55u8; 2048]),
+            )
+        })
+        .collect();
+    let ten_bit_buffers = vec![vec![0x55u8; 2048]; 4];
+    ten_bit.output_sha256 = media_worker_output_sha256_v1(&ten_bit.planes, &ten_bit_buffers);
+    expect(
+        &set,
+        "ten-bit-yuva",
+        &ten_bit,
+        ten_bit_buffers,
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+    for (label, orientation) in [
+        (
+            "unverified-orientation",
+            MediaWorkerOrientationV1::Unverified,
+        ),
+        (
+            "transposed-orientation",
+            MediaWorkerOrientationV1::Transposed,
+        ),
+    ] {
+        let mut claim = yuva_claim(&source, &planes);
+        claim.orientation = orientation;
+        expect(
+            &set,
+            label,
+            &claim,
+            planes.clone(),
+            MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+        );
+    }
+
+    // (E) Source identity and the aggregate framing are the parent's own recomputations.
+    let base = yuva_claim(&source, &planes);
+    let mut bad_source = yuva_claim(&source, &planes);
+    bad_source.source_sha256 = sha256_media_worker_bytes_v1(b"a different source");
+    expect(
+        &set,
+        "bad-source-digest",
+        &bad_source,
+        planes.clone(),
+        MediaWorkerRefusalKindV1::WorkerSourceMismatch,
+    );
+    let mut bad_aggregate = yuva_claim(&source, &planes);
+    bad_aggregate.output_sha256 = sha256_media_worker_bytes_v1(b"a different aggregate");
+    expect(
+        &set,
+        "bad-aggregate",
+        &bad_aggregate,
+        planes.clone(),
+        MediaWorkerRefusalKindV1::WorkerDigestMismatch,
+    );
+
+    // (F) The payload must be exactly the claimed planes: short and trailing both refuse.
+    let mut short = yuva_planes();
+    short[3] = short[3][..1023].to_vec();
+    expect(
+        &set,
+        "short-fourth-plane",
+        &base,
+        short,
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+    let mut trailing = yuva_planes();
+    trailing[3].push(0x00);
+    expect(
+        &set,
+        "trailing-byte",
+        &base,
+        trailing,
+        MediaWorkerRefusalKindV1::WorkerPlaneInvalid,
+    );
+
+    // (G) Host facts still precede every claim field.
+    let false_exit = MediaWorkerObservationV1::new(
+        true,
+        MediaWorkerExitV1::Abnormal,
+        true,
+        true,
+        false,
+        MediaWorkerLimitsV1::reference(),
+        base.build(),
+        planes.clone(),
+    );
+    let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(false_exit)]);
+    assert_eq!(
+        refusal_summary(&inspect_media_worker_source_set_v1(&set, &port)),
+        (
+            MediaWorkerRefusalKindV1::WorkerExitAbnormal
+                .code()
+                .to_owned(),
+            Some(0)
+        ),
+        "false-exit"
+    );
+}
+
+/// A controllable V3 port for the V4 composition tests: it replays one still observation whose
+/// fields a test can forge, and never decodes anything.
+struct FakeLegacyV4 {
+    digest: Option<MediaWorkerDigestV1>,
+    limits_verified: bool,
+    mime: &'static str,
+}
+
+impl FakeLegacyV4 {
+    fn honest() -> Self {
+        Self {
+            digest: None,
+            limits_verified: true,
+            mime: "image/png",
+        }
+    }
+}
+
+impl GraphicImageInspectPortV3 for FakeLegacyV4 {
+    fn inspect_v3(
+        &self,
+        request: &GraphicImageInspectRequestV3,
+    ) -> GraphicImageInspectPortOutcomeV3 {
+        GraphicImageInspectPortOutcomeV3::Inspected(Box::new(GraphicImageObservationV3::Still(
+            GraphicImageWorkerObservationV1 {
+                confirmed_format: GraphicImageFormatV1::Png,
+                observed_mime: self.mime,
+                source_digest: self.digest.unwrap_or(*request.source_digest()),
+                width: 2,
+                height: 2,
+                decoded_bytes: 16,
+                decoded_digest: sha256_media_worker_bytes_v1(b"a decoded still plane"),
+                worker_pid: 4242,
+                limits_verified: self.limits_verified,
+                cleanup_verified: true,
+                wall_ms: 5,
+            },
+        )))
+    }
+}
+
+/// The two-obligation V4 candidate: one PNG through the legacy port and one AVIF through V1.
+fn v4_candidate() -> (GraphicAssetSourceSetV1, Vec<u8>, Vec<Vec<u8>>) {
+    let png = source_body(0x71);
+    let avif = source_body(0x72);
+    let set = source_set(&[
+        ("media/hero.png", Exposure::Public, png),
+        ("media/alpha.avif", Exposure::Internal, avif.clone()),
+    ]);
+    let planes = yuv_planes();
+    (set, avif, planes)
+}
+
+#[test]
+fn the_v4_six_format_composition_accepts_both_port_families_in_order() {
+    let (set, avif, planes) = v4_candidate();
+    let claim = valid_claim(&avif, &planes);
+    let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(observation(
+        &claim,
+        planes.clone(),
+    ))]);
+    let outcome = inspect_graphic_image_source_set_v4(&set, &FakeLegacyV4::honest(), &port);
+    let records = match outcome {
+        GraphicImageInspectionOutcomeV4::Complete(set) => {
+            assert_eq!(set.len(), 2, "both obligations are retained");
+            assert!(!set.grants_publication_authority());
+            assert!(!set.proves_whole_publication());
+            set.inspections().to_vec()
+        }
+        GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+            panic!("the honest composite refused: {refusal:?}")
+        }
+    };
+    assert_eq!(records.len(), 2, "original inventory order, both records");
+    assert_eq!(records[0].format(), GraphicImageFormatV3::Png);
+    assert_eq!(records[0].mime(), "image/png");
+    assert!(matches!(
+        records[0].payload(),
+        GraphicImagePayloadV4::Legacy(GraphicImagePayloadV3::Still(_))
+    ));
+    assert!(
+        records[0].orientation_claim().is_none(),
+        "no invented claim"
+    );
+    assert_eq!(records[1].format(), GraphicImageFormatV3::Avif);
+    assert_eq!(records[1].mime(), "image/avif");
+    let evidence = records[1]
+        .avif()
+        .expect("the AVIF arm carries its envelope");
+    assert_eq!(evidence.checked().plane_count(), 3);
+    assert_eq!(evidence.planes().len(), 3);
+    assert_eq!(
+        evidence.orientation(),
+        MediaWorkerOrientationV1::Identity,
+        "the worker's claim is preserved verbatim"
+    );
+    for record in &records {
+        assert!(!record.grants_publication_authority());
+    }
+}
+
+#[test]
+fn every_forged_port_fact_refuses_the_whole_v4_candidate() {
+    let (set, avif, planes) = v4_candidate();
+    let claim = valid_claim(&avif, &planes);
+
+    fn expect(
+        set: &GraphicAssetSourceSetV1,
+        legacy: &FakeLegacyV4,
+        port: &FakeWorkerPort,
+        label: &str,
+        token: &str,
+        media: bool,
+    ) {
+        match inspect_graphic_image_source_set_v4(set, legacy, port) {
+            GraphicImageInspectionOutcomeV4::Refused(refusal) => {
+                assert_eq!(refusal.token(), token, "{label}: typed V4 refusal");
+                assert_eq!(refusal.kind().is_media(), media, "{label}: arm");
+                assert!(
+                    !format!("{refusal:?}").contains("media/"),
+                    "{label}: the public diagnostic stays path-free"
+                );
+            }
+            GraphicImageInspectionOutcomeV4::Complete(result) => panic!(
+                "{label}: the whole candidate was retained with {} records",
+                result.len()
+            ),
+        }
+    }
+
+    // A forged V3 source digest, host fact and format each refuse the *entire* set.
+    let honest_avif = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(observation(
+        &claim,
+        planes.clone(),
+    ))]);
+    expect(
+        &set,
+        &FakeLegacyV4 {
+            digest: Some(sha256_media_worker_bytes_v1(b"another source")),
+            ..FakeLegacyV4::honest()
+        },
+        &honest_avif,
+        "forged-v3-source-digest",
+        "source-digest-mismatch-v3",
+        false,
+    );
+    expect(
+        &set,
+        &FakeLegacyV4 {
+            limits_verified: false,
+            ..FakeLegacyV4::honest()
+        },
+        &honest_avif,
+        "forged-v3-host-fact",
+        "unverified-worker-v3",
+        false,
+    );
+    expect(
+        &set,
+        &FakeLegacyV4 {
+            mime: "image/jpeg",
+            ..FakeLegacyV4::honest()
+        },
+        &honest_avif,
+        "forged-v3-format",
+        "format-mismatch-v3",
+        false,
+    );
+
+    // A forged V1 source digest, host fact, plane claim and aggregate each refuse everything.
+    let mut false_source = valid_claim(&avif, &planes);
+    false_source.source_sha256 = sha256_media_worker_bytes_v1(b"another avif");
+    let honest = observation(&claim, planes.clone());
+    let false_limits = MediaWorkerObservationV1::new(
+        false,
+        honest.exit(),
+        honest.wall_deadline_met(),
+        honest.descendants_reaped(),
+        honest.leak_observed(),
+        MediaWorkerLimitsV1::reference(),
+        claim.build(),
+        planes.clone(),
+    );
+    let mut bad_plane = valid_claim(&avif, &planes);
+    bad_plane.planes[1] = MediaWorkerPlaneClaimV1::new(1, 16, 16, 256, {
+        let mut digest = [0u8; 32];
+        digest[0] = 1;
+        MediaWorkerDigestV1::from_bytes(digest)
+    });
+    let mut bad_digest = valid_claim(&avif, &planes);
+    bad_digest.output_sha256 = sha256_media_worker_bytes_v1(b"another aggregate");
+
+    for (label, forged, token) in [
+        (
+            "forged-v1-source-digest",
+            observation(&false_source, planes.clone()),
+            "WORKER_SOURCE_MISMATCH",
+        ),
+        (
+            "forged-v1-host-fact",
+            false_limits,
+            "WORKER_LIMIT_UNVERIFIED",
+        ),
+        (
+            "forged-v1-plane-claim",
+            observation(&bad_plane, planes.clone()),
+            "WORKER_DIGEST_MISMATCH",
+        ),
+        (
+            "forged-v1-aggregate",
+            observation(&bad_digest, planes.clone()),
+            "WORKER_DIGEST_MISMATCH",
+        ),
+    ] {
+        let port = FakeWorkerPort::new(vec![MediaWorkerRunV1::Observed(forged)]);
+        expect(&set, &FakeLegacyV4::honest(), &port, label, token, true);
+    }
 }

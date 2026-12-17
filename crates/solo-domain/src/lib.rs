@@ -34,6 +34,7 @@ mod efs_ownership;
 mod entity_id;
 mod property_registry;
 mod property_resolution;
+mod representation_visibility;
 mod source_locator;
 mod source_selection;
 
@@ -60,11 +61,29 @@ pub use property_registry::{
     PropertyRefusalKind, PropertyValueV1, QualifiedOwnerV1,
 };
 pub use property_resolution::{
-    FieldOriginV1, LocationExtensionCause, PropertyResolutionRefusalKind,
-    PropertyResolutionRefusalV1, ProvenanceValueV1, PublicPropertyProjectionV1, PublicPropertyV1,
-    ResolutionEventV1, ResolutionOperation, ResolvedPropertiesV1, ResolvedPropertyGraphV1,
-    ResolvedPropertyV1, ValidatedPropertyInputV1, project_public_properties_v1,
+    ApprovedPlatformAssetV1, ApprovedPlatformGraphicBindingV1, FieldOriginV1,
+    GRAPHIC_CASCADE_GRANTS_PUBLICATION_AUTHORITY_V1, GRAPHIC_PRIMARY_SLOT_V1,
+    GraphicCascadeFailureV1, GraphicCascadeInputV1, GraphicCascadeRefusalKind,
+    GraphicCascadeRefusalV1, GraphicLineageOperationV1, GraphicLineageStepV1,
+    GraphicPlatformBindingV1, GraphicSlotIdV1, GraphicSlotOperationV1, GraphicSlotResolutionV1,
+    GraphicSlotSelectionV1, GraphicSourceKindV1, GraphicSourceV1, LocationExtensionCause,
+    MAX_APPROVED_PLATFORM_ASSETS_V1, MAX_GRAPHIC_LINEAGE_STEPS_V1, MAX_GRAPHIC_SLOT_BYTES_V1,
+    MAX_OWNER_GRAPHIC_SELECTIONS_V1, MAX_PLATFORM_BASELINE_RECORDS_V1, OwnerGraphicSelectionsV1,
+    PlatformAssetMediaClassV1, PlatformGraphicBaselineRecordV1, PlatformGraphicBaselineV1,
+    PropertyResolutionRefusalKind, PropertyResolutionRefusalV1, ProvenanceValueV1,
+    PublicGraphicProjectionV1, PublicGraphicSlotV1, PublicPropertyProjectionV1, PublicPropertyV1,
+    ResolutionEventV1, ResolutionOperation, ResolvedGraphicCascadeGraphV1, ResolvedGraphicOwnerV1,
+    ResolvedGraphicRoleV1, ResolvedPropertiesV1, ResolvedPropertyGraphV1, ResolvedPropertyV1,
+    ValidatedPropertyInputV1, project_public_graphic_slots_v1, project_public_properties_v1,
     require_matching_owner_membership_v1, resolve_all_owners_v1, validate_declared_properties_v1,
+};
+pub use representation_visibility::{
+    MAX_VISIBILITY_PAGE_DECLARATIONS_V1, MAX_VISIBILITY_REPRESENTATION_OVERRIDES_V1,
+    PageVisibilityDeclarationV1, RepresentationVisibilityEntryV1, RepresentationVisibilityLedgerV1,
+    RepresentationVisibilityOriginV1, RepresentationVisibilityRefusalKindV1,
+    RepresentationVisibilityRefusalV1, RepresentationVisibilityTokenRefusalKindV1,
+    RepresentationVisibilityTokenRefusalV1, RepresentationVisibilityV1,
+    build_representation_visibility_ledger_v1,
 };
 pub use source_locator::{
     FILESYSTEM_IDENTITY_PROVEN, MAX_LOCATOR_BYTES, MAX_LOCATOR_SEGMENTS, MAX_SEGMENT_BYTES,
