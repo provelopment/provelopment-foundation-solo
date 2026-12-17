@@ -1,17 +1,17 @@
 stream_id: S04
-assignment: MIG-05-EP
+assignment: MIG-05-EX
 revision: 1
 milestone: MIG-05
 predecessors:
   - "S01 accepted; S02 accepted; S03 readiness accepted with D1-D5; S05 closed"
-gate: "REV readiness accepted with binding conditions C1 to C4 (MIG-05-REV decision); EX dispatch needs the conditions written into the EX order, the S06 reviewed outcome (accepted) and the Owner workspace and integration ref allocation (OD-1); the Owner trigger actor (OD-2) precedes the pre-promotion run and Owner promotion authority (OD-3) precedes promotion"
-status: accepted
-candidate_ref: "solo-wo-118-avif-v4-r01 (read-only accepted candidate 7062400; proposed integration ref mig-05/integration-r1 not created)"
+gate: "Owner OD-1/2/4/5/6/7 approved; C1-C4 incorporated; S06 accepted; Phase A local Git only; exact expected tree; independent pre-promotion evidence and separate Owner OD-3 before promotion"
+status: authorised
+candidate_ref: "mig-05/integration-r1 (authorised new ref; not created yet; accepted source 7062400 read-only)"
 base_sha: 84b346aef8647a5c295834d36087c552bf49b36e
 candidate_sha: 70624006f402aaab38773d6bfad72769fb3575bd
-target_ref: seaop/communication
-workspace: null
-actor: REV
+target_ref: main
+workspace: "existing Owner project .temp/mig-05-integration (temporary independent clone); outer communication checkout for docs only; private absolute root in dispatch"
+actor: EX
 attempt: 1
-next_action: "MCA incorporated C1-C4; both reviews accepted; awaiting Owner OD-1 exact isolated workspace/ref allocation, OD-4 unchanged workflow and C1/OD-7 evidence route confirmation before bounded Phase A dispatch; OD-2 before trigger, OD-3 before promotion; no EX dispatched"
-record_revision: 4
+next_action: "Execute MIG-05-EX Phase A immediately; publish X, evidence, state and handoff; Owner manually dispatches exact X; no promotion until independent pre-promotion acceptance and separate Owner authority"
+record_revision: 5
