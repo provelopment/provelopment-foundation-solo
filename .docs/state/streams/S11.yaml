@@ -1,18 +1,19 @@
 stream_id: "S11"
-assignment: "M1-01-EP-01"
+assignment: "M1-01-EX"
 revision: 1
 milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof"
 predecessors:
   - "Independent REV readiness acceptance 395fb7fe262f6f016e249d51317df788f2d050a5:.docs/execution-report.md (M0-02 closed under G11; execution plan revision r3)"
   - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e (read-only verification revision)"
-gate: "REV review of EX attempt 1 complete at publication 8857a0afc74c7fd3b758f20bf5bcba4efbef8787 for verification revision 9a5a38be61f8f9e0bcf7045ee32babf52f00422e: the EX evidence record is accurate and complete for the lawful routes available on the recorded host; every claim checkable from the repository, the remote and public advisory data was confirmed, and run outputs are supplied by EX and were not re-run. Two precision notes are recorded in the REV report (.docs/reports/S11/rev-m1-01/execution-report.md): the published Cargo.lock sha256 b13ee98c is the Windows CRLF checkout digest and the raw Git blob sha256 is e891181e; the lock holds 100 crates.io packages plus 4 workspace members. AC2, AC3, AC5 and AC6 met; AC4 met on the security scan (independent OSV query at 2026-12-18T04:16Z over the 100 registry packages: 0 vulnerabilities). AC1 not met: exact-baseline two-host verify evidence, AVIF oracle measurements and a full mandatory-test pass on a lawful Windows host are absent (local Windows evidence on target x86_64-pc-windows-gnullvm; 5 tests fail for missing SeCreateSymbolicLinkPrivilege). M1-01 held, not closed; attempt 1 is not a failed attempt and no EX rework is directed. Advisory hold (R2) not triggered. Pin-authority gaps (rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc) routed to EP/MCA. Review commissioned by Owner dispatch; issuer records absent (governance note routed to EP). No EX authority, integration, D-DEP approval, reserved decision or release."
-status: "blocked"
+  - "EX attempt 1 submission 8857a0afc74c7fd3b758f20bf5bcba4efbef8787 and independent REV decision 70bd409b652c55a74b1ff9037bf24310f41ca93b:.docs/reports/S11/rev-m1-01/execution-report.md (attempt 1 held, not failed; AC1 open)"
+gate: "EP operational unblock (M1-01-EP-01 r1) against checked parent seaop/communication@65bca0f2711a5ac1ae9f82951520382018261808: standing Owner operational verification direction implemented in plan r4 and M1-01-EX r2; attempt 1 checkpoint preserved (EX submission 8857a0afc74c7fd3b758f20bf5bcba4efbef8787; REV decision 70bd409b652c55a74b1ff9037bf24310f41ca93b; AC2, AC3, AC5 and AC6 met; AC4 met on the security scan; AC1 open); EX continuation authorised under M1-01-EX r2 with R1a unchanged-workflow workflow_dispatch on solo-wo-118-avif-v4-r01 at exact baseline for two-host Windows MSVC/Linux verify evidence and R1b native pinned AVIF oracle execution in an Actor-operated clean Ubuntu 24.04 environment; no workflow or trigger edit, baseline push, paid processing, dependency change, integration, deployment or release; P1/P2 precision and O1 upstream currency/support evidence required; six pin-authority gaps routed to MCA D-PIN-01 (M1-01-MCA-01 r1, S50) with no dependency change; G1 recorded as historic commission defect and formal REV review assignment M1-01-REV-02 r1 issued prospectively (no retroactive records); no Owner-operated tasks."
+status: "authorised"
 candidate_ref: "read-only baseline/evidence-only: no candidate branch created; solo-wo-m1-01-r01 reserved only for an issuer-authorised documented artefact commit"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (report/evidence publication only; no integration)"
-workspace: "solo-ep-s11"
-actor: "EP"
+workspace: "solo-ex-m1-01"
+actor: "EX"
 attempt: 1
-next_action: "EP authorised to resolve operational routes and issue EX continuation; subject attempt 1 held, no Owner routine verification. MCA pin disposition pending."
-record_revision: 4
+next_action: "EX executes the M1-01-EX r2 continuation at exact baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e under .docs/assignments/M1-01-EX.md r2 and .docs/handoffs/HO-M1-01-EX.md: R1a workflow_dispatch of the unchanged rust-verify workflow on solo-wo-118-avif-v4-r01 after validating ref, workflow, permissions, runner cost and side effects, capturing run/job IDs and both host results including Windows MSVC, the five privilege-dependent tests, Linux/Ubuntu-only steps and N102; R1b native pinned AVIF oracle execution in an Actor-operated clean Ubuntu 24.04 environment with the pinned toolchain; record P1/P2 corrections and O1 currency/support evidence; update .docs/reports/S11/ex-m1-01/execution-report.md preserving attempt 1 pin 8857a0af and set S11 to submitted-for-review; independent REV review then proceeds under issued assignment .docs/assignments/M1-01-REV-02.md r1. MCA disposition of the six pin-authority gaps runs under D-PIN-01/M1-01-MCA-01 r1."
+record_revision: 5
