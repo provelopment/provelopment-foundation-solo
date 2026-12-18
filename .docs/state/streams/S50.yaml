@@ -1,6 +1,6 @@
 stream_id: "S50"
 assignment: "D-PIN-01-MCA-01"
-revision: 1
+revision: 3
 milestone: "D-PIN-01 — baseline pin-authority gap disposition (six M1-01 gaps) with the accepted currency findings F1 to F6 as input"
 predecessors:
   - "REV decision 70bd409b652c55a74b1ff9037bf24310f41ca93b:.docs/reports/S11/rev-m1-01/execution-report.md (AC3 pin-authority gaps; record retired under G11 at r6, reachable at this SHA and path)"
@@ -19,4 +19,4 @@ workspace: "solo-mca-pin-auth-01"
 actor: "MCA"
 attempt: 1
 next_action: "MCA records a bounded disposition for each of the six pin-authority gaps with exact evidence and route, taking the accepted currency findings F1 to F6 (F1 archived svgtypes upstream; F4 oxideav-avif in the AVIF inspection path) as input, under .docs/assignments/D-PIN-01-MCA-01.md r3 and .docs/handoffs/HO-D-PIN-01-MCA-01.md r3; no manifest, lockfile, workflow or product change; route the disposition to EP/REV."
-record_revision: 3
+record_revision: 4
