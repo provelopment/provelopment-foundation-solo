@@ -1,11 +1,13 @@
 stream_id: "S50"
-assignment: "D-PIN-01"
+assignment: "D-PIN-01-MCA-01"
 revision: 1
-milestone: "D-PIN-01 — baseline pin-authority gap disposition (six M1-01 gaps)"
+milestone: "D-PIN-01 — baseline pin-authority gap disposition (six M1-01 gaps) with the accepted currency findings F1 to F6 as input"
 predecessors:
   - "REV decision 70bd409b652c55a74b1ff9037bf24310f41ca93b:.docs/reports/S11/rev-m1-01/execution-report.md (AC3 pin-authority gaps)"
   - "EX submission 8857a0afc74c7fd3b758f20bf5bcba4efbef8787:.docs/reports/S11/ex-m1-01/execution-report.md (R2/N2 enumeration)"
-gate: "EP routed the six pin-authority gaps (rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc) to MCA under M1-01-MCA-01 r1 for bounded charter/ledger disposition; no dependency or pin change authorised; decision record pending."
+  - "Accepted M1-01 decision 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (currency findings F1 to F6; F1 archived svgtypes upstream and F4 oxideav-avif routed as priority input by EP at closure)"
+  - "EP closure submission (this publication: .docs/assignments/D-PIN-01-MCA-01.md r2, .docs/handoffs/HO-D-PIN-01-MCA-01.md r2, .docs/execution-plan.md r5 section 4.8) — publication SHA reported in the Owner return, not predicted here"
+gate: "EP routed the six pin-authority gaps (rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc) to MCA under D-PIN-01-MCA-01 (r1, cited as M1-01-MCA-01 in preserved records; r2 at M1-01 closure) for a bounded charter/ledger disposition, now with the accepted M1-01 currency findings F1 to F6 as input (F1 svgtypes archived upstream and F4 oxideav-avif as priority). No dependency or pin change authorised; decision record pending; no disposition is recorded by EP."
 status: "authorised"
 candidate_ref: "decision record only; no candidate branch"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
@@ -14,5 +16,5 @@ target_ref: "seaop/communication (decision record publication only; no integrati
 workspace: "solo-mca-pin-auth-01"
 actor: "MCA"
 attempt: 1
-next_action: "MCA records a bounded disposition for each of the six pin-authority gaps with exact evidence and route, under .docs/assignments/D-PIN-01-MCA-01.md r1 and .docs/handoffs/HO-D-PIN-01-MCA-01.md; no manifest, lockfile, workflow or product change; route disposition to EP/REV."
-record_revision: 1
+next_action: "MCA records a bounded disposition for each of the six pin-authority gaps with exact evidence and route, taking the accepted currency findings F1 to F6 (F1 archived svgtypes upstream; F4 oxideav-avif in the AVIF inspection path) as input, under .docs/assignments/D-PIN-01-MCA-01.md r2 and .docs/handoffs/HO-D-PIN-01-MCA-01.md r2; no manifest, lockfile, workflow or product change; route the disposition to EP/REV."
+record_revision: 2

@@ -1,21 +1,20 @@
 stream_id: "S11"
-assignment: "M1-01-EP-02"
+assignment: "M1-01-REV-03"
 revision: 1
-milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof"
+milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof (accepted; closure confirmation against obligations C1 to C3)"
 predecessors:
-  - "Independent REV readiness acceptance 395fb7fe262f6f016e249d51317df788f2d050a5:.docs/execution-report.md (M0-02 closed under G11; execution plan revision r3)"
-  - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e (read-only verification revision)"
-  - "EX attempt 1 submission 8857a0afc74c7fd3b758f20bf5bcba4efbef8787 and independent REV decision 70bd409b652c55a74b1ff9037bf24310f41ca93b:.docs/reports/S11/rev-m1-01/execution-report.md (attempt 1 held, not failed; AC1 open; findings G1, P1, P2, O1, O2)"
-  - "EP operational unblock and M1-01-EX r2 continuation authority 174d010563d90bf2457c43008ce0f2b124ff0cfc (M1-01-EP-01 r1; seaop/communication 28dd7eedbdd4579141d9488a704e936b002e947d); MCA D-PIN-01 routing (S50 record_revision 1)"
-  - "EX continuation submission b74c429d152ac5d24f2773a63585be600d2853c6:.docs/reports/S11/ex-m1-01/execution-report.md (reviewed and accepted; REV decision recorded at .docs/reports/S11/rev-m1-01-r2/execution-report.md, publication SHA to be pinned by EP at closure)"
-gate: "REV decision M1-01-REV-02 r1 (review attempt 2) on the EX continuation submission b74c429d152ac5d24f2773a63585be600d2853c6: ACCEPT; M1-01 is closure-ready within the recorded evidence limits. Independently confirmed: run 50259965990 (workflow_dispatch, head 9a5a38be61f8f9e0bcf7045ee32babf52f00422e) success; verify (ubuntu-24.04) job 155015906548 and verify (windows-2025, MSVC) job 155015906144 success with 52 test targets, 971 passed on Linux and 972 on Windows, 0 failed, 0 ignored, the five privilege-dependent tests ok, six N102 canaries and the 12/12 repeat, the Ubuntu-only steps, release smoke, tripwires, architecture checker and self-test; cargo-deny 0.20.2 ok on both hosts at RustSec DB 79da0be (08:47 to 08:48Z); the AVIF oracle values reported by EX equal the pinned goldens and the hosted oracle job of run 48779579102 at the byte-identical parent 70624006; raw Git blob Cargo.lock sha256 e891181e22e086c7d05e5428c0ba17a1261cea9f993be2044fc3b92d9c268ea3 (100 registry plus 4 workspace packages); REV OSV check at 2026-12-18T11:49Z found 0 applicable advisories after affected-range triage, so the advisory hold is not triggered. AC1 to AC7 met and AC8 compliance confirmed; G1 remedied prospectively. No product, pin, workflow, baseline, integration or release change. Evidence limits and the EP closure obligations C1 to C3 (keep the six pin-authority gaps under D-PIN-01 and the currency findings F1 to F6, including the archived svgtypes upstream, live in the plan; no upgrade or pin change authorised) are recorded in the decision report. No integration, next-order, D-DEP, reserved-decision or release authority follows."
-status: "accepted"
-candidate_ref: "read-only baseline/evidence-only: no candidate branch created; solo-wo-m1-01-r01 reserved only for an issuer-authorised documented artefact commit"
+  - "Accepted EX continuation submission b74c429d152ac5d24f2773a63585be600d2853c6:.docs/reports/S11/ex-m1-01/execution-report.md (evidence-only, no candidate branch)"
+  - "Binding independent REV decision 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (AC1 to AC8 accepted within recorded evidence limits; closure obligations C1 to C3; currency findings F1 to F6)"
+  - "MCA closure commission seaop/communication@8435b8344a396b3050a2222ff0bd34d8fc03b2c0 (M1-01-EP-02 r1; S11 record_revision 8)"
+  - "EP closure submission (this publication: .docs/execution-plan.md r5, .docs/execution-report.md, .docs/assignments/M1-01-REV-03.md r1 and .docs/handoffs/HO-M1-01-REV-03.md, D-PIN-01-MCA-01 r2, M1-09-EX r2 and M1-08-EX r2 drafts, S50 record_revision 2) — publication SHA reported in the Owner return, not predicted here"
+gate: "M1-01 accepted at 708c7f369d432cb333fca0a96d76e671f489af4b within the recorded evidence limits: two-host verify run 50259965990 (workflow_dispatch, head 9a5a38be61f8f9e0bcf7045ee32babf52f00422e; verify ubuntu-24.04 job 155015906548 and verify windows-2025 job 155015906144; 52 test targets, 971 passed Linux and 972 Windows, 0 failed, 0 ignored), pinned AVIF oracle values equal to the pinned goldens, cargo-deny 0.20.2 at RustSec DB 79da0be5562ad9d0ef2455b2ec0144c376375db4 (08:47 to 08:48 UTC), independent REV OSV check at 2026-12-18T11:49Z with 0 applicable advisories after affected-range triage. Closure obligations C1 to C3 are implemented in plan r5 and submitted for independent confirmation under M1-01-REV-03 r1; the six pin-authority gaps remain under D-PIN-01 (S50) and the currency findings F1 to F6 are live obligations in plan section 4.8 with deadline gates (F1 no later than M6-01 authorisation). No integration, promotion, dependency or pin change, workflow change, deployment or release; no security clearance after 2026-12-18T11:49Z. Independent confirmation pending; the consumed M1-01 records retire under G11 only after confirmation."
+status: "submitted-for-review"
+candidate_ref: "closure evidence only: no candidate branch; the closure is published on seaop/communication via local Git"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (report/evidence publication only; no integration)"
-workspace: "solo-ep-s11"
-actor: "EP"
+workspace: "solo-rev-s11-closure"
+actor: "REV"
 attempt: 1
-next_action: "EP authorised under M1-01-EP-02 r1 to implement C1-C3 against REV decision 708c7f369d432cb333fca0a96d76e671f489af4b and submit closure for independent confirmation; subject EX r2 attempt 1 accepted; S50 remains separate."
-record_revision: 8
+next_action: "REV independently confirms obligations C1 to C3 against the closure submission and execution plan r5 under .docs/assignments/M1-01-REV-03.md r1 and .docs/handoffs/HO-M1-01-REV-03.md (alias solo-rev-s11-closure, slot .docs/reports/S11/rev-m1-01-closure/execution-report.md); on CONFIRM, EP completes the G11 retirement of the consumed M1-01 records and closes S11. No EX order is authorised; M1-09 and M1-08 remain unauthorised drafts."
+record_revision: 9
