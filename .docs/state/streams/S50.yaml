@@ -9,14 +9,14 @@ predecessors:
   - "EP closure submission ed001505b50d6dc06785361b5b80f695dc601028 (.docs/assignments/D-PIN-01-MCA-01.md r2, .docs/handoffs/HO-D-PIN-01-MCA-01.md r2, .docs/execution-plan.md r5 section 4.8; r2 records retired under G11 at r6, reachable at this SHA and path)"
   - "Independent REV closure confirmation 59ccf556798519129788c7e9b3e23b125b15d364:.docs/reports/S11/rev-m1-01-closure/execution-report.md (M1-01 closure confirmed; EP authorised only for the G11 retirement of the consumed M1-01 records and the closing of S11)"
   - "EP retirement publication (this publication: .docs/execution-plan.md r6, .docs/assignments/D-PIN-01-MCA-01.md r3, .docs/handoffs/HO-D-PIN-01-MCA-01.md r3, S50 record_revision 3, retired M1-01 records and S11 state) — publication SHA reported in the Owner return, not predicted here"
-gate: "EP routed the six pin-authority gaps (rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc) to MCA under D-PIN-01-MCA-01 (r1, cited as M1-01-MCA-01 in preserved records; r3 current at r6, r2 preserved at ed001505) for a bounded charter/ledger disposition, with the accepted M1-01 currency findings F1 to F6 as input (F1 svgtypes archived upstream and F4 oxideav-avif as priority). S50 authority, scope, accountable actor and attempt are unchanged by r3; no dependency or pin change authorised; decision record pending; no disposition is recorded by EP."
-status: "authorised"
+gate: "Six MCA dispositions submitted for independent review; no self-acceptance, change approval or downstream gate release."
+status: "submitted-for-review"
 candidate_ref: "decision record only; no candidate branch"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (decision record publication only; no integration)"
 workspace: "solo-mca-pin-auth-01"
-actor: "MCA"
+actor: "OWN"
 attempt: 1
-next_action: "MCA records a bounded disposition for each of the six pin-authority gaps with exact evidence and route, taking the accepted currency findings F1 to F6 (F1 archived svgtypes upstream; F4 oxideav-avif in the AVIF inspection path) as input, under .docs/assignments/D-PIN-01-MCA-01.md r3 and .docs/handoffs/HO-D-PIN-01-MCA-01.md r3; no manifest, lockfile, workflow or product change; route the disposition to EP/REV."
-record_revision: 4
+next_action: "Owner routes this exact submission to an independent reviewer under a distinct assignment and handoff; reviewer checks AC1-AC4 and F1-F6, returns acceptance or bounded rework to EP/Owner. No downstream authority."
+record_revision: 5
