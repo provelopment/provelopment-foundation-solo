@@ -5,14 +5,14 @@ milestone: "M1-01 — baseline verification, A1 security/currency and pin re-pro
 predecessors:
   - "Independent REV readiness acceptance 395fb7fe262f6f016e249d51317df788f2d050a5:.docs/execution-report.md (M0-02 closed under G11; execution plan revision r3)"
   - "Owner-approved baseline 9a5a38be61f8f9e0bcf7045ee32babf52f00422e (read-only verification revision)"
-gate: "Authorised by EP under SOLO-EP-02 r1 (S11 record_revision 1) following independent REV readiness acceptance; evidence-only order: no candidate branch, no integration, report published to seaop/communication only. R1/N1 (Owner route for Linux-host and oracle evidence; a manual workflow_dispatch on the baseline ref runs verify only, not the event-conditioned oracle job; oracle evidence from a native local run of the pinned reference_oracle.py or an explicit recorded gap) and R2/N2 (advisory hold on every dependent code-bearing order; complete pin-authority enumeration including rustix and the unnamed charter pins) remain binding at execution."
-status: "authorised"
+gate: "EX attempt 1 executed at 9a5a38be61f8f9e0bcf7045ee32babf52f00422e and submitted for independent REV review: local Windows (target x86_64-pc-windows-gnullvm, pinned rustc 1.99.1 in run-owned scratch) fmt/clippy/architecture/refusal self-test/tripwires/release build+smoke pass; tests 967 passed, 5 failed for missing Windows SeCreateSymbolicLinkPrivilege (os error 1314), 0 ignored; cargo-deny 0.20.2 advisories/bans/licenses/sources ok with current DB 79da0be; OSV 0 hits; oracle parser self-test 21/21. Explicit gaps: Owner R1 route not performed (no runs at 9a5a38be), no native Linux host, AVIF oracle measurements not run. Pin-authority gaps: rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc. Advisory hold not triggered. Evidence-only: no product/test/manifest/lock/workflow change; no candidate branch; report and S11 record published to seaop/communication."
+status: "submitted-for-review"
 candidate_ref: "read-only baseline/evidence-only: no candidate branch created; solo-wo-m1-01-r01 reserved only for an issuer-authorised documented artefact commit"
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (report/evidence publication only; no integration)"
 workspace: "solo-ex-m1-01"
-actor: "EX"
+actor: "REV"
 attempt: 1
-next_action: "EX executes authorised M1-01 evidence-only verification at 9a5a38be61f8f9e0bcf7045ee32babf52f00422e, records per-evidence-class R1/N1 results or an explicit gap and the R2/N2 pin-authority enumeration, publishes .docs/reports/S11/ex-m1-01/execution-report.md via local Git to seaop/communication and submits for independent REV review."
-record_revision: 1
+next_action: "Independent REV review of .docs/reports/S11/ex-m1-01/execution-report.md at the verified publication SHA: assess the AC1 gaps (Owner R1 two-host/oracle route, Windows msvc target confirmation, five host-privilege test failures), the R2/N2 pin-authority gaps and the non-triggered advisory hold; route Owner/EP/MCA decisions. No EX authority, integration, reserved decision or release follows."
+record_revision: 2
