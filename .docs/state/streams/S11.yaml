@@ -1,5 +1,5 @@
 stream_id: "S11"
-assignment: "M1-01-EX"
+assignment: "M1-01-EP-01"
 revision: 1
 milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof"
 predecessors:
@@ -11,8 +11,8 @@ candidate_ref: "read-only baseline/evidence-only: no candidate branch created; s
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (report/evidence publication only; no integration)"
-workspace: "solo-ex-m1-01"
-actor: "OWN"
+workspace: "solo-ep-s11"
+actor: "EP"
 attempt: 1
-next_action: "Owner decision required to resume the held M1-01-EX attempt 1 checkpoint at 9a5a38be61f8f9e0bcf7045ee32babf52f00422e: (1) select and perform the lawful R1 route for two-host verify evidence at the exact baseline (a manual workflow_dispatch of the unchanged workflow on solo-wo-118-avif-v4-r01, which runs verify only, or an Owner-provided native Linux host); (2) decide the AVIF oracle-measurement gap (a native run of the pinned reference_oracle.py with the pinned libavif/dav1d/Pillow toolchain, or an explicit Owner acceptance of the gap); (3) designate a lawful Windows host for the five tests that need SeCreateSymbolicLinkPrivilege and for confirmation of the CI windows-2025 MSVC target. Then EP records the bounded pin-authority disposition (rustix, gif, quick-xml, svgtypes, oxideav-avif vs libdav1d, libc), acts on the governance note about the absent review-commission records, and issues the continuation authorisation under which EX records the resulting run IDs and evidence; REV reviews the resumed submission. No EX authority, integration, D-DEP approval, reserved decision or release is granted by the review."
-record_revision: 3
+next_action: "EP authorised to resolve operational routes and issue EX continuation; subject attempt 1 held, no Owner routine verification. MCA pin disposition pending."
+record_revision: 4
