@@ -1,5 +1,5 @@
 stream_id: "S11"
-assignment: "M1-01-EX"
+assignment: "M1-01-EP-02"
 revision: 1
 milestone: "M1-01 — baseline verification, A1 security/currency and pin re-proof"
 predecessors:
@@ -14,8 +14,8 @@ candidate_ref: "read-only baseline/evidence-only: no candidate branch created; s
 base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
 candidate_sha: null
 target_ref: "seaop/communication (report/evidence publication only; no integration)"
-workspace: "solo-ex-m1-01"
+workspace: "solo-ep-s11"
 actor: "EP"
 attempt: 1
-next_action: "EP closes M1-01 under G11: pin this decision's publication SHA, then retire the consumed M1-01 assignment, report, handoff and state records while keeping the evidence reachable; carry the six pin-authority gaps (D-PIN-01, S50) and the currency and support findings F1 to F6 (archived svgtypes upstream; comrak, oxideav-avif and windows-sys behind; patch-level and toolchain pins) into the execution plan as remaining work with an accountable owner and a gate, with no upgrade or pin change authorised; then consider the next serial order under separate authorisation. MCA disposition of the six gaps continues under D-PIN-01-MCA-01 r1. No integration, D-DEP approval, reserved decision or release follows."
-record_revision: 7
+next_action: "EP authorised under M1-01-EP-02 r1 to implement C1-C3 against REV decision 708c7f369d432cb333fca0a96d76e671f489af4b and submit closure for independent confirmation; subject EX r2 attempt 1 accepted; S50 remains separate."
+record_revision: 8
