@@ -1,0 +1,20 @@
+stream_id: "S13"
+assignment: "M1-09-REV-READY-01"
+revision: 1
+milestone: "M1-09 — native filesystem/host evidence matrix (readiness review phase)"
+predecessors:
+  - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (independent REV decision M1-01-REV-02 r1; M1-01 closed; record retired under G11, reachable at this SHA and path)"
+  - "M1-01 closure confirmation 59ccf556798519129788c7e9b3e23b125b15d364:.docs/reports/S11/rev-m1-01-closure/execution-report.md (closure independently confirmed; record retired under G11, reachable at this SHA and path)"
+  - "Approved development baseline solo-wo-118-avif-v4-r01@9a5a38be61f8f9e0bcf7045ee32babf52f00422e (branch tip verified equal at this EP publication)"
+  - "EP M1-09 readiness package (this publication: .docs/assignments/M1-09-EX.md r4, .docs/assignments/M1-09-REV-READY-01.md r1, .docs/handoffs/HO-M1-09-REV-READY-01.md, .docs/execution-plan.md r7, .docs/reports/S13/ep-m1-09-ready/execution-report.md) — publication SHA reported in the Owner return, not predicted here"
+gate: "M1-09 readiness package submitted for independent REV readiness review under M1-09-REV-READY-01 r1; no EX authorisation exists, the candidate branch solo-wo-m1-09-r01 is allocated but not created, no product, dependency or pin change is authorised, and no new dependency on D-PIN-01/S50, the S50 review or M1-08 is asserted."
+status: "submitted-for-readiness"
+candidate_ref: "decision record only; no candidate branch (allocated but not created for a future EX authorisation: solo-wo-m1-09-r01 from 9a5a38be61f8f9e0bcf7045ee32babf52f00422e)"
+base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
+candidate_sha: null
+target_ref: "seaop/communication (readiness decision publication only; no integration)"
+workspace: "solo-rev-m1-09-ready"
+actor: "REV"
+attempt: 1
+next_action: "REV independently assesses M1-09 readiness under .docs/assignments/M1-09-REV-READY-01.md r1 and .docs/handoffs/HO-M1-09-REV-READY-01.md, recording RC1-RC8 against the pinned evidence and one readiness decision (ACCEPT / ACCEPT WITH CONDITIONS / REVISE / STOP) in .docs/reports/S13/rev-m1-09-ready/execution-report.md and updating this record to record_revision 2; ACCEPT permits an EX authorisation decision and grants none."
+record_revision: 1
