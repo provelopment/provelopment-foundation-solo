@@ -60,7 +60,7 @@ libc = { version = "=0.2.191", default-features = false }
 # `IO_STATUS_BLOCK` types, `GetFileInformationByHandleEx`, and the `FILE_ID_INFO` shape
 # used for by-handle physical identity.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = [
+windows-sys = { version = "=0.101.0", default-features = false, features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",
