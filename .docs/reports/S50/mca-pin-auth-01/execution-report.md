@@ -15,6 +15,14 @@ Entry-validation evidence (all observed at pinned commit `b0541a2a`):
 
 | Element | Pinned content | Assessment |
 |---|---|---|
+| `.docs/state/streams/S50.yaml` (blob `ebf08ced…`) | `assignment: "D-PIN-01-MCA-01"`, `revision: 1`, `record_revision: 3`, `status: "authorised"`, `actor: "MCA"`, `attempt: 1`; gate and `next_action` describe D-PIN-01-MCA-01 r3 / HO-D-PIN-01-MCA-01 r3 | Inconsistent: state `revision` field is 1 against decision r3 |
+| `.docs/assignments/D-PIN-01-MCA-01.md` r3; `.docs/handoffs/HO-D-PIN-01-MCA-01.md` r3 | Assignment/handoff revision r3; handoff states S50 `record_revision 3` and does not record `revision: 3` | Governing decision revision is r3 |
+| `.seaop/schemas/stream.schema.json` | `revision` required integer, minimum 1; `record_revision` separately required | `revision: 1` is schema-valid; schema validity alone is insufficient |
+| `AGENTS.md` state rule (binding) | "Match filename, order, revision, gate, accountable next actor, next_action and attempt to the decision." | Match fails: decision revision r3 vs state `revision: 1` |
+| History (context only) | S50 at r1 `174d0105` had `assignment: "D-PIN-01"`, `revision: 1`, `record_revision: 1`; at r2 `ed001505` had `assignment: "D-PIN-01-MCA-01"`, `revision: 1`, `record_revision: 2`; at r3 `b0541a2a` still `revision: 1`, `record_revision: 3`. The retired S11 state likewise showed `revision: 1` across record revisions and assignment changes (e.g., record_revision 6 at `b74c429d` with M1-01-EX r2; record_revision 10 at `59ccf556`) | The field was not advanced when assignment/handoff were revised; prior practice does not establish a binding convention and is not treated as reconciliation |
+
+Under the Owner dispatch's entry-validation instruction and AGENTS.md, MCA stops the affected work, does not silently reinterpret `revision`, and does not overwrite the field. The S50 state is left unmodified for the authorised issuer's bounded reconciliation and fresh publication.
+
 Other entry checks completed:
 
 - **Framework integrity:** `.seaop/manifest.json` version `0.9-pilot`, 32 entries; 32/32 SHA-256 of raw Git bytes fetched at `b0541a2a` matched; exact inventory `.seaop/**` + `AGENTS.md` = 33 blobs (32 entries + `manifest.json`), tree comparison diff 0.
@@ -86,11 +94,4 @@ ASSIGNMENT: new EP reconciliation assignment to be issued | HANDOFF: new EP hand
 Evidence: `.docs/reports/S50/mca-pin-auth-01/execution-report.md` (this STOP report); S50 state blob `ebf08ced…` at `b0541a2a`; assignment r3 and handoff r3.
 
 
-| `.docs/state/streams/S50.yaml` (blob `ebf08ced…`) | `assignment: "D-PIN-01-MCA-01"`, `revision: 1`, `record_revision: 3`, `status: "authorised"`, `actor: "MCA"`, `attempt: 1`; gate and `next_action` describe D-PIN-01-MCA-01 r3 / HO-D-PIN-01-MCA-01 r3 | Inconsistent: state `revision` field is 1 against decision r3 |
-| `.docs/assignments/D-PIN-01-MCA-01.md` r3; `.docs/handoffs/HO-D-PIN-01-MCA-01.md` r3 | Assignment/handoff revision r3; handoff states S50 `record_revision 3` and does not record `revision: 3` | Governing decision revision is r3 |
-| `.seaop/schemas/stream.schema.json` | `revision` required integer, minimum 1; `record_revision` separately required | `revision: 1` is schema-valid; schema validity alone is insufficient |
-| `AGENTS.md` state rule (binding) | "Match filename, order, revision, gate, accountable next actor, next_action and attempt to the decision." | Match fails: decision revision r3 vs state `revision: 1` |
-| History (context only) | S50 at r1 `174d0105` had `assignment: "D-PIN-01"`, `revision: 1`, `record_revision: 1`; at r2 `ed001505` had `assignment: "D-PIN-01-MCA-01"`, `revision: 1`, `record_revision: 2`; at r3 `b0541a2a` still `revision: 1`, `record_revision: 3`. The retired S11 state likewise showed `revision: 1` across record revisions and assignment changes (e.g., record_revision 6 at `b74c429d` with M1-01-EX r2; record_revision 10 at `59ccf556`) | The field was not advanced when assignment/handoff were revised; prior practice does not establish a binding convention and is not treated as reconciliation |
-
-Under the Owner dispatch's entry-validation instruction and AGENTS.md, MCA stops the affected work, does not silently reinterpret `revision`, and does not overwrite the field. The S50 state is left unmodified for the authorised issuer's bounded reconciliation and fresh publication.
 
