@@ -178,6 +178,21 @@ fn host_facts() -> String {
     )
 }
 
+/// Emits one evidence line to the raw process stdout, bypassing the test harness capture.
+///
+/// `cargo test` captures `println!` output for a passing test, so a captured line never reaches
+/// the CI job log. A direct write to the stdout handle is not captured: the observed outcome,
+/// the filesystem facts and the refusal tokens become durable evidence in the raw job log.
+macro_rules! emit_evidence {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let line = format!($($arg)*);
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+    }};
+}
+
 /// The minimal schema 2.0.0 candidate with no graphic: one Entity, one Facet, one Site, one Page,
 /// one Markdown representation. It is the fixture NF-01 to NF-03 assemble, store and reload.
 const M1_09_MANIFEST: &str = r#"{
@@ -367,7 +382,7 @@ fn m1_09_nf01_verified_reload_returns_stored_bytes_digest_inventory_and_visibili
         page.html_sha256(),
         "the reloaded digest names the reloaded bytes"
     );
-    println!(
+    emit_evidence!(
         "m1_09 nf01 host={} mechanism={} reload=verified visibility=public inventory_sha256={}",
         host_facts(),
         entity.capability().mechanism(),
@@ -492,7 +507,7 @@ fn m1_09_nf02_reload_refusal_on_a_mismatched_store() {
     // The untampered store still verifies: the refusals came from the mismatches.
     VerifiedServingArtefactV1::verify(&store.root, &identity)
         .expect("the restored store verifies against its expected identity");
-    println!(
+    emit_evidence!(
         "m1_09 nf02 host={} mismatched_identity=corrupt-record tampered_inventory=corrupt-record tampered_bytes=corrupt-record restored=verified",
         host_facts()
     );
@@ -572,7 +587,7 @@ fn m1_09_nf03_store_root_precondition_refusal() {
         "no root is created under an absent parent"
     );
 
-    println!(
+    emit_evidence!(
         "m1_09 nf03 host={} occupied=foreign-record untrusted=parent-untrusted absent=io-refused",
         host_facts()
     );
@@ -727,7 +742,7 @@ mod linux_matrix {
         assert_eq!(absent_kind, SourceReadRefusalKind::NoneEffective);
         assert_eq!(absent_code, "SOURCE_NONE_EFFECTIVE");
 
-        println!(
+        emit_evidence!(
             "m1_09 nf04 host={} kernel={} leaf_link={} middle_link={} root_link={} type_mismatch_leaf={} type_mismatch_dir={} absent={}",
             host_facts(),
             kernel_release(),
@@ -772,7 +787,7 @@ mod linux_matrix {
                         format!("refused:{}", refusal.code())
                     }
                 };
-                println!(
+                emit_evidence!(
                     "m1_09 nf05 host={} kernel={} root=/proc adopted=true descendant={} asset={} mounts_beneath_proc={}",
                     host_facts(),
                     kernel_release(),
@@ -790,7 +805,7 @@ mod linux_matrix {
                 );
             }
             Err(refusal) => {
-                println!(
+                emit_evidence!(
                     "m1_09 nf05 host={} kernel={} root=/proc adopted=false refusal={} mounts_beneath_proc={}",
                     host_facts(),
                     kernel_release(),
@@ -823,7 +838,7 @@ mod linux_matrix {
         assert_eq!(kind, SourceReadRefusalKind::IdentityCollision);
         assert_eq!(code, "SOURCE_COLLISION");
 
-        println!(
+        emit_evidence!(
             "m1_09 nf06 host={} kernel={} fstype={:?} control=chosen second_name={} class=two-name-object",
             host_facts(),
             kernel_release(),
@@ -884,7 +899,7 @@ mod linux_matrix {
             "the Linux mechanism names the anonymous clone: {}",
             capability.mechanism()
         );
-        println!(
+        emit_evidence!(
             "m1_09 nf07 host={} kernel={} fstype={} mechanism={} first=snapshot second=fresh named_entries={} leaked_fds=0",
             host_facts(),
             kernel_release(),
@@ -915,7 +930,7 @@ mod linux_matrix {
         let (kind, code) = refused(read_declared_source_v1(&capability, &candidates));
         assert_eq!(kind, SourceReadRefusalKind::Unsupported);
         assert_eq!(code, "SOURCE_UNSUPPORTED");
-        println!(
+        emit_evidence!(
             "m1_09 nf08 host={} kernel={} fstype={} refusal={} mechanism={}",
             host_facts(),
             kernel_release(),
@@ -1046,7 +1061,7 @@ mod windows_matrix {
         let choice = chosen(read_declared_source_v1(&capability, &candidates));
         assert_eq!(choice.bytes(), JSON_BODY);
 
-        println!(
+        emit_evidence!(
             "m1_09 nf09 host={} build={} mechanism={} junction={} symlink={} real_dir=adopted",
             host_facts(),
             windows_build(),
@@ -1098,7 +1113,7 @@ mod windows_matrix {
             }
         };
 
-        println!(
+        emit_evidence!(
             "m1_09 nf10 host={} file_handle={} directory_handle=accepted identity_equal=true reparse_handle={}",
             host_facts(),
             file_code,
@@ -1160,7 +1175,7 @@ mod windows_matrix {
             "a delete must succeed once the pin is released"
         );
 
-        println!(
+        emit_evidence!(
             "m1_09 nf11 host={} build={} preexisting_writer={} writer_denied=true delete_denied=true after_release=ok",
             host_facts(),
             windows_build(),
@@ -1241,7 +1256,7 @@ mod windows_matrix {
             "no staging-owned entry may appear in the retained root"
         );
 
-        println!(
+        emit_evidence!(
             "m1_09 nf12 host={} junction_component={} symlink_root={} host_denied={} staged=false",
             host_facts(),
             junction_code,
@@ -1279,7 +1294,7 @@ mod windows_matrix {
         );
         drop(store);
         drop(capability);
-        println!(
+        emit_evidence!(
             "m1_09 nf13 host={} removed_root=refused code={} replacement_entries=0",
             host_facts(),
             refusal.code()
@@ -1307,7 +1322,7 @@ mod windows_matrix {
         let candidates = declaration(Some("pages/p.en-001.json"), None);
         let choice = chosen(read_declared_source_v1(&capability, &candidates));
         assert_eq!(choice.bytes(), JSON_BODY);
-        println!(
+        emit_evidence!(
             "m1_09 nf14 host={} class=NOT-CLAIMED mechanism={} immutable_instant=NF-11-read-handle-sharing",
             host_facts(),
             mechanism
