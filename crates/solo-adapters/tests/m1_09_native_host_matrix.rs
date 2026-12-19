@@ -18,10 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use solo_adapters::{ContentRootCapability, RootProvenanceV1};
-use solo_application::{
-    CandidateBodyV1, CandidateProbeV1, SourceReadOutcomeV1, SourceReadPort, SourceReadRefusalKind,
-    read_declared_source_v1,
-};
+use solo_application::{SourceReadOutcomeV1, SourceReadRefusalKind, read_declared_source_v1};
 use solo_domain::{
     SourceCandidateDraftV1, SourceCandidateKind, SourceCandidatePathV1, SourceCandidateSetV1,
 };
