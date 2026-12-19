@@ -178,6 +178,96 @@ fn host_facts() -> String {
     )
 }
 
+/// The filesystem fact for `path`: the mount type the kernel reports for that path on Linux.
+#[cfg(target_os = "linux")]
+fn filesystem_type(path: &Path) -> Option<String> {
+    let canonical = fs::canonicalize(path).ok()?;
+    let table = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    let mut best: Option<(usize, String)> = None;
+    for line in table.lines() {
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let fields: Vec<&str> = left.split_whitespace().collect();
+        if fields.len() < 5 {
+            continue;
+        }
+        let mount_point = fields[4];
+        if !canonical.starts_with(mount_point) {
+            continue;
+        }
+        let fstype = right.split_whitespace().next().unwrap_or_default();
+        let length = mount_point.len();
+        if best.as_ref().is_none_or(|(seen, _)| length >= *seen) {
+            best = Some((length, fstype.to_owned()));
+        }
+    }
+    best.map(|(_, fstype)| fstype)
+}
+
+/// The filesystem type of the Windows volume that holds the runner temp directory.
+///
+/// The Windows job runs on the runner's NTFS volume; this reads the host's own answer through
+/// the operating system's `fsutil fsinfo volumeinfo` so the row records the volume and
+/// filesystem fact rather than assuming it.
+#[cfg(windows)]
+fn windows_volume_filesystem() -> String {
+    use std::path::Prefix;
+    let Ok(temp) = std::env::temp_dir().canonicalize() else {
+        return "unknown".to_owned();
+    };
+    let letter = temp
+        .components()
+        .next()
+        .and_then(|component| match component {
+            std::path::Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter),
+                _ => None,
+            },
+            _ => None,
+        });
+    let Some(letter) = letter else {
+        return "unknown".to_owned();
+    };
+    let drive = format!("{}:", letter as char);
+    let Ok(output) = std::process::Command::new("fsutil")
+        .args(["fsinfo", "volumeinfo", &drive])
+        .output()
+    else {
+        return "unknown".to_owned();
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("File System Name")
+        {
+            return value.trim().to_owned();
+        }
+    }
+    "unknown".to_owned()
+}
+
+/// The host filesystem fact printed on every evidence line, so each row carries it.
+#[cfg(target_os = "linux")]
+fn host_fs_fact(path: &Path) -> String {
+    format!(
+        "fstype={}",
+        filesystem_type(path).unwrap_or_else(|| "unknown".to_owned())
+    )
+}
+
+/// The host filesystem fact printed on every evidence line, so each row carries it.
+#[cfg(windows)]
+fn host_fs_fact(_path: &Path) -> String {
+    format!("volume_fs={}", windows_volume_filesystem())
+}
+
+/// The host filesystem fact printed on every evidence line, so each row carries it.
+#[cfg(not(any(target_os = "linux", windows)))]
+fn host_fs_fact(_path: &Path) -> String {
+    "fstype=unknown".to_owned()
+}
+
 /// Emits one evidence line to the raw process stdout, bypassing the test harness capture.
 ///
 /// `cargo test` captures `println!` output for a passing test, so a captured line never reaches
@@ -380,8 +470,9 @@ fn m1_09_nf01_verified_reload_returns_stored_bytes_digest_inventory_and_visibili
         "the reloaded digest names the reloaded bytes"
     );
     emit_evidence(&format!(
-        "m1_09 nf01 host={} mechanism={} reload=verified visibility=public inventory_sha256={}",
+        "m1_09 nf01 host={} {} mechanism={} reload=verified visibility=public inventory_sha256={}",
         host_facts(),
+        host_fs_fact(&store.base),
         entity.capability().mechanism(),
         reloaded.inventory_sha256()
     ));
@@ -505,8 +596,9 @@ fn m1_09_nf02_reload_refusal_on_a_mismatched_store() {
     VerifiedServingArtefactV1::verify(&store.root, &identity)
         .expect("the restored store verifies against its expected identity");
     emit_evidence(&format!(
-        "m1_09 nf02 host={} mismatched_identity=corrupt-record tampered_inventory=corrupt-record tampered_bytes=corrupt-record restored=verified",
-        host_facts()
+        "m1_09 nf02 host={} {} mismatched_identity=corrupt-record tampered_inventory=corrupt-record tampered_bytes=corrupt-record restored=verified",
+        host_facts(),
+        host_fs_fact(&store.base)
     ));
 }
 
@@ -585,8 +677,9 @@ fn m1_09_nf03_store_root_precondition_refusal() {
     );
 
     emit_evidence(&format!(
-        "m1_09 nf03 host={} occupied=foreign-record untrusted=parent-untrusted absent=io-refused",
-        host_facts()
+        "m1_09 nf03 host={} {} occupied=foreign-record untrusted=parent-untrusted absent=io-refused",
+        host_facts(),
+        host_fs_fact(&entity.base)
     ));
 }
 
@@ -596,32 +689,6 @@ mod linux_matrix {
     use super::*;
     use solo_application::preflight_domain::{AssetNamespace, AssetReferenceV1};
     use solo_application::{EntityAssetSourceV1, GraphicAssetReadPort};
-
-    /// The filesystem type of the mount holding `path`, read from the kernel's own mount table.
-    fn filesystem_type(path: &Path) -> Option<String> {
-        let canonical = fs::canonicalize(path).ok()?;
-        let table = fs::read_to_string("/proc/self/mountinfo").ok()?;
-        let mut best: Option<(usize, String)> = None;
-        for line in table.lines() {
-            let Some((left, right)) = line.split_once(" - ") else {
-                continue;
-            };
-            let fields: Vec<&str> = left.split_whitespace().collect();
-            if fields.len() < 5 {
-                continue;
-            }
-            let mount_point = fields[4];
-            if !canonical.starts_with(mount_point) {
-                continue;
-            }
-            let fstype = right.split_whitespace().next().unwrap_or_default();
-            let length = mount_point.len();
-            if best.as_ref().is_none_or(|(seen, _)| length >= *seen) {
-                best = Some((length, fstype.to_owned()));
-            }
-        }
-        best.map(|(_, fstype)| fstype)
-    }
 
     /// Every mount point beneath `/proc/` reported by the kernel's mount table.
     fn mounts_beneath_proc() -> Vec<String> {
@@ -740,8 +807,9 @@ mod linux_matrix {
         assert_eq!(absent_code, "SOURCE_NONE_EFFECTIVE");
 
         emit_evidence(&format!(
-            "m1_09 nf04 host={} kernel={} leaf_link={} middle_link={} root_link={} type_mismatch_leaf={} type_mismatch_dir={} absent={}",
+            "m1_09 nf04 host={} {} kernel={} leaf_link={} middle_link={} root_link={} type_mismatch_leaf={} type_mismatch_dir={} absent={}",
             host_facts(),
+            host_fs_fact(&leaf.base),
             kernel_release(),
             leaf_code,
             middle_code,
@@ -758,6 +826,11 @@ mod linux_matrix {
     #[test]
     fn m1_09_nf05_linux_proc_descendant_confinement() {
         let mounts = mounts_beneath_proc();
+        let mount_names = if mounts.is_empty() {
+            "none".to_owned()
+        } else {
+            mounts.join(",")
+        };
         match ContentRootCapability::adopt_bootstrap_path(Path::new("/proc"), TRUSTED) {
             Ok(capability) => {
                 let candidates = declaration(Some("pages/probe.en-001.json"), None);
@@ -785,12 +858,13 @@ mod linux_matrix {
                     }
                 };
                 emit_evidence(&format!(
-                    "m1_09 nf05 host={} kernel={} root=/proc adopted=true descendant={} asset={} mounts_beneath_proc={}",
+                    "m1_09 nf05 host={} kernel={} root=/proc adopted=true descendant={} asset={} mounts_beneath_proc={} mounts={}",
                     host_facts(),
                     kernel_release(),
                     code,
                     asset,
-                    mounts.len()
+                    mounts.len(),
+                    mount_names
                 ));
                 assert!(
                     matches!(
@@ -803,11 +877,12 @@ mod linux_matrix {
             }
             Err(refusal) => {
                 emit_evidence(&format!(
-                    "m1_09 nf05 host={} kernel={} root=/proc adopted=false refusal={} mounts_beneath_proc={}",
+                    "m1_09 nf05 host={} kernel={} root=/proc adopted=false refusal={} mounts_beneath_proc={} mounts={}",
                     host_facts(),
                     kernel_release(),
                     refusal.code(),
-                    mounts.len()
+                    mounts.len(),
+                    mount_names
                 ));
                 assert_eq!(refusal.kind(), SourceReadRefusalKind::UnsafeLocation);
             }
@@ -1059,8 +1134,9 @@ mod windows_matrix {
         assert_eq!(choice.bytes(), JSON_BODY);
 
         emit_evidence(&format!(
-            "m1_09 nf09 host={} build={} mechanism={} junction={} symlink={} real_dir=adopted",
+            "m1_09 nf09 host={} {} build={} mechanism={} junction={} symlink={} real_dir=adopted",
             host_facts(),
+            host_fs_fact(&scratch.base),
             windows_build(),
             capability.mechanism(),
             junction_code,
@@ -1111,8 +1187,9 @@ mod windows_matrix {
         };
 
         emit_evidence(&format!(
-            "m1_09 nf10 host={} file_handle={} directory_handle=accepted identity_equal=true reparse_handle={}",
+            "m1_09 nf10 host={} {} file_handle={} directory_handle=accepted identity_equal=true reparse_handle={}",
             host_facts(),
+            host_fs_fact(&scratch.base),
             file_code,
             reparse_code
         ));
@@ -1173,8 +1250,9 @@ mod windows_matrix {
         );
 
         emit_evidence(&format!(
-            "m1_09 nf11 host={} build={} preexisting_writer={} writer_denied=true delete_denied=true after_release=ok",
+            "m1_09 nf11 host={} {} build={} preexisting_writer={} writer_denied=true delete_denied=true after_release=ok",
             host_facts(),
+            host_fs_fact(&scratch.base),
             windows_build(),
             code
         ));
@@ -1254,8 +1332,9 @@ mod windows_matrix {
         );
 
         emit_evidence(&format!(
-            "m1_09 nf12 host={} junction_component={} symlink_root={} host_denied={} staged=false",
+            "m1_09 nf12 host={} {} junction_component={} symlink_root={} host_denied={} staged=false",
             host_facts(),
+            host_fs_fact(&denied.base),
             junction_code,
             symlink_code,
             denied_code
@@ -1292,8 +1371,9 @@ mod windows_matrix {
         drop(store);
         drop(capability);
         emit_evidence(&format!(
-            "m1_09 nf13 host={} removed_root=refused code={} replacement_entries=0",
+            "m1_09 nf13 host={} {} removed_root=refused code={} replacement_entries=0",
             host_facts(),
+            host_fs_fact(&fixture.base),
             refusal.code()
         ));
     }
@@ -1320,8 +1400,9 @@ mod windows_matrix {
         let choice = chosen(read_declared_source_v1(&capability, &candidates));
         assert_eq!(choice.bytes(), JSON_BODY);
         emit_evidence(&format!(
-            "m1_09 nf14 host={} class=NOT-CLAIMED mechanism={} immutable_instant=NF-11-read-handle-sharing",
+            "m1_09 nf14 host={} {} class=NOT-CLAIMED mechanism={} immutable_instant=NF-11-read-handle-sharing",
             host_facts(),
+            host_fs_fact(&scratch.base),
             mechanism
         ));
     }
