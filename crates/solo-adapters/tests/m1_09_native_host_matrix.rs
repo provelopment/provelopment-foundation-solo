@@ -758,7 +758,7 @@ mod linux_matrix {
                         choice.member()
                     ),
                 };
-                let reference = AssetReferenceV1::parse(AssetNamespace::Entity, "m109/probe.bin")
+                let reference = AssetReferenceV1::parse(AssetNamespace::Entity, "m109/probe.png")
                     .expect("an accepted Entity asset reference");
                 let asset = match GraphicAssetReadPort::read_entity_asset(
                     &capability,
@@ -1230,14 +1230,16 @@ mod windows_matrix {
                 refusal.code().to_owned()
             }
         };
+        drop(store);
+        drop(capability);
+        // The deny that refused the staging create also denies a directory listing, so the
+        // post-condition is read after the fixture ACL is removed.
+        windows_icacls(&staging, &["/remove:d", "*S-1-1-0"]);
         assert_eq!(
             entries(&staging),
             before,
             "no staging-owned entry may appear in the retained root"
         );
-        drop(store);
-        drop(capability);
-        windows_icacls(&staging, &["/remove:d", "*S-1-1-0"]);
 
         println!(
             "m1_09 nf12 host={} junction_component={} symlink_root={} host_denied={} staged=false",
