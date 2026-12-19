@@ -1,0 +1,8 @@
+TARGET READBACK (gh api, after integration push)
+git ls-remote origin refs/heads/solo-wo-118-avif-v4-r01 -> cbfc2ffe1162bb8c079b7e5c1478e08b9f079975	refs/heads/solo-wo-118-avif-v4-r01
+gh ref target -> cbfc2ffe1162bb8c079b7e5c1478e08b9f079975
+gh ref candidate -> cbfc2ffe1162bb8c079b7e5c1478e08b9f079975
+gh ref main -> 7b36b2495cc4f4132caf25705f8d8be5d03d2611
+gh ref seaop/communication -> 46697f3193cb18c2910bcbd0621c623661b1e659
+gh commit -> {"parents":["eb6b8b6aa9896c18bb31efcbf5e54005980c4897"],"sha":"cbfc2ffe1162bb8c079b7e5c1478e08b9f079975","tree":"6ba6d6b5447624e006340540ff59856074e23fe5"}
+gh compare -> {"ahead_by":6,"behind_by":0,"files":[{"additions":1409,"deletions":0,"filename":"crates/solo-adapters/tests/m1_09_native_host_matrix.rs","sha":"6d0f6ad9ad7c7fb332f893847930a7893322fcd6","status":"added"}],"status":"ahead","total_commits":6}
