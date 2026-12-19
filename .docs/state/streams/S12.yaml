@@ -1,0 +1,21 @@
+stream_id: "S12"
+assignment: "M1-08-REV-READY-01"
+revision: 1
+milestone: "M1-08 — N102 Windows isolation-canary investigation (readiness review phase)"
+predecessors:
+  - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (independent REV decision M1-01-REV-02 r1; M1-01 closed; record retired under G11, reachable at this SHA and path)"
+  - "M1-01 closure confirmation 59ccf556798519129788c7e9b3e23b125b15d364:.docs/reports/S11/rev-m1-01-closure/execution-report.md (closure independently confirmed; record retired under G11, reachable at this SHA and path)"
+  - "Approved development baseline solo-wo-118-avif-v4-r01@9a5a38be61f8f9e0bcf7045ee32babf52f00422e (branch tip verified equal at this EP publication)"
+  - "M1-09 independent REV outcome-review decision b90090fc685e3ab06c4d9ac5fe64557e0ec279b2:.docs/reports/S13/rev-m1-09-review/execution-report.md (M1-09 accepted of the evidenced host-records, NF-05 GAP open; not integrated and not closed — the serial order requires M1-09 accepted, integrated and closed before an M1-08 EX authorisation)"
+  - "EP M1-08 readiness package (this publication: .docs/assignments/M1-08-EX.md r3 DRAFT, .docs/assignments/M1-08-REV-READY-01.md r1, .docs/handoffs/HO-M1-08-REV-READY-01.md, .docs/execution-plan.md r10, .docs/reports/S13/ep-m1-09-close/execution-report.md) — publication SHA reported in the Owner return, not predicted here"
+gate: "M1-08 readiness package submitted for independent REV readiness review under M1-08-REV-READY-01 r1; no EX authorisation exists; the candidate branch solo-wo-m1-08-r01 is allocated but not created; no product, dependency or pin change is authorised; M1-09 is accepted only and the M1-08 EX authorisation remains gated on M1-09 being accepted, integrated and closed; F1 to F6 and the NF-05 open obligation and D-PIN-01 (S50) are neither altered nor awaited; no new dependency on another stream is asserted."
+status: "submitted-for-readiness"
+candidate_ref: "decision record only; no candidate branch (allocated but not created for a future EX authorisation: solo-wo-m1-08-r01 from 9a5a38be61f8f9e0bcf7045ee32babf52f00422e)"
+base_sha: "9a5a38be61f8f9e0bcf7045ee32babf52f00422e"
+candidate_sha: null
+target_ref: "seaop/communication (readiness decision publication only; no integration)"
+workspace: "solo-rev-m1-08-ready"
+actor: "REV"
+attempt: 1
+next_action: "REV independently assesses M1-08 readiness under .docs/assignments/M1-08-REV-READY-01.md r1 and .docs/handoffs/HO-M1-08-REV-READY-01.md, recording RC1-RC8 against the pinned evidence and one readiness decision (ACCEPT / ACCEPT WITH CONDITIONS / REVISE / STOP) in .docs/reports/S12/rev-m1-08-ready/execution-report.md and updating this record to record_revision 2; ACCEPT permits an EX authorisation decision only and grants none; the EX authorisation remains gated on M1-09 being accepted, integrated and closed."
+record_revision: 1
