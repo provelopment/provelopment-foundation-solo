@@ -274,7 +274,7 @@ No refusal kind, token or detail was changed, and none was asserted from prose w
 |---|---|
 | `attested-inventory-text.txt` | the exact authored inventory text for the default caller configuration, with real tabs and newlines; its body hashes to `f81e291a…` under Python `hashlib` as well as under the target's own SHA-256 and the store's production digest |
 | `m1-02-evidence-lines.txt` | every `m1_02 …` evidence line from the final run, both hosts, verbatim |
-| `run-50789902223.log` | the final run's raw job log (ANSI-stripped), 1.7 MB |
+| `run-50789902223.log` | the final run's raw job log exactly as `gh run view --log` returned it — unmodified, ANSI colour escapes retained, 1.7 MB |
 | `run-50789902223.json`, `jobs-50789902223.json` | final run metadata and the full per-job/per-step outcome list |
 | `run-50787908441.json`, `jobs-50787908441.json` | the first green run's metadata and step list |
 | `superseded-runs.txt` | the three superseded runs with the exact failing step and diagnostic |
