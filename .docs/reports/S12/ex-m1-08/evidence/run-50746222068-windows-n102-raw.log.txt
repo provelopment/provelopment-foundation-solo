@@ -1,0 +1,225 @@
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:53:54.7714259Z test media_worker_host::tests::n102_event_answer_refuses_noncanonical_values ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:53:54.7716258Z test media_worker_host::tests::n102_event_answer_refuses_wrong_protocol_and_missing_fields ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:53:54.7719414Z test media_worker_host::tests::n102_event_run_validation_refuses_every_inconsistent_observation ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.6747920Z test n102::n102_01_extra_inheritable_handle_is_excluded ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.6869367Z test n102::n102_02_parent_environment_is_excluded ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.6945658Z test n102::n102_03_native_failures_refuse_and_cleanup ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.7005779Z test n102::n102_04_a_concurrent_worker_is_unaffected_by_a_fault ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.7135525Z test n102::n102_05_each_refusal_branch_names_itself ... ok
+verify (windows-2025)	Test (workspace, all targets, locked)	2026-12-21T06:54:55.7386296Z test n102::n102_06_observation_path_is_repeatable ... ok
+verify (windows-2025)	Confined image inspection evidence (both hosts)	2026-12-21T06:55:14.2159523Z test n097::n097_02_a_real_jpeg_and_a_real_webp_are_each_confined_and_decoded ... n102_worker=jpeg exit=Some(0) pid=7496 wall_ms=5 cleanup=true limits=true stdout_len=278
+verify (windows-2025)	Confined image inspection evidence (both hosts)	2026-12-21T06:55:14.2328615Z n102_worker=webp exit=Some(0) pid=2584 wall_ms=5 cleanup=true limits=true stdout_len=278
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	∩╗┐2026-12-21T06:56:54.3752002Z ##[group]Run $required = @(
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3752741Z ^[[36;1m$required = @(^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3753026Z ^[[36;1m  'n102_01_extra_inheritable_handle_is_excluded',^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3753293Z ^[[36;1m  'n102_02_parent_environment_is_excluded',^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3753551Z ^[[36;1m  'n102_03_native_failures_refuse_and_cleanup',^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3753835Z ^[[36;1m  'n102_04_a_concurrent_worker_is_unaffected_by_a_fault',^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3754125Z ^[[36;1m  'n102_05_each_refusal_branch_names_itself',^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3754394Z ^[[36;1m  'n102_06_observation_path_is_repeatable'^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3754616Z ^[[36;1m)^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3754823Z ^[[36;1m$log = Join-Path $env:RUNNER_TEMP 'n102-canaries.txt'^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3755342Z ^[[36;1mcargo test -p solo-cli --test media_worker_host_smoke --locked n102_ -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3755888Z ^[[36;1mif ($LASTEXITCODE -ne 0) { throw "the N102 canaries failed (exit $LASTEXITCODE)" }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3756261Z ^[[36;1m$text = Get-Content -LiteralPath $log -Raw^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3756578Z ^[[36;1mif ($text -match '\.\.\. FAILED') { throw 'a N102 case failed on this host' }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3756871Z ^[[36;1mforeach ($name in $required) {^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3757134Z ^[[36;1m  if ($text -notmatch ('(?m)^test n102::' + $name + ' \.\.\.')) {^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3757755Z ^[[36;1m    throw "required N102 case did not execute on this host: $name"^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3758148Z ^[[36;1m  }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3758289Z ^[[36;1m}^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3758570Z ^[[36;1m# Each pre-probe refusal branch must print one line naming only itself, and the ordinary^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3759039Z ^[[36;1m# observation must never print a refusal at all: those two facts are what make the R84^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3759496Z ^[[36;1m# transient attributable rather than opaque, so they are asserted here and not only in Rust.^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3759941Z ^[[36;1mforeach ($branch in @('refused=token', 'refused=canary', 'refused=arity')) {^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3760299Z ^[[36;1m  if ($text -notmatch [regex]::Escape($branch)) {^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3760618Z ^[[36;1m    throw "the helper parent never reported its own branch: $branch"^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3760889Z ^[[36;1m  }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3761025Z ^[[36;1m}^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3761399Z ^[[36;1mif ($text -notmatch 'n102_05 branch=refused=token single_line=true') { throw 'n102_05 reported no single-line token branch evidence' }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3761994Z ^[[36;1mif ($text -notmatch 'n102_06 repeats=3 refusals=0') { throw 'n102_06 reported no repeatability evidence' }^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3762430Z ^[[36;1mif ($text -notmatch 'test result: ok\. 6 passed; 0 failed; 0 ignored') {^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3763019Z ^[[36;1m  throw 'the N102 run did not execute exactly six passing, non-ignored cases'^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3763304Z ^[[36;1m}^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3763544Z ^[[36;1mWrite-Output 'N102 gate: six required canaries executed and passed.'^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3818322Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3818783Z env:
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3818943Z   CARGO_TERM_COLOR: always
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3819123Z   CARGO_NET_OFFLINE: true
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3819288Z   RUST_BACKTRACE: 1
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3819460Z   DENY_SCANNER_VERSION: cargo-deny 0.20.2
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3819744Z   DENY_SCANNER_ASSET: cargo-deny-0.20.2-x86_64-pc-windows-msvc.tar.gz
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3820130Z   DENY_SCANNER_SHA256: 975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3820486Z   DENY_DB_COMMIT: 6fe4086e32f60eab01f048dee05c271c9b681994
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3820735Z   DENY_DB_COMMIT_DATE: 2026-12-20T23:22:42+01:00
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3820958Z   DENY_DB_FETCHED_AT: 2026-12-21T06:51:39Z
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3821274Z   DENY_LOCK_SHA256: b13ee98c34237660aa823abdfcc136e6101be8eb2252c6ee010dc99c00c78946
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.3823585Z ##[endgroup]
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9580636Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9592138Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9593877Z 
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9595925Z running 6 tests
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9598554Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=6644
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9599556Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9602366Z test n102::n102_02_parent_environment_is_excluded ... n102_02 parent_canary_excluded=true system_root_present=true line=SOLO-N102-ENV-PARENT-V1 canary_present=0 system_root_present=1 pid=1840 status=0
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:54.9603606Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0576845Z test n102::n102_03_native_failures_refuse_and_cleanup ... n102_03 injected_steps_reached=11 cleanup_observed=[(1, false), (2, false), (3, false), (4, false), (5, false), (6, false), (7, false), (8, false), (9, true), (10, true), (11, true)]
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0578015Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0579483Z test n102::n102_04_a_concurrent_worker_is_unaffected_by_a_fault ... n102_04 concurrent_probe_pid=7608 unaffected=true
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0580737Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0582274Z test n102::n102_05_each_refusal_branch_names_itself ... n102_05 branch=refused=token single_line=true
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0583686Z n102_05 branch=refused=canary single_line=true
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0585071Z n102_05 branch=refused=arity single_line=true
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0586164Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0587470Z test n102::n102_06_observation_path_is_repeatable ... n102_06 repeats=3 refusals=0 distinct_lines=3
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0588541Z ok
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0589547Z 
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0591054Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 0.09s
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0592242Z 
+verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-21T06:56:55.0718398Z N102 gate: six required canaries executed and passed.
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	∩╗┐2026-12-21T06:56:55.1322721Z ##[group]Run for ($run = 1; $run -le 12; $run++) {
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1323110Z ^[[36;1mfor ($run = 1; $run -le 12; $run++) {^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1323413Z ^[[36;1m  $log = Join-Path $env:RUNNER_TEMP "n102-repeat-$run.txt"^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1324037Z ^[[36;1m  cargo test -p solo-cli --test media_worker_host_smoke --locked n102_01_extra_inheritable_handle_is_excluded -- --nocapture --test-threads=1 *>&1 | Tee-Object -FilePath $log^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1324726Z ^[[36;1m  if ($LASTEXITCODE -ne 0) { throw "N102 event-identity stress failed on repetition $run" }^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1325107Z ^[[36;1m  $text = Get-Content -LiteralPath $log -Raw^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1325586Z ^[[36;1m  if ($text -notmatch '(?m)^test n102::n102_01_extra_inheritable_handle_is_excluded \.\.\.') { throw "N102_01 did not execute on repetition $run" }^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1326700Z ^[[36;1m  if ($text -notmatch 'extra_event_signaled=false control_event_signaled=false local_witness=true') { throw "N102_01 printed no object-identity evidence on repetition $run" }^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1327715Z ^[[36;1m  if ($text -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored') { throw "N102_01 did not pass alone on repetition $run" }^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1328161Z ^[[36;1m  Write-Output "N102 repeat $run/12 passed"^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1328384Z ^[[36;1m}^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1328704Z ^[[36;1mWrite-Output 'N102 event-identity repeatability: 12/12 consecutive native Windows runs passed.'^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1384792Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1385074Z env:
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1385234Z   CARGO_TERM_COLOR: always
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1385424Z   CARGO_NET_OFFLINE: true
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1385607Z   RUST_BACKTRACE: 1
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1385789Z   DENY_SCANNER_VERSION: cargo-deny 0.20.2
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1386081Z   DENY_SCANNER_ASSET: cargo-deny-0.20.2-x86_64-pc-windows-msvc.tar.gz
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1386478Z   DENY_SCANNER_SHA256: 975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1386869Z   DENY_DB_COMMIT: 6fe4086e32f60eab01f048dee05c271c9b681994
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1387128Z   DENY_DB_COMMIT_DATE: 2026-12-20T23:22:42+01:00
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1387356Z   DENY_DB_FETCHED_AT: 2026-12-21T06:51:39Z
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1387673Z   DENY_LOCK_SHA256: b13ee98c34237660aa823abdfcc136e6101be8eb2252c6ee010dc99c00c78946
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.1387986Z ##[endgroup]
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6589632Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6596144Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6597451Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6598746Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6600297Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=5100
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6601457Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6602279Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6603638Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6604560Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.6673727Z N102 repeat 1/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8234517Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8238939Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8285924Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8287405Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8360317Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=4424
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8361829Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8362039Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8363974Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8366812Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:55.8449656Z N102 repeat 2/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0154783Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0163589Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0164960Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0167529Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0188935Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=6512
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0190208Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0191753Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0194005Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0195273Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.0287545Z N102 repeat 3/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.1984927Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.1991387Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.1992529Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.1994371Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2054997Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=6616
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2055964Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2057861Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2059857Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2061375Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.2142334Z N102 repeat 4/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3737655Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3744457Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3761271Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3763146Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3829830Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=7788
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3831274Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3832195Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3835361Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3837482Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.3928671Z N102 repeat 5/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5734539Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.11s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5742174Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5759976Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5761935Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5827630Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=8588
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5828644Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5830031Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5832300Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5833901Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.5917031Z N102 repeat 6/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7513597Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7520320Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7554674Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7556363Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7617423Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=7564
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7619476Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7619685Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7621994Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7623141Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.7702041Z N102 repeat 7/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9322552Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9328301Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9350723Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9352222Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9413751Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=2220
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9415006Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9416417Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9418265Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9419499Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:56.9499121Z N102 repeat 8/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1412548Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.13s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1439853Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1502053Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1504105Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1574973Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=2736
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1576371Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1577160Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1579282Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1580328Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.1673777Z N102 repeat 9/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3373958Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3380148Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3402670Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3404051Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3468576Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=8628
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3469639Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3470081Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3472326Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3473651Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.3551988Z N102 repeat 10/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5226482Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.10s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5234179Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5248354Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5250440Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5326888Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=6152
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5328909Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5329634Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5331789Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5332931Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.5455472Z N102 repeat 11/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7370027Z ^[[31;1m^[[1m^[[92m    Finished^[[0m `test` profile [unoptimized + debuginfo] target(s) in 0.11s^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7370856Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7372300Z running 1 test
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7377769Z ^[[31;1m^[[1m^[[92m     Running^[[0m tests\media_worker_host_smoke.rs (target\debug\deps\media_worker_host_smoke-27cb1a18caeb6297.exe)^[[0m
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7379988Z test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01 extra_event_signaled=false control_event_signaled=false local_witness=true parent_positive_control=true child_pid=6120
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7381447Z ok
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7382406Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7384390Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7385495Z 
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7413832Z N102 repeat 12/12 passed
+verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-21T06:56:57.7415233Z N102 event-identity repeatability: 12/12 consecutive native Windows runs passed.
