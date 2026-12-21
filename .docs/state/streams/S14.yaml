@@ -1,105 +1,53 @@
 stream_id: "S14"
-assignment: "M1-02-EX"
-revision: 7
-milestone: "M1-02 — residual physical mapping/no-overwrite and independent candidate framing on the immutable v4 artefact/store. This record is the EP corrective EX authorisation for M1-02 corrective attempt 2 of 3 of the same order identity. EP consumed the independent REV corrective readiness decision ACCEPT WITH CONDITIONS at seaop/communication@aeb493da436b3d869b6126cd494e1aab90eb3c4f:.docs/reports/S14/rev-m1-02-corrective-ready/execution-report.md (blob 56a4ea44cc0b7c26be7d71a1ac622387600c9221; readiness-review attempt 1 of M1-02-REV-READY-02 r1; RC1-RC12 each independently assessed) and discharged both binding conditions in the authorisation publication that carries this record, by binding authorisation wording only. C2-1: the expected payload bytes are derived by the test from the repository-pinned approved fixture source bytes through the approved deterministic upstream function solo_adapters::sanitize_svg_v1 (SvgSanitizedV1::canonical()), with the expected length taken from those derived bytes and the expected digest computed by the test own in-file SHA-256, and with the confined inspector observed output, ArtefactMediaV1::output_sha256(), publication_artefact_sha256_v1, inventory(), inventory_sha256(), html_sha256(), observed stored media files and any observed output captured as a golden all expressly prohibited as sources of expectation. C2-2: a byte-for-byte mismatch between the confined inspector retained payload and the independently derived canonical bytes must stop the order and return to EP, and must not be resolved by capturing an observed golden, by changing expected values to observed values, by weakening AC5-P item 3 or item 7, by substituting a mock inspector, by bypassing confinement, by modifying production code or approved fixtures, or by expanding the technical write boundary. Neither discharge is a claim of empirical verification, and neither establishes independent correctness of the sanitiser. The parent independent outcome decision is preserved and not reopened: ACCEPT IN PART / ACCEPT WITH CONDITIONS at seaop/communication@b33810a566931cb9400cd42e8a498c09c0fae4d3:.docs/reports/S14/rev-m1-02-review/execution-report.md (blob 84373e02783978b236247f902478ea2a3d6d9f3d) — AC1, AC2 subject to its recorded exercised-shape limitation, AC3, AC4, AC6, AC7 and AC8 satisfied subject to their recorded limitations, AC5 PARTIALLY SATISFIED with the payload-bytes clause UNMET, E1 and E2 confirmed low-materiality evidence-completeness defects, corrective route FEASIBLE WITH CONDITIONS. The corrective write boundary is exactly one new technical file crates/solo-cli/tests/publication_artefact_payload_framing.rs with zero production, fixture, dependency, manifest, lockfile, workflow, gate, corpus, crate-root or shared-harness delta; the branch solo-wo-m1-02-r01 advances by exactly one non-forced fast-forward commit parented on 129b9df017146f2df440db60f00698176a13ee17 with no force-push, rebase, reset, ref rewrite, separate corrective branch or attempt-accounting reset. No acceptance of the payload clause, no integration, no closure and no retirement follow: AC5 remains PARTIALLY SATISFIED with its payload-bytes clause UNMET until an authorised EX demonstrates it and an independent REV accepts it. The remaining-work register stays at 37 orders with no row added or removed."
+assignment: "M1-02-REV-REVIEW-02"
+revision: 8
+milestone: "M1-02 — residual physical mapping/no-overwrite and independent candidate framing on the immutable v4 artefact/store. This record is the EP submission record for M1-02 corrective attempt 2 of 3 of the same order identity, submitted by EX and commissioned for independent corrective outcome review attempt 2. EP consumed the EX submission at seaop/communication@d635cb33a2ca7fd76678b4c374960666babd1df7:.docs/reports/S14/ex-m1-02-corrective/execution-report.md (blob 8b78e4c8c360fc89a171436389f3ac0a364ad76c, 23 evidence companions, 24 added paths / 0 modified / 0 deleted) and independently verified the technical boundary: corrective candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a), single parent 129b9df017146f2df440db60f00698176a13ee17, exactly one added technical file crates/solo-cli/tests/publication_artefact_payload_framing.rs at blob 236c19f7fa35385a597a5604af5392beb9598ced (43,112 bytes, 1,028 lines, file SHA-256 4108354bc6411a160a7daf4e5b04ed38d96a5d9cb0811019dad3aa52c76823b5), cumulative delta against cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 of two added test files and 2,341 insertions with zero modifications and zero deletions, and the reviewed target (4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3), production module (5748f8590bbe86350ca7d6e46da0558bb905b6ec), workflow (8933fb2f1e0363962b62d49339e501428059439a), governed_v2_package.rs (0e112f42129f9772ebbd635a1f27662fa8a4bd48), crates/solo-cli/Cargo.toml (9debd55028723a683b9005cb6b813310301d808e), catalogue (a02db1605bac6cf1b45214a07b452d58895d7742), both approved fixtures (c407077e4f849eaf536908a9ee444c4aa4752af4 and 3d738af7ff081cd372e408600ce025e464a37aac), media_worker_host_smoke.rs (f1b488181f424a0225e0981d2c83df8224a753d7) and Cargo.lock (77f2164531b3234d73ea5f7759e8600a60f66068) byte-identical at base, reviewed candidate and corrective candidate. rust-verify run 50810943976 at that candidate is green on ubuntu-24.04 (job 156808620667) and red on windows-2025 (job 156808621155) at the mandatory gate Windows N102 event-identity repeatability (Windows only, 12 runs), which failed on repetition 1 with Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237 after the six isolation canaries passed at step 56 and after the same case passed twice earlier in the same run; the avif-reference-oracle job 156808623051 was skipped as push-conditioned. The submission is NOT accepted, is NOT integration-ready and is NOT closure-eligible: AC5-P is claimed and pending independent adjudication, E1 and E2 are corrected in the new slot with the originals preserved, and the N102 risk is re-examined and remains unresolved with all seven binding AC4 resume conditions in .docs/execution-plan.md section 4.9 unchanged. No gate was edited, skipped, reordered, weakened or waived; technical attempt 3 of 3 is NOT consumed; no integration, deployment, release, closure, retirement or main promotion follows."
 predecessors:
-  - "Consumed independent REV corrective readiness decision and source of the two discharged conditions: ACCEPT WITH CONDITIONS at seaop/communication@aeb493da436b3d869b6126cd494e1aab90eb3c4f:.docs/reports/S14/rev-m1-02-corrective-ready/execution-report.md (blob 56a4ea44cc0b7c26be7d71a1ac622387600c9221); C2-1 and C2-2 are discharged by the authorisation publication carrying this record, not by that decision"
-  - "Independent REV outcome review (consumed parent decision, preserved) ACCEPT IN PART / ACCEPT WITH CONDITIONS at seaop/communication@b33810a566931cb9400cd42e8a498c09c0fae4d3:.docs/reports/S14/rev-m1-02-review/execution-report.md (blob 84373e02783978b236247f902478ea2a3d6d9f3d; review attempt 1, product-read-only)"
-  - "M1-02 attempt-1 submission seaop/communication@585dfc4732c3d4d49151580b8e17ee2d4ee189ad:.docs/reports/S14/ex-m1-02/execution-report.md (blob 6d267e4b39d4802f04fd38b91b9e74ba0abe9d65) with twelve evidence companions under .docs/reports/S14/ex-m1-02/evidence/ — preserved unchanged, not retired, and not replaced by the corrective slot"
-  - "M1-02 readiness decision ACCEPT WITH CONDITIONS at seaop/communication@24349e730f7c47a251e69f5f22a8b39019985063:.docs/reports/S14/rev-m1-02-ready/execution-report.md (blob 132a0c8e149402c22aa3b91d1e697c2f8ea350fb); condition C1 discharged in EP r17 authorisation .docs/reports/S14/ep-m1-02-authorisation/execution-report.md — readiness evidence retained live pending lawful M1-02 closure"
-  - "EP corrective preparation and corrective-readiness commission at seaop/communication@74638ed3fad1e69c0ca7b0fe576c2c07f3cf8a60: .docs/assignments/M1-02-EX.md r2 prepared but NOT authorised (blob 994f928eba100167198b79ec55bf51b636643bce, superseded by the authorised r2 carried by this publication), .docs/assignments/M1-02-REV-READY-02.md r1 AUTHORISED (blob f86bf358e2f3511f1593cbbeaa7c5065405de712), .docs/execution-plan.md r19, .docs/reports/S14/ep-m1-02-corrective-preparation/execution-report.md"
-  - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md and closure confirmation 59ccf556798519129788c7e9b3e23b125b15d364:.docs/reports/S11/rev-m1-01-closure/execution-report.md (both retired under G11, reachable)"
+  - "Consumed EX submission under review: seaop/communication@d635cb33a2ca7fd76678b4c374960666babd1df7:.docs/reports/S14/ex-m1-02-corrective/execution-report.md (blob 8b78e4c8c360fc89a171436389f3ac0a364ad76c) with 23 evidence companions under .docs/reports/S14/ex-m1-02-corrective/evidence/; publication delta exactly 24 added paths, zero modifications, zero deletions on parent 3c2f1daf3b172da364883ddfe90ed3afd3b9b142 (tree 1baf25d433290f58d98c10256a1e650252e84721)"
+  - "Consumed corrective EX authorisation and source of the executed order: .docs/assignments/M1-02-EX.md r2 AUTHORISED (blob a273a53eacf4b99de75859185fb3b1fb59de566c) with .docs/handoffs/HO-M1-02-EX.md r3 (blob e25c3624e91630fd2593d6b385c4c8b9ced93c9d), issued at seaop/communication@3c2f1daf3b172da364883ddfe90ed3afd3b9b142; S14 record_revision 7 is the consumed authorisation record"
+  - "Consumed independent REV corrective readiness decision: ACCEPT WITH CONDITIONS at seaop/communication@aeb493da436b3d869b6126cd494e1aab90eb3c4f:.docs/reports/S14/rev-m1-02-corrective-ready/execution-report.md (blob 56a4ea44cc0b7c26be7d71a1ac622387600c9221); C2-1 and C2-2 discharged by binding authorisation wording in the r20 publication"
+  - "Independent REV outcome review attempt 1 (preserved parent decision, not reopened): ACCEPT IN PART / ACCEPT WITH CONDITIONS at seaop/communication@b33810a566931cb9400cd42e8a498c09c0fae4d3:.docs/reports/S14/rev-m1-02-review/execution-report.md (blob 84373e02783978b236247f902478ea2a3d6d9f3d): AC1, AC2 (with its recorded exercised-shape limitation), AC3, AC4, AC6, AC7 and AC8 satisfied; AC5 partially satisfied with the payload-bytes clause UNMET; E1 and E2 confirmed at low materiality"
+  - "M1-02 attempt-1 submission seaop/communication@585dfc4732c3d4d49151580b8e17ee2d4ee189ad:.docs/reports/S14/ex-m1-02/execution-report.md (blob 6d267e4b39d4802f04fd38b91b9e74ba0abe9d65) with twelve evidence companions — preserved unchanged, not retired"
+  - "M1-02 readiness decision ACCEPT WITH CONDITIONS at seaop/communication@24349e730f7c47a251e69f5f22a8b39019985063:.docs/reports/S14/rev-m1-02-ready/execution-report.md (blob 132a0c8e149402c22aa3b91d1e697c2f8ea350fb); condition C1 discharged in the r17 EP authorisation"
+  - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md and closure confirmation 59ccf556798519129788c7e9b3e23b125b15d364:.docs/reports/S11/rev-m1-01-closure/execution-report.md (retired under G11, reachable)"
   - "M1-09 closure at r14: acceptance b90090fc685e3ab06c4d9ac5fe64557e0ec279b2:.docs/reports/S13/rev-m1-09-review/execution-report.md; integrated revision solo-wo-118-avif-v4-r01@cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 (tree 6ba6d6b5447624e006340540ff59856074e23fe5); confirmation 7376c36157ecad91ad0a006bdd715fe9f1be8224:.docs/reports/S13/rev-m1-09-integration-confirm/execution-report.md; NF-05 GAP open (records retired, reachable)"
-  - "M1-08 closure at r16: acceptance seaop/communication@10e58599f85a1bf34d3a7b05b321e649b65a34a9:.docs/reports/S12/rev-m1-08-review/execution-report.md (retired, reachable); AC4 N102 resume gate binding in .docs/execution-plan.md section 4.9, carried unchanged at r20"
-
+  - "M1-08 closure at r16: acceptance seaop/communication@10e58599f85a1bf34d3a7b05b321e649b65a34a9:.docs/reports/S12/rev-m1-08-review/execution-report.md (retired, reachable); AC4 N102 resume gate binding in .docs/execution-plan.md section 4.9, carried unchanged at r21"
 gate: >-
-  EX execution gate for M1-02 corrective attempt 2 under .docs/assignments/M1-02-EX.md r2 AUTHORISED with
-  .docs/handoffs/HO-M1-02-EX.md r3 (alias solo-ex-m1-02-corrective; report slot
-  .docs/reports/S14/ex-m1-02-corrective/execution-report.md with evidence companions under .../evidence/,
-  allocated and absent). EX executes only that revision. Technical boundary: exactly one new file
-  crates/solo-cli/tests/publication_artefact_payload_framing.rs; zero production, fixture, dependency,
-  manifest, lockfile, workflow, gate, corpus, crate-root or shared-harness delta; byte-identical reviewed
-  test at blob 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3, production module at
-  5748f8590bbe86350ca7d6e46da0558bb905b6ec, workflow at 8933fb2f1e0363962b62d49339e501428059439a,
-  governed_v2_package.rs at 0e112f42129f9772ebbd635a1f27662fa8a4bd48, crates/solo-cli/Cargo.toml at
-  9debd55028723a683b9005cb6b813310301d808e. C2-1 pinned expectation source: fixture A
-  platform/assets/icons/icon-about.svg, source sha256
-  bf4377dff0aaaddf1676a4bb7292f90f1102f19daaca7021331ba6a191317c1c, blob
-  c407077e4f849eaf536908a9ee444c4aa4752af4; fixture B platform/assets/icons/icon-home.svg, source
-  sha256 cb742a3b1aa0007ec0c3f26f898e5833c6e67476e136b8eae3c52e2f2c751b5c, blob
-  3d738af7ff081cd372e408600ce025e464a37aac; both mirrored under
-  crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/ at the same blob ids; approved catalogue
-  platform/assets/catalogue-1.0.0.json sha256
-  ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7, blob
-  a02db1605bac6cf1b45214a07b452d58895d7742, 81 assets, both ids declared image/svg+xml 24x24 MIT;
-  expected canonical bytes derived through solo_adapters::sanitize_svg_v1 with expected length from those
-  bytes and digest from the test own in-file SHA-256. C2-2: stop and return to EP on any byte-for-byte
-  mismatch between the confined inspector retained payload and the independently derived canonical bytes.
-
-  Twelve AC5-P requirements: one genuinely payload-bearing artefact per root; exactly one expected graphic
-  payload per artefact; unequal stored payload bytes asserted on bytes read back from media/; distinct
-  candidate, manifest and inventory identities; distinct Page bytes; independently authored inventory text
-  and digest; independently established expected payload bytes, length and digest; exact expected media and
-  record rows matching stored media listings; own-identity reload of each root; both-direction cross-root
-  refusal as corrupt-record with expected-inventory-digest; no fallback, leakage, substitution, overwrite or
-  silent repair; separate Linux and Windows evidence. Explicit caller-selected roots
-  publication-payload-a and publication-payload-b beneath one isolated private test-owned parent; real
-  CARGO_BIN_EXE_solo-cli executable and ConfinedGraphicInspectAdapterV4; existing public unify_candidate_v1
-  then from_candidate route; no private-interface access, mock inspector or confinement bypass. E1:
-  genuine authoritative metadata for run 50787908441 with the retrieval command and exit code recorded,
-  original preserved. E2: clearly labelled historical reconstruction of the final commit, push and dispatch
-  of run 50789902223 from authoritative Git and GitHub records, no invented command lines, timestamps or
-  exit codes; corrected five-run narrative (50785250335 failed, 50785827594 failed, 50787370489 failed,
-  50787908441 successful at superseded candidate, 50789902223 successful at reviewed candidate); complete
-  contemporaneous capture for attempt 2; all corrective evidence in .docs/reports/S14/ex-m1-02-corrective/.
-  Verification: cargo test -p solo-cli --test publication_artefact_payload_framing --locked; cargo test -p
-  solo-adapters --test publication_artefact_framing --locked; cargo test -p solo-adapters --lib --locked;
-  cargo test -p solo-cli --test governed_v2_package --locked; the complete plan section 1 gate set
-  (formatting, strict clippy, workspace all-targets tests, pinned cargo-deny 0.20.2, architecture checker and
-  refusal self-test, normal and injected gate-tripwire checks, locked release build, applicable
-  reproducibility comparison); fresh exact-candidate two-host evidence from the unchanged rust-verify
-  workflow with both mandatory N102 gates present by exact name, unedited and fail-closed (Windows N102
-  isolation canaries (Windows only); Windows N102 event-identity repeatability (Windows only, 12 runs));
-  run 50789902223 is historical for 129b9df0 only; fresh candidate-specific A1 evidence with scanner
-  version, RustSec database revision, exact advisory query time, raw findings, applicable findings after
-  triage and R2 disposition, stopping on an applicable R2 hold; exact raw logs, job ids, host outcomes,
-  applicable skips and honest NOT RUN records. Route: one non-forced fast-forward push of
-  solo-wo-m1-02-r01 parented on 129b9df017146f2df440db60f00698176a13ee17, local-Git report publication,
-  remote readback, hand back to EP for independent REV review attempt 2. Stop and return to EP on a C2-2
-  mismatch, boundary breach, required production/fixture/dependency/workflow/gate change, separate branch or
-  checkout need, reference drift, absent lawful two-host route, unusable inspector or fixture,
-  refusal-contract conflict, or any out-of-boundary edit. No acceptance, integration, deployment, release,
-  closure or main promotion.
-status: "authorised"
-candidate_ref: "corrective candidate planned as a normal fast-forward continuation of solo-wo-m1-02-r01 from the reviewed candidate 129b9df017146f2df440db60f00698176a13ee17 (tree 52cf6fe3d327bd855bcdf71229146915bd79ea3c); the corrective commit does not exist yet and its SHA is never predicted; no force-push, no history rewrite, no new branch and no attempt-accounting reset"
+  Review execution gate for M1-02 corrective outcome review attempt 2 under .docs/assignments/M1-02-REV-REVIEW-02.md r1 AUTHORISED with
+  .docs/handoffs/HO-M1-02-REV-REVIEW-02.md, alias solo-rev-m1-02-review-02, report slot
+  .docs/reports/S14/rev-m1-02-review-02/execution-report.md (allocated and absent at d635cb33). Product-read-only: no product, test, fixture,
+  manifest, lockfile, workflow, deny.toml, pin, plan, state, assignment or handoff write by REV; no build, test, lint, cargo-deny, advisory scan,
+  N102 reproduction or CI dispatch. REV must adjudicate AC1-AC8 with C1, all twelve AC5-P items, C2-1 and C2-2 (byte-for-byte correspondence on
+  both hosts, not length inequality), E1 and E2 plus attempt-2 transcript completeness, every applicable gate against run 50810943976
+  (Linux job 156808620667 success; Windows job 156808621155 failure at step 57; oracle job 156808623051 skipped), the Windows step-census
+  discrepancy for steps 58-71, the un-invoked four targeted Cargo commands, the mandatory N102 failure on repetition 1 and all seven binding
+  AC4 conditions, and A1 completeness including the absent version-exact query. Four separate findings are required: technical
+  acceptance-criterion satisfaction, complete verification-gate satisfaction, overall order acceptance, and integration readiness.
+  Unconditional acceptance and any statement of integration readiness are prohibited while the mandatory N102 gate is unsatisfied.
+status: "submitted-for-review"
+candidate_ref: "solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a; single parent 129b9df017146f2df440db60f00698176a13ee17; one added test file, 1,028 insertions; cumulative two added test files and 2,341 insertions, zero modifications and zero deletions); not accepted, not integrated, not closure-eligible"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
-candidate_sha: "129b9df017146f2df440db60f00698176a13ee17"
+candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "solo-wo-118-avif-v4-r01@cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 (current integrated technical revision and original M1-02 base, unchanged; no integration authorised) and seaop/communication (report/state/assignment/handoff/plan publication only); promotion to main remains Owner-reserved (D-Target)"
-workspace: "solo-ex-m1-02-corrective"
-actor: "EX"
+workspace: "solo-rev-m1-02-review-02"
+actor: "REV"
 attempt: 2
-record_revision: 7
+record_revision: 8
 
 next_action: >-
-  The authorised EX session enters in the established permanent private project root under alias
-  solo-ex-m1-02-corrective with .docs/assignments/M1-02-EX.md r2 AUTHORISED and
-  .docs/handoffs/HO-M1-02-EX.md r3: validate the root, repository, live communication tip, the reviewed
-  candidate tip 129b9df017146f2df440db60f00698176a13ee17 and its tree, the unchanged base
-  cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 and target tips, local status, exclusivity, framework manifest,
-  assignment authority and report-slot availability at entry; verify the two pinned fixtures, their source
-  digests and the approved catalogue digest; author exactly one new file
-  crates/solo-cli/tests/publication_artefact_payload_framing.rs; derive the expected canonical payload bytes
-  from the pinned fixture source bytes through solo_adapters::sanitize_svg_v1 with the test own in-file
-  SHA-256 (C2-1) and stop and return to EP on any byte-for-byte mismatch with the confined inspector retained
-  payload (C2-2); establish all twelve AC5-P requirements; publish the E1 and E2 corrections in the new slot
-  with the attempt-1 originals preserved; run the targeted and regression commands and the plan section 1
-  gates at the exact candidate; dispatch the unchanged two-host rust-verify workflow at that candidate with
-  both N102 gates unedited and fail-closed and record exact logs, job ids and per-host outcomes; take a fresh
-  candidate-specific A1 snapshot and stop on an applicable R2 hold; advance solo-wo-m1-02-r01 by one
-  non-forced fast-forward commit, publish the local-Git report, verify remote readback and hand back to EP
-  for independent REV review attempt 2 on the same objective. Do not accept, integrate, close, retire,
-  deploy, release or promote main; preserve NF-05 as an open GAP, F1-F6, D-PIN-01 and S50 record_revision 5,
-  the N102 unresolved risk with all seven binding AC4 resume conditions in section 4.9, D-1,
-  permanent-checkout reconciliation, the model-framing governance matter, the Owner-reserved D-Target and
-  release decisions, and all attempt-1 readiness, execution and review evidence.
+  The receiving REV session enters in the established permanent private project root under alias solo-rev-m1-02-review-02 with
+  .docs/assignments/M1-02-REV-REVIEW-02.md r1 AUTHORISED and .docs/handoffs/HO-M1-02-REV-REVIEW-02.md, validates the root, repository, live
+  communication tip d635cb33a2ca7fd76678b4c374960666babd1df7, the candidate tip 1f33e5fc330a5cb8818425b3394a88c3036fbae3 and its tree, the
+  unchanged base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 and target tips, local status, exclusivity, framework manifest, assignment authority
+  and report-slot availability at entry, and then independently performs review attempt 2 of the M1-02 corrective objective on the published
+  evidence only: AC1-AC8 with C1 preserved; the twelve AC5-P items individually; C2-1 and C2-2 with exact line references and confirmation that
+  the retained payload equals the derived canonical bytes on both hosts; E1 and E2 plus the attempt-2 transcript's completeness; every applicable
+  gate reconciled against run 50810943976, recording that the Windows job aborted at step 57 so steps 58-71 were skipped, that the submission's
+  gate table overstates some Windows outcomes, and that the four targeted Cargo commands were not separately invoked; the mandatory Windows N102
+  event-identity repeatability failure on repetition 1 under all seven binding AC4 conditions with no root-cause claim and no resolution claim;
+  and A1 completeness including the absent version-exact advisory query. Publish the decision by local Git to the allocated slot with an isolated
+  index, verify remote readback, and return to EP. Product-read-only: no build, test, lint, advisory scan, N102 reproduction or CI dispatch; no
+  product, plan or state write; no retirement; no unconditional acceptance or integration readiness while the mandatory N102 gate is unsatisfied;
+  no integration, deployment, release or main promotion.
+
 
