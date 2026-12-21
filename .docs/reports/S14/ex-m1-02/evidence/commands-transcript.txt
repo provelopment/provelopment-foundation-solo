@@ -1,0 +1,64 @@
+M1-02 EX run — verbatim command transcript (Windows host, PowerShell 7.7.1, git 2.56.0.windows.3)
+Working root: <permanent private project root> (exact path only in the Owner return). All commands run from it unless stated.
+Exit codes are $LASTEXITCODE of the last native command in the line.
+
+01. git rev-parse --show-toplevel                                   exit 0 -> C:/Users/Sean/Documents/Provelopment/00.foundation-solo
+02. git status --porcelain=v1 --untracked-files=normal              exit 0 -> five pre-existing tracked deletions
+      (.docs/assignments/D-PIN-01-MCA-01.md, .docs/execution-plan.md, .docs/handoffs/HO-D-PIN-01-MCA-01.md,
+       .docs/project.md, .docs/state/streams/S50.yaml) and untracked .docs/reports/, .docs/state/streams/S14.yaml
+03. git rev-parse HEAD; git branch --show-current                   exit 0 -> b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844 on seaop/communication
+04. git rev-parse cbfc2ffe^{tree}                                   exit 0 -> 6ba6d6b5447624e006340540ff59856074e23fe5
+05. git branch --list '*m1-02*'                                     exit 0 -> empty (candidate absent locally)
+06. git ls-remote --heads origin refs/heads/solo-wo-m1-02-r01       exit 0 -> empty (candidate absent remotely)
+07. git ls-remote --heads origin (comm/base/target)                 exit 0 -> c21094e0c32cb30b29e8775ea5e5206eda87271a seaop/communication
+       cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 solo-wo-118-avif-v4-r01 | 7b36b2495cc4f4132caf25705f8d8be5d03d2611 main
+08. git show c21094e0:<22 pinned paths> > .temp/ex-m1-02/inputs/*   exit 0
+09. cargo --version / rustc --version (in %USERPROFILE%\.cargo\bin) exit 0 -> cargo 1.99.1 (5f94df478 2026-08-27);
+       rustc 1.99.1 (58cf8f9c3 2026-10-13)
+10. rustup toolchain list                                           exit 0 -> 1.99.1-x86_64-pc-windows-msvc (active, default)
+11. cargo-deny --version                                            exit 1 -> absent on this host (NOT RUN locally)
+12. git ls-tree --name-only cbfc2ffe                                exit 0 -> technical tree present in the object store only
+13. Test-Path crates/solo-adapters/src/publication_artefact.rs       exit 0 -> False (checkout holds the governance tree)
+14. GIT_INDEX_FILE=.temp/ex-m1-02/materialise.index git read-tree cbfc2ffe     exit 0
+15. GIT_INDEX_FILE=... git -c core.autocrlf=false -c core.eol=lf checkout-index -a -f --prefix=.temp/ex-m1-02/work/   exit 0
+16. git hash-object --no-filters <7 sampled paths> vs git rev-parse cbfc2ffe:<path>   exit 0 -> 7/7 byte-identical
+17. cargo metadata --locked --offline --format-version 1 --no-deps   exit 0 (workspace resolves from the local registry cache)
+18. cargo test -p solo-adapters --lib --locked --no-run               exit 101 -> error: linker `link.exe` not found
+19. Visual Studio / LLVM / vswhere discovery                        exit 1 -> absent; no cached build-script executables
+20. python .temp/ex-m1-02/sha256_twin.py                            exit 0 -> independent SHA-256 twin matched hashlib on 3 probes
+21. (authoring) .temp/ex-m1-02/work/crates/solo-adapters/tests/publication_artefact_framing.rs
+22. cargo fmt -p solo-adapters                                       exit 0
+23. cargo fmt --all -- --check                                       exit 0 (no output: format gate clean locally)
+24. git hash-object -w --path=crates/solo-adapters/tests/publication_artefact_framing.rs <file>   exit 0
+25. GIT_INDEX_FILE=... git read-tree cbfc2ffe; git update-index --add --cacheinfo 100644,<blob>,<path>;
+      git write-tree                                                exit 0
+26. git commit-tree <tree> -p cbfc2ffe -m ... -m ...                 exit 0 -> 8c2eea3f1e541d8bfd5603db8862797fb0cb696a
+27. git update-ref refs/heads/solo-wo-m1-02-r01 <commit> 0000...0000 exit 0 (create-only against the expected-absent ref)
+28. git push origin refs/heads/solo-wo-m1-02-r01:refs/heads/solo-wo-m1-02-r01   exit 0 (new branch, non-forced)
+29. git rev-parse solo-wo-m1-02-r01:.github/workflows/rust-verify.yml  exit 0 -> 8933fb2f1e0363962b62d49339e501428059439a
+30. gh workflow run rust-verify.yml --ref solo-wo-m1-02-r01           exit 0 -> run 50785250335, head 8c2eea3f
+31. gh run view 50785250335 --log-failed                             exit 0 -> "Strict lint (warnings are errors)" failed, both hosts
+32. (correction 1) hash-object / commit-tree / update-ref / push     exit 0 -> e84b41d885e3f8b29020701ac1f31ecdfdd573b4
+      (fast-forward 8c2eea3..e84b41d, non-forced)
+33. gh workflow run rust-verify.yml --ref solo-wo-m1-02-r01           exit 0 -> run 50785827594, head e84b41d8
+34. gh run view 50785827594 --log-failed                             exit 0 -> "Test (workspace, all targets, locked)" failed:
+      the fixture candidate must unify: assets-refused: Package("port-refused-v3")
+35. (correction 2) graphic-free fixtures + body/trailer digest check; commit / update-ref / push   exit 0
+      -> 9505f692c784d783b6c3dee39858bb182f4a14cc (9505f69 fast-forward, non-forced)
+36. gh workflow run rust-verify.yml --ref solo-wo-m1-02-r01           exit 0 -> run 50787370489, head 9505f69
+37. gh run view 50787370489 --log-failed                             exit 0 -> "Strict lint (warnings are errors)" failed:
+      empty line after doc comment
+38. (correction 3) doc comments -> line comments; commit / update-ref / push   exit 0
+      -> 0b04b982a473869b7a1acd84a71ee4edfa6103fb (0b04b98 fast-forward, non-forced)
+39. cargo fmt --all -- --check (at the final source)                 exit 0 (0 output lines)
+40. gh workflow run rust-verify.yml --ref solo-wo-m1-02-r01           exit 0 -> run 50787908441, head 0b04b98 (reported below)
+41. manifest verification over 32 declared entries                   exit 0 -> 32/32 raw-byte SHA-256 matches (manifest 0.9-pilot)
+42. Invoke-RestMethod https://api.osv.dev/v1/query (probe)           exit 0 -> HTTP 200, {} for serde_json 1.0.157
+43. pwsh .temp/ex-m1-02/osv-query.ps1 (querybatch over the lock)      exit 0 -> raw findings 0 at 2026-12-21T11:17:34Z
+
+Consolidated repetitions (RF-1): the four `gh workflow run` lines are not identical repetitions — each names a different
+candidate head SHA and produced a distinct run id (50785250335, 50785827594, 50787370489, 50787908441). The three correction
+cycles are recorded individually with their cause; no failing run is hidden or collapsed. Repeated read-only inspections
+(status, rev-parse, ls-remote, ls-tree, greps over Git objects) are stated once and were re-run identically before
+publication; the later results are the ones reported.
+

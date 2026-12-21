@@ -1,0 +1,21 @@
+M1-02 EX — superseded candidate runs (disclosed, not hidden)
+
+run 50785250335  head 8c2eea3f1e541d8bfd5603db8862797fb0cb696a  FAILURE (both hosts)
+  step: Strict lint (warnings are errors)
+  diagnostics: clippy::chunks_exact_to_as_chunks x2 (chunks_exact with a constant chunk size),
+               clippy::assertions_on_constants (assertion on a constant)
+
+run 50785827594  head e84b41d885e3f8b29020701ac1f31ecdfdd573b4  FAILURE (both hosts)
+  step: Test (workspace, all targets, locked)
+  diagnostic: thread panicked: the fixture candidate must unify:
+              assets-refused: Package("port-refused-v3")
+  cause: the graphic-bearing fixture needs the confined inspector worker executable, which a
+         solo-adapters test target cannot supply (the approved instance is CARGO_BIN_EXE_solo-cli,
+         available only to the solo-cli package); the fixtures were changed to declare no graphic.
+
+run 50787370489  head 9505f692c784d783b6c3dee39858bb182f4a14cc  FAILURE (both hosts)
+  step: Strict lint (warnings are errors)
+  diagnostic: error: empty line after doc comment (crates/solo-adapters/tests/publication_artefact_framing.rs:161)
+
+run 50787908441  head 0b04b982a473869b7a1acd84a71ee4edfa6103fb  SUCCESS (both hosts)
+run 50789902223  head 129b9df017146f2df440db60f00698176a13ee17  SUCCESS (both hosts) — final candidate

@@ -1,0 +1,12 @@
+git diff --stat cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 129b9df017146f2df440db60f00698176a13ee17
+ .../tests/publication_artefact_framing.rs          | 1313 ++++++++++++++++++++
+ 1 file changed, 1313 insertions(+)
+
+git diff --name-status cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 129b9df017146f2df440db60f00698176a13ee17
+A	crates/solo-adapters/tests/publication_artefact_framing.rs
+
+base tree        6ba6d6b5447624e006340540ff59856074e23fe5
+candidate tree   52cf6fe3d327bd855bcdf71229146915bd79ea3c
+production module blob at base      5748f8590bbe86350ca7d6e46da0558bb905b6ec
+production module blob at candidate 5748f8590bbe86350ca7d6e46da0558bb905b6ec
+test blob            4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3

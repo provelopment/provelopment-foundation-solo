@@ -1,0 +1,7 @@
+profile	solo.publication-artefact.v4
+candidate	17413202da9082780f9e42db8b82ab5a3bfa8cd9f72333cfaeb53e26df24849f
+manifest	c04faa499af49408c6c3743114113520cd2624116964a20de39a71235be96e0f
+pin	1.0.0	ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7
+required	level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001
+page	0	level=4;entity=acme;facet=main;site=corporate;page=home;locale=en-001	https://example.org/en-001/home	https://example.org		public	85f63ebab34e9a2b391ef7f78c46b5c381cfc463d3fcfb35a99e0732d93905c2	324
+inventory-sha256	f81e291ab56e088b920f5bb148f2e55909928626493d82cdac47b46f30a8c7a7

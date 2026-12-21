@@ -1,0 +1,10 @@
+endpoint=https://api.osv.dev/v1/querybatch
+method=POST
+query_time_utc=2026-12-21T11:17:34Z
+lockfile=Cargo.lock at cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 (identical at the candidate)
+locked_registry_packages=100
+queries=100 (one per locked registry package, name+ecosystem+exact version)
+raw_findings=0
+applicable_after_triage=0
+note=A version-exact query returns only advisories whose affected ranges include that version, so no further
+     range triage was possible or needed. This is an advisory-database query, not a repository code search (RF-2).
