@@ -148,8 +148,17 @@ mod independent_sha256 {
     }
 }
 
-/// A small known-valid 2x2 RGBA PNG, held as bytes the confined inspector accepts on its own.
-const FIXTURE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4AWL6z8DwHwSZGEEkw38GAAAAAP//4+5legAAAAZJREFUAwBBDwb/5c5bAAAAAABJRU5ErkJggg==";
+/// Why the fixtures declare no graphic.
+///
+/// The accepted media path inspects every declared graphic through the confined inspector worker
+/// executable (`ConfinedGraphicInspectAdapterV4::new(executable)`), so an artefact that carries a
+/// payload needs that worker to be a real, running binary. That worker belongs to the CLI test
+/// fixtures (`CARGO_BIN_EXE_solo-cli`) and to the media-worker/NF-05 workstream, neither of which this
+/// order owns; a placeholder path is refused as `assets-refused: Package("port-refused-v3")`, which
+/// this order recorded from run 50785827594 rather than working around. The fixtures therefore declare
+/// one Page and no graphic, exactly as the accepted M1-09 NF-01 fixture does: the framing, the store,
+/// the trusted digest boundary and every refusal this target exercises are the artefact layer's own,
+/// and the payload dimension is recorded as not exercisable here rather than simulated.
 
 /// The directory a scratch tree is created in.
 ///
@@ -354,69 +363,6 @@ fn directory_entries(path: &Path) -> Vec<(String, Vec<u8>)> {
     entries
 }
 
-/// The exact bytes of [`FIXTURE_PNG`].
-fn png() -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::with_capacity(FIXTURE_PNG.len() / 4 * 3);
-    let mut accumulator: u32 = 0;
-    let mut bits = 0_u32;
-    for character in FIXTURE_PNG.chars() {
-        let value = match character {
-            'A'..='Z' => character as u32 - 'A' as u32,
-            'a'..='z' => character as u32 - 'a' as u32 + 26,
-            '0'..='9' => character as u32 - '0' as u32 + 52,
-            '+' => 62,
-            '/' => 63,
-            '=' => continue,
-            other => panic!("unexpected base64 character {other:?}"),
-        };
-        accumulator = (accumulator << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((accumulator >> bits) & 0xff).expect("one byte"));
-        }
-    }
-    out
-}
-
-/// The CRC-32 one PNG chunk trailer carries.
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            let mask = 0_u32.wrapping_sub(crc & 1);
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
-
-/// The same PNG with one extra ancillary text chunk before its trailer.
-///
-/// Two valid encodings of the same pixels: different source bytes, identical decoded image. The
-/// approved inspector accepts both, so the twin roots below hold genuinely distinct payload bytes.
-fn png_tagged(tag: &str) -> Vec<u8> {
-    const TRAILER: usize = 12;
-    let base = png();
-    assert!(base.len() > TRAILER, "a complete PNG fixture");
-    let split = base.len() - TRAILER;
-    let data: Vec<u8> = format!("Solo\x00{tag}").into_bytes();
-    let mut chunk: Vec<u8> = b"tEXt".to_vec();
-    chunk.extend_from_slice(&data);
-    let mut out: Vec<u8> = Vec::with_capacity(base.len() + chunk.len() + 8);
-    out.extend_from_slice(&base[..split]);
-    out.extend_from_slice(
-        &u32::try_from(data.len())
-            .expect("one chunk length")
-            .to_be_bytes(),
-    );
-    out.extend_from_slice(&chunk);
-    out.extend_from_slice(&crc32(&chunk).to_be_bytes());
-    out.extend_from_slice(&base[split..]);
-    out
-}
-
 /// The host facts every evidence line carries.
 fn host_facts() -> String {
     format!(
@@ -438,12 +384,11 @@ fn emit_evidence(line: &str) {
     let _ = out.flush();
 }
 
-/// The fixture manifest: one Entity, one Facet, one Site, one Page, one representation, one public
-/// Entity favicon.
+/// The fixture manifest: one Entity, one Facet, one Site, one Page, one representation, no graphic.
 ///
 /// The identity values the two root configurations differ in — the Entity label and the Site's
 /// canonical origin — are arguments, so two fixtures produce two distinct manifests, two distinct
-/// candidate digests, two distinct Page documents and two distinct payloads.
+/// candidate digests, two distinct Page documents and therefore two distinct inventories.
 fn manifest_text(label: &str, canonical: &str) -> String {
     let mut text = String::new();
     text.push_str("{\n");
@@ -457,12 +402,6 @@ fn manifest_text(label: &str, canonical: &str) -> String {
     text.push_str("  \"entity\": { \"id\": \"acme\", \"label\": \"");
     text.push_str(label);
     text.push_str("\",\n");
-    text.push_str("\"properties\": {\n");
-    text.push_str("\"graphic.favicon\": { \"inheritance\": \"inherit\", \"currentContext\": [\n");
-    text.push_str(
-        "  { \"source\": { \"namespace\": \"entity\", \"reference\": \"favicon.png\" }, \"exposure\": \"public\" } ] }\n",
-    );
-    text.push_str("},\n");
     text.push_str("    \"facets\": [ { \"id\": \"main\", \"label\": \"Main\", \"sites\": [\n");
     text.push_str(
         "      { \"id\": \"corporate\", \"label\": \"Corporate\", \"defaultLocale\": \"en-001\",\n",
@@ -482,8 +421,8 @@ fn manifest_text(label: &str, canonical: &str) -> String {
 
 /// Builds one artefact through the accepted production seam: parse, integrate, unify, assemble.
 ///
-/// The manifest declares only an Entity favicon, whose PNG is inspected in process, so no confined
-/// media worker is spawned; the placeholder executable path is never invoked.
+/// The manifest declares no graphic, so the confined inspector worker is never consulted and the
+/// placeholder executable path is never spawned.
 fn build_artefact(
     entity: &Scratch,
     platform: &PlatformFixture,
@@ -636,10 +575,19 @@ fn assert_store_is_exactly_what_was_authored(
         text.as_bytes(),
         "the stored inventory is exactly the authored text"
     );
+    // The trailer names the digest of the body that precedes it, so the digest this file authored must
+    // be the digest of exactly the stored body — not of the whole text.
+    let trailer = EXPECTED_DIGEST_FIELD_V1.len() + 1 + 64 + 1;
+    let body_end = stored.len() - trailer;
     assert_eq!(
-        independent_sha256::to_hex(stored.as_slice()),
+        independent_sha256::to_hex(&stored[..body_end]),
         digest,
-        "the authored digest names the stored inventory bytes"
+        "the authored digest names the stored inventory body"
+    );
+    assert_eq!(
+        &stored[body_end..],
+        format!("{EXPECTED_DIGEST_FIELD_V1}\t{digest}\n").as_bytes(),
+        "the stored trailer is the canonical trailer of the authored body"
     );
     for (index, page) in artefact.pages().iter().enumerate() {
         let bytes = fs::read(root.join(format!("page-{index}.html")))
@@ -734,7 +682,6 @@ const CUSTOM_ORIGIN: &str = "https://twin.example.org";
 fn m1_02_ac2_ac3_default_root_accepts_an_independently_authored_identity() {
     let entity = Scratch::new("ac3");
     entity.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    entity.write("assets/favicon.png", &png());
     let platform = PlatformFixture::new("ac3");
     let artefact = build_artefact(&entity, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
 
@@ -770,17 +717,14 @@ fn m1_02_ac2_ac3_default_root_accepts_an_independently_authored_identity() {
         assert_eq!(stored.html(), assembled.html(), "the reloaded Page bytes");
     }
     assert!(
-        !reloaded.media().is_empty(),
-        "the declared favicon is a retained payload"
+        reloaded.media().is_empty() && artefact.media().is_empty(),
+        "a graphic-free fixture carries no payload entry in either the artefact or the reload"
     );
     assert_eq!(reloaded.media().len(), artefact.media().len());
-    for (stored, assembled) in reloaded.media().iter().zip(artefact.media()) {
-        assert_eq!(stored.content_key(), assembled.content_key());
-        assert_eq!(stored.mime(), assembled.mime());
-        assert_eq!(
-            stored.bytes(),
-            assembled.bytes(),
-            "the reloaded payload bytes"
+    for page in artefact.pages() {
+        assert!(
+            page.records().is_empty(),
+            "a graphic-free Page declares no delivery record"
         );
     }
     assert_eq!(
@@ -821,10 +765,8 @@ fn m1_02_ac2_ac3_default_root_accepts_an_independently_authored_identity() {
 fn m1_02_ac4_nondefault_root_has_its_own_identity_and_no_fallback() {
     let default_entity = Scratch::new("ac4-default");
     default_entity.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    default_entity.write("assets/favicon.png", &png());
     let custom_entity = Scratch::new("ac4-custom");
     custom_entity.write("pages/home.en-001.md", CUSTOM_MARKDOWN);
-    custom_entity.write("assets/favicon.png", &png_tagged("m1-02-ac4-custom"));
     let platform = PlatformFixture::new("ac4");
     let default_artefact =
         build_artefact(&default_entity, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
@@ -874,10 +816,9 @@ fn m1_02_ac4_nondefault_root_has_its_own_identity_and_no_fallback() {
         reloaded_custom.pages()[0].html(),
         custom_artefact.pages()[0].html()
     );
-    assert_eq!(reloaded_default.media()[0].bytes(), png().as_slice());
-    assert_eq!(
-        reloaded_custom.media()[0].bytes(),
-        png_tagged("m1-02-ac4-custom").as_slice()
+    assert!(
+        default_artefact.media().is_empty() && custom_artefact.media().is_empty(),
+        "the graphic-free configurations carry no payload entry"
     );
 
     // No implicit fallback, in either direction: the neighbouring root's expectation is decided as a
@@ -903,17 +844,20 @@ fn m1_02_ac4_nondefault_root_has_its_own_identity_and_no_fallback() {
 
 /// AC5 — twin roots hold independently identifiable artefacts and never leak identity across roots.
 ///
-/// The two roots carry distinct candidate, manifest and inventory digests, distinct Page bytes and
-/// distinct payload bytes. Each root reloads against its own authored identity, and a cross-root load
+/// The two roots carry distinct candidate, manifest and inventory digests and distinct Page bytes.
+/// Each root reloads against its own authored identity, and a cross-root load
 /// (`load_expected(root_a, digest_b)` and the converse) is refused as the wrong expectation.
+///
+/// The fixtures declare no graphic, so neither twin carries a payload entry and the "distinct payload
+/// bytes" clause of the twin-root definition is **not exercisable** here: the accepted media path needs
+/// the confined inspector worker executable, which this order does not own. That is recorded as a
+/// limitation, not converted into a pass.
 #[test]
 fn m1_02_ac5_twin_roots_are_independent() {
     let entity_a = Scratch::new("ac5-a");
     entity_a.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    entity_a.write("assets/favicon.png", &png());
     let entity_b = Scratch::new("ac5-b");
     entity_b.write("pages/home.en-001.md", CUSTOM_MARKDOWN);
-    entity_b.write("assets/favicon.png", &png_tagged("m1-02-ac5-b"));
     let platform = PlatformFixture::new("ac5");
     let artefact_a = build_artefact(&entity_a, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
     let artefact_b = build_artefact(&entity_b, &platform, CUSTOM_LABEL, CUSTOM_ORIGIN);
@@ -948,26 +892,22 @@ fn m1_02_ac5_twin_roots_are_independent() {
         artefact_b.pages()[0].html(),
         "twin Page bytes are distinct"
     );
-    assert_ne!(
-        artefact_a.media()[0].bytes(),
-        artefact_b.media()[0].bytes(),
-        "twin payload bytes are distinct"
-    );
     assert!(
-        !artefact_a.media().is_empty() && !artefact_b.media().is_empty(),
-        "each twin retains its own payload"
+        artefact_a.media().is_empty() && artefact_b.media().is_empty(),
+        "the graphic-free twins carry no payload entry, so the payload dimension is vacuous here"
     );
 
     let reloaded_a = PublicationArtefactV1::load_expected(&root_a, &digest_a)
         .unwrap_or_else(|refusal| panic!("twin A must reload against its own identity: {refusal}"));
     let reloaded_b = PublicationArtefactV1::load_expected(&root_b, &digest_b)
         .unwrap_or_else(|refusal| panic!("twin B must reload against its own identity: {refusal}"));
-    assert_eq!(reloaded_a.media()[0].bytes(), png().as_slice());
-    assert_eq!(
-        reloaded_b.media()[0].bytes(),
-        png_tagged("m1-02-ac5-b").as_slice()
+    assert_ne!(
+        reloaded_a.pages()[0].html(),
+        reloaded_b.pages()[0].html(),
+        "the reloaded twin Pages are distinct"
     );
-    assert_ne!(reloaded_a.media()[0].bytes(), reloaded_b.media()[0].bytes());
+    assert_eq!(reloaded_a.pages()[0].html(), artefact_a.pages()[0].html());
+    assert_eq!(reloaded_b.pages()[0].html(), artefact_b.pages()[0].html());
 
     // No cross-root leakage, in both directions.
     assert_refusal(
@@ -984,7 +924,7 @@ fn m1_02_ac5_twin_roots_are_independent() {
     );
 
     emit_evidence(&format!(
-        "m1_02 ac5 host={} twin_a_inventory_sha256={digest_a} twin_b_inventory_sha256={digest_b} distinct_candidate=true distinct_manifest=true distinct_pages=true distinct_payload=true cross_root=corrupt-record/expected-inventory-digest",
+        "m1_02 ac5 host={} twin_a_inventory_sha256={digest_a} twin_b_inventory_sha256={digest_b} distinct_candidate=true distinct_manifest=true distinct_pages=true payloads=none[not-exercisable] cross_root=corrupt-record/expected-inventory-digest",
         host_facts()
     ));
 }
@@ -1014,7 +954,6 @@ fn windows_icacls(directory: &Path, arguments: &[&str]) {
 fn m1_02_ac6_occupied_and_foreign_roots_are_refused_without_writing() {
     let entity = Scratch::new("ac6");
     entity.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    entity.write("assets/favicon.png", &png());
     let platform = PlatformFixture::new("ac6");
     let artefact = build_artefact(&entity, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
 
@@ -1112,14 +1051,6 @@ fn clone_store(from: &Path, to: &Path) {
     }
 }
 
-/// The payload file name this file expects for one media entry: position plus the first sixteen
-/// hexadecimal characters of the independent digest of the content key.
-fn expected_media_file_name(artefact: &PublicationArtefactV1, index: usize) -> String {
-    let key = artefact.media()[index].content_key();
-    let digest = independent_sha256::to_hex(key.as_bytes());
-    format!("media-{index}-{}.bin", &digest[..16])
-}
-
 /// Writes one store's inventory as `body` plus a trailer computed for exactly that body.
 ///
 /// The result is self-consistent, so only a semantic check — not the store's own digest — can refuse
@@ -1157,7 +1088,6 @@ fn one_character_changed(text: &str, needle: &str) -> String {
 fn m1_02_ac7_collision_and_mismatch_refusals() {
     let entity = Scratch::new("ac7");
     entity.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    entity.write("assets/favicon.png", &png());
     let platform = PlatformFixture::new("ac7");
     let artefact = build_artefact(&entity, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
 
@@ -1169,7 +1099,6 @@ fn m1_02_ac7_collision_and_mismatch_refusals() {
     let digest = assert_store_is_exactly_what_was_authored(&pristine, &artefact);
     let body = independent_body(&artefact);
     let owner = artefact.required_owners()[0].clone();
-    let payload = expected_media_file_name(&artefact, 0);
 
     // 1. Identity collision: one more declaration of an owner the inventory already requires.
     let collision = parent.root("publication-collision");
@@ -1227,19 +1156,19 @@ fn m1_02_ac7_collision_and_mismatch_refusals() {
         "corrupt-record",
         "expected-inventory-digest",
     );
-    // 4. Stored payload bytes no longer match the declared bytes (length unchanged).
-    let bytes_case = parent.root("publication-payload-bytes");
+    // 4. Stored Page bytes no longer match the declared digest (length unchanged).
+    let bytes_case = parent.root("publication-page-bytes");
     clone_store(&pristine, &bytes_case);
-    let payload_path = bytes_case.join("media").join(&payload);
-    let mut payload_bytes = fs::read(&payload_path).expect("read the stored payload");
-    payload_bytes[0] ^= 0xff;
-    fs::write(&payload_path, &payload_bytes).expect("write the edited payload");
+    let page_path = bytes_case.join("page-0.html");
+    let mut page_bytes = fs::read(&page_path).expect("read the stored Page");
+    page_bytes[0] ^= 0x20;
+    fs::write(&page_path, &page_bytes).expect("write the edited Page");
     let refusal = load_refusal(&bytes_case, None);
     assert_refusal(
         &refusal,
         PublicationArtefactRefusalKindV1::CorruptRecord,
         "corrupt-record",
-        &payload,
+        "page-0.html",
     );
 
     // 5. A stored Page no longer matches its declared length.
@@ -1270,15 +1199,15 @@ fn m1_02_ac7_collision_and_mismatch_refusals() {
     );
 
     // 7. A record the inventory names is absent.
-    let missing_case = parent.root("publication-missing-payload");
+    let missing_case = parent.root("publication-missing-page");
     clone_store(&pristine, &missing_case);
-    fs::remove_file(missing_case.join("media").join(&payload)).expect("remove the named payload");
+    fs::remove_file(missing_case.join("page-0.html")).expect("remove the named Page");
     let refusal = load_refusal(&missing_case, None);
     assert_refusal(
         &refusal,
         PublicationArtefactRefusalKindV1::MissingRecord,
         "missing-record",
-        &payload,
+        "page-0.html",
     );
 
     // No silent repair: the pristine store is still exactly the authored artefact.
@@ -1288,7 +1217,7 @@ fn m1_02_ac7_collision_and_mismatch_refusals() {
     );
 
     emit_evidence(&format!(
-        "m1_02 ac7 host={} duplicate=duplicate-record inventory=corrupt-record/inventory-sha256 expectation=corrupt-record/expected-inventory-digest bytes=corrupt-record/{payload} length=corrupt-record/page-0.html foreign=foreign-record/stray.bin missing=missing-record/{payload}",
+        "m1_02 ac7 host={} duplicate=duplicate-record inventory=corrupt-record/inventory-sha256 expectation=corrupt-record/expected-inventory-digest bytes=corrupt-record/page-0.html length=corrupt-record/page-0.html foreign=foreign-record/stray.bin missing=missing-record/page-0.html payloads=none",
         host_facts()
     ));
 }
@@ -1348,7 +1277,6 @@ fn m1_02_ac1_ac8_framing_constants_and_honest_capability_limits() {
 
     let entity = Scratch::new("ac8");
     entity.write("pages/home.en-001.md", DEFAULT_MARKDOWN);
-    entity.write("assets/favicon.png", &png());
     let platform = PlatformFixture::new("ac8");
     let artefact = build_artefact(&entity, &platform, DEFAULT_LABEL, DEFAULT_ORIGIN);
     assert!(
