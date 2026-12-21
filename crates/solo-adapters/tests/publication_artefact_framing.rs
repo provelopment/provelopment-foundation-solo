@@ -148,17 +148,17 @@ mod independent_sha256 {
     }
 }
 
-/// Why the fixtures declare no graphic.
-///
-/// The accepted media path inspects every declared graphic through the confined inspector worker
-/// executable (`ConfinedGraphicInspectAdapterV4::new(executable)`), so an artefact that carries a
-/// payload needs that worker to be a real, running binary. That worker belongs to the CLI test
-/// fixtures (`CARGO_BIN_EXE_solo-cli`) and to the media-worker/NF-05 workstream, neither of which this
-/// order owns; a placeholder path is refused as `assets-refused: Package("port-refused-v3")`, which
-/// this order recorded from run 50785827594 rather than working around. The fixtures therefore declare
-/// one Page and no graphic, exactly as the accepted M1-09 NF-01 fixture does: the framing, the store,
-/// the trusted digest boundary and every refusal this target exercises are the artefact layer's own,
-/// and the payload dimension is recorded as not exercisable here rather than simulated.
+// Why the fixtures declare no graphic.
+//
+// The accepted media path inspects every declared graphic through the confined inspector worker
+// executable (`ConfinedGraphicInspectAdapterV4::new(executable)`), so an artefact that carries a
+// payload needs that worker to be a real, running binary. That worker belongs to the CLI test
+// fixtures (`CARGO_BIN_EXE_solo-cli`) and to the media-worker/NF-05 workstream, neither of which this
+// order owns; a placeholder path is refused as `assets-refused: Package("port-refused-v3")`, which
+// this order recorded from run 50785827594 rather than working around. The fixtures therefore declare
+// one Page and no graphic, exactly as the accepted M1-09 NF-01 fixture does: the framing, the store,
+// the trusted digest boundary and every refusal this target exercises are the artefact layer's own,
+// and the payload dimension is recorded as not exercisable here rather than simulated.
 
 /// The directory a scratch tree is created in.
 ///
