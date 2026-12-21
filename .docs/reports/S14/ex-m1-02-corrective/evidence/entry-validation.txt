@@ -1,0 +1,33 @@
+# Entry validation — EX M1-02 corrective attempt 2 (S14) — captured 2026-12-21T13:28:52Z
+## repository identity
+origin	https://github.com/provelopment/provelopment-foundation-solo.git (fetch)
+origin	https://github.com/provelopment/provelopment-foundation-solo.git (push)
+C:/Users/Sean/Documents/Provelopment/00.foundation-solo
+## worktrees (exactly one expected)
+C:/Users/Sean/Documents/Provelopment/00.foundation-solo b0541a2 [seaop/communication]
+## permanent checkout HEAD and status (must be unchanged)
+b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844
+## seaop/communication...origin/seaop/communication [behind 33]
+ D .docs/assignments/D-PIN-01-MCA-01.md
+ D .docs/execution-plan.md
+ D .docs/handoffs/HO-D-PIN-01-MCA-01.md
+ D .docs/project.md
+ D .docs/state/streams/S50.yaml
+?? .docs/reports/
+?? .docs/state/streams/S14.yaml
+## live tips
+7b36b2495cc4f4132caf25705f8d8be5d03d2611	refs/heads/main
+3c2f1daf3b172da364883ddfe90ed3afd3b9b142	refs/heads/seaop/communication
+cbfc2ffe1162bb8c079b7e5c1478e08b9f079975	refs/heads/solo-wo-118-avif-v4-r01
+1f33e5fc330a5cb8818425b3394a88c3036fbae3	refs/heads/solo-wo-m1-02-r01
+## pinned object identities at the live communication tip 3c2f1daf
+a273a53eacf4b99de75859185fb3b1fb59de566c  .docs/assignments/M1-02-EX.md
+e25c3624e91630fd2593d6b385c4c8b9ced93c9d  .docs/handoffs/HO-M1-02-EX.md
+a5a3840ad9f7d07b3300d1e1b701c1d1fb09f20e  .docs/state/streams/S14.yaml
+d1f900aa25ace5e16d2bd0c45d3e852c669ec12c  .docs/state/streams/S50.yaml
+0113d8571133dbcb956d307179a038b1a2d32327  .docs/execution-plan.md
+56a4ea44cc0b7c26be7d71a1ac622387600c9221  .docs/reports/S14/rev-m1-02-corrective-ready/execution-report.md
+6d267e4b39d4802f04fd38b91b9e74ba0abe9d65  .docs/reports/S14/ex-m1-02/execution-report.md
+## report slot absence at 3c2f1daf
+absent_ok=True  .docs/reports/S14/ex-m1-02-corrective/execution-report.md
+absent_ok=True  .docs/reports/S14/ex-m1-02-corrective/evidence

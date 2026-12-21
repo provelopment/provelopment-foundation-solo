@@ -1,0 +1,59 @@
+GIT_INDEX_FILE=C:\Users\Sean\Documents\Provelopment\00.foundation-solo\.temp\solo-ex-m1-02-corrective\index-candidate
+read-tree exit=0
+blob=236c19f7fa35385a597a5604af5392beb9598ced exit=0
+update-index exit=0
+tree=b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a exit=0
+commit=1f33e5fc330a5cb8818425b3394a88c3036fbae3 exit=0
+update-ref exit=0
+--- commit object ---
+tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a
+parent 129b9df017146f2df440db60f00698176a13ee17
+author Sean Moore <development@provelopment.com> 1797859571 +0800
+committer Sean Moore <development@provelopment.com> 1797859571 +0800
+
+EX: M1-02 corrective attempt 2: payload-bearing twin roots demonstrate AC5 payload independence (S14)
+
+Adds one integration target, crates/solo-cli/tests/publication_artefact_payload_framing.rs.
+Two explicit caller-selected roots (publication-payload-a, publication-payload-b) each hold one
+artefact carrying exactly one approved SVG graphic payload, inspected by the real confined
+solo-cli worker executable. The expected payload bytes are derived from the pinned approved
+fixture sources through solo_adapters::sanitize_svg_v1 and digested by the target own FIPS 180-4
+implementation; the bytes actually stored under media/ are compared byte-for-byte against that
+derivation (C2-2), and the stored media and record rows, inventory text and trailer digest are
+held against independently authored expectations. No production, fixture, dependency, manifest,
+workflow or gate change.
+--- diff vs parent ---
+A	crates/solo-cli/tests/publication_artefact_payload_framing.rs
+ .../tests/publication_artefact_payload_framing.rs  | 1028 ++++++++++++++++++++
+ 1 file changed, 1028 insertions(+)
+--- diff vs base ---
+A	crates/solo-adapters/tests/publication_artefact_framing.rs
+A	crates/solo-cli/tests/publication_artefact_payload_framing.rs
+ .../tests/publication_artefact_framing.rs          | 1313 ++++++++++++++++++++
+ .../tests/publication_artefact_payload_framing.rs  | 1028 +++++++++++++++
+ 2 files changed, 2341 insertions(+)
+--- reviewed blobs at the corrective commit ---
+4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3  crates/solo-adapters/tests/publication_artefact_framing.rs
+5748f8590bbe86350ca7d6e46da0558bb905b6ec  crates/solo-adapters/src/publication_artefact.rs
+8933fb2f1e0363962b62d49339e501428059439a  .github/workflows/rust-verify.yml
+0e112f42129f9772ebbd635a1f27662fa8a4bd48  crates/solo-cli/tests/governed_v2_package.rs
+9debd55028723a683b9005cb6b813310301d808e  crates/solo-cli/Cargo.toml
+a02db1605bac6cf1b45214a07b452d58895d7742  platform/assets/catalogue-1.0.0.json
+c407077e4f849eaf536908a9ee444c4aa4752af4  crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-about.svg
+3d738af7ff081cd372e408600ce025e464a37aac  crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-home.svg
+--- new blob ---
+236c19f7fa35385a597a5604af5392beb9598ced  new-file
+--- branch ---
+1f33e5fc330a5cb8818425b3394a88c3036fbae3
+GIT_INDEX_FILE cleared
+--- permanent checkout status (unchanged expected) ---
+## seaop/communication...origin/seaop/communication [behind 33]
+ D .docs/assignments/D-PIN-01-MCA-01.md
+ D .docs/execution-plan.md
+ D .docs/handoffs/HO-D-PIN-01-MCA-01.md
+ D .docs/project.md
+ D .docs/state/streams/S50.yaml
+?? .docs/reports/
+?? .docs/state/streams/S14.yaml
+?? libl2.rmeta
+?? libl3.rmeta

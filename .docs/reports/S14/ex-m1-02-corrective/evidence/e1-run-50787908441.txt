@@ -1,0 +1,5 @@
+# E1 corrective evidence — genuine metadata for historical run 50787908441
+command: gh run view 50787908441 --repo provelopment/provelopment-foundation-solo --json databaseId,headSha,attempt,status,conclusion,event,createdAt,updatedAt,url,workflowName
+exit_code: 0
+raw_response:
+{"attempt":1,"conclusion":"success","createdAt":"2026-12-21T11:12:36Z","databaseId":50787908441,"event":"workflow_dispatch","headSha":"0b04b982a473869b7a1acd84a71ee4edfa6103fb","status":"completed","updatedAt":"2026-12-21T11:22:07Z","url":"https://github.com/provelopment/provelopment-foundation-solo/actions/runs/50787908441","workflowName":"rust-verify"}

@@ -1,0 +1,7 @@
+# E2 — corrected five-run narrative, heads and outcomes from authoritative GitHub records
+command: gh run view <id> --repo provelopment/provelopment-foundation-solo --json databaseId,headSha,conclusion,event,createdAt,updatedAt
+run 50785250335 exit=0 :: {"conclusion":"failure","createdAt":"2026-12-21T10:57:04Z","databaseId":50785250335,"event":"workflow_dispatch","headSha":"8c2eea3f1e541d8bfd5603db8862797fb0cb696a","updatedAt":"2026-12-21T10:58:24Z"}
+run 50785827594 exit=0 :: {"conclusion":"failure","createdAt":"2026-12-21T11:00:37Z","databaseId":50785827594,"event":"workflow_dispatch","headSha":"e84b41d885e3f8b29020701ac1f31ecdfdd573b4","updatedAt":"2026-12-21T11:05:55Z"}
+run 50787370489 exit=0 :: {"conclusion":"failure","createdAt":"2026-12-21T11:09:33Z","databaseId":50787370489,"event":"workflow_dispatch","headSha":"9505f692c784d783b6c3dee39858bb182f4a14cc","updatedAt":"2026-12-21T11:11:04Z"}
+run 50787908441 exit=0 :: {"conclusion":"success","createdAt":"2026-12-21T11:12:36Z","databaseId":50787908441,"event":"workflow_dispatch","headSha":"0b04b982a473869b7a1acd84a71ee4edfa6103fb","updatedAt":"2026-12-21T11:22:07Z"}
+run 50789902223 exit=0 :: {"conclusion":"success","createdAt":"2026-12-21T11:24:06Z","databaseId":50789902223,"event":"workflow_dispatch","headSha":"129b9df017146f2df440db60f00698176a13ee17","updatedAt":"2026-12-21T11:34:35Z"}

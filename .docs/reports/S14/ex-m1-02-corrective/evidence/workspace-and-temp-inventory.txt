@@ -1,0 +1,23 @@
+# Workspace and .temp inventory — EX M1-02 corrective attempt 2
+captured_utc=2026-12-21T13:38:44Z
+## .temp top level at entry and during the run (all run-owned)
+
+Name                     Mode  LastWriteTime
+----                     ----  -------------
+solo-ex-m1-02-corrective d---- 21-Dec-26 9:30:46 PM
+mf.py                    -a--- 21-Dec-26 9:17:53 PM
+vfy.py                   -a--- 21-Dec-26 9:20:48 PM
+
+
+## run-owned scratch tree (file count and total bytes)
+files=714 bytes=46054502
+## permanent checkout state at this point (must equal the entry state)
+## seaop/communication...origin/seaop/communication [behind 33]
+ D .docs/assignments/D-PIN-01-MCA-01.md
+ D .docs/execution-plan.md
+ D .docs/handoffs/HO-D-PIN-01-MCA-01.md
+ D .docs/project.md
+ D .docs/state/streams/S50.yaml
+?? .docs/reports/
+?? .docs/state/streams/S14.yaml
+b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844

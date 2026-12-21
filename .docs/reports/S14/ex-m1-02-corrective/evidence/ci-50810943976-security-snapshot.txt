@@ -1,0 +1,51 @@
+# A1 security snapshot — candidate-specific, run 50810943976 (head 1f33e5fc330a5cb8818425b3394a88c3036fbae3)
+
+Method: the authoritative configured gate in the unchanged `rust-verify` workflow,
+`Component security gate — cargo-deny 0.20.2`, run at the exact corrective candidate on both hosts.
+No code search was substituted for an advisory scan, and no dependency was changed.
+
+## Scanner identity and provenance
+
+- Scanner: **cargo-deny 0.20.2**, downloaded from the scanner's official GitHub release and
+  SHA-256-verified before extraction by the workflow itself:
+  - Linux archive `cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz`
+    sha256 `9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f`
+  - Windows archive `cargo-deny-0.20.2-x86_64-pc-windows-msvc.tar.gz`
+    sha256 `975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc`
+- Configuration: the repository `deny.toml` at this candidate (unchanged), all four classes checked
+  (`advisories`, `bans`, `licenses`, `sources`), **fail-closed, no ignores**.
+
+## RustSec database revision and query time
+
+- RustSec advisory-db commit **`6fe4086e32f60eab01f048dee05c271c9b681994`**
+  (commit date 2026-12-20T23:22:42+01:00)
+- Advisory query time: database fetched **2026-12-21T13:27:14Z** (Linux) and
+  **2026-12-21T13:27:25Z** (Windows); the scans ran immediately after each fetch.
+
+## Raw findings and applicable findings after triage
+
+- Linux: `advisories ok: 0 errors, 0 warnings, 0 notes`; `bans ok: 0/0/0`;
+  `licenses ok: 0/0/0`; `sources ok: 0/0/0`.
+  Workflow notice: *component security gate passed: cargo-deny 0.20.2 … RustSec
+  6fe4086e… fetched 2026-12-21T13:27:14Z; advisories, bans, licenses and sources all ok on the
+  unchanged locked graph*.
+- Windows: `advisories ok: 0 errors, 0 warnings, 0 notes`; `bans ok: 0/0/0`;
+  `licenses ok: 0/0/102 notes`; `sources ok: 0/0/0`.
+  Workflow notice: the same, with the Windows archive digest and fetched
+  **2026-12-21T13:27:25Z**.
+- **Raw findings: 0. Applicable findings after affected-range triage: 0.** The `licenses` notes are
+  the gate's informational licence inventory, not findings; there are no errors or warnings in any
+  class.
+
+## Negative probe (sensitivity proof, Ubuntu only — not a product finding)
+
+`Advisory negative probe — RUSTSEC-2026-0009 (Ubuntu only)` resolved a disposable throwaway manifest
+(`time 0.3.46`) that was never compiled and never touched the workspace lockfile, and the scanner
+correctly reported `RUSTSEC-2026-0009` and `advisories FAILED: 1 errors`. This proves the scanner is
+live and fail-closed; it says nothing about this candidate.
+
+## R2 disposition
+
+**No applicable advisory on the locked graph at this candidate. No R2 hold. No dependency remediation
+was performed and none is authorised.** The clearance is claimed only for this exact revision at these
+fetch times and is not carried forward.

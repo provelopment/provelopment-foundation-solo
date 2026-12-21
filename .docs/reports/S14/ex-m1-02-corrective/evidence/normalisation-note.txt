@@ -1,0 +1,18 @@
+# Line-ending normalisation note (disclosure)
+
+The repository's `.gitattributes` declares `* text=auto`, so Git normalises text blobs to LF as it
+stores them. This affects the byte identity of captured command output, and the difference is recorded
+here rather than left implicit.
+
+- `ci-run-50810943976-raw.log` was captured from `gh run view --log` as **1,668,559 bytes with 9,447
+  CRLF line endings**, raw SHA-256
+  `8144496e86051904b9d4d2bff2d0f78406bcf986f38df10b2f5dfb220430c700`.
+  The committed blob is the **LF-normalised** form of exactly that capture (CR bytes removed, nothing
+  else changed), which is the same treatment the reviewed attempt-1 evidence gave its own raw log
+  (`…/ex-m1-02/evidence/run-50789902223.log`: 1,723,700 bytes, 0 CR, 9,882 LF).
+- The same normalisation applies to the smaller text captures in this directory; their content is
+  otherwise byte-for-byte as captured.
+- Nothing was edited, truncated or reordered. No binary or fixture file is affected.
+
+The digests quoted in the execution report for artefacts, payloads and inventories were computed from
+raw bytes at run time and are unaffected by line-ending normalisation of the log files.

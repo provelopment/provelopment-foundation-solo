@@ -1,0 +1,1 @@
+{"attempt":1,"conclusion":"failure","createdAt":"2026-12-21T13:26:53Z","databaseId":50810943976,"event":"workflow_dispatch","headSha":"1f33e5fc330a5cb8818425b3394a88c3036fbae3","status":"completed","updatedAt":"2026-12-21T13:34:17Z","url":"https://github.com/provelopment/provelopment-foundation-solo/actions/runs/50810943976","workflowName":"rust-verify"}

@@ -1,0 +1,41 @@
+# Fixture, catalogue and byte-identical-object pins (blob ids read from the Git object store)
+## candidate 129b9df017146f2df440db60f00698176a13ee17
+OK   4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3 crates/solo-adapters/tests/publication_artefact_framing.rs
+OK   5748f8590bbe86350ca7d6e46da0558bb905b6ec crates/solo-adapters/src/publication_artefact.rs
+OK   8933fb2f1e0363962b62d49339e501428059439a .github/workflows/rust-verify.yml
+OK   0e112f42129f9772ebbd635a1f27662fa8a4bd48 crates/solo-cli/tests/governed_v2_package.rs
+OK   9debd55028723a683b9005cb6b813310301d808e crates/solo-cli/Cargo.toml
+OK   a02db1605bac6cf1b45214a07b452d58895d7742 platform/assets/catalogue-1.0.0.json
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 platform/assets/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac platform/assets/icons/icon-home.svg
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-home.svg
+## corrective 1f33e5fc330a5cb8818425b3394a88c3036fbae3
+OK   4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3 crates/solo-adapters/tests/publication_artefact_framing.rs
+OK   5748f8590bbe86350ca7d6e46da0558bb905b6ec crates/solo-adapters/src/publication_artefact.rs
+OK   8933fb2f1e0363962b62d49339e501428059439a .github/workflows/rust-verify.yml
+OK   0e112f42129f9772ebbd635a1f27662fa8a4bd48 crates/solo-cli/tests/governed_v2_package.rs
+OK   9debd55028723a683b9005cb6b813310301d808e crates/solo-cli/Cargo.toml
+OK   a02db1605bac6cf1b45214a07b452d58895d7742 platform/assets/catalogue-1.0.0.json
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 platform/assets/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac platform/assets/icons/icon-home.svg
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-home.svg
+## base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975
+FAIL cbfc2ffe1162bb8c079b7e5c1478e08b9f079975:crates/solo-adapters/tests/publication_artefact_framing.rs crates/solo-adapters/tests/publication_artefact_framing.rs
+OK   5748f8590bbe86350ca7d6e46da0558bb905b6ec crates/solo-adapters/src/publication_artefact.rs
+OK   8933fb2f1e0363962b62d49339e501428059439a .github/workflows/rust-verify.yml
+OK   0e112f42129f9772ebbd635a1f27662fa8a4bd48 crates/solo-cli/tests/governed_v2_package.rs
+OK   9debd55028723a683b9005cb6b813310301d808e crates/solo-cli/Cargo.toml
+OK   a02db1605bac6cf1b45214a07b452d58895d7742 platform/assets/catalogue-1.0.0.json
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 platform/assets/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac platform/assets/icons/icon-home.svg
+OK   c407077e4f849eaf536908a9ee444c4aa4752af4 crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-about.svg
+OK   3d738af7ff081cd372e408600ce025e464a37aac crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-home.svg
+## approved source digests (SHA-256 over raw blob bytes)
+OK   platform/assets/icons/icon-about.svg bytes=439 bf4377dff0aaaddf1676a4bb7292f90f1102f19daaca7021331ba6a191317c1c
+OK   platform/assets/icons/icon-home.svg bytes=482 cb742a3b1aa0007ec0c3f26f898e5833c6e67476e136b8eae3c52e2f2c751b5c
+OK   platform/assets/catalogue-1.0.0.json bytes=65397 ad8ea718b50641206cc4f4fe13e866ad266366a7aa11ef799c83ae8187858fc7
+catalogue declared assets: 81
+catalogue record: icons/icon-about.svg sha256=bf4377dff0aaaddf1676a4bb7292f90f1102f19daaca7021331ba6a191317c1c mime=image/svg+xml 24x24 licence=MIT
+catalogue record: icons/icon-home.svg sha256=cb742a3b1aa0007ec0c3f26f898e5833c6e67476e136b8eae3c52e2f2c751b5c mime=image/svg+xml 24x24 licence=MIT

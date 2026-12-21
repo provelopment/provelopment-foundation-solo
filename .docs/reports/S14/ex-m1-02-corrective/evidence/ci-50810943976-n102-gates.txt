@@ -1,0 +1,55 @@
+# N102 gates — per-host outcome at the corrective candidate (run 50810943976, head 1f33e5fc)
+
+Both mandatory gates are present in the unchanged workflow (blob `8933fb2f…`) by exact name and were
+neither edited, reordered, skipped nor weakened. All seven binding AC4 resume conditions remain in
+force, and **the N102 cause remains unresolved**. This file records the outcome honestly.
+
+## `Windows N102 isolation canaries (Windows only)` — step 56 — **PASSED**
+
+The step's own gate line:
+
+```
+N102 gate: six required canaries executed and passed.
+```
+
+Its `n102_01` evidence line (2026-12-21T13:31:38.2663777Z):
+
+```
+test n102::n102_01_extra_inheritable_handle_is_excluded ... n102_01
+  extra_event_signaled=false control_event_signaled=false local_witness=true
+  parent_positive_control=true child_pid=7824
+```
+
+On the Linux host this Windows-only gate is recorded as `skipped` (host-inapplicable), which the
+workflow's own summary declares as an explicit skip, not a pass.
+
+## `Windows N102 event-identity repeatability (Windows only, 12 runs)` — step 57 — **FAILED**
+
+The step runs `media_worker_host_smoke`'s `n102_01_extra_inheritable_handle_is_excluded` twelve times in
+a row and fails closed on any repetition. It failed on **repetition 1**:
+
+```
+N102 event-identity stress failed on repetition 1
+thread 'n102::n102_01_extra_inheritable_handle_is_excluded' (2804) panicked at
+  crates\solo-cli\tests\media_worker_host_smoke.rs:3237:14:
+bounded event probe answer from the real child: Worker(WriteFailed)
+test n102::n102_01_extra_inheritable_handle_is_excluded ... FAILED
+```
+
+## Why this is the recorded unresolved N102 risk and not a corrective defect
+
+- The **same test, in the same run, on the same runner, passed twice immediately before**:
+  - step 17 `Test (workspace, all targets, locked)` at 2026-12-21T13:29:56.7139894Z —
+    `test n102::n102_01_extra_inheritable_handle_is_excluded ... ok`;
+  - step 56 at 2026-12-21T13:31:38.2663777Z — passed, with the identity evidence quoted above;
+  - step 57, repetition 1, at 2026-12-21T13:31:38.7946329Z — `FAILED`.
+  The failure is **intermittent native behaviour in the N102 event-probe path**, not a deterministic
+  consequence of this candidate.
+- The failing test lives in `crates/solo-cli/tests/media_worker_host_smoke.rs`, blob
+  `f1b488181f424a0225e0981d2c83df8224a753d7` — **identical at the base `cbfc2ffe`, at the reviewed
+  candidate `129b9df0` and at the corrective commit**. This order changed no file in that path and no
+  production code.
+- The corrective target itself passed in step 17 on this host (see section 8 of the report), so the
+  AC5-P property is demonstrated on Windows independently of this gate's flakiness.
+- The two historically successful attempt-1 runs (`50787908441`, `50789902223`) passed this gate; its
+  recurrence at this candidate is consistent with an unresolved intermittency, not with a regression.

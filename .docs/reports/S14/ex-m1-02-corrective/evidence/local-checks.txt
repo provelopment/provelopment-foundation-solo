@@ -1,0 +1,62 @@
+# Local verification disposition at the corrective candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3
+
+Host: Microsoft Windows NT 10.0.26300.0, PowerShell 7.7.1, Git 2.56.0.windows.3.
+Toolchain: cargo 1.99.1 (5f94df478 2026-08-27), rustc 1.99.1 (58cf8f9c3 2026-10-13),
+1.99.1-x86_64-pc-windows-msvc (the only installed toolchain), selected by rust-toolchain.toml
+(channel 1.99.1, components rustfmt + clippy). No toolchain was installed by this run.
+
+Environment: the candidate tree was materialised from the Git object store
+(git archive 129b9df0 into .temp/solo-ex-m1-02-corrective/cand) plus the one new file; TEMP, TMP and
+TMPDIR were redirected to .temp/solo-ex-m1-02-corrective/tmp for every child process.
+
+## RUN locally — no linker required
+
+1. `cargo metadata --no-deps --format-version 1 --locked`
+   exit 0 — the materialised tree is a valid Cargo environment and the new integration target is
+   auto-discovered (crates/solo-cli/Cargo.toml declares only the `check-architecture` target
+   explicitly, so no manifest change is required or made).
+
+2. `cargo fmt --all -- --check`  (working directory: the materialised candidate tree)
+   exit 0 — empty output, i.e. no formatting differences anywhere in the workspace.
+   Raw log: evidence/local-fmt-check-raw.log (0 bytes).
+
+3. `rustfmt --edition 2024 --check crates/solo-cli/tests/publication_artefact_payload_framing.rs`
+   exit 0 (after the one formatting write that produced the committed bytes).
+
+4. `clippy-driver --edition 2024 -W clippy::all --emit=metadata` control probe on a standalone
+   scratch file containing the same `format!` shapes used by the new target.
+   Active: the deliberate control lint (`bool_comparison`, implied by `-W clippy::all`) fired, so the
+   lint set was live; none of the new target's `format!` shapes produced a `clippy::all` warning
+   (`clippy::uninlined_format_args` is not part of `clippy::all` in this Clippy release).
+
+5. Independent JSON parse of the exact fixture manifest text the target emits (both icon variants).
+   exit 0 — well-formed, one `graphic.logo` property, one Page, and the two texts differ.
+
+## NOT RUN locally — native compilation is unavailable on this host
+
+- `cargo test -p solo-cli --test publication_artefact_payload_framing --locked`
+- `cargo test -p solo-adapters --test publication_artefact_framing --locked`
+- `cargo test -p solo-adapters --lib --locked`
+- `cargo test -p solo-cli --test governed_v2_package --locked`
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+- `cargo test --workspace --all-targets --locked --no-fail-fast`
+- `cargo build --workspace --release --locked`
+- pinned `cargo-deny 0.20.2`, the architecture checker and its `--self-test`, and both gate-tripwire
+  invocations.
+
+Reason (observed, not assumed): `cargo check -p solo-cli --tests --locked` in the materialised tree
+failed with
+
+    error: linker `link.exe` not found
+      = note: the msvc targets depend on the msvc linker but `link.exe` was not found
+
+and the failing units were build scripts (`serde_core`, `proc-macro2`, `quote`, `thiserror`,
+`serde_json`, `icu_*`, `zmij`, `crc32fast`). `where.exe link.exe` and `where.exe cl.exe` resolve
+nothing and no Visual Studio installation is present, so no Rust compilation of any kind — including
+`cargo check` and `clippy`, which must build script and proc-macro units — can be linked on this host.
+This is the same host limitation recorded by the closed M1-09 run and by M1-02 attempt 1.
+
+Consequence: these gates and the four targeted commands are supplied by the unchanged two-host
+`rust-verify` workflow at this exact candidate (run 50810943976), whose workspace steps execute the
+same commands. The execution report records that run's per-step outcomes as the authoritative gate
+evidence and does not claim any local execution of these commands.

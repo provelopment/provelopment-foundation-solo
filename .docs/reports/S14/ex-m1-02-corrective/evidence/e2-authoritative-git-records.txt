@@ -1,0 +1,18 @@
+# E2 — authoritative Git records for the final attempt-1 candidate
+## commit 129b9df0 (the reviewed candidate; head of run 50789902223)
+command: git log -1 --format='%H%n%T%n%P%n%an <%ae> %aI%n%cn <%ce> %cI%n%s' 129b9df0
+129b9df017146f2df440db60f00698176a13ee17
+52cf6fe3d327bd855bcdf71229146915bd79ea3c
+0b04b982a473869b7a1acd84a71ee4edfa6103fb
+Sean Moore <development@provelopment.com> 2026-12-21T19:23:56+08:00
+Sean Moore <development@provelopment.com> 2026-12-21T19:23:56+08:00
+EX: M1-02 candidate: publish the exact independently authored inventory text as evidence (S14)
+exit=0
+## ancestry: 0b04b982 -> 129b9df0 (parent chain)
+129b9df017146f2df440db60f00698176a13ee17 0b04b982a473869b7a1acd84a71ee4edfa6103fb
+0b04b982a473869b7a1acd84a71ee4edfa6103fb 9505f692c784d783b6c3dee39858bb182f4a14cc
+## stat of the final attempt-1 commit
+129b9df017146f2df440db60f00698176a13ee17 2026-12-21T19:23:56+08:00
+
+ crates/solo-adapters/tests/publication_artefact_framing.rs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
