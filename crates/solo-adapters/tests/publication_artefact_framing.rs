@@ -94,9 +94,9 @@ mod independent_sha256 {
             .wrapping_mul(8);
         message.extend_from_slice(&bits.to_be_bytes());
         let mut hash = H;
-        for block in message.chunks_exact(64) {
+        for block in message.chunks(64) {
             let mut w = [0_u32; 64];
-            for (index, chunk) in block.chunks_exact(4).enumerate() {
+            for (index, chunk) in block.chunks(4).enumerate() {
                 w[index] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             }
             for index in 16..64 {
@@ -1308,8 +1308,9 @@ fn m1_02_ac1_ac8_framing_constants_and_honest_capability_limits() {
 
     assert_eq!(PUBLICATION_ARTEFACT_PROFILE_V1, EXPECTED_PROFILE_V1);
     assert_eq!(EXPECTED_PROFILE_V1, "solo.publication-artefact.v4");
+    let grants_serving_authority: bool = PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY;
     assert!(
-        !PUBLICATION_ARTEFACT_GRANTS_SERVING_AUTHORITY,
+        !grants_serving_authority,
         "the framing grants no serving authority"
     );
     assert_eq!(MEDIA_DIRECTORY_V1, "media");
