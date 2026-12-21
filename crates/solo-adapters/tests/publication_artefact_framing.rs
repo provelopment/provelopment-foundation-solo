@@ -700,6 +700,16 @@ fn m1_02_ac2_ac3_default_root_accepts_an_independently_authored_identity() {
     let digest = assert_store_is_exactly_what_was_authored(&root, &artefact);
     assert_eq!(digest.len(), 64, "the authored identity is a sha256 digest");
 
+    // The exact authored inventory text, so the reviewed evidence carries it verbatim. Newlines are
+    // escaped only to keep one evidence line per case.
+    let (authored_text, authored_digest) = independent_inventory(&artefact);
+    assert_eq!(authored_digest, digest);
+    emit_evidence(&format!(
+        "m1_02 ac2_authored_inventory host={} text={}",
+        host_facts(),
+        authored_text.replace('\n', "\\n")
+    ));
+
     let reloaded = PublicationArtefactV1::load_expected(&root, &digest).unwrap_or_else(|refusal| {
         panic!("the store must reload against the authored identity: {refusal}")
     });
