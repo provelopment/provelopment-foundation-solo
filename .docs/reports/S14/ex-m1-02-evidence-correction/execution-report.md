@@ -243,7 +243,10 @@ boundary. **S51 was not modified by this run.**
   `.docs/reports/S14/ex-m1-02-evidence-correction/`; **zero modified, zero deleted, zero outside the
   directory** (verified with `git diff --name-status e1e3ccd..<published>`).
 - **Publication parent:** `e1e3ccd82104bac92256368c74c7f2e4eb79aaca` (verified live immediately before
-  the push).
+  the push). The run published **two sequential non-forced fast-forward commits**: the first carried the
+  seven files above; the second amended **only this report** to record the hygiene deviation disclosed at
+  the end of this section. **The cumulative delta from `e1e3ccd` is seven added paths on this branch and
+  no other change**, and the final tip is stated in the Owner return, not predicted here.
 - **Remote verification:** the pushed SHA was read back from the remote, the eight paths were confirmed
   present at the new tip, the committed evidence was read back from the remote object, and the original
   `.docs/reports/S14/ex-m1-02-corrective/` tree was re-enumerated at the new tip and confirmed
@@ -258,6 +261,22 @@ boundary. **S51 was not modified by this run.**
 - **Scratch cleanup:** the whole run-owned directory `.temp/solo-ex-m1-02-evidence-correction/` was
   removed at the end and its absence verified; **no system-temp use; no sweep of unrelated files**.
 - **No direct API publication.**
+
+### Hygiene deviation — disclosed (transient run-owned file at the permanent root)
+
+During a verification step this run created **one transient untracked file at the permanent project
+root**: `execution-report.md` (231,277 bytes, created 2026-12-22T17:33:33+08:00). Cause: a PowerShell
+`.NET` file write used a path relative to the process working directory rather than the PowerShell
+location, so it landed at the root instead of run-owned scratch. It contained execution-plan text, not
+evidence.
+
+Disposition, verified: the post-publication workspace audit detected it immediately; it was
+**untracked**, referenced by **no commit**, and never part of the publication; it was **deleted**, and
+`git status --porcelain` was then **identical to the entry state** (five pre-existing tracked `.docs`
+deletions and the two pre-existing untracked entries only). **No tracked file, the normal index, any
+branch, the publication or the preserved originals were affected.** This is disclosed rather than
+omitted; the final workspace state is exactly as recorded above.
+
 
 ## 14. Limitations of this report (stated plainly)
 
