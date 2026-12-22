@@ -1,0 +1,149 @@
+C-1 CORRECTED COPY — provenance and single-change statement
+===========================================================
+
+Preserved original (unchanged; remains the evidential record):
+  path      : .docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt
+  blob      : c3392ea1b75e0c085db4c18a55eab1c56dd4e6e1
+  published : seaop/communication@d635cb33a2ca7fd76678b4c374960666babd1df7
+  unchanged : re-verified byte-identical at entry tip seaop/communication@e1e3ccd82104bac92256368c74c7f2e4eb79aaca
+
+This corrected copy is published beside the C-1 report in
+.docs/reports/S14/ex-m1-02-evidence-correction/. It supersedes ONLY the presentation of the preserved
+original; the original was not modified, overwritten, renamed or deleted.
+
+The single correction applied
+  In the original, entry 21 ended mid-sentence at "... were" and its continuation,
+  "removed; `git status --porcelain` then matched the entry state exactly.",
+  appeared after entry 45 at the end of the file. Entry 21 is here reflowed into one whole entry.
+  The continuation text is moved, not rewritten: no word, command, argument, timestamp, exit code,
+  observed output or entry identity is added, removed or altered, and no other transcript content
+  changes.
+
+Independent adjudication of the defect
+  REV M1-02 corrective outcome-review decision attempt 2
+  (seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27,
+  .docs/reports/S14/rev-m1-02-review-02/execution-report.md,
+  blob 3a43563637e2b98e8d919cfcdd83dcc73ae9fa40), finding O2 / section 6.3(ii), recorded this as a
+  PRESENTATION SPLIT, not a lost command and not a material evidence omission. This copy records that
+  adjudication and changes presentation only.
+===========================================================
+# Commands transcript — EX M1-02 corrective attempt 2 (S14)
+
+Verbatim record of the material commands of this run, in order, with the exit code actually observed.
+Paths are relative to the permanent project root. Where a poll of the CI run was repeated, the
+repetitions are consolidated and labelled as such; the final state is captured in raw `gh` JSON.
+
+## Entry validation
+
+1. `git rev-parse --show-toplevel` — exit 0 → the permanent project root.
+2. `git status --porcelain=v1 --branch` — exit 0 → `## seaop/communication...origin/seaop/communication
+   [behind 33]`, five tracked `.docs` deletions, untracked `.docs/reports/`, untracked
+   `.docs/state/streams/S14.yaml` (the pre-existing state, preserved).
+3. `git remote -v` — exit 0 → `origin https://github.com/provelopment/provelopment-foundation-solo.git`.
+4. `git worktree list` — exit 0 → one entry (`b0541a2 [seaop/communication]`); no clone or worktree created.
+5. `git rev-parse HEAD` — exit 0 → `b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844` (unchanged throughout).
+6. `git branch -a --no-color` — exit 0 → the existing local and remote-tracking branches, including
+   `solo-wo-m1-02-r01` and the pre-existing unrelated `solo-wo-*` branches, all preserved.
+7. `git ls-remote origin refs/heads/main refs/heads/seaop/communication
+   refs/heads/solo-wo-118-avif-v4-r01 refs/heads/solo-wo-m1-02-r01` — exit 0 →
+   `7b36b249…` (main), `3c2f1daf…` (communication), `cbfc2ffe…` (base), `129b9df0…` (candidate at entry).
+8. Framework manifest verification — the first attempt through the PowerShell text pipeline reported 8
+   mismatches; that method mangles UTF-8, so it was **discarded as invalid** and replaced (item 9).
+9. Byte-exact manifest verification (`git cat-file blob` captured as raw bytes in Python, SHA-256 per
+   entry) at `3c2f1daf` — exit 0 → `declared=32 version=0.9-pilot failures=0`.
+10. `git log -1 --format='%H %T %P %ci %s'` for `3c2f1daf`, `129b9df0`, `cbfc2ffe` — exit 0 →
+    candidate tree `52cf6fe3…`, single parent `0b04b982…`; base tree `6ba6d6b5…`.
+11. `git archive --format=tar 3c2f1daf | tar -xf - -C .temp/solo-ex-m1-02-corrective/comm` — exit 0
+    (live communication tree materialised for reading).
+12. `git archive --format=tar 129b9df0 | tar -xf - -C .temp/solo-ex-m1-02-corrective/cand` — exit 0
+    (candidate tree materialised for building and checking).
+
+## Fixture, catalogue and object pins
+
+13. Byte-level pin verification script (blob ids via `git rev-parse <rev>:<path>`; SHA-256 over raw
+    `git cat-file blob` bytes; catalogue parsed and inspected) — exit 0 → ten blob pins **OK**, three
+    source digests **OK**, catalogue 81 assets, both icons declared `image/svg+xml` 24×24 MIT.
+    Raw: `evidence/fixture-and-catalogue-pins.txt`.
+
+## Local toolchain and checks
+
+14. `cargo --version`, `rustc --version`, `rustup toolchain list` — exit 0 → 1.99.1 / 1.99.1 /
+    `1.99.1-x86_64-pc-windows-msvc` only.
+15. `cargo metadata --no-deps --format-version 1 --locked` (candidate tree) — exit 0.
+16. `cargo check -p solo-cli --tests --locked` (candidate tree) — **exit 101**:
+    `error: linker \`link.exe\` not found`. Native compilation is impossible on this host.
+17. `rustfmt --edition 2024 --check <new file>` — first run reported formatting diffs;
+    `rustfmt --edition 2024 <new file>` applied them; the re-check — exit 0, no diffs.
+18. `cargo fmt --all -- --check` (candidate tree) — **exit 0**, empty output.
+19. `clippy-driver --edition 2024 -W clippy::all --emit=metadata` control probe — the control lint
+    (`bool_comparison`) fired (lint set active); the new target's `format!` shapes produced no
+    `clippy::all` warning.
+20. Independent JSON parse of the emitted fixture manifest for both icon variants — exit 0.
+21. Run-owned artefacts created by the probe (`libl2.rmeta`, `libl3.rmeta` in the repository root) were removed; `git status --porcelain` then matched the entry state exactly.
+
+## Candidate construction and publication
+
+22. Scoped index: `GIT_INDEX_FILE=<run>/.temp/solo-ex-m1-02-corrective/index-candidate`;
+    `git read-tree 129b9df0` — exit 0.
+23. `git hash-object -w --path crates/solo-cli/tests/publication_artefact_payload_framing.rs
+    .temp/…/cand/crates/solo-cli/tests/publication_artefact_payload_framing.rs` — exit 0 →
+    blob `236c19f7fa35385a597a5604af5392beb9598ced`.
+24. `git update-index --add --cacheinfo 100644,<blob>,crates/solo-cli/tests/publication_artefact_payload_framing.rs`
+    — exit 0; `git write-tree` — exit 0 → tree `b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a`.
+25. `git commit-tree <tree> -p 129b9df017146f2df440db60f00698176a13ee17 -F <message file>` — exit 0 →
+    commit `1f33e5fc330a5cb8818425b3394a88c3036fbae3`.
+26. `git update-ref refs/heads/solo-wo-m1-02-r01 <commit> 129b9df0…` — exit 0 (old value checked).
+27. `git diff --name-status 129b9df0..<commit>` and `--stat` — exit 0 → exactly
+    `A crates/solo-cli/tests/publication_artefact_payload_framing.rs`, 1 file, +1,028.
+28. `git diff --name-status cbfc2ffe..<commit>` and `--stat` — exit 0 → two added files, 0 modified,
+    0 deleted, +2,341.
+29. `git rev-parse <commit>:<path>` for the eight pinned objects — exit 0, all equal to their pins.
+30. `Remove-Item Env:GIT_INDEX_FILE`; `git status --porcelain=v1` — the permanent index and working
+    tree are the entry state.
+31. `git push origin refs/heads/solo-wo-m1-02-r01:refs/heads/solo-wo-m1-02-r01` — **exit 0**,
+    `129b9df..1f33e5f  solo-wo-m1-02-r01 -> solo-wo-m1-02-r01` (non-forced fast-forward).
+32. `git ls-remote origin <four refs>` — exit 0 → candidate now `1f33e5fc…`; base, `main` and
+    communication unchanged.
+33. `git fetch --no-tags origin refs/heads/solo-wo-m1-02-r01` — exit 0; this updated `FETCH_HEAD` and
+    `refs/remotes/origin/solo-wo-m1-02-r01` (disclosed effect; no local branch or working tree change).
+34. `git rev-parse 'origin/solo-wo-m1-02-r01^{tree}'` and
+    `git rev-parse 'origin/solo-wo-m1-02-r01:<new file>'` — exit 0 → tree `b1b2d12e…`, blob
+    `236c19f7…` — remote readback matches.
+
+## CI dispatch and observation
+
+35. Pre-dispatch workflow validation greps (blob equality, secrets, `continue-on-error`, `|| true`
+    occurrences with line numbers, `persist-credentials`, `runs-on`, timeouts, N102 gate names) —
+    exit 0.
+36. `gh workflow run rust-verify.yml --repo provelopment/provelopment-foundation-solo
+    --ref solo-wo-m1-02-r01` — **exit 0** → run `50810943976`.
+37. `gh run list … --json databaseId,headSha,status,conclusion,event,createdAt` — exit 0.
+38. `gh run view 50810943976 --json status,conclusion,jobs` — **consolidated**: polled repeatedly while
+    the run proceeded (identical command, successive snapshots); the final snapshot and per-step
+    outcomes are preserved as `evidence/ci-run-50810943976.json`,
+    `evidence/ci-jobs-50810943976.json` and `evidence/ci-50810943976-step-outcomes.txt`.
+39. `gh run view 50810943976 --log` — exit 0 → raw log 1,668,559 bytes
+    (`evidence/ci-run-50810943976-raw.log`); `m1_02_payload` lines extracted to
+    `evidence/ci-50810943976-m1_02_payload-evidence-lines.txt`.
+40. Targeted extraction of the N102 step-57 failure and of the security-gate notices from the same raw
+    log — exit 0 (`evidence/ci-50810943976-n102-gates.txt`,
+    `evidence/ci-50810943976-security-snapshot.txt`).
+
+## E1 and E2
+
+41. `gh run view 50787908441 --repo … --json databaseId,headSha,attempt,status,conclusion,event,createdAt,updatedAt,url,workflowName`
+    — **exit 0**, raw response captured (`evidence/e1-run-50787908441.txt`).
+42. `git log -1 --format='%H%n%T%n%P%n%aI%n%cI%n%s' 129b9df0`,
+    `git rev-list --parents -n 1 129b9df0`, `git show --stat 129b9df0` — exit 0
+    (`evidence/e2-authoritative-git-records.txt`).
+43. `gh run view 50789902223 --repo … --json databaseId,…,workflowName` and `--json jobs` — exit 0
+    (`evidence/e2-run-50789902223.json`, `evidence/e2-jobs-50789902223.json`).
+44. `gh run view <id> --json databaseId,headSha,conclusion,event,createdAt,updatedAt` for
+    `50785250335`, `50785827594`, `50787370489`, `50787908441`, `50789902223` — exit 0 each
+    (`evidence/e2-five-run-narrative.txt`).
+
+## Publication of this report and evidence
+
+45. Isolated-index publication of `.docs/reports/S14/ex-m1-02-corrective/execution-report.md` and
+    `.../evidence/*` onto `seaop/communication`, seeded from `3c2f1daf`, then a normal non-forced
+    fast-forward push; remote SHA and path readback recorded in the Owner return.

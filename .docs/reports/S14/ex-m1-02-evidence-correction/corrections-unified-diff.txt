@@ -1,0 +1,59 @@
+C-1 CORRECTION DIFFS — unified diff of the two reflowed evidence files
+=====================================================================
+
+Basis: each preserved original was extracted byte-for-byte from its Git blob and diffed
+against the corrected BODY only. The provenance header added to each corrected copy is
+documentation of the correction and is excluded from these hunks, so the evidential change
+is isolated. Line endings are LF in both the originals and the corrected bodies.
+No file in .docs/reports/S14/ex-m1-02-corrective/ was written to.
+
+--- commands-transcript --------------------------------------------------
+
+diff --git a/.docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt [original blob c3392ea1b75e0c085db4c18a55eab1c56dd4e6e1] b/.docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt [corrected body]
+index original..corrected 100644
+--- a/.docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt [original blob c3392ea1b75e0c085db4c18a55eab1c56dd4e6e1]
++++ b/.docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt [corrected body]
+@@ -49,9 +49,9 @@ repetitions are consolidated and labelled as such; the final state is captured i
+ 19. `clippy-driver --edition 2024 -W clippy::all --emit=metadata` control probe ΓÇö the control lint
+     (`bool_comparison`) fired (lint set active); the new target's `format!` shapes produced no
+     `clippy::all` warning.
+ 20. Independent JSON parse of the emitted fixture manifest for both icon variants ΓÇö exit 0.
+-21. Run-owned artefacts created by the probe (`libl2.rmeta`, `libl3.rmeta` in the repository root) were
++21. Run-owned artefacts created by the probe (`libl2.rmeta`, `libl3.rmeta` in the repository root) were removed; `git status --porcelain` then matched the entry state exactly.
+ 
+ ## Candidate construction and publication
+ 
+ 22. Scoped index: `GIT_INDEX_FILE=<run>/.temp/solo-ex-m1-02-corrective/index-candidate`;
+@@ -117,6 +117,4 @@ repetitions are consolidated and labelled as such; the final state is captured i
+ 
+ 45. Isolated-index publication of `.docs/reports/S14/ex-m1-02-corrective/execution-report.md` and
+     `.../evidence/*` onto `seaop/communication`, seeded from `3c2f1daf`, then a normal non-forced
+     fast-forward push; remote SHA and path readback recorded in the Owner return.
+-
+-    removed; `git status --porcelain` then matched the entry state exactly.
+
+--- e2-historical-reconstruction -----------------------------------------
+
+diff --git a/.docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md [original blob cbf46a5e0b067755442fcc15dee23f93258e253d] b/.docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md [corrected body]
+index original..corrected 100644
+--- a/.docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md [original blob cbf46a5e0b067755442fcc15dee23f93258e253d]
++++ b/.docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md [corrected body]
+@@ -61,9 +61,9 @@ authoritative records. They are deliberately left unstated:
+ - the exact `git push` invocation, its stdout and its exit code;
+ - the exact `gh workflow run ΓÇª` invocation for run `50789902223`, its stdout and exit code;
+ - wall-clock timestamps for the push and for the dispatch beyond the two bounds above.
+ 
+-Any command line presented for those steps would be a fabrication. The reconstruction stops at the
++Any command line presented for those steps would be a fabrication. The reconstruction stops at the records.
+ 
+ ## Corrected five-run narrative (authoritative)
+ 
+ Each row is a `workflow_dispatch` run of the unchanged `rust-verify` workflow on branch
+@@ -88,6 +88,4 @@ Raw capture: `evidence/e2-five-run-narrative.txt`.
+ created 2026-12-21T11:56:41Z) is the divergent-`main` lockfile advisory failure already recorded in
+ plan ┬º4.7; it verifies nothing about any M1-02 candidate. `50810943976` (`workflow_dispatch`, head
+ `1f33e5fc330a5cb8818425b3394a88c3036fbae3`) is this corrective attempt's own run and is reported
+ separately.
+-
+-records.
+

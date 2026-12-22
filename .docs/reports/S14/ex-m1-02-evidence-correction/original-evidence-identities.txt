@@ -1,0 +1,48 @@
+C-1 PRESERVED-ORIGINAL EVIDENCE IDENTITY LEDGER
+=================================================
+
+Submission publication : seaop/communication@d635cb33a2ca7fd76678b4c374960666babd1df7
+Entry tip checked      : seaop/communication@e1e3ccd82104bac92256368c74c7f2e4eb79aaca
+Directory              : .docs/reports/S14/ex-m1-02-corrective/
+Entries                : 24 (1 execution report + 23 evidence companions)
+
+Verification: the full directory tree was enumerated at BOTH commits and compared entry by
+entry. Every path and every Git blob id is identical; the original evidence was therefore
+byte-identical at entry and was not modified, overwritten, renamed or deleted by this run.
+
+Blob id (SHA-1 of the Git blob)  Path
+-------------------------------- ------------------------------------------------
+a94ff874065910f39823e43e3d345faccecae665 .docs/reports/S14/ex-m1-02-corrective/evidence/candidate-construction.txt
+ca75de5a833502e4846a7cb0587f5e4666bc8797 .docs/reports/S14/ex-m1-02-corrective/evidence/ci-50810943976-m1_02_payload-evidence-lines.txt
+7738d80c0a51f2dcde54bb608075317d9409e6c7 .docs/reports/S14/ex-m1-02-corrective/evidence/ci-50810943976-n102-gates.txt
+3a4b6a1c8d862a9d33ec54236b456f09ed7320f7 .docs/reports/S14/ex-m1-02-corrective/evidence/ci-50810943976-security-snapshot.txt
+289eeeeaa368f82f06756a5bf02d324be128a44d .docs/reports/S14/ex-m1-02-corrective/evidence/ci-50810943976-step-outcomes.txt
+86f1df68e9d92c0ef6859d0db46c0f8c4153e442 .docs/reports/S14/ex-m1-02-corrective/evidence/ci-dispatch.txt
+7eea93c6718325f659683de21befcd986c3aa54b .docs/reports/S14/ex-m1-02-corrective/evidence/ci-jobs-50810943976.json
+1954f0ddf52435b47080887206da6051ad73172e .docs/reports/S14/ex-m1-02-corrective/evidence/ci-run-50810943976-raw.log
+b6168ad0dd28b209a05002293ac126c0d33d4a9b .docs/reports/S14/ex-m1-02-corrective/evidence/ci-run-50810943976.json
+c3392ea1b75e0c085db4c18a55eab1c56dd4e6e1 .docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt
+0278552dd590403076517fd77f6b6a950730c439 .docs/reports/S14/ex-m1-02-corrective/evidence/e1-run-50787908441.txt
+bf8b48f95f80197979643238ba2d0a222c5038a2 .docs/reports/S14/ex-m1-02-corrective/evidence/e2-authoritative-git-records.txt
+c3c8980d5a6777c306feec80f69e162cff2f4895 .docs/reports/S14/ex-m1-02-corrective/evidence/e2-five-run-narrative.txt
+cbf46a5e0b067755442fcc15dee23f93258e253d .docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md
+1e9b70d35d4b16b1cf96282610d6dc78d65c7727 .docs/reports/S14/ex-m1-02-corrective/evidence/e2-jobs-50789902223.json
+4ff00e05f725f001546e1037e0e5db5121422d41 .docs/reports/S14/ex-m1-02-corrective/evidence/e2-run-50789902223.json
+1af8d2af705cd70b8f90f7bcdf049fd3999c43c9 .docs/reports/S14/ex-m1-02-corrective/evidence/entry-validation.txt
+77e3c9b3d62f2589f4a29065df3905c48a8b483b .docs/reports/S14/ex-m1-02-corrective/evidence/fixture-and-catalogue-pins.txt
+5608d93a3d23fed6966b7bcead7dd7fee76f9ccc .docs/reports/S14/ex-m1-02-corrective/evidence/local-checks.txt
+e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 .docs/reports/S14/ex-m1-02-corrective/evidence/local-fmt-check-raw.log
+403a8612055af7c4cb03842cd32c3dee8ba5e7e4 .docs/reports/S14/ex-m1-02-corrective/evidence/normalisation-note.txt
+fc62d270d7cf4402ec874f0bd0b5334d3b70dc2c .docs/reports/S14/ex-m1-02-corrective/evidence/push-and-readback.txt
+99b0b02dedaa31496d1b9a327d7f59cd8b8009d2 .docs/reports/S14/ex-m1-02-corrective/evidence/workspace-and-temp-inventory.txt
+8b78e4c8c360fc89a171436389f3ac0a364ad76c .docs/reports/S14/ex-m1-02-corrective/execution-report.md
+
+The execution report blob is 8b78e4c8c360fc89a171436389f3ac0a364ad76c, matching the
+dispatched pin. The three evidence files corrected in presentation by C-1 are:
+  c3392ea1b75e0c085db4c18a55eab1c56dd4e6e1  .docs/reports/S14/ex-m1-02-corrective/evidence/commands-transcript.txt
+  cbf46a5e0b067755442fcc15dee23f93258e253d  .docs/reports/S14/ex-m1-02-corrective/evidence/e2-historical-reconstruction.md
+  8b78e4c8c360fc89a171436389f3ac0a364ad76c  .docs/reports/S14/ex-m1-02-corrective/execution-report.md (section 8.2 only)
+
+Census companions relied on by Correction A:
+  7eea93c6718325f659683de21befcd986c3aa54b  .docs/reports/S14/ex-m1-02-corrective/evidence/ci-jobs-50810943976.json
+  289eeeeaa368f82f06756a5bf02d324be128a44d  .docs/reports/S14/ex-m1-02-corrective/evidence/ci-50810943976-step-outcomes.txt
