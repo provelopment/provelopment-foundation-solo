@@ -509,7 +509,7 @@ Classified precisely:
 ## 17. Workspace, preservation and hygiene
 
 - **Workspace:** the one established permanent private project root, alias `solo-rev-m1-02-review-02`. No clone, worktree, alternate root or sibling clone; `D-1` not repeated.
-- **Preserved exactly as found:** `HEAD b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844` on `seaop/communication` (branch ref still `b0541a2…`, behind 35); the normal Git index (SHA-256 `05bdcc992b8b83c10d96b35f5041ba69b9487d67edcda49f951f74cd734c37d5`, 17,113 bytes, captured before publication and re-verified after); the **five pre-existing tracked `.docs` deletions** (`D-PIN-01-MCA-01.md`, `execution-plan.md`, `HO-D-PIN-01-MCA-01.md`, `project.md`, `S50.yaml`); the untracked `.docs/reports/` tree; the stale untracked `.docs/state/streams/S14.yaml` (local `record_revision: 2`, never used as authority); and every pre-existing local branch.
+- **Preserved exactly as found (entry state):** `HEAD b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844` on `seaop/communication` (branch ref still `b0541a2…`, **behind 35 at entry**); the normal Git index (SHA-256 `05bdcc992b8b83c10d96b35f5041ba69b9487d67edcda49f951f74cd734c37d5`, 17,113 bytes, captured before publication and **re-verified byte-identical after**); the **five pre-existing tracked `.docs` deletions** (`D-PIN-01-MCA-01.md`, `execution-plan.md`, `HO-D-PIN-01-MCA-01.md`, `project.md`, `S50.yaml`); the untracked `.docs/reports/` tree; the stale untracked `.docs/state/streams/S14.yaml` (local `record_revision: 2`, never used as authority); and every pre-existing local branch. **After this run's own publication the branch reports "behind 36"** — the remote advanced by exactly the one commit published here; no tracked content, index entry or branch ref changed.
 - **Pinned reads:** everything from the Git object store; the stale worktree never used as authority.
 - **Scratch:** one run-owned directory `.temp/rev-m1-02-review-02/` (extracted governance records, blobs, the isolated index and the authored report). It is removed after publication and readback; the post-publication residue check and the re-verified checkout state appear in the Owner return, which is the only artefact that may attest checks performed later.
 - **Remote-inspection effects (disclosed):** `git fetch origin --prune` updated `.git/FETCH_HEAD` and the remote-tracking refs, including `origin/seaop/communication` (to `083f346e`) and `origin/solo-wo-m1-02-r01` (to `1f33e5fc`). The publication pushed the new commit **by SHA**, so no local branch was advanced and no working-tree file changed.
@@ -546,6 +546,20 @@ TASKS:
  6. Do NOT consume or reset M1-02 technical attempt 3. Route reserved decisions to the Owner and any architecture/scope question to MCA.
 OUTPUT: published execution report, updated execution-plan revision and stream state, exact assignment/handoff for the next Actor, and a clean Owner return with the verified publication SHA.
 ```
+
+### 18.2 Post-publication verification (recorded after the push)
+
+Recorded here because, per G11 and the Owner direction, only a post-publication act may attest a publication:
+
+- **Remote tip:** `git ls-remote origin refs/heads/seaop/communication` = `802687aa7cae0229e8323a73c49c778857a2f97d`; `origin/seaop/communication` resolves to the same after `git fetch`.
+- **Commit object:** tree `45d01e3fc452ae24da6ba5790c06f6c982c1e584`, **single parent** `083f346ebe37ba2c279b8df7e6c800aee8aa90d4`.
+- **Changed-file inventory vs the previous tip:** exactly one entry, `A .docs/reports/S14/rev-m1-02-review-02/execution-report.md`; **0 modified, 0 deleted**.
+- **Committed object readback:** the report path resolves in the pushed commit to blob `812cb5491d57279824154fd48f69b11c16d04827`.
+- **Push outcome:** `083f346..802687a` — a normal non-forced fast-forward, exit 0.
+- **Permanent checkout re-verified after publication:** `HEAD` still `b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844`; local branch ref `seaop/communication` still `b0541a2…`; `.git/index` still SHA-256 `05bdcc99…`, 17,113 bytes (byte-identical to the pre-publication capture); and `git status --porcelain` still shows exactly the five pre-existing tracked `.docs` deletions and the two pre-existing untracked entries. No tracked file, index entry, branch or worktree file changed.
+
+**Disclosed handling defect (no effect, corrected).** After building the commit I briefly assigned `GIT_INDEX_FILE` an **empty string** instead of unsetting it. Under an empty value a `git status` invocation used a non-existent index and therefore reported a spurious full-tree staged-deletion/untracked set. I recognised it immediately, removed the variable, and re-ran `git status`, which returned the true entry state. The real `.git/index` hash was identical throughout, so this was a **display artefact of my own environment variable, not any change to the repository, index, refs or worktree**. It is recorded because an unexplained status anomaly must never be left unremarked, and because the requirement to clear `GIT_INDEX_FILE` before inspecting the normal index is exactly the control that catches this.
+
 
 ## 19. Limitations of this review (stated plainly)
 
