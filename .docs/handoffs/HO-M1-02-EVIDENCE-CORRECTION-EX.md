@@ -1,0 +1,20 @@
+# Handoff HO-M1-02-EVIDENCE-CORRECTION-EX
+
+- **From / to role / action / access mode:** EP -> EX / M1-02 C-1 evidence-only correction / local-only, documentation-only.
+- **Repo URL / stream / assignment ID + revision:** https://github.com/provelopment/provelopment-foundation-solo / S14 / `M1-02-EVIDENCE-CORRECTION-EX` r1 (subordinate assignment under M1-02, not an additional work order).
+- **Communication ref / code refs and SHAs:** `seaop/communication` at the publication SHA reported in the EP Owner return (built on entry tip `f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27`). Preserved originals: `.docs/reports/S14/ex-m1-02-corrective/execution-report.md` blob `8b78e4c8c360fc89a171436389f3ac0a364ad76c`; census `ci-jobs-50810943976.json`, `ci-50810943976-step-outcomes.txt` (Windows job `156808621155`).
+- **Workspace alias / report slot / subject order / state path + revision + attempt:** alias `solo-ex-m1-02-evidence-correction`; report slot `.docs/reports/S14/ex-m1-02-evidence-correction/execution-report.md`; subject order `M1-02` (S14); state `.docs/state/streams/S14.yaml` record_revision 9, attempt 2 (technical attempt 3 remains unspent).
+- **Read:** AGENTS.md; `.seaop/roles/ex.md`; `.seaop/procedures/ex.md`; `.seaop/skills/git-github/SKILL.md`; `.seaop/skills/model-allocation/SKILL.md`; `.seaop/skills/verification/SKILL.md`; `.docs/assignments/M1-02-EVIDENCE-CORRECTION-EX.md` r1; `.docs/reports/S14/rev-m1-02-review-02/execution-report.md` (conditions C-1 and O1/O2/E2).
+- **Receiving-role assignment / previous report / required pinned repository evidence paths (no external document-store links):** `.docs/assignments/M1-02-EVIDENCE-CORRECTION-EX.md` r1; the preserved corrective report and its evidence companions; the authoritative census files.
+- **Model capability / provider route / cloud authority / phase:** EX documentary capability; `MODEL RECOMENDED: deepseek-v4.1-flash`; single correction phase; no paid processing.
+- **Required output / routing / authority:** corrected/superseding evidence in `.docs/reports/S14/ex-m1-02-evidence-correction/` with explicit references to the preserved originals, published by local Git; return to EP and to independent REV confirmation. Documentation-only: no build, test, lint, advisory scan, CI dispatch, N102 reproduction, diagnostic execution, product/test/workflow change, plan/state write or retirement. Authorised but **held behind the primary S51 readiness dispatch; run serially, not concurrently.**
+
+## Owner copy-paste dispatch (render privately AFTER readback; never commit private root or predict own SHA)
+ROLE: EX | ACTION: M1-02 C-1 evidence-only correction (section 8.2 census, transcript entry 21/45, E2 orphaned fragment) | STREAM: S14
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: local-only | LOCAL: <exact private permanent root in private dispatch>
+COMM: seaop/communication@<verified publication SHA from the EP Owner return> | CODE: preserved originals at .docs/reports/S14/ex-m1-02-corrective/ (report blob 8b78e4c8c360fc89a171436389f3ac0a364ad76c)
+READ: AGENTS.md; .seaop/roles/ex.md; .seaop/procedures/ex.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/verification/SKILL.md
+MODEL: EX documentary capability / deepseek-v4.1-flash / single correction phase
+ASSIGNMENT: .docs/assignments/M1-02-EVIDENCE-CORRECTION-EX.md | HANDOFF: .docs/handoffs/HO-M1-02-EVIDENCE-CORRECTION-EX.md | REPORT: .docs/reports/S14/ex-m1-02-evidence-correction/execution-report.md
+Check the live tip and subject authority per AGENTS.md at entry. Retrieve pinned inputs locally; correct only the three evidence-presentation defects; publish corrected/superseding copies that reference the preserved originals; return to EP and to independent REV confirmation. Documentation-only: no build/test/scan/CI/reproduction and no product/plan/state write. Run serially, not concurrently with the S51 readiness review. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.

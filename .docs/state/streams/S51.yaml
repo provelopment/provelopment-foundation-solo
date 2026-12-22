@@ -1,0 +1,35 @@
+stream_id: "S51"
+assignment: "N102-DIAG-01"
+revision: 1
+milestone: "N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (execution plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority."
+predecessors:
+  - "Observed recurrence: rust-verify run 50810943976, Windows job 156808621155, step 57 'Windows N102 event-identity repeatability (Windows only, 12 runs)', repetition 1 Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237 (test n102_01_extra_inheritable_handle_is_excluded, blob f1b488181f424a0225e0981d2c83df8224a753d7, unchanged at cbfc2ffe/129b9df0/1f33e5fc)"
+  - "Independent REV decision attempt 2 C-4 seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27:.docs/reports/S14/rev-m1-02-review-02/execution-report.md (route A supported; registration to EP, readiness to REV)"
+  - "MCA concurrence in principle on the separate bounded diagnostic scope (Owner dispatch): not Owner host/compute approval and not EX execution authority"
+  - "Preserved M1-08 acceptance and closure pins (bounded investigation, 4 repetitions / 72 canary executions / ~13.47 s, 0 failures; not a fault resolution)"
+gate: "Independent REV readiness disposition required before any EX execution; Owner host/workspace/compute authority (C-5) required before any EX execution; no production remediation; non-reproduction is not resolution; any production correction needs a separately authorised remediation order."
+status: "submitted-for-readiness"
+candidate_ref: "no candidate branch (diagnostic evidence only); baseline cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 versus corrective candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3"
+base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
+candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
+target_ref: "diagnostic evidence only; no integration, no product write; D-Target and release remain Owner-reserved"
+workspace: "solo-rev-n102-diag-01-ready"
+actor: "REV"
+attempt: 1
+record_revision: 1
+
+next_action: >-
+  The receiving REV session enters in the established permanent private project root under alias solo-rev-n102-diag-01-ready with
+  .docs/assignments/N102-DIAG-01-REV-READY.md r1 and .docs/handoffs/HO-N102-DIAG-01-REV-READY.md, validates the root, repository,
+  the live communication tip at its own entry, the registered order identity and stream availability, local status, exclusivity,
+  framework manifest, assignment authority and report-slot availability, and then performs an independent READINESS review of the
+  bounded diagnostic order on documentation and source inspection only: authority and registration status; diagnostic scope and
+  the baseline/candidate identities (cbfc2ffe vs 1f33e5fc); host feasibility and build capability; budget sufficiency (frozen
+  repetition count, wall-clock and workload); host-load controls and no concurrent full-workspace build; failure-capture adequacy;
+  security-gate masking risk (canaries downstream of the component security gate); stop conditions and the >=3-failures /
+  deterministic-cause classification rule; evidence requirements; attempt accounting; containment and hygiene; Owner-reserved
+  decisions; and separation from M1-02 technical correction. Confirm explicitly that Owner host/workspace/compute authority (C-5)
+  is a mandatory prerequisite to EX execution and that readiness itself executes nothing. Publish the readiness decision by local
+  Git to the allocated slot with an isolated index, verify remote readback, and return to EP. No build, test, scan, CI dispatch,
+  N102 reproduction, diagnostic execution or product/plan/state write. No EX diagnostic authority exists before an accepting
+  readiness disposition and Owner C-5 approval.

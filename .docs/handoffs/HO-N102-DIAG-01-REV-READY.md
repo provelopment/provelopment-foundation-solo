@@ -1,0 +1,20 @@
+# Handoff HO-N102-DIAG-01-REV-READY
+
+- **From / to role / action / access mode:** EP -> REV / independent readiness review of N102-DIAG-01 / local-only, documentation and source inspection only.
+- **Repo URL / stream / assignment ID + revision:** https://github.com/provelopment/provelopment-foundation-solo / S51 / `N102-DIAG-01-REV-READY` r1.
+- **Communication ref / code refs and SHAs:** `seaop/communication` at the publication SHA reported in the EP Owner return (built on the entry tip `f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27`; this handoff cannot predict its own publication). Baseline `cbfc2ffe1162bb8c079b7e5c1478e08b9f079975`; corrective candidate `1f33e5fc330a5cb8818425b3394a88c3036fbae3` (tree `b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a`); REV decision attempt 2 blob `3a43563637e2b98e8d919cfcdd83dcc73ae9fa40`; N102 test blob `f1b488181f424a0225e0981d2c83df8224a753d7`.
+- **Workspace alias / report slot / subject order / state path + revision + attempt:** alias `solo-rev-n102-diag-01-ready`; report slot `.docs/reports/S51/rev-n102-diag-01-ready/execution-report.md`; subject order `N102-DIAG-01` (S51, Spike); state `.docs/state/streams/S51.yaml` record_revision 1, attempt 1.
+- **Read:** AGENTS.md; `.seaop/roles/rev.md`; `.seaop/procedures/rev.md`; `.seaop/skills/git-github/SKILL.md`; `.seaop/skills/model-allocation/SKILL.md`; `.seaop/skills/review-assurance/SKILL.md`; `.seaop/skills/verification/SKILL.md`; `.docs/execution-plan.md` r22 (section 4.2 N102-DIAG-01, section 4.7, section 4.9 AC4 conditions verbatim); `.docs/state/streams/S51.yaml`.
+- **Receiving-role assignment / previous report / required pinned repository evidence paths (no external document-store links):** `.docs/assignments/N102-DIAG-01-REV-READY.md` r1; the EP r22 Owner return; `.docs/reports/S14/rev-m1-02-review-02/execution-report.md`; the run `50810943976` step-57 evidence.
+- **Model capability / provider route / cloud authority / phase:** independent REV capability, distinct from the authoring EP; `MODEL RECOMENDED: deepseek-v4.1-flash` first pass; single readiness phase; no paid processing.
+- **Required output / routing / authority:** an independent readiness disposition (ACCEPT / ACCEPT WITH CONDITIONS / REJECT) with per-item findings RD-1 to RD-10, an explicit statement that no execution occurred, and the exact Owner C-5 prerequisite confirmed as a mandatory execution blocker. Route to **EP**. Authority is readiness assessment only; no EX diagnostic execution, no build/test/scan/CI/reproduction, no product/plan/state/assignment write, no retirement, no production remediation.
+
+## Owner copy-paste dispatch (render privately AFTER readback; never commit private root or predict own SHA)
+ROLE: REV | ACTION: Independent readiness review of N102-DIAG-01 (documentation/source only) | STREAM: S51
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: local-only | LOCAL: <exact private permanent root in private dispatch>
+COMM: seaop/communication@<verified publication SHA from the EP Owner return> | CODE: baseline cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 / candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3
+READ: AGENTS.md; .seaop/roles/rev.md; .seaop/procedures/rev.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/review-assurance/SKILL.md; .seaop/skills/verification/SKILL.md
+MODEL: independent REV capability / deepseek-v4.1-flash / single readiness phase
+ASSIGNMENT: .docs/assignments/N102-DIAG-01-REV-READY.md | HANDOFF: .docs/handoffs/HO-N102-DIAG-01-REV-READY.md | REPORT: .docs/reports/S51/rev-n102-diag-01-ready/execution-report.md
+Check the live tip and subject authority per AGENTS.md before acting. Retrieve pinned inputs locally; validate authority; execute readiness only (no build/test/scan/CI/reproduction); publish the required local-Git report and return to EP. No EX diagnostic execution and no production remediation; Owner host/workspace/compute authority (C-5) remains a prerequisite to any later EX execution. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.

@@ -1,0 +1,20 @@
+# Handoff HO-M1-02-VERIFICATION-COMPLETION-EX (PREPARED - NOT ISSUED)
+
+- **Status:** **PREPARED - NOT AUTHORISED - NOT ISSUED.** This handoff records the exact route for C-2 and C-3 so the Owner/EP can authorise it once its prerequisites are met. It is **not** a dispatch and confers no execution authority.
+- **From / to role / action / access mode:** EP -> EX (when authorised) / M1-02 C-2 and C-3 verification completion / local-only on a build-capable Windows host.
+- **Repo URL / stream / assignment ID + revision:** https://github.com/provelopment/provelopment-foundation-solo / S14 / `M1-02-VERIFICATION-COMPLETION-EX` r1 (subordinate assignment under M1-02, not an additional work order).
+- **Communication ref / code refs and SHAs:** `seaop/communication` at the live tip at the time of actual authorisation; candidate `1f33e5fc...` only if the base is unchanged (otherwise the reconciled candidate from the remediation route). Four commands: `cargo test -p solo-cli --test publication_artefact_payload_framing --locked`; `cargo test -p solo-adapters --test publication_artefact_framing --locked`; `cargo test -p solo-adapters --lib --locked`; `cargo test -p solo-cli --test governed_v2_package --locked`.
+- **Workspace alias / report slot / subject order / state path + revision + attempt:** alias `solo-ex-m1-02-verification-completion`; report slot `.docs/reports/S14/ex-m1-02-verification-completion/execution-report.md`; subject order `M1-02` (S14); state `.docs/state/streams/S14.yaml` record_revision 9 (attempt 2; technical attempt 3 reserved).
+- **Read:** AGENTS.md; `.seaop/roles/ex.md`; `.seaop/procedures/ex.md`; `.seaop/skills/git-github/SKILL.md`; `.seaop/skills/model-allocation/SKILL.md`; `.seaop/skills/verification/SKILL.md`; `.docs/assignments/M1-02-VERIFICATION-COMPLETION-EX.md`; `.docs/assignments/M1-02-EX.md` r2 (items 1-4); `.docs/reports/S14/rev-m1-02-review-02/execution-report.md` (C-2/C-3, O4, O6).
+- **Model capability / provider route / cloud authority / phase:** EX capability on a build-capable host; `MODEL RECOMENDED: deepseek-v4.1-flash`; no paid processing; serial, no concurrent full-workspace build.
+- **Required output / routing / authority:** four individual targeted-command records plus a full unchanged two-host gate run reaching Windows steps 57/59/61/63/64/66 and passing; fresh candidate-specific A1 snapshot; return to EP for independent REV review. No gate reorder/skip/weaken/continue-on-error; no opportunistic rerun; a green N102 run does not resolve the risk. Blocked until: N102 disposition recorded, build-capable host and Owner host/compute readiness established (C-5), and a fresh EP authorisation names the exact candidate.
+
+## Owner copy-paste dispatch (CONDITIONAL - render privately only AFTER the prerequisites above are satisfied and an EP authorisation is issued)
+ROLE: EX | ACTION: M1-02 C-2 four targeted commands + C-3 unchanged two-host gate completion | STREAM: S14
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: local-only (build-capable Windows host) | LOCAL: <exact private permanent root in private dispatch>
+COMM: seaop/communication@<verified live tip at authorisation> | CODE: <exact authorised candidate SHA and tree>
+READ: AGENTS.md; .seaop/roles/ex.md; .seaop/procedures/ex.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/verification/SKILL.md
+MODEL: EX capability / deepseek-v4.1-flash
+ASSIGNMENT: .docs/assignments/M1-02-VERIFICATION-COMPLETION-EX.md | HANDOFF: .docs/handoffs/HO-M1-02-VERIFICATION-COMPLETION-EX.md | REPORT: .docs/reports/S14/ex-m1-02-verification-completion/execution-report.md
+DO NOT ISSUE until C-4 disposition, a build-capable host, Owner C-5 readiness and a fresh EP authorisation exist. When issued: run the four named commands individually with verbatim records and reach the full unchanged gate set without reorder/skip/weaken/continue-on-error; publish the required local-Git report; return to EP for independent REV review. Apply project G08 CI/CD class; no unauthorised paid processing or deployment.
