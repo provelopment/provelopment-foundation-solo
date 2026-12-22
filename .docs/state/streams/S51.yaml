@@ -1,53 +1,77 @@
 stream_id: "S51"
 assignment: "N102-DIAG-01"
-revision: 4
-milestone: "N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (execution plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority. At r23 the independent REV readiness decision returned ACCEPT WITH CONDITIONS: DIAGNOSTIC DESIGN READINESS IS ACCEPTED; actual host availability, Owner resource authority and EX execution authority are NOT established; the EP-controlled readiness conditions are part-discharged (COND-A, COND-C, COND-D) and part-open (COND-B host availability, COND-E workspace exception); Owner C-5 is pending; the EX assignment is PREPARED and NOT AUTHORISED. At r24 the Owner returned C-5 PARTIALLY: the Windows toolchain installation proposal is APPROVED, software installation is NOT authorised, the export-materialised workspace arrangement is REFUSED (COND-E remains blocked), bounded elevated inbox ETW capture is APPROVED (COND-D operational capability still unverified), and the frozen 40-repetition / 2-build / 45-minute GLOBAL / zero-spend budget is APPROVED. At r25 the Owner issued a further authority supplement, recorded by EP: installation of the minimum necessary Microsoft Visual Studio Build Tools and Windows SDK - including the required installation elevation - is CONDITIONALLY approved subject to verified official component identifiers, installer authenticity, applicable licensing, zero additional expenditure and a separate EP execution authorisation; the existing Rust 1.99.1 MSVC toolchain is to be REUSED and not reinstalled; independent REV readiness review of the proposed controlled workspace reconciliation is approved and has been commissioned; and actual workspace reconciliation, checkout switching, restoration of deleted files and alteration of existing workspace state are NOT AUTHORISED. The refusal of temporary Git archive source exports remains binding. EP verified the official Microsoft requirements to the extent available - bootstrapper name, official download endpoint, documented parameters, the elevation requirement, the exit-code table and the existence of a distinct Build Tools EULA - and recorded that the workload and component identifier strings could NOT be verified from the official page; it therefore prepared the bounded installation order N102-INSTALL-01-EX r1 (PREPARED - NOT AUTHORISED) with identifier verification as a blocking gate, commissioned N102-CTRL-RECON-01-REV-READY r1 (AUTHORISED, documentation only), corrected the stale host and refused-workspace wording in this record, defined lawful non-building host-capability verification and the build/attempt accounting without enlarging the budget, and preserved the independent COND-D capture requirement. No installation, build, reconciliation or diagnostic execution occurred; diagnostic attempt 1 remains unspent."
+revision: 5
+milestone: "N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (execution plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority. At r23 the independent REV readiness decision returned ACCEPT WITH CONDITIONS; at r24 the Owner returned C-5 PARTIALLY (installation proposal approved, export workspace arrangement REFUSED, bounded elevated inbox ETW capture approved, frozen budget approved); at r25 the Owner issued a further authority supplement (installation CONDITIONAL, workspace REVIEW, host CONDITIONAL, reuse of the installed Rust toolchain, export refusal binding, no diagnostic execution). At r26 EP CONSUMED the independent REV readiness disposition on the controlled-reconciliation proposal (READY WITH CONDITIONS) and published a COMPLETE SUPERSEDING proposal plus corrected Owner decision wording (routes A/B/C and a separate exceptional-recovery-only decision), commissioned ONE targeted independent re-review (N102-CTRL-RECON-01-REV-READY-02 r1), and advanced the Microsoft installation prerequisite verification as far as the available retrieval permits (identifiers still UNVERIFIED; installation remains PREPARED - NOT AUTHORISED)."
 predecessors:
   - "Owner authority supplement N102-DIAG-01 (stream S51), authority context seaop/communication@276f70936b9f26ddc4b98fd55ecb2d2003419515, recorded by EP at r25: conditional installation approval, reuse of the installed Rust toolchain, and approval of independent REV readiness review of the controlled reconciliation proposal - with workspace reconciliation, checkout switching, file restoration, alteration of workspace state and diagnostic execution all NOT AUTHORISED"
-  - "EP r25 prerequisite verification and order preparation .docs/reports/S51/ep-n102-install-prereq/execution-report.md with .docs/assignments/N102-INSTALL-01-EX.md r1 (PREPARED - NOT AUTHORISED) and .docs/assignments/N102-CTRL-RECON-01-REV-READY.md r1 (AUTHORISED, documentation only)"
+  - "Independent REV readiness review of the controlled reconciliation proposal, seaop/communication@b047698e6885fec4c962277c7902120b4e027268:.docs/reports/S51/rev-n102-ctrl-recon-01-ready/execution-report.md (blob 0b9341343337c1a8a9867b3b14512d4e71c88240; tree db3300f09401b1038f8853f8c5dd7cb133259e96; parent 61863a7e0148173f4e46537deda0604dbea1ebf9; raw-bytes SHA-256 36ceca761477468d6f5787b1b13ec32de763210a5de7f22343f7ab042aa8937a; delta exactly one added path and 365 insertions; assignment N102-CTRL-RECON-01-REV-READY r1) - disposition READY WITH CONDITIONS: design readiness in principle only, NOT executable as written; RC-1 to RC-10, P-1 to P-7 (pre-decision corrections) and E-1 to E-8 (execution-time preconditions) preserved in full and CONSUMED at r26"
+  - "EP r26 consumption record and superseding proposal, .docs/reports/S51/ep-n102-readiness-completion/execution-report.md (this stream): P-1 to P-7 discharged in binding wording; RC-1 to RC-10 and E-1 to E-8 preserved; five-phase (A-E) gated execution authority with the manifest schema fixed before capture and the digest produced in Phase A and gated in Phase B; corrected route A/B/C wording plus a separate exceptional-recovery-only Owner decision"
+  - "EP r25 prerequisite verification and order preparation .docs/reports/S51/ep-n102-install-prereq/execution-report.md with .docs/assignments/N102-INSTALL-01-EX.md (now r2) and .docs/assignments/N102-CTRL-RECON-01-REV-READY.md r1 (AUTHORISED, documentation only)"
   - "Observed recurrence: rust-verify run 50810943976, Windows job 156808621155, step 57 'Windows N102 event-identity repeatability (Windows only, 12 runs)', repetition 1 Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237 (test n102_01_extra_inheritable_handle_is_excluded, blob f1b488181f424a0225e0981d2c83df8224a753d7, unchanged at cbfc2ffe/129b9df0/1f33e5fc)"
   - "Independent REV decision attempt 2 C-4 seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27:.docs/reports/S14/rev-m1-02-review-02/execution-report.md (route A supported; registration to EP, readiness to REV)"
   - "MCA concurrence in principle on the separate bounded diagnostic scope (Owner dispatch): not Owner host/compute approval and not EX execution authority"
-  - "Independent REV readiness decision seaop/communication@6cf6d49dfa840f83de3d9242f74b6eac431cef05:.docs/reports/S51/rev-n102-diag-01-ready/execution-report.md (blob 83840f19d2ff85d72b46348d52f0dc43608b48ff; raw-bytes SHA-256 ddba1ac18f7675fe82b42ff5a85f9cb61b413fc32282e87f187b635d333473b4; parent 0d7d14bba6e81bfffaf4c29b21372fbc4102ba94; readiness attempt 1; ACCEPT WITH CONDITIONS, RD-1 to RD-10, COND-A to COND-F)"
+  - "Independent REV readiness decision seaop/communication@6cf6d49dfa840f83de3d9242f74b6eac431cef05:.docs/reports/S51/rev-n102-diag-01-ready/execution-report.md (blob 83840f19d2ff85d72b46348d52f0dc43608b48ff; ACCEPT WITH CONDITIONS, RD-1 to RD-10, COND-A to COND-F)"
   - "Owner C-5 PARTIAL decision at r24 (Owner return, recorded by EP): host route prepare-installation-proposal APPROVED; workspace authority REFUSED; capture authority approve-bounded-elevated-inbox-ETW APPROVED; budget authority approve-40-reps-2-builds-45-min-global-zero-spend APPROVED; software installation, permanent-checkout reconciliation, alternative clone/worktree/alternate source workspace and diagnostic EX execution NOT authorised"
-  - "EP r24 consumption of the EX M1-02 C-1 submission and commission of its independent REV confirmation (M1-02-REV-CONFIRM-01 r1) - a separate S14 matter, not an S51 authority"
   - "Preserved M1-08 acceptance and closure pins (bounded investigation, 4 repetitions / 72 canary executions / ~13.47 s, 0 failures; not a fault resolution)"
-gate: "Diagnostic DESIGN readiness is accepted at 6cf6d49 (independent REV, ACCEPT WITH CONDITIONS) but EX EXECUTION IS NOT AUTHORISED and no lawful route to it exists today. Binding before any EX execution: (i) COND-B - an actually available, Owner-authorised build-capable Windows host. The permanent local host has the pinned Rust 1.99.1 MSVC toolchain INSTALLED under the user profile but ABSENT FROM PATH, and has NO MSVC link.exe, NO cl.exe, NO Visual Studio/Build Tools, NO vswhere and NO Windows Kits 10, so it cannot link. The r25 Owner supplement conditionally approves installation, but that approval is not itself an authorisation and its component identifiers remain UNVERIFIED, so installation remains NOT AUTHORISED pending the separate N102-INSTALL-01-EX authorisation. (ii) COND-E - a lawful workspace arrangement. The export-materialised arrangement is REFUSED (binding) and the controlled reconciliation of the permanent checkout is a PROPOSAL under independent REV readiness review requiring an explicit Owner decision, so none exists today. (iii) Operational ETW capture capability - privilege approved, mechanism unverified. (iv) A separate EP EX authorisation naming the exact subjects, the host and the frozen budget. No production remediation; non-reproduction is not resolution; any production correction needs a separately authorised remediation order. The assignment and handoff are N102-DIAG-01-EX r3 / HO-N102-DIAG-01-EX r3, PREPARED - NOT AUTHORISED, with no typed-error-only capture fallback and no diagnostic attempt consumed."
+gate: "Diagnostic DESIGN readiness is accepted (independent REV, ACCEPT WITH CONDITIONS) and the reconciliation-proposal readiness disposition is CONSUMED (r26: READY WITH CONDITIONS, now discharged by a superseding proposal), but EX EXECUTION IS NOT AUTHORISED and no lawful route to it exists today. Binding before any EX execution: (i) COND-B - an actually available, Owner-authorised build-capable Windows host. The permanent local host has the pinned Rust 1.99.1 MSVC toolchain INSTALLED under the user profile but ABSENT FROM PATH, and has NO MSVC link.exe, NO cl.exe, NO Visual Studio/Build Tools, NO vswhere and NO Windows Kits 10, so it cannot link. The r25 Owner supplement conditionally approves installation; at r26 EP verified the bootstrapper name, the official endpoint (https://aka.ms/vs/stable/vs_buildtools.exe), the documented parameters, the exit-code table, the winget-only status of --override and the official Required/Recommended/Optional statement that settles --includeRecommended (omit it), while the workload, MSVC x64/x86 and Windows 11 SDK identifier strings remain UNVERIFIED because the official component directory truncated at 50,000 of 118,407 characters across three views and Microsoft's documentation source repository is unreachable (404). Installation therefore remains PREPARED - NOT AUTHORISED pending gate G-1, and no identifier may be guessed. (ii) COND-E - a lawful workspace arrangement. The export-materialised arrangement is REFUSED (binding) and controlled reconciliation of the permanent checkout is now a SUPERSEDING PROPOSAL awaiting one targeted independent re-review and an explicit Owner decision; none exists today. (iii) Operational ETW capture capability - privilege approved, mechanism unverified. (iv) A separate EP EX authorisation naming the exact subjects, the host and the frozen budget. The diagnostic order and handoff are N102-DIAG-01-EX r3 / HO-N102-DIAG-01-EX r3, PREPARED - NOT AUTHORISED, with no typed-error-only capture fallback and no diagnostic attempt consumed."
 status: "blocked"
 candidate_ref: "no candidate branch (diagnostic evidence only); baseline cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 versus corrective candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "diagnostic evidence only; no integration, no product write; D-Target and release remain Owner-reserved"
-workspace: "solo-rev-n102-ctrl-recon-01"
+workspace: "solo-rev-n102-ctrl-recon-02"
 actor: "REV"
 attempt: 1
-record_revision: 4
 next_action: >-
-  THREE OWNER DECISIONS ARE STILL OUTSTANDING, and the NEXT EXECUTABLE LOCAL ACTOR is REV on a documentation-only review - not the diagnostic.
+  THE NEXT EXECUTABLE LOCAL ACTOR IS REV on a documentation-only review, and the installation/host chain is corrected so
+  that installation is no longer blocked behind the capability it exists to create. Nine ordered stages.
 
-  (1) NOW EXECUTABLE: the independent REV readiness review of the controlled workspace reconciliation proposal is AUTHORISED under
-  .docs/assignments/N102-CTRL-RECON-01-REV-READY.md r1 and .docs/handoffs/HO-N102-CTRL-RECON-01-REV-READY.md r1, alias
-  solo-rev-n102-ctrl-recon-01, slot .docs/reports/S51/rev-n102-ctrl-recon-01-ready/execution-report.md (verified absent at ec50183),
-  state record_revision 4. It is read-only and documentation-only: no checkout switching, no git restore, no reconciliation, no build,
-  no installation. It returns READY / READY WITH CONDITIONS / NOT READY to EP and recommends the exact Owner wording.
+  (1) EXISTING CONDITIONAL OWNER INSTALLATION APPROVAL - already recorded (r25 supplement). NO new approval is needed and
+  EP must not ask again.
 
-  (2) OWNER DECISIONS STILL REQUIRED, and none may be inferred from the r25 supplement:
-  (a) WORKSPACE ROUTE for the diagnostic - approve controlled reconciliation of the permanent checkout (a materially amending act that
-  needs an explicit decision, the preservation manifest, serial switching, a run-owned CARGO_TARGET_DIR and verified restoration), or
-  authorise a different lawful arrangement the Owner defines, or refuse all workspace routes and leave COND-E blocked. The export
-  arrangement stays refused and will not be re-proposed under another name.
-  (b) COMPONENT-IDENTIFIER VERIFICATION AND INSTALLATION AUTHORISATION - the Owner's installation approval is conditional; EP cannot
-  authorise installation until the workload, MSVC and Windows 11 SDK identifiers are quoted from Microsoft's official component page and
-  installer authenticity and licence reading are executable at the host. Until then N102-INSTALL-01-EX r1 stays PREPARED.
-  (c) AUTHORISE A BUILD-CAPABLE WINDOWS HOST BY IDENTITY for diagnostic execution (COND-B), after an authorised installation and its
-  non-building capability checks have been evidenced.
+  (2) INSTALLATION PREREQUISITE VERIFICATION - gate G-1 (official workload, MSVC x64/x86 and Windows 11 SDK identifier
+  strings quoted verbatim, with the resolved product line and retrieval timestamp), G-2 (installer size, SHA-256,
+  Authenticode status and signer recorded before execution), G-3 (EULA text read). G-1 is the ONLY open item; it is a
+  retrieval-path problem, not an authority problem, and may be closed by the installing Actor at execution or by a
+  non-truncating EP retrieval. No identifier may be inferred.
 
-  (3) ONLY AFTER (b), (c) AND THE WORKSPACE DECISION: EP issues the installation authorisation, the EX installs and evidence-gates it,
-  EP re-performs the host determination, and only then may EP consider a separate diagnostic EX authorisation naming the subjects, the
-  host and the frozen budget.
+  (3) SEPARATE EP INSTALLATION AUTHORISATION (gate G-5) - EP's own act, issuable only after (2); names the verified ids,
+  the exact command, the install path, the elevation authority and the zero-spend ceiling.
 
-  PRESERVED UNCHANGED: the frozen budget (40 repetitions maximum, two builds maximum, 45-minute GLOBAL clock with T0 at the first
-  preparation command, T+38/T+40 cut-offs, zero additional spend, no concurrent full-workspace build, no automatic retry); the approved
-  bounded ELEVATED inbox ETW capture with NO typed-error-only substitute; all seven binding AC4 conditions verbatim; and diagnostic
-  attempt 1, which remains UNSPENT. Non-reproduction is not resolution; no remediation, integration, closure or release is authorised;
-  D-Target and release remain Owner-reserved.
+  (4) INSTALLATION EXECUTION - one bounded EX provisioning phase; no build, no attempt, outside the diagnostic clock.
+
+  (5) POST-INSTALLATION NON-BUILDING CAPABILITY EVIDENCE - the eight checks; nothing that compiles.
+
+  (6) FINAL DIAGNOSTIC HOST DETERMINATION - EP re-performs it on that evidence within the existing conditional host
+  approval; no duplicate Owner approval is requested.
+
+  (7) WORKSPACE APPROVAL AND EXECUTION READINESS - the Owner records route A (or B/C) AND, separately, the
+  exceptional-recovery-only decision, after the targeted independent re-review is ACCEPTED.
+
+  (8) OPERATIONAL ETW CAPTURE CAPABILITY - approved bounded elevated inbox mechanism verified as operable.
+
+  (9) SEPARATE DIAGNOSTIC EX AUTHORISATION - only when (1)-(8) hold, naming the subjects, the host and the frozen budget,
+  with diagnostic attempt 1 still unspent.
+
+  LIVE NOW: the review leg of (7) only - .docs/assignments/N102-CTRL-RECON-01-REV-READY-02.md r1 and
+  .docs/handoffs/HO-N102-CTRL-RECON-01-REV-READY-02.md r1, alias solo-rev-n102-ctrl-recon-02, slot
+  .docs/reports/S51/rev-n102-ctrl-recon-02-ready/execution-report.md (verified absent), state record_revision 5. It is
+  read-only and documentation-only: no checkout switching, no git restore, no reconciliation, no build, no installation.
+  It returns ACCEPTED or precise remaining defects to EP.
+
+  OWNER DECISIONS STILL REQUIRED, none inferable from the r25 supplement: (a) the WORKSPACE ROUTE - approve controlled
+  reconciliation (route A), authorise a different lawful arrangement (route B), or refuse and leave COND-E blocked
+  (route C); the export arrangement stays refused and is not re-proposed under any name; (b) the EXCEPTIONAL
+  RECOVERY-ONLY decision, separate and refusable independently, permitting restoration only beyond the 45-minute cap,
+  forbidding further repetitions/builds/retries, requiring disclosure and independent assessment, and conferring no
+  spending authority; (c) ONLY IF THE OWNER INTENDS IT, an explicit "by identity" re-determination of the diagnostic host,
+  which EP otherwise reads as already conditionally granted once capability is evidenced.
+
+  PRESERVED UNCHANGED: the frozen budget (40 repetitions maximum, two builds maximum, 45-minute GLOBAL clock with T0 at the
+  first preparation command, T+38/T+40 cut-offs, zero additional spend, no concurrent full-workspace build, no automatic
+  retry); the approved bounded ELEVATED inbox ETW capture with NO typed-error-only substitute; all seven binding AC4
+  conditions verbatim; and diagnostic attempt 1, which remains UNSPENT. Non-reproduction is not resolution; no remediation,
+  integration, closure or release is authorised; D-Target and release remain Owner-reserved.
+record_revision: 5
+
+
