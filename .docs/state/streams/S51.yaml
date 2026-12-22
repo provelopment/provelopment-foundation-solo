@@ -1,38 +1,46 @@
 stream_id: "S51"
 assignment: "N102-DIAG-01"
-revision: 2
-milestone: "N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (execution plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority. At r23 the independent REV readiness decision returned ACCEPT WITH CONDITIONS: DIAGNOSTIC DESIGN READINESS IS ACCEPTED; actual host availability, Owner resource authority and EX execution authority are NOT established; the EP-controlled readiness conditions are part-discharged (COND-A, COND-C, COND-D) and part-open (COND-B host availability, COND-E workspace exception); Owner C-5 is pending; the EX assignment is PREPARED and NOT AUTHORISED."
+revision: 3
+milestone: "N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (execution plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority. At r23 the independent REV readiness decision returned ACCEPT WITH CONDITIONS: DIAGNOSTIC DESIGN READINESS IS ACCEPTED; actual host availability, Owner resource authority and EX execution authority are NOT established; the EP-controlled readiness conditions are part-discharged (COND-A, COND-C, COND-D) and part-open (COND-B host availability, COND-E workspace exception); Owner C-5 is pending; the EX assignment is PREPARED and NOT AUTHORISED. At r24 the Owner returned C-5 PARTIALLY: the Windows toolchain installation proposal is APPROVED, software installation is NOT authorised, the export-materialised workspace arrangement is REFUSED (COND-E remains blocked), bounded elevated inbox ETW capture is APPROVED (COND-D operational capability still unverified), and the frozen 40-repetition / 2-build / 45-minute GLOBAL / zero-spend budget is APPROVED."
 predecessors:
   - "Observed recurrence: rust-verify run 50810943976, Windows job 156808621155, step 57 'Windows N102 event-identity repeatability (Windows only, 12 runs)', repetition 1 Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237 (test n102_01_extra_inheritable_handle_is_excluded, blob f1b488181f424a0225e0981d2c83df8224a753d7, unchanged at cbfc2ffe/129b9df0/1f33e5fc)"
   - "Independent REV decision attempt 2 C-4 seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27:.docs/reports/S14/rev-m1-02-review-02/execution-report.md (route A supported; registration to EP, readiness to REV)"
   - "MCA concurrence in principle on the separate bounded diagnostic scope (Owner dispatch): not Owner host/compute approval and not EX execution authority"
   - "Independent REV readiness decision seaop/communication@6cf6d49dfa840f83de3d9242f74b6eac431cef05:.docs/reports/S51/rev-n102-diag-01-ready/execution-report.md (blob 83840f19d2ff85d72b46348d52f0dc43608b48ff; raw-bytes SHA-256 ddba1ac18f7675fe82b42ff5a85f9cb61b413fc32282e87f187b635d333473b4; parent 0d7d14bba6e81bfffaf4c29b21372fbc4102ba94; readiness attempt 1; ACCEPT WITH CONDITIONS, RD-1 to RD-10, COND-A to COND-F)"
+  - "Owner C-5 PARTIAL decision at r24 (Owner return, recorded by EP): host route prepare-installation-proposal APPROVED; workspace authority REFUSED; capture authority approve-bounded-elevated-inbox-ETW APPROVED; budget authority approve-40-reps-2-builds-45-min-global-zero-spend APPROVED; software installation, permanent-checkout reconciliation, alternative clone/worktree/alternate source workspace and diagnostic EX execution NOT authorised"
+  - "EP r24 consumption of the EX M1-02 C-1 submission and commission of its independent REV confirmation (M1-02-REV-CONFIRM-01 r1) - a separate S14 matter, not an S51 authority"
   - "Preserved M1-08 acceptance and closure pins (bounded investigation, 4 repetitions / 72 canary executions / ~13.47 s, 0 failures; not a fault resolution)"
-gate: "Diagnostic DESIGN readiness is accepted at 6cf6d49 (independent REV, ACCEPT WITH CONDITIONS) but EX EXECUTION IS NOT AUTHORISED. Still binding before any EX execution: (i) COND-B - a concrete, actually available Windows build-capable host (the permanent local host has no link.exe, no Visual Studio/vswhere and no rustup/rustc/cargo on PATH, so it cannot build); (ii) COND-E - the lawful baseline/candidate workspace arrangement, which needs explicit Owner authority for an export-materialised arrangement because D-1 and permanent-checkout reconciliation remain Owner-reserved; (iii) the Owner C-5 decision recorded affirmatively (host, workspace, compute with maximum additional spend zero, frozen budget, capture privilege, containment, consequences); (iv) a separate EP EX authorisation naming the exact subjects and the frozen budget. No production remediation; non-reproduction is not resolution; any production correction needs a separately authorised remediation order; EX assignment .docs/assignments/N102-DIAG-01-EX.md is PREPARED - NOT AUTHORISED."
+gate: "Diagnostic DESIGN readiness is accepted at 6cf6d49 (independent REV, ACCEPT WITH CONDITIONS) but EX EXECUTION IS NOT AUTHORISED. Still binding before any EX execution: (i) COND-B - a concrete, actually available Windows build-capable host (the permanent local host has no link.exe, no Visual Studio/vswhere and no rustup/rustc/cargo on PATH, so it cannot build); (ii) COND-E - the lawful baseline/candidate workspace arrangement, which needs explicit Owner authority for an export-materialised arrangement because D-1 and permanent-checkout reconciliation remain Owner-reserved; (iii) the Owner C-5 decision recorded affirmatively (host, workspace, compute with maximum additional spend zero, frozen budget, capture privilege, containment, consequences); (iv) a separate EP EX authorisation naming the exact subjects and the frozen budget. No production remediation; non-reproduction is not resolution; any production correction needs a separately authorised remediation order; EX assignment .docs/assignments/N102-DIAG-01-EX.md is PREPARED - NOT AUTHORISED, revised to r2 at r24 to remove the typed-error-only automatic fallback (capture privilege is approved; COND-D still requires OS-level child lifecycle evidence or a separately reviewed instrumentation boundary)."
 status: "blocked"
 candidate_ref: "no candidate branch (diagnostic evidence only); baseline cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 versus corrective candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "diagnostic evidence only; no integration, no product write; D-Target and release remain Owner-reserved"
-workspace: "solo-ep-n102-diag-01-ready (this r23 EP run); solo-ex-n102-diag-01 allocated for the prepared EX run but NOT ISSUED"
+workspace: "solo-ep-m1-02-confirm-c5 (this r24 EP run); solo-ex-n102-diag-01 allocated for the prepared EX run but NOT ISSUED"
 actor: "OWN"
 attempt: 1
-record_revision: 2
+record_revision: 3
 
 
 next_action: >-
-  OWNER C-5 DECISION REQUIRED; no EX execution exists. The Owner must answer the single approval package returned by EP
-  (.docs/reports/S51/ep-n102-diag-01-ready/execution-report.md, section 9): approve or refuse a Windows build-capable host
-  (an Actor-operated native Windows host with MSVC link.exe, the Windows SDK and the pinned rustc 1.99.1 toolchain, or a
-  separately authorised hosted-runner diagnostic mechanism - the unchanged rust-verify workflow cannot run the custom
-  comparison loop), approve or refuse the export-materialised two-subject workspace arrangement under run-owned .temp/
-  scratch, record the frozen numeric budget (20 baseline + 20 candidate repetitions maximum, one build per side, 45-minute
-  GLOBAL wall-clock including preparation, builds, execution, capture and cleanup, maximum additional spend zero, no
-  concurrent full-workspace build, no automatic retry, stop on any limit), approve or refuse the elevated inbox ETW
-  process-lifecycle capture (logman with the Microsoft-Windows-Kernel-Process provider), and accept the stated consequences
-  of approval, refusal and partial approval. If the Owner refuses the capture privilege the diagnostic may proceed with
-  typed-error-only capture and must record child lifecycle as not captured. After an affirmative Owner decision, EP
-  discharges COND-B and COND-E on that authority and only then issues the separate EX authorisation naming the exact
-  subjects. Until then the assignment .docs/assignments/N102-DIAG-01-EX.md and handoff
-  .docs/handoffs/HO-N102-DIAG-01-EX.md stay PREPARED - NOT AUTHORISED, N102 remains an open, unproven intermittency, and no
-  resolution, remediation, integration or closure is claimed.
+  OWNER DECISION REQUIRED - NARROWED AT r24; no EX execution exists and none is authorised. The Owner has returned C-5
+  PARTIALLY: (a) the host route is APPROVED FOR PREPARATION ONLY - a Windows toolchain installation proposal is published in
+  .docs/reports/S14/ep-m1-02-confirm-c5/execution-report.md section 5, and actual installation is NOT authorised; (b) the
+  export-materialised workspace arrangement is REFUSED, so COND-E remains BLOCKED; (c) bounded ELEVATED inbox ETW capture is
+  APPROVED (logman with the Microsoft-Windows-Kernel-Process provider), with operational capability still unverified; (d) the
+  frozen budget is APPROVED (20 baseline + 20 candidate repetitions, 40 total, one build per side and two builds maximum,
+  45-minute GLOBAL wall clock with T0 at the first preparation command, no new repetition after T+38, in-flight termination at
+  T+40, T+40 to T+45 for cleanup, zero additional spend, no concurrent full-workspace build, no automatic retry).
+
+  COND-D IS NOT SATISFIED BY TYPED-ERROR-ONLY EVIDENCE. This record corrects the earlier r23 wording that permitted
+  typed-error-only capture as an automatic fallback: independent COND-D requires OS-level child lifecycle evidence or a separately
+  reviewed instrumentation boundary, and Worker(WriteFailed) carries no child PID, exit code or timing. If ETW cannot satisfy the
+  requirement the diagnostic must STOP and route a separately reviewed alternative; it may not proceed on the typed error alone.
+
+  STILL OUTSTANDING before any EX execution: COND-B (a concrete, actually available build-capable Windows host - the permanent
+  local root has the pinned Rust 1.99.1 MSVC toolchain installed under the user profile but NOT on PATH, and has NO MSVC
+  link.exe, NO Visual Studio/Build Tools and NO Windows SDK, so it cannot link); COND-E (a lawful workspace arrangement - see the
+  alternative controlled-reconciliation proposal in .docs/reports/S14/ep-m1-02-confirm-c5/execution-report.md section 6, which
+  requires a specific Owner decision and is NOT authorised); operational capture capability; and a separate EP EX authorisation
+  naming the exact subjects and the frozen budget. Diagnostic attempt 1 remains unspent. Non-reproduction is not resolution; no
+  remediation, integration, closure or release is authorised; D-Target and release remain Owner-reserved.

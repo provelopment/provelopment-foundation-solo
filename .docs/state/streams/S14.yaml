@@ -1,43 +1,49 @@
 stream_id: "S14"
 assignment: "M1-02"
-revision: 10
-milestone: "M1-02 - residual physical mapping/no-overwrite and independent candidate framing on the immutable v4 artefact/store. This is the M1-02 record after EP consumed the independent REV corrective outcome-review decision attempt 2 (ACCEPT IN PART / ACCEPT WITH CONDITIONS). Technical acceptance criteria are satisfied in substance (AC5 payload-bytes clause discharged; all twelve AC5-P items, C2-1, C2-2, E1 and E2 satisfied), but complete verification-gate satisfaction is NOT satisfied (mandatory Windows N102 gate failed at the candidate; downstream Windows mandatory steps not executed; four targeted Cargo commands not separately invoked), overall order acceptance is withheld, integration is prohibited, and M1-02 technical attempt 3 remains unspent. Conditions C-1 to C-5 are open. The corrective candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a) is preserved unchanged. The bounded diagnostic order N102-DIAG-01 (S51) has been registered under the EP registration authority the REV decision expressly allocates (C-4); independent REV readiness is commissioned and Owner host/workspace/compute authority (C-5) is reserved, so no EX diagnostic execution exists yet. No integration, closure, retirement or main promotion. At r23 EP consumed the independent REV readiness decision for the bounded diagnostic N102-DIAG-01 (S51; ACCEPT WITH CONDITIONS, seaop/communication@6cf6d49dfa840f83de3d9242f74b6eac431cef05) and scheduled the C-1 documentation-only evidence correction as the NEXT EXECUTABLE LOCAL ACTOR, because the diagnostic execution is blocked on Owner C-5 and C-1 needs no linker, build host or diagnostic run. C-1 consumes no M1-02 technical attempt; technical attempt 3 remains unspent. C-2 and C-3 remain separately governed, prepared and NOT authorised."
+revision: 11
+milestone: "M1-02 - residual physical mapping/no-overwrite and independent candidate framing on the immutable v4 artefact/store. This is the M1-02 record after EP consumed the independent REV corrective outcome-review decision attempt 2 (ACCEPT IN PART / ACCEPT WITH CONDITIONS). Technical acceptance criteria are satisfied in substance (AC5 payload-bytes clause discharged; all twelve AC5-P items, C2-1, C2-2, E1 and E2 satisfied), but complete verification-gate satisfaction is NOT satisfied (mandatory Windows N102 gate failed at the candidate; downstream Windows mandatory steps not executed; four targeted Cargo commands not separately invoked), overall order acceptance is withheld, integration is prohibited, and M1-02 technical attempt 3 remains unspent. Conditions C-1 to C-5 are open. The corrective candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a) is preserved unchanged. The bounded diagnostic order N102-DIAG-01 (S51) has been registered under the EP registration authority the REV decision expressly allocates (C-4); independent REV readiness is commissioned and Owner host/workspace/compute authority (C-5) is reserved, so no EX diagnostic execution exists yet. No integration, closure, retirement or main promotion. At r23 EP consumed the independent REV readiness decision for the bounded diagnostic N102-DIAG-01 (S51; ACCEPT WITH CONDITIONS, seaop/communication@6cf6d49dfa840f83de3d9242f74b6eac431cef05) and scheduled the C-1 documentation-only evidence correction as the NEXT EXECUTABLE LOCAL ACTOR, because the diagnostic execution is blocked on Owner C-5 and C-1 needs no linker, build host or diagnostic run. C-1 consumes no M1-02 technical attempt; technical attempt 3 remains unspent. C-2 and C-3 remain separately governed, prepared and NOT authorised. At r24 EP consumed that C-1 submission without self-accepting it, independently re-derived the Windows census from the preserved machine record (78 success / 67 skipped / 1 failure; Windows job 156808621155 = 34/38/1, the 38 skips splitting into 24 host-inapplicable and 14 prevented by the step-57 failure, including mandatory gates 59/61/63/64/66 and reporting step 70; step 56 success and step 57 failure preserved, no skipped gate counted as a pass), recorded the Owner C-5 PARTIAL decision (installation proposal approved; export workspace arrangement REFUSED; bounded elevated inbox ETW capture approved; 40-repetition/2-build/45-minute/zero-spend budget approved) and commissioned the independent REV confirmation M1-02-REV-CONFIRM-01 as the next local Actor. C-1 is consumed pending independent confirmation and is not accepted, closed or retired by EP."
 predecessors:
   - "Independent REV decision attempt 2 seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27:.docs/reports/S14/rev-m1-02-review-02/execution-report.md (blob 3a43563637e2b98e8d919cfcdd83dcc73ae9fa40; publication 802687aa7cae0229e8323a73c49c778857a2f97d then post-publication amendment f2c1d6b; ACCEPT IN PART / ACCEPT WITH CONDITIONS; conditions C-1 to C-5; attempt 3 unspent)"
   - "EX corrective submission seaop/communication@d635cb33a2ca7fd76678b4c374960666babd1df7:.docs/reports/S14/ex-m1-02-corrective/execution-report.md (blob 8b78e4c8c360fc89a171436389f3ac0a364ad76c; 23 evidence companions; corrective candidate 1f33e5fc)"
   - "EP corrective review commission r21 seaop/communication@083f346ebe37ba2c279b8df7e6c800aee8aa90d4 (assignment M1-02-REV-REVIEW-02 r1 AUTHORISED; S14 record_revision 8)"
   - "EP r22 registration of N102-DIAG-01 (S51) and commissioning of its independent REV readiness (this publication; SHA reported in the Owner return, not predicted here)"
-gate: "Mandatory Windows N102 event-identity repeatability gate unsatisfied; conditions C-1 to C-5 open; overall order acceptance withheld; integration prohibited; technical attempt 3 unspent; no self-acceptance, closure or retirement. C-1 (documentation-only) is the next executable local Actor at r23; C-2/C-3 remain blocked; N102-DIAG-01 execution remains blocked on Owner C-5."
+  - "EX C-1 evidence-correction submission seaop/communication@7e7c66ca364773111300feae8dd269c3954ce5cc (two commits 6198bbfb then 7e7c66ca from parent e1e3ccd82104bac92256368c74c7f2e4eb79aaca; seven added paths, 1,014 insertions, zero modifications, zero deletions, nothing outside .docs/reports/S14/ex-m1-02-evidence-correction/; report blob d6211670f61d63faca072c92ede731ad162dba3c; preserved originals 24/24 unchanged, report blob 8b78e4c8c360fc89a171436389f3ac0a364ad76c); EC-1 to EC-6 EX self-assessed, EC-7 pending independent confirmation"
+  - "Independent REV M1-02 corrective outcome-review decision attempt 2 conditions C-1 to C-5 (seaop/communication@f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27; blob 3a43563637e2b98e8d919cfcdd83dcc73ae9fa40) - C-4 done at r22, C-1 consumed pending confirmation at r24, C-2 and C-3 NOT authorised, C-5 partially returned"
+gate: "Mandatory Windows N102 event-identity repeatability gate unsatisfied; M1-02 overall order acceptance withheld; integration prohibited; technical attempt 3 unspent; no self-acceptance, closure or retirement. At r24: C-1 is CONSUMED PENDING INDEPENDENT CONFIRMATION (M1-02-REV-CONFIRM-01 commissioned; EC-7 not self-accepted and not closed by EP); C-2 and C-3 remain NOT authorised; Owner C-5 is PARTIALLY RETURNED (Windows toolchain installation proposal approved, temporary Git archive export workspace arrangement REFUSED, bounded elevated inbox ETW capture approved, 40-repetition/2-build/45-minute/zero-spend budget approved) with COND-B and COND-E still undischarged, so N102-DIAG-01 execution remains NOT AUTHORISED pending a separate EP authorisation."
 status: "rework-required"
 candidate_ref: "solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (tree b1b2d12e9091e7c5dfc0ba97116cedd0c0ce4a2a; single parent 129b9df017146f2df440db60f00698176a13ee17; exactly one added test file crates/solo-cli/tests/publication_artefact_payload_framing.rs blob 236c19f7fa35385a597a5604af5392beb9598ced SHA-256 4108354bc6411a160a7daf4e5b04ed38d96a5d9cb0811019dad3aa52c76823b5; cumulative cbfc2ffe..1f33e5fc two added test files and 2,341 insertions, zero modifications, zero deletions); preserved unchanged; not accepted, not integrated, not closure-eligible"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "solo-wo-118-avif-v4-r01@cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 (current integrated technical revision, unchanged; no integration authorised) and seaop/communication (report/state/assignment/handoff/plan publication only); promotion to main remains Owner-reserved (D-Target)"
-workspace: "solo-ep-m1-02-post-review"
-actor: "EX"
+workspace: "solo-ep-m1-02-confirm-c5"
+actor: "REV"
 attempt: 2
-record_revision: 10
+record_revision: 11
 
 next_action: >-
-  M1-02 is HELD AGAINST INTEGRATION under conditions C-1 to C-5; no acceptance, closure, retirement, release or main promotion
-  exists and technical attempt 3 remains unspent. SEQUENCING AT r23 (EP decision after consuming the S51 readiness report): the C-1
-  documentation-only evidence correction (assignment .docs/assignments/M1-02-EVIDENCE-CORRECTION-EX.md r1 AUTHORISED; handoff
-  .docs/handoffs/HO-M1-02-EVIDENCE-CORRECTION-EX.md r2 with the hold satisfied; alias solo-ex-m1-02-evidence-correction; slot
-  .docs/reports/S14/ex-m1-02-evidence-correction/execution-report.md) is the NEXT EXECUTABLE LOCAL ACTOR. Its scheduling hold
-  ("held behind the primary S51 readiness dispatch") is satisfied because that dispatch published at
-  6cf6d49dfa840f83de3d9242f74b6eac431cef05; it runs serially and consumes no M1-02 technical attempt. C-2 and C-3 remain
-  separately governed, prepared and NOT authorised until the N102 disposition, a build-capable Windows host and Owner C-5 exist. The bounded diagnostic order N102-DIAG-01 (stream S51) is registered and its
-  independent REV readiness is commissioned (assignment .docs/assignments/N102-DIAG-01-REV-READY.md; handoff
-  .docs/handoffs/HO-N102-DIAG-01-REV-READY.md; slot .docs/reports/S51/rev-n102-diag-01-ready/execution-report.md); that readiness
-  review is documentation and source inspection only and requires no Owner host/compute authority, which remains reserved (C-5)
-  and is required before any EX diagnostic execution. Two subordinate assignments are established under M1-02 and are NOT additional
-  work orders: M1-02-EVIDENCE-CORRECTION-EX (C-1, documentation-only; it needs no build host and may run serially after the primary
-  S51 readiness dispatch publishes; assignment .docs/assignments/M1-02-EVIDENCE-CORRECTION-EX.md) and M1-02-VERIFICATION-COMPLETION-EX
-  (C-2 and C-3 together with the four individual targeted Cargo commands on a build-capable Windows host; it is prepared but NOT
-  authorised and is blocked until the N102 disposition, a build-capable host, and host/compute readiness are established; assignment
-  .docs/assignments/M1-02-VERIFICATION-COMPLETION-EX.md). This record corrects the stale r8 next_action wording that named the live
-  communication tip d635cb33a2ca7fd76678b4c374960666babd1df7: the communication tip at r22 entry was
-  f2c1d6b96bc9a5f71876b8a8ea184ed6238bbe27 and the receiving Actor must validate the actual live tip at its own entry, not this
-  record's value. No build, test, scan, N102 reproduction, diagnostic execution, CI dispatch or product/state/plan/assignment write
-  beyond the authorised EP documentation. S50 carries a pre-existing revision-field/record_revision discrepancy (revision 3 vs
-  record_revision 5) that is recorded here and NOT modified by EP.
+  M1-02 remains HELD AGAINST INTEGRATION and is NOT closed, accepted, retired or integrated. THE NEXT EXECUTABLE LOCAL ACTOR IS
+  REV under the subordinate assignment M1-02-REV-CONFIRM-01 r1 (authorised at r24): handoff .docs/handoffs/HO-M1-02-REV-CONFIRM-01.md,
+  alias solo-rev-m1-02-confirm-01, slot .docs/reports/S14/rev-m1-02-confirm-01/execution-report.md (verified absent at 7e7c66c),
+  state S14 record_revision 11 attempt 2. It must attempt EC-7 only: independently confirm or reject the C-1 evidence correction
+  (census EC-1, transcript EC-2, E2 fragment EC-3, preservation EC-4, no invention EC-5, narrative and values EC-6), assess the
+  run-hygiene deviation W-1 to W-6 and the reference defects R-1/R-2, and issue an explicit CONFIRMED / CONFIRMED WITH CONDITIONS /
+  NOT CONFIRMED disposition. It must re-derive the census itself and must not accept M1-02, modify historical records, build, test,
+  scan, dispatch CI, reproduce N102, install anything or move any attempt.
+
+  C-1 confirmation, when it exists, discharges only a presentation condition. C-2 (four targeted Cargo commands individually at
+  1f33e5fc on a build-capable host, or a prospective-only EP contract decision) and C-3 (reach the Windows mandatory steps
+  59/61/63/64/66 with the gate set intact) remain separately governed and NOT authorised: both require a build-capable Windows host
+  and a lawful workspace, neither of which exists today. Owner C-5 has been PARTIALLY returned at r24 and is NOT fully discharged:
+  preparation of a Windows toolchain installation proposal is APPROVED (proposal published in
+  .docs/reports/S14/ep-m1-02-confirm-c5/execution-report.md section 5), software installation is NOT authorised, the export-materialised
+  workspace arrangement is REFUSED (COND-E blocked), bounded elevated inbox ETW capture is APPROVED (COND-D operational capability
+  still unverified, and a typed-error-only capture is NOT an authorised substitute), and the 40-repetition / 2-build / 45-minute GLOBAL /
+  zero-spend budget is APPROVED and frozen. An alternative controlled-reconciliation workspace proposal is published in the same report
+  section 6 and requires a specific Owner decision before it may be executed.
+
+  The bounded diagnostic order N102-DIAG-01 (S51) remains REGISTERED, PREPARED and NOT AUTHORISED; diagnostic attempt 1 is unspent.
+  Execution additionally requires a real build-capable Windows host, an approved and established workspace arrangement, operational
+  capture capability, discharge of COND-B and COND-E, and a separate EP execution authorisation naming exact subjects and the frozen
+  budget. No build, test, scan, N102 reproduction, diagnostic execution, CI dispatch, installation, workspace reconciliation, integration,
+  deployment, release or G11 retirement is authorised by this record. S50 keeps its pre-existing revision-field discrepancy (revision 3
+  vs record_revision 5); it is recorded here and NOT modified by EP.
