@@ -1,6 +1,6 @@
 stream_id: "S51"
 assignment: "N102-DIAG-01"
-revision: 14
+revision: 15
 milestone: >-
   N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority.
   AT r31 EP CONSUMED THE STOPPED PREREQUISITE RETURN, ISSUED THE CORRECTED CAPTURE CONFIGURATION, AND CONTAINED A SEPARATE PUBLICATION INCIDENT. No build, no repetition, no ETW session and no clock was consumed by EP, and the ETW prerequisite itself consumed nothing. (1) THE ETW PREREQUISITE RETURN IS CONSUMED AS A PRE-CAPTURE STOP, NOT AS A HOST-CAPABILITY RESULT: operational ETW capability NOT DEMONSTRATED, stopped before any capture act on BLOCKER-1; independently verified from the published record as zero sessions, zero elevations, zero stimuli, zero traces, zero decodes, zero compilations, no T0, no diagnostic preparation; ETW-2 is the failing criterion and ETW-3 to ETW-6 remain NOT RUN and are NOT converted into passes; the two publication commits dab2364 (parent c87c0b4, tree 465c329e, one added path, +343/-0) and 31dcee4 (parent dab2364, tree 899ad8f4, same path, +24/-0) are re-derived, cumulative 367 insertions and zero deletions over one path, and BOTH are preserved unrewritten. (2) BLOCKER-1 IS RESOLVED AS AN EP CONFIGURATION DEFECT: the operative command omitted the ETW level; the provider Microsoft-Windows-Kernel-Process (GUID 22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716) declares exactly one level win:Informational (0x04), events 1 ProcessStart and 2 ProcessStop are declared at level 4, and EnableLevel is documented as a maximum compared as event level <= EnableLevel in the range 1 to 255; the explicit token win:Informational is therefore authorised at r2 and EP records that the omission originated in its own r30 plan section 4.16.7 and the r1 assignment, not in the execution. EP claims no knowledge of what an omitted level resolves to and requires no empirical test of the defective r1 command. (3) THE CORRECTED PREREQUISITE IS ISSUED: N102-ETW-PREREQ-01-EX r1 advances to r2 with the explicit level, the transient-retry ambiguity removed (one session-start attempt, no retry), the scratch prefix corrected to the executing role, read-only inspection tooling explicitly separated from the two capture and decode tools, the accounting restated, and a mandatory fail-closed publication procedure added as section 7. (4) A MATERIAL GOVERNANCE INCIDENT IS RECORDED SEPARATELY: the accidental deletion and restoration of refs/heads/seaop/communication during the r1 publication is NOT an ordinary expected tracking-reference advancement and is NOT closed by successful restoration or by EP; it is routed to an independent AUD assessment (PUBINC-01-AUD-01 r1) on the separate governance stream S52, the responsible EX is barred from self-acceptance, and EP's own reasoning is recorded as a position to be tested rather than a conclusion. (5) NO FORMAL EXECUTION HOLD IS IMPOSED, with the reasoning recorded at plan section 4.17.6 and its conditions binding; if AUD returns a critical or major finding, affected progression is held until the recorded correction is applied and verified. (6) THE DIAGNOSTIC ADVANCES r4 TO r5 BY ONE PRECISE CONSISTENCY CORRECTION ONLY: section 6 now states the explicit level and the two gate references name the current r2 revisions; no design, subject, criterion, budget, clock, stop or recovery clause is reopened or changed. (7) THE CONFIRMATION DEPENDENCY IS CORRECTED: N102-ETW-PREREQ-01-REV-CONFIRM advances r1 to r2 and is executable only against the corrected r2 return, never against the stopped r1 return as though capability had been demonstrated. THE FROZEN INSTRUMENT REMAINS FROZEN AND UNAMENDED at blob b50adb606ec9785380040261c2ea04433113239f (94134 bytes), re-resolved at r31 with the same object identity; its sections 6 to 8 are not amended and E-1 to E-8 remain unsatisfied execution-time conditions.
@@ -70,8 +70,8 @@ candidate_ref: "no candidate branch (diagnostic evidence only); baseline cbfc2ff
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "diagnostic evidence only; no integration, no product write; D-Target and release remain Owner-reserved"
-workspace: "solo-ex-n102-etw-prereq-03"
-actor: "EX"
+workspace: "solo-rev-ep-recovery-01-ready"
+actor: "REV"
 attempt: 1
 
 next_action: >-
@@ -102,4 +102,44 @@ next_action: >-
   stays CONSUMED and unreplenished, the diagnostic attempt, both builds, all forty repetitions and the 45-minute clock are
   untouched, and expenditure remains zero. The ETW act is capability-only and is not diagnostic preparation or diagnostic
   evidence.
-record_revision: 14
+  AT r36 THE r4 ETW PREREQUISITE RESULT AND ITS NARROW CONFIRMATION ARE CONSUMED AS A DEFECT FINDING, AND THE N102 DEFICIENCY
+  IS ROUTED TO BOUNDED CORRECTIVE ENGINEERING RATHER THAN ANOTHER REPETITION. (1) The r4 return
+  .docs/reports/S51/ex-n102-etw-prereq-03/execution-report.md and the narrow confirmation
+  .docs/reports/S51/rev-n102-etw-prereq-01-confirm-02/execution-report.md, both at
+  seaop/communication@28d36aa2fe7c092ecc9b24ee685f759421bec324, are consumed without re-adjudication and without converting
+  anything into a pass. EC-1, EC-3, EC-5, EC-6 and EC-7 PASS on their own evidence; EC-4 is NOT RUN because the single
+  authorised stimulus was never launched; EC-2 does NOT PASS on per-session provider-list coverage. OPERATIONAL ETW
+  CAPABILITY: NOT DEMONSTRATED, and the confirmation's NOT CONFIRMED verdict stands. (2) THE CAUSES ARE DEFECTS IN THE RUN'S
+  OWN CONTROL HARNESS, not host, configuration or product defects: a fixed 120-second readiness window against a mandatory
+  elevated inventory that took about 151 seconds (D-2); an observation timeout that expired before the helper finished
+  (D-3); a logman name-column extractor splitting on two-or-more spaces, so names overflowing the fixed-width column were
+  never queried (L-1); an operational start still issued after the run's own gate had recorded failure; and coverage
+  reported in a merged form that mixed unqueried with non-emitting sessions. (3) THE CORRECTIVE ROUTE IS THE BOUNDED
+  ENGINEERING ORDER N102-ETW-PREREQ-02 (plan 4.25.6) - a SUBORDINATE corrective order under this registered order, NOT a
+  register row, register stays 38. Assignment .docs/assignments/N102-ETW-PREREQ-02-EX.md r1, handoff
+  HO-N102-ETW-PREREQ-02-EX r1, alias solo-ex-n102-etw-prereq-02, report slot
+  .docs/reports/S51/ex-n102-etw-prereq-02b/execution-report.md, candidate branch solo-wo-n102-etw-prereq-02-r01 from
+  cbfc2ffe1162bb8c079b7e5c1478e08b9f079975, writes confined to a new tools/etw-prereq/ tree. It corrects five defects:
+  completion-signalled readiness rather than a fixed window; inhibition of logman start on gate failure; separator-derived
+  complete session-name and provider inventory parsing; three-way coverage accounting that is never merged; and an unchanged
+  evidence and privacy specification. It requires regression tests RT-1 to RT-5 on pinned fixtures, each with a negative case
+  that fails as designed, and it makes the harness a durable reviewed repository artefact for the first time - the measure
+  that prevents recurrence, since both prior failures were possible only because the harness existed solely in run scratch.
+  (4) AT r36 THE CORRECTIVE ORDER IS AT THE READINESS GATE ONLY: EX DOES NOT ACT, and the session part is NOT authorised. Its
+  independent readiness review is commissioned at .docs/assignments/EP-RECOVERY-01-REV-READY.md r1, alias
+  solo-rev-ep-recovery-01-ready, answering RD-1 to RD-9 including the blocking question whether anything relaxes EC-1 to
+  EC-7, a privacy exclusion, a bound or an acceptance criterion. (5) RESERVED AUTHORITY IS ROUTED SEPARATELY AND BLOCKS
+  NOTHING: one further bounded elevated ETW session is prepared as
+  .docs/decisions/N102-ETW-PREREQ-02-OWNER-DECISION.md (D-ETW-R4-01) and is AWAITING OWNER DECISION, asked once in minimum
+  form, with no product order waiting on it. A REFUSE ends the ETW capability route on current evidence - C2 stays
+  unsatisfied, the diagnostic does not execute and M1-02 remains held - while product delivery is unaffected. (6) ACCOUNTING
+  AFTER r4, UNCHANGED BY THIS REVISION: ETW r1 start ZERO consumed; ETW r2 start ONE consumed; the Owner-approved r4 start
+  ONE consumed by the r4 run; NO start available, none replenished, no retry permitted. Diagnostic attempt 1 UNSPENT; builds
+  2 of 2 available; repetitions 40 of 40 available; 45-minute clock NOT STARTED; additional expenditure ZERO; register 38.
+  COND-B operational undischarged; COND-D operational undischarged; COND-E execution-time conditions unsatisfied; C-2 and
+  C-3 verification credit NONE; M1-02 integration HELD; PUBINC-F01 remains MAJOR. (7) N102-DIAG-01 REMAINS CONDITIONALLY
+  AUTHORISED - NOT EXECUTABLE. Nothing in this revision authorises diagnostic execution, a further ETW session, an
+  elevation, a build, a repetition, a clock, a subject, a workspace reconciliation, a checkout switch, a restoration, a
+  product correction of N102, integration, closure, release or deployment. The AC4 N102 gate at plan 4.9 remains binding and
+  unweakened, and non-reproduction is not resolution.
+record_revision: 15

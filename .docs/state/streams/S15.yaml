@@ -1,0 +1,54 @@
+stream_id: "S15"
+assignment: "M1-03-EX"
+revision: 1
+milestone: >-
+  M1-03 - residual Platform catalogue/source/root verification and exact revision/root/pin retention at the existing library
+  seams. Substantive product implementation contributing to M1 completion and to the M2 usable local publishing path.
+  Registered and issued by EP at plan r36 under the Owner direction of EP-RECOVERY-01, which requires product delivery to
+  resume and forbids concentration on verification prerequisites at the expense of engineering progress. This order has NO
+  N102 dependency: its only predecessor is the closed M1-01 acceptance. Scope is the residual Platform catalogue, platform
+  source read and Platform graphic baseline behaviour only - exact approved catalogue rows and absence of unapproved
+  references, retained and opened/closed revision/root/pin state with exact identity, substituted root/revision/catalogue
+  refusal, missing/extra/empty reference refusal each with a control, and preservation of the opt-in catalogue and the zero
+  automatic graphics defaults rule. governed_graphic_delivery.rs is excluded because M1-06 owns it and the dependency order
+  must not be inverted. No new dependency, no version change, no workflow edit, no deployment, no release, no promotion to
+  main. At r36 the order is at the READINESS gate only: EX execution is NOT authorised until the independent readiness
+  disposition is returned and EP has discharged any conditions on a later revision. No candidate branch exists yet.
+predecessors:
+  - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (M1-01 closed; M1-01 records and S11 retired under G11 with that evidence reachable)"
+  - "M1-09 closure 7376c36157ecad91ad0a006bdd715fe9f1be8224:.docs/reports/S13/rev-m1-09-integration-confirm/execution-report.md (integrated technical revision cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; NF-05 GAP open and carried)"
+  - "Execution plan r36 4.2 (M1-03), 4.8 (F1-F6 live currency obligations), 4.18 (consolidated publication control), 4.19 (recovery provision), 4.25.4 (issue of this order) - published at the seaop/communication tip read at entry"
+  - "No N102 dependency: neither the N102 diagnostic nor the ETW prerequisite gates this order, and this record deliberately creates no such dependency"
+gate: >-
+  READINESS GATE ONLY. The bounded order M1-03-EX r1 is issued and its independent readiness review is commissioned at
+  .docs/assignments/EP-RECOVERY-01-REV-READY.md r1 (handoff HO-EP-RECOVERY-01-REV-READY r1, alias
+  solo-rev-ep-recovery-01-ready, slot .docs/reports/S15/rev-ep-recovery-01-ready/execution-report.md). EX DOES NOT ACT on
+  revision r1. Execution becomes available only when the readiness disposition is returned and EP issues the post-readiness
+  revision discharging any conditions. Acceptance requires AC-1 to AC-6 observed on the candidate with the targeted tests and
+  the standard gates actually run and reported; integration requires a SEPARATE integration authorisation naming the exact
+  candidate, expected target tip and checks. No acceptance, integration, closure, retirement or promotion follows from this
+  record, and main remains Owner-reserved under D-Target.
+status: "submitted-for-readiness"
+candidate_ref: "none yet - candidate branch solo-wo-m1-03-r01 to be created by EX only after the readiness disposition and the post-readiness revision"
+base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
+candidate_sha: null
+target_ref: "solo-wo-118-avif-v4-r01 (and only under a separate integration authorisation); seaop/communication for report/state/assignment/handoff publication only; main is Owner-reserved (D-Target)"
+workspace: "solo-rev-ep-recovery-01-ready"
+actor: "REV"
+attempt: 1
+next_action: >-
+  The next act is NOT an EX run. It is the independent readiness review of M1-03-EX r1 by REV at alias
+  solo-rev-ep-recovery-01-ready, slot .docs/reports/S15/rev-ep-recovery-01-ready/execution-report.md, answering RD-1 to RD-9
+  for this order and returning ACCEPT / ACCEPT WITH CONDITIONS / REVISE to EP.
+  WORKSPACE FIELD SEMANTICS (applying the S14 r25 convention consistently): the workspace field names the Actor-run alias
+  accountable for the next action recorded here - the RECEIVER - not the run that wrote the record. The EX alias for this
+  order, once authorised, is solo-ex-m1-03 with report slot .docs/reports/S15/ex-m1-03/execution-report.md.
+  ON A READINESS ACCEPT OR DISCHARGED CONDITIONS, EP issues M1-03-EX r2 as AUTHORISED and EX executes: candidate branch
+  solo-wo-m1-03-r01 from base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975, writes confined to the five named source files and
+  their tests, the targeted platform_asset and platform_graphic_baseline tests plus the standard gates actually run, a
+  candidate commit and a locally published report, returning the candidate SHA and exact check results to EP. Free standard
+  GitHub-hosted CI is permitted under G08 (public, no deployment); paid processing and any deployment remain reserved.
+  NOT AUTHORISED by this record: any write to main, any integration, any release, any deployment, any dependency or version
+  change, any workflow edit, any edit to governed_graphic_delivery.rs, any N102 work, any change to the held M1-02 state or to
+  the AC4 N102 gate, and any self-acceptance.
+record_revision: 1
