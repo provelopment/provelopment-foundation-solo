@@ -2414,33 +2414,33 @@ Dispositions available to it: **CONFIRMED**, **CONFIRMED WITH CONDITIONS**, or *
 
 **4.30.3 `N102-RESOLUTION-01` is CLOSED under G11, and the closure is not release.** The closure decision is `.docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md`, published by local Git under §4.18 and verified by readback before any retirement. The direct CI log-content evidence quoted by the confirming run is preserved **inside that pinned confirmation record** alongside, and never in place of, the reproducible workflow-object and step-outcome evidence. Closure retires records and authorises **no** acceptance, promotion, release, deployment or paid processing; `D-Target` and `main` remain Owner-reserved.
 
-**4.30.4 Retirement ledger — every consumed record replaced by a reachable commit, path and blob.** The retirement is issued in its own transaction immediately following the verified closure publication. The carrying commit is the **closure publication**, whose identifier is returned in the EP Owner return and recorded in the table below inside the retirement transaction; each row is thereby reachable by exact commit, path and blob, and no live document is left pointing at a path that no longer exists.
+**4.30.4 Retirement ledger — every consumed record replaced by a reachable commit, path and blob.** The retirement is issued in its own transaction immediately following the verified closure publication. The carrying commit is the verified closure publication **6d051026502e7720d4843895e2f2a390c1b516cf**, recorded here inside the retirement transaction; each row is thereby reachable by exact commit, path and blob, and no live document is left pointing at a path that no longer exists.
 
 | # | Retired path | Carrying commit | Blob | Exact gate |
 |---|---|---|---|---|
-| 1 | `.docs/assignments/N102-RESOLUTION-01-EP.md` | closure publication | `e00623aa48a89c591fba29d2293dbddcd85c8cab` | §4.30.2 |
-| 2 | `.docs/handoffs/HO-N102-RESOLUTION-01-EP.md` | closure publication | row note | §4.30.2 |
-| 3 | `.docs/reports/S51/ep-n102-resolution-01/execution-report.md` | closure publication | row note | §4.30.2 |
-| 4 | `.docs/assignments/N102-RESOLUTION-01-EX.md` | closure publication | `e00623aa48a89c591fba29d2293dbddcd85c8cab` | §4.26.3 |
-| 5 | `.docs/handoffs/HO-N102-RESOLUTION-01-EX.md` | closure publication | `602af1b2e1bf2e48bb3d60a46913d5201ad877b7` | §4.26.3 |
-| 6 | `.docs/assignments/N102-RESOLUTION-01-REV-READY.md` | closure publication | `6172232a02f9251c6cd464d06360aa559915b658` | §4.27 |
-| 7 | `.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md` | closure publication | `c77f65ddd909a9ff649beb3a6405118fce9a65df` | §4.27 |
-| 8 | `.docs/reports/S51/ex-n102-resolution-01/execution-report.md` | closure publication | `c3a513929341861db9fc56c018b21a746096b0e5` | §4.28 |
-| 9 | `.docs/assignments/N102-RESOLUTION-01-REV-REVIEW.md` | closure publication | row note | §4.28 |
-| 10 | `.docs/handoffs/HO-N102-RESOLUTION-01-REV-REVIEW.md` | closure publication | row note | §4.28 |
-| 11 | `.docs/reports/S51/rev-n102-resolution-01-review/execution-report.md` | closure publication | `c2a272987ba4691908b269dbac18b13fd4280070` | §4.28 |
-| 12 | `.docs/reports/S51/ep-n102-resolution-01-review-commission/execution-report.md` | closure publication | row note | §4.28 |
-| 13 | `.docs/assignments/N102-RESOLUTION-01-INT-EX.md` | closure publication | `293cf8a155142caa6fb8a6bbae878733259d4b77` | §4.29.1 |
-| 14 | `.docs/handoffs/HO-N102-RESOLUTION-01-INT-EX.md` | closure publication | `7491b57d62c08d283f1e32917ac6b9ba7cb79b16` | §4.29.1 |
-| 15 | `.docs/reports/S51/ep-n102-resolution-01-integration-commission/execution-report.md` | closure publication | `9e4d30bb37e504ff0bf04737be2db92225248a93` | §4.29.1 |
-| 16 | `.docs/reports/S51/ex-n102-resolution-01-int/execution-report.md` | closure publication | `27a1be561f881518944c3e588224d5ce1cd4dd10` | §4.29.1 |
-| 17 | `.docs/reports/S51/ep-n102-resolution-01-int-confirm-commission/execution-report.md` | closure publication | `424ec8e842e0b3bca184afb688551c8d7ef430c1` | §4.29.2 |
-| 18 | `.docs/assignments/N102-RESOLUTION-01-INT-REV-CONFIRM.md` | closure publication | `56b8680bf20c0312792d7ff53ac504bb9dfbc5d5` | §4.29.2 |
-| 19 | `.docs/handoffs/HO-N102-RESOLUTION-01-INT-REV-CONFIRM.md` | closure publication | `34aae7d9e2f7c3928f6fd90980fdc57089385720` | §4.29.2 |
-| 20 | `.docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md` | closure publication | `85add94690d043f1f8bf7fb95bef5416a9ccefdd` | §4.30.1 |
-| 21 | `.docs/state/streams/S51.yaml` | closure publication | closing record, `record_revision: 20`, `status: closed` | §4.30.3 |
+| 1 | `.docs/assignments/N102-RESOLUTION-01-EP.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `e00623aa48a89c591fba29d2293dbddcd85c8cab` | §4.30.2 |
+| 2 | `.docs/handoffs/HO-N102-RESOLUTION-01-EP.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `fbfd8dd35300b4f8b309239c630b9a74a1f667f8` | §4.30.2 |
+| 3 | `.docs/reports/S51/ep-n102-resolution-01/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `62864a9161ce7f8cf126a57c0d92d7cd5c340c51` | §4.30.2 |
+| 4 | `.docs/assignments/N102-RESOLUTION-01-EX.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `e00623aa48a89c591fba29d2293dbddcd85c8cab` | §4.26.3 |
+| 5 | `.docs/handoffs/HO-N102-RESOLUTION-01-EX.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `602af1b2e1bf2e48bb3d60a46913d5201ad877b7` | §4.26.3 |
+| 6 | `.docs/assignments/N102-RESOLUTION-01-REV-READY.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `6172232a02f9251c6cd464d06360aa559915b658` | §4.27 |
+| 7 | `.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `c77f65ddd909a9ff649beb3a6405118fce9a65df` | §4.27 |
+| 8 | `.docs/reports/S51/ex-n102-resolution-01/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `c3a513929341861db9fc56c018b21a746096b0e5` | §4.28 |
+| 9 | `.docs/assignments/N102-RESOLUTION-01-REV-REVIEW.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `001ce6489c719745ae6094fd6910088d9b7909c3` | §4.28 |
+| 10 | `.docs/handoffs/HO-N102-RESOLUTION-01-REV-REVIEW.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `41e4ee90cc96822af1fa2f34497b6c10d23c0f89` | §4.28 |
+| 11 | `.docs/reports/S51/rev-n102-resolution-01-review/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `c2a272987ba4691908b269dbac18b13fd4280070` | §4.28 |
+| 12 | `.docs/reports/S51/ep-n102-resolution-01-review-commission/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `18ceeaf9d592d655ddab24496e4d8563c30a2f10` | §4.28 |
+| 13 | `.docs/assignments/N102-RESOLUTION-01-INT-EX.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `293cf8a155142caa6fb8a6bbae878733259d4b77` | §4.29.1 |
+| 14 | `.docs/handoffs/HO-N102-RESOLUTION-01-INT-EX.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `7491b57d62c08d283f1e32917ac6b9ba7cb79b16` | §4.29.1 |
+| 15 | `.docs/reports/S51/ep-n102-resolution-01-integration-commission/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `9e4d30bb37e504ff0bf04737be2db92225248a93` | §4.29.1 |
+| 16 | `.docs/reports/S51/ex-n102-resolution-01-int/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `27a1be561f881518944c3e588224d5ce1cd4dd10` | §4.29.1 |
+| 17 | `.docs/reports/S51/ep-n102-resolution-01-int-confirm-commission/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `424ec8e842e0b3bca184afb688551c8d7ef430c1` | §4.29.2 |
+| 18 | `.docs/assignments/N102-RESOLUTION-01-INT-REV-CONFIRM.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `56b8680bf20c0312792d7ff53ac504bb9dfbc5d5` | §4.29.2 |
+| 19 | `.docs/handoffs/HO-N102-RESOLUTION-01-INT-REV-CONFIRM.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `34aae7d9e2f7c3928f6fd90980fdc57089385720` | §4.29.2 |
+| 20 | `.docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md` | `6d051026502e7720d4843895e2f2a390c1b516cf` | `85add94690d043f1f8bf7fb95bef5416a9ccefdd` | §4.30.1 |
+| 21 | `.docs/state/streams/S51.yaml` | `6d051026502e7720d4843895e2f2a390c1b516cf` | closing record, `record_revision: 20`, `status: closed` | §4.30.3 |
 
-**Row note.** "row note" marks the six rows whose blob identifiers are read from the object store **inside the retirement transaction** and recorded there in the same authoritative place as the carrying commit; they are deliberately not predicted here. The two identical `e00623aa…` values in rows 1 and 4 are **not** a transcription error — both instruments carried byte-identical blob content at the carrying commit. **The readiness instrument has no handoff file** in this repository: it was issued as the assignment alone, and nothing is invented to make the pair symmetrical. **No path outside the `N102-RESOLUTION-01` chain is retired**, and the retirement is bounded exactly to these twenty-one rows.
+**Row note.** Every blob identifier in the table was read from the object store at the carrying commit **inside this retirement transaction**; none was predicted in advance. The two identical `e00623aa…` values in rows 1 and 4 are **not** a transcription error — both instruments carried byte-identical blob content at the carrying commit. **The readiness instrument has no handoff file** in this repository: it was issued as the assignment alone, and nothing is invented to make the pair symmetrical. **No path outside the `N102-RESOLUTION-01` chain is retired**, and the retirement is bounded exactly to these twenty-one rows.
 
 **4.30.5 What is expressly not touched.** `§4.9` and its **seven AC4 clauses** remain **byte-identical** and binding — closure retires records, never the gate. The withdrawn `N102-DIAG-01` / `N102-ETW-PREREQ-01` / `N102-ETW-PREREQ-02` family, its instruments and every report in it — including `ep-n102-etw-correction`, `ep-n102-etw-r3-authorise`, `ex-n102-etw-prereq-01`, `ex-n102-etw-prereq-02`, `ex-n102-etw-prereq-03`, `rev-n102-etw-prereq-01-confirm` and `rev-n102-etw-prereq-01-confirm-02` — stays **preserved as history** and is **not** part of this retirement; no operational start is replenished. The earlier S51 investigation and reconciliation reports, the MCA report `mca-n102-resolution-01` and the Owner directive `.docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md` are historical evidence and are **not** touched. The register stays **38**; `N102-RESOLUTION-01` was never a row and closure adds none. The accepted candidate branch `solo-wo-n102-resolution-01-r01` and the integrated revision `2e6443950d597468e919ecf8c7cc17a8c82e70cd` are **never** rewritten, rebased, amended or deleted, and `main` is untouched.
 
