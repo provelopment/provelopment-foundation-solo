@@ -29,10 +29,22 @@ WCAG 2.2 AA (AAA aspiration), all 22 modules with manual and automated evidence,
 
 ## Active risks and decisions
 
-- Current advisory/pin and native-host evidence are unverified; re-prove on the approved baseline and authorise bounded remediation if necessary. N102 intermittent Windows isolation-canary cause remains unresolved; do not weaken or skip the gate. Accepted store reload evidence is host-specific; a refused adoption is not successful reload evidence.
+- Current advisory/pin and native-host evidence are unverified; re-prove on the approved baseline and authorise bounded remediation if necessary. **N102 is a contained engineering defect being resolved under the Owner directive recorded at [N102 resolution direction](#n102-resolution-direction-owner-directive-23-december-2026) and `.docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md`:** the probable cause is a probe stdin write race in the isolation canary; **ETW is not a prerequisite**; the mandatory canary gate remains fail-closed and unweakened; unaffected product development proceeds independently. Accepted store reload evidence is host-specific; a refused adoption is not successful reload evidence.
 - Conditional toolchain adoption and static-host conformance require actual proof; no forced always-on process, Node runtime or provider. Vercel is an intended future destination, not an approved deployment.
 - D-Video: approved closed external-video grammar/version/privacy and provider allowlist required before external video implementation. Native media and unrelated work may proceed independently after readiness. No unapproved change to existing owned-video contract.
 - D-Release facts: identify accountable Security Maintainer, actual contact and business-day calendar/timezone, verify attribution/actual NOTICE obligations and SBOM tooling/composition. §6C.3 and §6C.7 already settle support and security response policy; implement, do not reopen. Separate actual release decision; provider adoption/paid processing remain reserved.
 - D-Dependency and D-Target conditional: new material version/contract change or target promotion requires explicit authority, exact revision and scope. Do not merge to main by default.
+
+## N102 resolution direction (Owner directive, 23 December 2026)
+
+The Owner directive of 23 December 2026 is binding and is recorded in full at `.docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md`. It changes the N102 route, not the product outcome or any acceptance criterion.
+
+- **N102 is a contained engineering defect, not a programme gate.** It is resolved by correcting the failing Windows media-worker isolation canary's underlying defect, with regression evidence, and independently verifying the unchanged mandatory gate at the exact revision.
+- **ETW is not a mandatory diagnostic method.** The ETW prerequisite route and the reserved question `D-ETW-R4-01` are withdrawn prospectively; no further ETW session, elevation, capture or diagnostic clock is required. Historical instruments and verdicts remain published and unaltered.
+- **Probable cause identified, to be confirmed by EX.** The canary's probe modes answer and exit without reading stdin, while the Windows parent unconditionally writes a one-byte payload and treats a broken-pipe write as `WriteFailed`. That is a userspace scheduling race in the probe I/O contract, not a handle-isolation failure. EX must confirm or refute it and correct the actual cause.
+- **The AC4 N102 gate is unchanged.** The canaries and the 12-run repeat remain mandatory and fail-closed. No suppression, skip, reorder, `continue-on-error`, retry-until-pass, weakened assertion or fixture-only pass is permitted.
+- **Dependencies are isolated.** EP must ensure only the M1-02 verification/integration that runs the Windows gate, `J1` and M1 closure depend on N102. Every other product order, including `M1-03`, `M1-04`, `M1-05`, `M1-06`, `M1-07` and `M2-01` onward, proceeds independently. The correction is not on a product critical path.
+- **Independent verification is mandatory.** REV verifies the correction in a distinct session against the unchanged criteria; no Actor self-accepts and no resolution is declared on non-reproduction alone.
+- **Product delivery continues.** The `M1-03` readiness review and the product chain proceed in parallel within the established serial local-workspace scheduling rule.
 
 Maintain lean plans. Remove independently closed rows and consumed records after reachable evidence; EP preserves dependency proof and REV confirms integrated closure. No completed register or optional-ideas backlog.
