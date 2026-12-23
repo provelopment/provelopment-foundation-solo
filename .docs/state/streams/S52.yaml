@@ -1,6 +1,6 @@
 stream_id: "S52"
 assignment: "PUBINC-01"
-revision: 2
+revision: 3
 milestone: >-
   PUBINC-01 - independent governance remediation of the unauthorised deletion and restoration of refs/heads/seaop/communication
   during the S51 ETW prerequisite publication (governance assurance, not a product or diagnostic order), and its independent
@@ -38,6 +38,32 @@ milestone: >-
   longer exist and are not reconstructed; EC-7 is addressed by a sanitised successor report that does not erase history; the
   evidence-completeness and privacy requirements are reconciled field by field at plan 4.20.12; the successor instrument
   cannot bind before S52 closure, any required fresh Owner authority and a separate EP execution authorisation.
+  AT r33 EP CONSUMED THE INDEPENDENT REV CLOSURE-VERIFICATION RETURN AND CORRECTED THE FIVE RESIDUAL DOCUMENTARY FINDINGS, WITHOUT
+  CLOSING THE STREAM. The verdict is published at seaop/communication@33e3b95ec9e5a135f0161ac061f56d814a6b36ce
+  (.docs/reports/S52/rev-pubinc-01-close/execution-report.md, blob 06848faf9e1d2d765b8dbbaf77e970e9e9bb6217; parent
+  462118ed8f27910a3b779595cf50c813904c2ac4; tree 3a14c844220f53a01683b386b15bf1ce7bd33772; exactly one added path; +362/-0),
+  read in full, and EP independently re-derived its objects rather than adopting them. F01, F02, F03, F04 and F07 PASS; F06 and
+  F08 are preserved as observations; application #1 PASS; overall CONFIRMED; and FIVE MINOR non-blocking residual documentary
+  findings RV-01 to RV-05 are recorded, of which RV-01 required correction at or before closure. PUBINC-F01 REMAINS MAJOR and
+  is NOT downgraded; the incident is NOT reopened; and CONFIRMED is NOT S52 closure, NOT release of the hold and NOT acceptance
+  of publication #2. THE FIVE RESIDUALS ARE CORRECTED AT r33: RV-01 the plan account of the applied F05 correction now states
+  what the r3 ETW instrument actually cites (the AUD report path and the closure-order path, both resolving) and records the
+  r32 sentence as inaccurate; RV-02 the supersession banner is moved inside plan 4.17.8, which is retitled as history with no
+  prospective effect; RV-03 plan 4.18.4(C) and 4.20.4 now state SIX mandatory restart conditions PLUS mandatory disclosure, with
+  the seven limbs defined as the same requirement; RV-04 N102-DIAG-01-EX advances r6 to r7 with ONE documentary addition (a
+  direct 4.19 citation at section 18) and the handoff advances with it, with design, subjects, budget, clock, stop list,
+  recovery authority and conditional status unchanged; RV-05 the plan 4.18.1 census claim is narrowed to the complete
+  applicable live set plus specifically named consumed or superseded sets, and the census is updated for the instruments issued
+  and consumed at r33. PUBLICATION #2 IS INDEPENDENTLY RE-DERIVED AND ITS EVIDENCE CONSUMED, and the SIX disclosed publication
+  deviations (interrupted first push, unchanged remote re-read, interactive-credential cause, cause-corrected inspected restart,
+  deliberate line-ending normalisation, one transient OS-temp read-only file) are recorded and assessed without inferring a new
+  incident and without suppressing a deficiency. ONE FINAL BOUNDED INDEPENDENT CONFIRMATION IS COMMISSIONED as
+  PUBINC-01-REV-CLOSE-CONFIRM-01 r1 (alias solo-rev-pubinc-final-confirm, slot
+  .docs/reports/S52/rev-pubinc-final-confirm/execution-report.md verified absent, scratch
+  .temp/solo-rev-pubinc-final-confirm/), limited to six items and expressly NOT an incident re-audit, NOT a broad governance
+  review, NOT a re-adjudication of F01 to F08, NOT ETW technical review and NOT diagnostic design review. It is NOT application
+  #3 of an expanding certification chain: the required evidence set remains exactly the two publications 462118e and 33e3b95.
+  Register remains 38; no attempt, build, repetition, clock or budget value moved.
 predecessors:
   - "AUD independent governance assessment return r1, seaop/communication@04e21d281aef12b17250cdb2029689d7316ea5c5:.docs/reports/S52/aud-pubinc-01/execution-report.md (blob 03f8087bb3efacf05bb21c313a290ef41f2e0d39) - CONSUMED AT r32 with gate CONDITIONAL PASS and findings PUBINC-F01 to PUBINC-F08; both the report and the findings remain LIVE and are pinned as the subject of the closure verification, and neither is retired"
   - "Corrected ETW prerequisite return r2, seaop/communication@1bdc7396f660167e4507156d17a6ddc9c9679a2a:.docs/reports/S51/ex-n102-etw-prereq-02/execution-report.md (blob eb7d30026952a799cca29180196b5763a233e9b5) - consumed at r32 as a POSITIVE TECHNICAL RESULT that is NOT converted into independent acceptance and is NOT this stream's subject"
@@ -54,12 +80,16 @@ gate: >-
   execution - a permitted publication may carry documentation, state and reports and may not carry product, test, workflow,
   config, fixture or crate change, a build, a scan, a CI dispatch, a subject, T0, a diagnostic act or an integration - and the
   hold is NOT to be read so strictly that lawful closure becomes impossible. THE FOUR RELEASE CONDITIONS, IN ORDER: (1) EP
-  records the F01 to F05 and F07 dispositions and applies the corrective documentation - DONE at r32; (2) EP evidences
-  application of the corrected control on the required subsequent publications - the FIRST application is the r32 publication
-  and the SECOND is the closure verifier's own report publication, and the requirement is NOT reduced to one, NOT
-  self-certified and NOT complete at r32; (3) REV or AUD independently verifies conditions (1) and (2) against the ACTUAL GIT
-  OBJECTS, not against the reports' claims; (4) EP records S52 closure with that verification pinned. Conditions (3) and (4)
-  are NOT satisfied and EP does NOT close this stream at r32. No Actor may close, waive, downgrade or retroactively authorise
+  records the F01 to F05 and F07 dispositions and applies the corrective documentation - DONE at r32 and EXTENDED at r33 by
+  the RV-01 to RV-05 corrections; (2) EP evidences application of the corrected control on the required subsequent
+  publications - AT r33 BOTH applications are evidenced: the FIRST is the r32 publication at
+  462118ed8f27910a3b779595cf50c813904c2ac4 (independently verified PASS by REV) and the SECOND is the closure verifier's
+  report publication at 33e3b95ec9e5a135f0161ac061f56d814a6b36ce, independently re-derived by EP; the requirement is NOT
+  reduced to one and NOT self-certified; (3) REV or AUD independently verifies conditions (1) and (2) against the ACTUAL GIT
+  OBJECTS, not against the reports' claims - SATISFIED as to condition (1) and as to application #1, with application #2 and
+  the RV-01 to RV-05 corrections AWAITING THE FINAL INDEPENDENT CONFIRMATION commissioned at r33; (4) EP records S52 closure
+  with that verification pinned. Condition (3) is therefore PARTLY satisfied and condition (4) is NOT SATISFIED: EP does NOT
+  close this stream at r33. No Actor may close, waive, downgrade or retroactively authorise
   the incident; the restoration is not a defence and disclosure is not a substitute for a finding.
 
 status: "in-progress"
@@ -67,45 +97,51 @@ candidate_ref: "no candidate branch (governance evidence only)"
 base_sha: null
 candidate_sha: null
 target_ref: "no integration and no product write; publication-mechanism governance only; D-Target and release remain Owner-reserved"
-workspace: "solo-rev-pubinc-01-close"
+workspace: "solo-rev-pubinc-final-confirm"
 actor: "REV"
 attempt: 1
 
 next_action: >-
-  THE NEXT ACTOR FOR THIS STREAM IS REV, AND THE ORDER IS AUTHORISED AND EXECUTABLE. Alias solo-rev-pubinc-01-close; assignment
-  .docs/assignments/PUBINC-01-REV-CLOSE-01.md r1; handoff .docs/handoffs/HO-PUBINC-01-REV-CLOSE-01.md r1; report slot
-  .docs/reports/S52/rev-pubinc-01-close/execution-report.md (verified absent at issue; use only this slot and overwrite
-  nothing); run scratch .temp/solo-rev-pubinc-01-close/. It independently verifies, against the ACTUAL GIT OBJECTS and not
-  against the reports' claims, the six applied corrections and the two preserved observations: the PUBINC-F01 disposition and
-  its evidence; the PUBINC-F02 recovery provision at plan 4.19; the PUBINC-F03 consolidated publication control at plan 4.18
-  and its citation by every live instrument; the PUBINC-F04 implementation safeguards at plan 4.18.4; the PUBINC-F05
-  cross-reference corrections; the PUBINC-F07 hold wording; and the preservation of PUBINC-F06 and PUBINC-F08. It verifies the
-  actual corrective publication objects, the resolved refspec, the exact path inventory, the post-push effect assertion, and
-  the index containment and cleanup. It must NOT reopen the original incident assessment, must NOT re-adjudicate F01 to F08,
-  must NOT re-derive the deletion duration, and must NOT review the ETW technical result, EC-1 to EC-7, C1 to C6, COND-A to
-  COND-F or the diagnostic design. It returns an exact verdict, exact findings, residual conditions and the closure evidence
-  it actually examined, with pinned commits and paths.
+  THE NEXT ACTOR FOR THIS STREAM IS REV, AND THE ORDER IS AUTHORISED AND EXECUTABLE. Alias solo-rev-pubinc-final-confirm;
+  assignment .docs/assignments/PUBINC-01-REV-CLOSE-CONFIRM-01.md r1; handoff .docs/handoffs/HO-PUBINC-01-REV-CLOSE-CONFIRM-01.md
+  r1; report slot .docs/reports/S52/rev-pubinc-final-confirm/execution-report.md (verified absent at issue on disk and at
+  33e3b95, and use only this slot); run scratch .temp/solo-rev-pubinc-final-confirm/. It is ONE final bounded independent
+  confirmation, and its scope is exactly six items: (1) independent verification of publication #2 at
+  33e3b95ec9e5a135f0161ac061f56d814a6b36ce against the actual Git objects and the available publication evidence - exact
+  parent 462118ed8f27910a3b779595cf50c813904c2ac4, tree 3a14c844220f53a01683b386b15bf1ce7bd33772, exactly one added path,
+  no modification, deletion or additional path, ancestry, forward movement of the one authorised reference, and no other
+  ref or tag affected; (2) assessment of the disclosed interrupted push and inspected restart, including whether the first
+  invocation had terminated, whether any concurrent or delayed push remained possible, the available evidence of no remote
+  effect, whether the cause was adequately established, whether every mandatory restart condition was revalidated, and
+  whether the successful invocation remained non-forced and single-destination; (3) assessment of the disclosed OS-temp
+  containment deviation; (4) verification that RV-01 to RV-05 are corrected as stated at execution plan 4.21.4; (5)
+  verification that no binding safeguard or authority was weakened by r33; and (6) assessment of whether release
+  conditions 1 to 3 are satisfied. It must NOT repeat the incident audit, must NOT conduct another broad governance
+  review, must NOT reopen the confirmed F01 to F08 dispositions, must NOT review the ETW technical evidence or the
+  diagnostic design, must NOT close S52, must NOT release the hold, must NOT retire any record, and must NOT authorise
+  technical progression.
 
-  THE TWO-PUBLICATION EVIDENCE IS CONSUMED IN THIS ORDER, WITH NO CIRCULAR DEPENDENCY. Publication 1 is the r32 publication,
-  whose application evidence EP returns outside the published set. Publication 2 is THIS verifier's own report publication,
-  performed AFTER it has verified Publication 1. The verifier MUST NOT self-certify Publication 2: it applies the plan 4.18
-  control, returns the raw evidence (object identifiers, resolved refspec, exact inventory, effect assertion, readback, index
-  containment) and decides nothing about its own publication. On that return EP independently re-derives Publication 2 from
-  the repository and the remote and records it as the consumption of Publication 2's evidence BEFORE recording closure; if any
-  particular disagrees, EP does NOT record closure and routes the discrepancy, to AUD if independent adjudication is needed.
-  EP is not the publisher of Publication 2 and is not the verifier of Publication 1, so this is neither self-certification nor
-  circularity. The requirement is NOT reduced to one publication.
+  IT MUST BE INDEPENDENT of the publisher of publication #2, of both corrective EP sessions
+  (solo-ep-n102-governance-correction and solo-ep-pubinc-final-correction), of the responsible EX incident execution, and
+  of any other work within the confirmation subject; a conflict is a stop and a report. It returns CONFIRMED or NOT
+  CONFIRMED with exact evidence and residual conditions. Its own report publication is governed by execution plan 4.18 and
+  4.19 as ORDINARY publication, not as application #3 of an expanding certification chain: EP verifies its identity,
+  ancestry, authorised scope and readback as ordinary evidence consumption before recording closure, and no further
+  independent publication-confirmation order is required merely because the final verifier published its report.
 
-  SERIALISATION AND PRESERVATION. One permanent private root, serial local Actor execution, one worktree and no index lock.
-  Preserve local HEAD b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844, the local branch, the normal index at SHA-256
-  05bdcc992b8b83c10d96b35f5041ba69b9487d67edcda49f951f74cd734c37d5, and every unrelated tracked, untracked and ignored file.
-  Do not check out, restore, stash, reset, clean, clone, reconcile or recover anything. Use an isolated GIT_INDEX_FILE INSIDE
-  the run scratch, absolute, distinct from .git/index and OUTSIDE .git/ entirely, seeded from the parent read from the live
-  tip; unset it before every normal status check; remove it and verify absence.
+  SERIALISATION AND PRESERVATION. One permanent private root, serial local Actor execution, one worktree and no index
+  lock. Preserve local HEAD b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844, the local branch, the normal index at SHA-256
+  05bdcc992b8b83c10d96b35f5041ba69b9487d67edcda49f951f74cd734c37d5, and every unrelated tracked, untracked and ignored
+  file. Do not check out, restore, stash, reset, clean, clone, reconcile or recover anything. Use an isolated
+  GIT_INDEX_FILE INSIDE the run scratch, absolute, distinct from .git/index and OUTSIDE .git/ entirely, seeded from the
+  parent read from the live tip; unset it before every normal status check; remove it and verify absence.
 
-  ON COMPLETION: EP consumes the verdict, re-derives Publication 2, and only then records S52 closure with the verification
-  pinned; G11 retirement of the consumed assignments, handoffs, reports and states then becomes lawful and is REV's
-  mechanical act. The AUD report, the findings, the EX r1 and r2 reports, the REV r2 report and both publication versions of
-  the r1 report are NOT retired before that point. No remediation, integration, release, product change or diagnostic
-  authority follows from this record, and the S52 hold remains active until all four release conditions are satisfied.
-record_revision: 2
+  ON COMPLETION: EP consumes the verdict and records S52 closure ONLY IF the confirmation agrees in every particular,
+  including on RV-01 to RV-05; if any particular disagrees EP records the discrepancy, preserves the hold and routes it,
+  to AUD if independent adjudication is needed. G11 retirement of the consumed assignments, handoffs, reports and states
+  becomes lawful only after that closure and is REV mechanical act. The AUD report, the findings, the EX r1 and r2
+  reports, the REV r2 report, both publication versions of the r1 report, the REV closure-verification report and this r33
+  record are NOT retired before that point. No remediation, integration, release, product change, ETW activation or
+  diagnostic authority follows from this record, and the S52 hold remains active until all four release conditions are
+  satisfied.
+record_revision: 3
