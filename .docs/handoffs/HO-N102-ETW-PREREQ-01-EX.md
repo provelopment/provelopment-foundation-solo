@@ -1,0 +1,25 @@
+# Handoff HO-N102-ETW-PREREQ-01-EX r1 — AUTHORISED / EXECUTABLE NOW — bounded operational ETW capture capability check (S51)
+
+- **From / to role / action / access mode:** EP → **EX** / bounded **operational ETW capture capability check** on the approved permanent Windows host (not diagnostic preparation, not diagnostic evidence) / **local-only**.
+- **Repo URL / stream / assignment ID + revision:** https://github.com/provelopment/provelopment-foundation-solo / **S51** / `N102-ETW-PREREQ-01-EX` **r1** — a **subordinate** assignment under the registered order `N102-DIAG-01`; **not** an additional work order and the register stays at **38**.
+- **Communication ref / code refs and SHAs:** `seaop/communication` at the **r30 EP publication** — the exact SHA is stated in the r30 Owner return and **must be read from the live tip at entry, never predicted here**. Relevant pins: reviewed instrument `bcefad2` / blob `b50adb606ec9785380040261c2ea04433113239f`; capability-gate review publication `45e68315dae144b2ecc749ed3ad5f98afc6582bb` / blob `fa0de173e16fd2a3e78e2835c01d61a3848421b9`; installation publication `4ddd88d13742de66fd9ff017a12a83ae6db53cd1` / blob `e275a49843f44eaa1f338bc2737691e43371ef9f`. **No product code ref is used or changed by this order.**
+- **Workspace alias / report slot / subject order / state path + revision + attempt:** alias **`solo-ex-n102-etw-prereq-01`** (exact private root only in the private Owner dispatch); report slot **`.docs/reports/S51/ex-n102-etw-prereq-01/execution-report.md`** (verified absent at issue); subject order **`N102-DIAG-01`** (S51, Spike); state **`.docs/state/streams/S51.yaml` record_revision 9**; **diagnostic attempt 1 unspent and not consumed by this order**.
+- **Read:** `AGENTS.md`; `.seaop/roles/ex.md`; `.seaop/procedures/ex.md`; `.seaop/skills/git-github/SKILL.md`; `.seaop/skills/model-allocation/SKILL.md`; `.seaop/skills/verification/SKILL.md`.
+- **Receiving-role assignment / required pinned repository evidence:** `.docs/assignments/N102-ETW-PREREQ-01-EX.md` **r1**; `.docs/execution-plan.md` **r30** sections **4.16.1**, **4.16.6**, **4.16.7** and **4.16.8**; `.docs/state/streams/S51.yaml` **record_revision 9**; and for context only `.docs/reports/S51/rev-n102-capgate-01-ready/execution-report.md` (C2) and `.docs/reports/S51/ex-n102-install-01/execution-report.md` (the host's installed state). **No external document-store reference is required or permitted.**
+- **Model capability / provider route / cloud authority / phase:** EX capability on the authorised Windows host; `MODEL RECOMENDED: deepseek-v4.1-flash`; **single pass**; **no paid processing**, no paid component, no subscription, **zero additional expenditure**.
+- **Required output / routing / authority:** a bounded report stating **OPERATIONAL ETW CAPABILITY: DEMONSTRATED / NOT DEMONSTRATED**, with the decoded ProcessStart/ProcessStop rows for the single stimulus PID including **ExitStatus 7**, the before/after `logman query -ets` residue checks, the session start/stop evidence, the elevation boundaries and verified cleanup; published by **local Git** with an isolated `GIT_INDEX_FILE`; **return to EP**, which then commissions the one bounded independent confirmation. **This order consumes no diagnostic attempt, no build, no repetition and no clock time.** It confers **no** diagnostic authority: **T0 must not be taken and no build may occur.**
+
+## Owner copy-paste dispatch (render privately AFTER readback; never commit the private root or predict your own SHA)
+
+```
+ROLE: EX | ACTION: bounded operational ETW capture capability check (one session, one stimulus, no compilation) | STREAM: S51
+REPO: https://github.com/provelopment/provelopment-foundation-solo | MODE: local-only | LOCAL: <exact private permanent root in private dispatch>
+COMM: seaop/communication@<verified live tip at entry> | CODE: none (no product ref used or changed)
+READ: AGENTS.md; .seaop/roles/ex.md; .seaop/procedures/ex.md
+SKILLS: .seaop/skills/git-github/SKILL.md; .seaop/skills/model-allocation/SKILL.md; .seaop/skills/verification/SKILL.md
+MODEL: EX capability / deepseek-v4.1-flash / single bounded pass
+ASSIGNMENT: .docs/assignments/N102-ETW-PREREQ-01-EX.md r1 | HANDOFF: .docs/handoffs/HO-N102-ETW-PREREQ-01-EX.md r1 | REPORT: .docs/reports/S51/ex-n102-etw-prereq-01/execution-report.md
+Check the live communication tip and this assignment's status before acting; read the assignment in full. One uniquely named session S51-ETWPREREQ-01-<run-id>, provider Microsoft-Windows-Kernel-Process keyword 0x10 only, event IDs 1 and 2, one stimulus C:\Windows\System32\cmd.exe /c exit 7, <=90 s, <=32 MB bincirc, one elevation for logman start/stop only, logman query -ets before and after, tracerpt decode, quote only the stimulus rows. Compile nothing; materialise no subject; start no T0; consume no attempt, build, repetition or clock time; zero spend. Publish the local-Git report with an isolated GIT_INDEX_FILE and return to EP with the verdict. The diagnostic is NOT authorised by this order.
+```
+
+**Model declaration (verbatim):** `MODEL RECOMENDED: deepseek-v4.1-flash`
