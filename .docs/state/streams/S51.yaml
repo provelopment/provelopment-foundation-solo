@@ -1,104 +1,149 @@
 stream_id: "S51"
-assignment: "N102-RESOLUTION-01-INT-EX"
-revision: 18
+assignment: "N102-RESOLUTION-01-INT-REV-CONFIRM"
+revision: 19
 milestone: >-
   N102-RESOLUTION-01 - contained corrective engineering of the failing Windows media-worker isolation canary's underlying
-  probe I/O defect. The correction was EXECUTED, SUBMITTED and INDEPENDENTLY REVIEWED, the review returned ACCEPT, and
-  the accepted candidate is now under a BOUNDED INTEGRATION AUTHORISATION. A SUBORDINATE corrective order under the
-  registered N102-DIAG-01, NOT a register row; the register remains 38. Installed prospectively by the binding Owner
-  directive of 23 December 2026, transcribed verbatim at .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md and
-  published at seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55. ETW ROUTE WITHDRAWN PROSPECTIVELY, EVERY
-  PUBLISHED RECORD PRESERVED: N102-ETW-PREREQ-01, N102-ETW-PREREQ-02, N102-DIAG-01 and the reserved question D-ETW-R4-01
-  are superseded as the N102 resolution route; no further ETW session, elevation, logman, capture, decode or diagnostic
-  clock is required or authorised, and no operational start is replenished (r1 zero consumed, r2 one consumed, r4 one
-  consumed, none available, no retry).
+  probe I/O defect. The correction was EXECUTED, SUBMITTED, INDEPENDENTLY REVIEWED and, under a separate bounded
+  integration authorisation, INTEGRATED. The review returned ACCEPT with AC-1 to AC-8 all PASS at the exact candidate; the
+  accepted candidate 2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree 0280c0683ce04c3c4f91fe2d35573eafe17332da, single
+  parent cbfc2ffe1162bb8c079b7e5c1478e08b9f079975) was then advanced onto refs/heads/solo-wo-118-avif-v4-r01 by ONE
+  non-forced, non-rewriting fast-forward, so the INTEGRATED REVISION IS the accepted candidate object and no merge commit,
+  rebase, squash or amend exists. A SUBORDINATE corrective order under the registered N102-DIAG-01, NOT a register row; the
+  register remains 38. Installed prospectively by the binding Owner directive of 23 December 2026, transcribed verbatim at
+  .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md and published at
+  seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55. ETW ROUTE WITHDRAWN PROSPECTIVELY, EVERY PUBLISHED RECORD
+  PRESERVED: N102-ETW-PREREQ-01, N102-ETW-PREREQ-02, N102-DIAG-01 and the reserved question D-ETW-R4-01 are superseded as
+  the N102 resolution route; no further ETW session, elevation, logman, capture, decode or diagnostic clock is required or
+  authorised, and no operational start is replenished (r1 zero consumed, r2 one consumed, r4 one consumed, none
+  available, no retry).
 
-  THE INDEPENDENT OUTCOME REVIEW RETURNED ACCEPT at seaop/communication@d6c5a9cf05e1449b311297292583c0669f3d4e90
-  (.docs/reports/S51/rev-n102-resolution-01-review/execution-report.md, review attempt 1): AC-1 to AC-8 of
-  N102-RESOLUTION-01-EX r1 all PASS at the exact candidate 2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree
-  0280c0683ce04c3c4f91fe2d35573eafe17332da, single parent cbfc2ffe1162bb8c079b7e5c1478e08b9f079975), the UNCHANGED AC4
-  gate observed passing there (rust-verify run 51321646620, Windows job 158546110100 steps 56 and 57, run_attempt 1,
-  oracle skipped and not engaged), and NO BLOCKING FINDING. Carried without conversion into a pass: R-1, R-2 (RT-2's
-  negative limb not demonstrated; structural proof given), R-3 (no deterministic failed-write control), F-1, O-2, O-3
-  and O-4 (pre-existing is_n102_probe doc-comment inaccuracy, outside every scope in play).
+  THE INTEGRATION SUBMISSION IS CONSUMED at seaop/communication@f7351fbb93a0ae072710a265fa0e18e64b8d7538
+  (.docs/reports/S51/ex-n102-resolution-01-int/execution-report.md, integration attempt 1): AC-INT-1 to AC-INT-8 all PASS.
+  Exact target readback 2e64439; tree 0280c0683ce04c3c4f91fe2d35573eafe17332da; integrated inventory exactly
+  M crates/solo-adapters/src/media_worker_host.rs (154/11) and A crates/solo-cli/tests/n102_resolution.rs (100/0) with no
+  third path; the gate definition blob-identical at 8933fb2f1e0363962b62d49339e501428059439a; the canary blob-identical at
+  f1b488181f424a0225e0981d2c83df8224a753d7; graphic_image_inspection.rs unchanged at
+  8d03aa1f2715069521d8afb6eefb04e4f3867c97; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 untouched; no force, no
+  deletion, no second destination.
 
-  THE BOUNDED INTEGRATION AUTHORISATION IS ISSUED AND EXECUTABLE at execution plan r39 section 4.28:
-  .docs/assignments/N102-RESOLUTION-01-INT-EX.md r1 and handoff HO-N102-RESOLUTION-01-INT-EX.md r1. Authorised act, one
-  only: a single non-forced, non-rewriting FAST-FORWARD of refs/heads/solo-wo-118-avif-v4-r01 from the expected tip
-  cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 (re-read at issue) to the accepted candidate, so the integrated revision IS
-  2e6443950d597468e919ecf8c7cc17a8c82e70cd and no merge commit may be created. Scope re-verified, not reinterpreted:
-  exactly M crates/solo-adapters/src/media_worker_host.rs (154/11) and A crates/solo-cli/tests/n102_resolution.rs
-  (100/0); the canary file blob-identical at f1b488181f424a0225e0981d2c83df8224a753d7, the workflow blob-identical at
-  8933fb2f1e0363962b62d49339e501428059439a, and graphic_image_inspection.rs unchanged at
-  8d03aa1f2715069521d8afb6eefb04e4f3867c97. No code, test, workflow, manifest, lockfile or fixture write: the
-  candidate is integrated AS ACCEPTED, NOT REPAIRED.
+  THE EVIDENCE OF RECORD AT THE INTEGRATED REVISION IS THE UNCHANGED workflow_dispatch RUN 51339706538, run_attempt 1,
+  conclusion success: verify (windows-2025) job 158607537017 with step 56 "Windows N102 isolation canaries (Windows only)"
+  and step 57 "Windows N102 event-identity repeatability (Windows only, 12 runs)" both success, and verify (ubuntu-24.04)
+  job 158607537398 success with steps 56/57 skipped BY DEFINITION and never recorded as a pass. THE PUSH-TRIGGERED RUN
+  51339627146 IS CORROBORATION ONLY, NOT THE RECORD: verify (windows-2025) 158607256243 success, verify (ubuntu-24.04)
+  158607256460 success, avif-reference-oracle 158607255722 success - the oracle is NOT an N102 gate and is not an
+  AVIF-release gate. The pre-integration run 51321646620 at the same commit is corroboration only as well.
+
+  A DOCUMENTARY DEFECT OF THE EXECUTED INSTRUMENT IS CORRECTED PROSPECTIVELY, NOT REWRITTEN: N102-RESOLUTION-01-INT-EX r1
+  section 4 and execution plan section 4.28.3 stated that the workflow push trigger is branches [main] only. That is
+  FALSE. The unchanged workflow blob 8933fb2f1e0363962b62d49339e501428059439a declares
+  on.push.branches: [main, solo-wo-118-avif-v4-r01], which is why the integration push also ran the two-host verify
+  matrix. The plan text is corrected in place and marked at execution plan r40 section 4.29.3; the executed assignment,
+  its handoff and every published report remain UNMODIFIED as history. No gate, criterion or evidence value changes.
+
+  THE INDEPENDENT INTEGRATED-REVISION CONFIRMATION IS COMMISSIONED AND PENDING: N102-RESOLUTION-01-INT-REV-CONFIRM r1 with
+  handoff HO-N102-RESOLUTION-01-INT-REV-CONFIRM.md r1, alias solo-rev-n102-resolution-01-int-confirm, slot
+  .docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md (new, exclusive, verified absent at issue),
+  confirmation attempt 1, criteria AC-CONF-1 to AC-CONF-8 (execution plan r40 section 4.29.2). N102 IS NOT RESOLVED AND
+  NOT CLOSED: resolution and closure wait on that confirmation, and the route is fixed in advance at sections 4.29.6
+  (closure and retirement) and 4.29.7 (the separate M1-02 progression authorisation).
+
+  THE CARRIED LIMITATIONS REMAIN CARRIED AND ARE NEVER CONVERTED INTO PASSES: R-1 (a panicked writer thread would also
+  yield false; the closure contains only a one-byte write_all and cannot panic), R-2 (RT-2's negative limb not
+  demonstrated locally: 512 probes on the uncorrected base produced no reproduction, with structural proof given
+  instead), R-3 (no deterministic failed-source-write control without inventing a mode), F-1 (RT-1 correctly says
+  nothing about format tokens), O-2 (the Linux arm is defensive only), O-3 (AC-8 read as write-scope-confined with no
+  behaviour change on mode_token = None) and O-4 (the pre-existing is_n102_probe doc-comment inaccuracy, outside every
+  scope in play). The Actions job log-body access limitation also stands: the gate is observed at STEP-OUTCOME level
+  against the verbatim unchanged step scripts, which is decisive because each step fails unless its canaries and its
+  repetitions execute and print their exact pass counts.
 gate: >-
-  INTEGRATION AUTHORISED - NOT RESOLVED, NOT CLOSED AND NOT YET INTEGRATED. The criteria are AC-INT-1 to AC-INT-8 of
-  N102-RESOLUTION-01-INT-EX r1: exact target readback and tree; exact integrated inventory; a pure fast-forward with the
-  candidate object bit-for-bit unchanged; the gate definition blob-identical; the UNCHANGED two-host rust-verify
-  observed at the integrated revision with Windows steps 56 and 57; the push-triggered avif-reference-oracle reported
-  honestly and NOT claimed as an N102 gate; every other ref unaffected; and an affirmative no-weakening statement.
-  THE EVIDENCE ROUTE IS STATED, NOT ASSUMED: the workflow push trigger is branches [main] only, so the integration push
-  does NOT run the two-host verify job; the oracle is conditioned on a push to this target branch and therefore does
-  run there; the two-host evidence of record is the unchanged workflow_dispatch on the target ref at the integrated
-  SHA. Run 51321646620 sits at the same commit and is CORROBORATION, NOT THE VERIFICATION OF RECORD.
-  STOP ON DRIFT OR UNCERTAINTY: any unexpected target tip, any unexpected diff path, status or count, a missing or
-  multi-parent candidate, a non-zero ancestry test, an ambiguous refspec, a concurrent writer, a push output showing a
-  deletion or a forced update, or any readback disagreement. No retry, no re-push, no re-creation of any reference and
-  no recovery act; route to EP under execution plan section 4.19.
-  RESOLUTION IS NOT RECORDED. N102 is resolved only when the cause is corrected in code, regression evidence shows the
-  defective path removed with the mandatory successful-write requirement and the WriteFailed refusal retained for every
-  source-consuming mode, and the unchanged gate is observed passing at the exact integrated revision, each
-  independently verified. LIMB THREE IS OUTSTANDING, and its evidence must then be independently confirmed at the
-  allocated slot .docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md before EP records resolution
-  and closure. Non-reproduction, a passing subset or a corrected harness alone is NOT resolution. M1-02 remains HELD;
-  M1-03 is unaffected and N102-FREE; no promotion to main, release, deployment, paid processing or Owner-reserved act
-  follows from this record.
-status: "integration-authorised"
-candidate_ref: "solo-wo-n102-resolution-01-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd - ACCEPTED and authorised for integration; the candidate branch itself is unchanged and no new branch may be created"
+  INTEGRATION IS COMPLETE AND INDEPENDENTLY UNCONFIRMED. N102 IS NOT RESOLVED AND NOT CLOSED. The integration criteria
+  AC-INT-1 to AC-INT-8 of N102-RESOLUTION-01-INT-EX r1 all PASS on the integrated revision. The outstanding criterion set
+  is AC-CONF-1 to AC-CONF-8 of N102-RESOLUTION-01-INT-REV-CONFIRM r1 (execution plan r40 section 4.29.2): the integrated
+  revision and tree by independent readback; the exact accepted inventory; a pure fast-forward with the candidate object
+  bit-for-bit unchanged; the gate definition blob-identical; the UNCHANGED two-host gate observed at the integrated
+  revision with Windows steps 56 and 57 and the exact run, job and step identities; reference integrity with the
+  push-triggered and pre-integration runs classified as corroboration only and the oracle never treated as an N102 gate;
+  and the carried limitations restated without any being converted into a pass.
+  THE EVIDENCE ROUTE, CORRECTED AT r40: the unchanged workflow blob 8933fb2f1e0363962b62d49339e501428059439a declares
+  on.push.branches: [main, solo-wo-118-avif-v4-r01], so the integration push DID run the two-host verify matrix as well
+  as the push-conditioned avif-reference-oracle. The earlier statement that the push trigger was branches [main] only was
+  FALSE; it is corrected prospectively at execution plan section 4.29.3 with the executed instrument preserved unaltered,
+  and no gate, criterion or evidence value changes. The evidence of record remains the workflow_dispatch run 51339706538
+  at the integrated SHA; the push-triggered run 51339627146 is CORROBORATION, and so is the pre-integration run
+  51321646620 at the same commit.
+  STOP ON DRIFT OR UNCERTAINTY IN THE CONFIRMATION: an integrated revision or tree that differs; a third path or a
+  differing count or status; a multi-parent commit or a failed ancestry test; a gate blob that differs; a run, job or
+  step identity that does not match or a run_attempt other than 1; any other reference movement; any suppression, skip,
+  reorder, continue-on-error or retry affecting a mandatory step; or any state that cannot be positively characterised.
+  No retry, no re-push, no re-dispatch, no re-integration and no re-creation of any reference; route to EP under
+  execution plan section 4.19.
+  RESOLUTION AND CLOSURE ARE NOT RECORDED. N102 is resolved only when the cause is corrected in code, regression evidence
+  shows the defective path removed with the mandatory successful-write requirement and the WriteFailed refusal retained
+  for every source-consuming mode, and the unchanged gate is observed passing at the exact integrated revision, EACH
+  INDEPENDENTLY VERIFIED. Limbs one and two stand on the consumed ACCEPT; limb three now has evidence at the integrated
+  revision and awaits the independent confirmation at
+  .docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md. Only on CONFIRMED does EP record resolution
+  and closure and retire the consumed corrective, integration and confirmation records (execution plan section 4.29.6),
+  and only then issue the separate M1-02 progression authorisation (section 4.29.7). Non-reproduction, a passing subset
+  or a corrected harness alone is NOT resolution. M1-02 remains HELD with technical attempt 3 unspent and C-2/C-3
+  unauthorised; M1-03 is unaffected, executable and N102-FREE; no promotion to main, release, deployment, paid
+  processing or Owner-reserved act follows from this record.
+status: "integrated"
+candidate_ref: "solo-wo-n102-resolution-01-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd - ACCEPTED, INTEGRATED and unchanged; the candidate branch still points at the same object and no new branch may be created"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
-target_ref: "refs/heads/solo-wo-118-avif-v4-r01 - the ONE authorised destination, expected tip cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 re-read at issue, to be advanced only by a non-forced fast-forward to 2e6443950d597468e919ecf8c7cc17a8c82e70cd. The permanent checkout's LOCAL branch of that name is stale at 70624006f402aaab38773d6bfad72769fb3575bd, an ancestor of the live tip, so the push is bound to the exact object identifier and a bare branch push is prohibited. seaop/communication carries report, state, assignment and handoff publication only; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
-workspace: "solo-ex-n102-resolution-01-int"
-actor: "EX"
+target_ref: "refs/heads/solo-wo-118-avif-v4-r01 - now carries the INTEGRATED REVISION 2e6443950d597468e919ecf8c7cc17a8c82e70cd, reached from cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 by the ONE authorised non-forced fast-forward. A future integration must again re-read this reference from the remote and bind to the exact object identifier: the permanent checkout's LOCAL branch of that name is STILL stale at 70624006f402aaab38773d6bfad72769fb3575bd, an ancestor of the integrated revision, and is never authority - a bare branch push is prohibited. seaop/communication carries report, state, assignment and handoff publication only; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
+workspace: "solo-rev-n102-resolution-01-int-confirm"
+actor: "REV"
 attempt: 1
 
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR IS EX, AND THE NEXT ACT IS THE BOUNDED INTEGRATION AND THE INTEGRATED-REVISION VERIFICATION
-  OF N102-RESOLUTION-01-INT-EX r1, INTEGRATION ATTEMPT 1. WORKSPACE FIELD SEMANTICS: this field names the Actor-run alias
-  accountable for the next action recorded here - the RECEIVER - not the run that wrote the record.
-  Exact inputs: alias solo-ex-n102-resolution-01-int, with the exact private root only in the private Owner dispatch;
-  run scratch .temp/solo-ex-n102-resolution-01-int/; report slot
-  .docs/reports/S51/ex-n102-resolution-01-int/execution-report.md, new and exclusive; assignment
-  .docs/assignments/N102-RESOLUTION-01-INT-EX.md r1; handoff HO-N102-RESOLUTION-01-INT-EX.md r1; candidate and integrated
-  revision 2e6443950d597468e919ecf8c7cc17a8c82e70cd; base and expected target tip
-  cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; target ref refs/heads/solo-wo-118-avif-v4-r01.
-  The run re-reads the live target tip, proves the candidate's single-parent fast-forward and the exact two-path
-  inventory, pushes only the exact candidate object to the one authorised ref with no force, affirms the expected
-  effect from the push output AND an independent readback, then dispatches the unchanged rust-verify by
-  workflow_dispatch on the target ref at the integrated SHA and reports both verify jobs plus Windows steps 56 and 57
-  with the run_attempt. It reports the push-triggered avif-reference-oracle honestly as not an N102 gate. It changes no
-  file, writes no state field and integrates nothing else.
-  AFTER THE RETURN: EP commissions the independent integrated-revision confirmation into the allocated slot
-  .docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md (alias
-  solo-rev-n102-resolution-01-int-confirm; that assignment is issued on the return, because its content depends on run
-  identities that may not be predicted). Only after that confirmation does EP record resolution and closure, retire the
-  consumed corrective records under G11, and issue the separate M1-02 progression authorisation stating whether a fresh
-  M1-02 candidate on the new tip is required. M1-03 remains authorised, executable and N102-FREE throughout.
+  THE ACCOUNTABLE NEXT ACTOR IS REV, AND THE NEXT ACT IS THE INDEPENDENT INTEGRATED-REVISION CONFIRMATION OF
+  N102-RESOLUTION-01-INT-REV-CONFIRM r1, CONFIRMATION ATTEMPT 1. WORKSPACE FIELD SEMANTICS: this field names the Actor-run
+  alias accountable for the next action recorded here - the RECEIVER - not the run that wrote the record.
+  Exact inputs: alias solo-rev-n102-resolution-01-int-confirm, with the exact private root only in the private Owner
+  dispatch; run scratch .temp/solo-rev-n102-resolution-01-int-confirm/; report slot
+  .docs/reports/S51/rev-n102-resolution-01-int-confirm/execution-report.md, new and exclusive; assignment
+  .docs/assignments/N102-RESOLUTION-01-INT-REV-CONFIRM.md r1; handoff HO-N102-RESOLUTION-01-INT-REV-CONFIRM.md r1;
+  integrated revision 2e6443950d597468e919ecf8c7cc17a8c82e70cd; base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; target ref
+  refs/heads/solo-wo-118-avif-v4-r01, now at the integrated revision.
+  The run determines AC-CONF-1 to AC-CONF-8 from the Git objects and the remote, not from any Actor's report: it re-reads
+  the target ref, proves the single-parent fast-forward and the exact two-path inventory, confirms the gate definition is
+  blob-identical at 8933fb2f1e0363962b62d49339e501428059439a and the canary at
+  f1b488181f424a0225e0981d2c83df8224a753d7, verifies the evidence-of-record identities (workflow_dispatch run 51339706538,
+  run_attempt 1, Windows job 158607537017 steps 56 and 57, Ubuntu job 158607537398), confirms main
+  7b36b2495cc4f4132caf25705f8d8be5d03d2611 and the candidate branch are unmoved, classifies the push-triggered run
+  51339627146 and the pre-integration run 51321646620 as corroboration only with the oracle never an N102 gate, restates
+  the carried limitations without converting any into a pass, and quotes the workflow's ACTUAL push trigger from the
+  object. It returns one disposition: CONFIRMED, CONFIRMED WITH CONDITIONS or NOT CONFIRMED. It dispatches no CI, switches
+  no checkout, writes no state field and edits no published record.
+  AFTER THE RETURN, ON CONFIRMED ONLY: EP records N102 resolution and closure under G11 in one transaction on the route
+  fixed at execution plan section 4.29.6, retiring the consumed corrective, integration and confirmation records after
+  the closure evidence is committed and remotely verified, and without touching the AC4 gate, the withdrawn ETW family,
+  the register (38) or the integrated revision; it then issues the separate M1-02 progression authorisation whose required
+  content is fixed at section 4.29.7, including whether a fresh M1-02 candidate on 2e64439 is required and that technical
+  attempt 3 stays unspent until used. A conditional or negative disposition records no resolution and no closure, and any
+  further act then needs fresh authority. M1-03 remains authorised, executable and N102-FREE throughout.
   NOT AUTHORISED: any ETW session, elevation, logman, capture, decode or diagnostic clock; any diagnostic attempt, T0,
-  subject materialisation or reproduction experiment; any implementation, rework, re-review or new technical attempt;
+  subject materialisation or reproduction experiment; any implementation, rework, re-review, re-run, re-integration or
+  new technical attempt;
   any branch creation, tag, pull request, merge, rebase, squash, amend, force, mirror or all-refs push; any second
   destination; any workflow, manifest, lockfile, dependency or fixture change; any paid runner, release, deployment or
   promotion to main; any historical rewrite; any change to the held M1-02 record or to the AC4 gate; any self-acceptance
   or declaration of resolution.
-record_revision: 18
+record_revision: 19
 predecessors:
   - "Owner directive 23 December 2026, .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md, published at seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55 - binding; governs prospectively; confers no implementation, integration or release authority in itself"
   - "Independent REV narrow readiness disposition, seaop/communication@397825a4c6da0dc893315a64e0936474b58d890c:.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md - ACCEPT WITH CONDITIONS; RD-1 to RD-7 PASS; C-1 discharged at plan r37; consumed by the execution and by the outcome review"
   - "EX corrective order .docs/assignments/N102-RESOLUTION-01-EX.md r1 and handoff .docs/handoffs/HO-N102-RESOLUTION-01-EX.md r1 - executed as written, not reopened or re-planned"
   - "EX submission seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c:.docs/reports/S51/ex-n102-resolution-01/execution-report.md - candidate 2e6443950d597468e919ecf8c7cc17a8c82e70cd; diff exactly the two accepted paths; unchanged rust-verify run 51321646620 with Windows job 158546110100 steps 56 and 57 success; limitations disclosed"
-  - "INDEPENDENT OUTCOME REVIEW AND ITS ACCEPT, seaop/communication@d6c5a9cf05e1449b311297292583c0669f3d4e90:.docs/reports/S51/rev-n102-resolution-01-review/execution-report.md - review attempt 1; AC-1 to AC-8 PASS at the exact candidate; the unchanged gate observed passing there; no blocking finding; R-1 to R-3, F-1 and O-2 to O-4 carried. THIS IS THE AUTHORITY FOR THE INTEGRATION INSTRUMENT AND FOR NOTHING ELSE: it is not resolution, closure, integration or promotion"
+  - "INDEPENDENT OUTCOME REVIEW AND ITS ACCEPT, seaop/communication@d6c5a9cf05e1449b311297292583c0669f3d4e90:.docs/reports/S51/rev-n102-resolution-01-review/execution-report.md - review attempt 1; AC-1 to AC-8 PASS at the exact candidate; the unchanged gate observed passing there; no blocking finding; R-1 to R-3, F-1 and O-2 to O-4 carried. THIS WAS THE AUTHORITY FOR THE INTEGRATION INSTRUMENT AND FOR NOTHING ELSE: it is not resolution, closure, integration or promotion"
   - "Execution plan r39 sections 4.9 (AC4 gate, its seven clauses unchanged), 4.18 (consolidated publication control), 4.19 (recovery provision) and 4.28 (the acceptance consumption, the bounded integration authorisation, the integrated-revision checks, the allocations and the preserved product progression) - published at the seaop/communication tip read at entry"
+  - "BOUNDED INTEGRATION INSTRUMENT .docs/assignments/N102-RESOLUTION-01-INT-EX.md r1 and handoff .docs/handoffs/HO-N102-RESOLUTION-01-INT-EX.md r1 - executed as written and not reopened; its section 4 push-trigger sentence is DEFECTIVE (it said branches [main] only; the unchanged blob 8933fb2f declares [main, solo-wo-118-avif-v4-r01]) and is corrected prospectively at execution plan r40 section 4.29.3, with the instrument preserved unaltered"
+  - "INTEGRATION SUBMISSION seaop/communication@f7351fbb93a0ae072710a265fa0e18e64b8d7538:.docs/reports/S51/ex-n102-resolution-01-int/execution-report.md - the integrated revision 2e6443950d597468e919ecf8c7cc17a8c82e70cd reached from cbfc2ffe by one non-forced, non-rewriting fast-forward; AC-INT-1 to AC-INT-8 PASS; gate of record rust-verify workflow_dispatch run 51339706538, run_attempt 1, Windows job 158607537017 steps 56 and 57, Ubuntu job 158607537398; push-triggered run 51339627146 and oracle job 158607255722 reported as NOT an N102 gate; limitations disclosed; no state field, no resolution and no closure"
+  - "Execution plan r40 sections 4.9 (AC4 gate, its seven clauses BYTE-IDENTICAL), 4.18, 4.19 and 4.29 (the integration consumption at 4.29.1, the independent confirmation commission at 4.29.2, the prospective trigger correction and preservation rule at 4.29.3, the S51 move to integrated at 4.29.4, the preserved M1-03 progression at 4.29.5, the closure and retirement route at 4.29.6 and the M1-02 restoration route at 4.29.7)"
   - "Observed recurrence, retained as the historical trigger: rust-verify run 50810943976, Windows job 156808621155, step 57 repetition 1 Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237, blob f1b488181f424a0225e0981d2c83df8224a753d7, byte-identical at cbfc2ffe, 129b9df0 and 1f33e5fc"
   - "Pinned baseline objects at cbfc2ffe1162bb8c079b7e5c1478e08b9f079975: media_worker_host.rs blob 8ae034999843c5a910e2db42a611cd3449345171 and graphic_image_inspection.rs blob 8d03aa1f2715069521d8afb6eefb04e4f3867c97 - re-read by REV at the readiness gate and by EP at this authorisation"
   - "Held M1-02 record, unchanged by this record: attempt 3 unspent, candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3 preserved, C-2 and C-3 unauthorised, integration withheld; progression restored only after the integrated verification and its independent confirmation, through its own separate authorisation"
