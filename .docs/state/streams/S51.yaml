@@ -1,95 +1,94 @@
 stream_id: "S51"
-assignment: "N102-RESOLUTION-01"
-revision: 16
+assignment: "N102-RESOLUTION-01-REV-REVIEW"
+revision: 17
 milestone: >-
   N102-RESOLUTION-01 - contained corrective engineering of the failing Windows media-worker isolation canary's underlying
-  probe I/O defect. A SUBORDINATE corrective order under the registered N102-DIAG-01, NOT a register row; the register
-  remains 38. Installed prospectively by the binding Owner directive of 23 December 2026, transcribed verbatim at
-  .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md and published at
-  seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55, which governs prospectively and withdraws the ETW-centric
-  N102 route. Objective: confirm or refute the probable cause; correct the actual cause if it differs; remove the defective
-  write path for the three N102 probe modes; retain unchanged the mandatory successful-write requirement and the
-  WriteFailed refusal for every source-consuming mode; prove it with RT-1 to RT-4, each of which must fail against the
-  defective behaviour; and pass the UNCHANGED mandatory N102 gate - the six Windows isolation canaries and the 12-run
-  n102_01 event-identity repeat - at the exact candidate revision in the unchanged rust-verify workflow. The probable cause
-  recorded for confirmation is a userspace scheduling race in the probe I/O contract: every probe mode answers and exits
-  with code 0 without reading stdin, while the Windows parent unconditionally spawns a one-byte stdin writer and treats a
-  broken-pipe write as WriteFailed, which the refusal ordering can only reach after ChildExited has proved a 0 exit. The
-  isolation assertions themselves are not implicated and must not be altered. No acceptance criterion is weakened; no
-  mandatory gate is skipped, reordered or made continue-on-error; no test is suppressed or retried until pass.
+  probe I/O defect, now EXECUTED AND SUBMITTED and under independent outcome review. A SUBORDINATE corrective order under
+  the registered N102-DIAG-01, NOT a register row; the register remains 38. Installed prospectively by the binding Owner
+  directive of 23 December 2026, transcribed verbatim at .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md and
+  published at seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55. ETW ROUTE WITHDRAWN PROSPECTIVELY, EVERY
+  PUBLISHED RECORD PRESERVED: N102-ETW-PREREQ-01, N102-ETW-PREREQ-02, N102-DIAG-01 and the reserved question D-ETW-R4-01
+  are superseded as the N102 resolution route; no further ETW session, elevation, logman, capture, decode or diagnostic
+  clock is required or authorised, and no operational start is replenished (r1 zero consumed, r2 one consumed, r4 one
+  consumed, none available, no retry).
 
-  ETW ROUTE WITHDRAWN PROSPECTIVELY, EVERY PUBLISHED RECORD PRESERVED. N102-ETW-PREREQ-01, N102-ETW-PREREQ-02, N102-DIAG-01
-  and the reserved question D-ETW-R4-01 are superseded prospectively as the N102 resolution route; D-ETW-R4-01 is withdrawn
-  and is not to be answered; no further ETW session, elevation, logman, capture, decode or diagnostic clock is required and
-  no operational start is replenished (r1 zero consumed, r2 one consumed, r4 one consumed, none available, no retry). The
-  diagnostic N102-DIAG-01 is not executed and is not required. COND-D operational and the C2 ETW capability gate are NOT
-  preconditions to N102 resolution; neither is waived, transferred or converted into a pass. No historical instrument,
-  verdict or report is edited or rewritten: the r22-r36 S51 narrative retired by this replacement under G11 remains
-  reachable in full at seaop/communication@397825a4c6da0dc893315a64e0936474b58d890c:.docs/state/streams/S51.yaml.
-
-  INDEPENDENT NARROW READINESS: the review at .docs/assignments/N102-RESOLUTION-01-REV-READY.md r1 returned ACCEPT WITH
-  CONDITIONS at seaop/communication@397825a4c6da0dc893315a64e0936474b58d890c
-  (.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md). RD-1 to RD-7 PASS with no blocking weakening
-  finding. Its one condition C-1 - the shared-state and authority limb - is DISCHARGED by this record together with
-  execution plan r37 section 4.26.8. The non-blocking findings are carried into the execution as instructions to EX
-  without reopening the order's text: F-1 (RT-1 must cover the seven closed mode tokens decode, wrong-source, wrong-output,
-  short-output, trailing, refuse and hang plus the three probe prefixes, and must assert nothing about format tokens),
-  O-2 (the Linux arm change is defensive, not evidenced, so no Linux failure evidence may be claimed for this defect),
-  O-3 (AC-8 is read as write-scope-confined, with no behaviour change on the production mode_token = None path, and no
-  manifest, lockfile, workflow, dependency or crate-root change) and O-4 (a pre-existing doc-comment inaccuracy on
-  is_n102_probe is outside the write scope and is not to be fixed here).
-
+  THE CORRECTION WAS EXECUTED AND SUBMITTED at seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c
+  (.docs/reports/S51/ex-n102-resolution-01/execution-report.md, attempt 1). Candidate
+  solo-wo-n102-resolution-01-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd, tree
+  0280c0683ce04c3c4f91fe2d35573eafe17332da, single parent cbfc2ffe1162bb8c079b7e5c1478e08b9f079975. The diff is exactly
+  M crates/solo-adapters/src/media_worker_host.rs (154/11) and A crates/solo-cli/tests/n102_resolution.rs (100/0): one
+  closed mode-aware stdin predicate, both platform arms, RT-1 and RT-3 unit tests and an RT-2 64-probe Windows
+  regression. No workflow, manifest, lockfile, dependency, fixture or crate-root change; the canary file is
+  blob-identical to the base f1b488181f424a0225e0981d2c83df8224a753d7 (RT-4). The UNCHANGED mandatory gate passed at the
+  candidate in free CI: rust-verify run 51321646620, head SHA 2e64439..., conclusion success; verify (windows-2025) job
+  158546110100 steps 56 (six isolation canaries) and 57 (12-run n102_01 event-identity repeat) both success;
+  verify (ubuntu-24.04) job 158546110862 success; avif-reference-oracle skipped and not engaged, so no AVIF gate is
+  claimed. Disclosed limitations carried without conversion: seven local reparse-point fixture failures (os error 1314)
+  that pass in CI on both hosts; cargo-deny reported from CI step 10 only; RT-2 did not reproduce the race locally (512
+  probes, zero failures) and offers structural proof; the Linux arm is defensive only; the pre-existing is_n102_probe
+  doc-comment inaccuracy is outside the write scope; scratch disclosed and removed with zero residue.
+  INDEPENDENT OUTCOME REVIEW COMMISSIONED, NOT AN ACCEPTANCE: .docs/assignments/N102-RESOLUTION-01-REV-REVIEW.md r1 and
+  handoff HO-N102-RESOLUTION-01-REV-REVIEW.md r1, alias solo-rev-n102-resolution-01-review, slot
+  .docs/reports/S51/rev-n102-resolution-01-review/execution-report.md, review attempt 1. THE CORRECTIVE ORDER AND ITS
+  READINESS ARE CONSUMED EVIDENCE: the order was not reopened, re-planned or re-reviewed; the non-blocking findings F-1
+  (RT-1 covers the seven closed mode tokens and the three probe prefixes and asserts nothing about format tokens), O-2
+  (Linux is defensive, no Linux failure evidence claimed), O-3 (AC-8 read as write-scope-confined with no behaviour
+  change on mode_token = None) and O-4 (pre-existing doc comment not fixed) were carried into the execution and are
+  assessed by the review.
 gate: >-
-  AUTHORISED - EXECUTABLE. The corrective order N102-RESOLUTION-01-EX r1 may be executed as written. Its content passed
-  readiness on RD-1 to RD-7 with no blocking weakening finding, and the one condition attached to it, C-1, is discharged
-  by this record. The order is not reopened, not re-planned and needs no further readiness review. THE GATE EX DOES NOT
-  DISCHARGE: the AC4 N102 gate at execution plan section 4.9 remains mandatory and fail-closed. The six Windows isolation
-  canaries and the 12-run n102_01 event-identity repeat must pass at the exact candidate revision in the unchanged
-  rust-verify workflow, with no suppression, skip, reorder, continue-on-error, retry-until-pass, weakened assertion or
-  fixture-only pass; a corrected candidate that still fails the gate stops and reports and is never retried until green,
-  and any further reproduction remains a fresh bounded order under 4.9 condition 4. Resolution is recorded only after an
-  independent outcome review confirms every EX acceptance criterion and the unchanged gate at the exact revision.
-  Non-reproduction, a passing subset or a corrected harness alone is not resolution. No integration, no promotion, no
-  release, no deployment and no Owner-reserved decision follows from this record.
-status: "authorised"
-candidate_ref: "solo-wo-n102-resolution-01-r01 - allocated; to be created by EX from the base. No target integration; solo-wo-118-avif-v4-r01 is not advanced by this order"
+  SUBMITTED FOR INDEPENDENT OUTCOME REVIEW - NOT ACCEPTED, NOT RESOLVED, NOT INTEGRATED. The reviewer determines AC-1 to
+  AC-8 of N102-RESOLUTION-01-EX r1 and the unchanged gate independently at candidate
+  2e6443950d597468e919ecf8c7cc17a8c82e70cd, including the CI run/job/step identities and the disclosed limitations, and
+  returns ACCEPT / ACCEPT WITH CONDITIONS / REVISE to EP. THE GATE THE REVIEW DOES NOT DISCHARGE: the AC4 N102 gate at
+  execution plan section 4.9 remains mandatory and fail-closed - the six Windows isolation canaries and the 12-run
+  n102_01 event-identity repeat must pass at the exact revision, with no suppression, skip, reorder,
+  continue-on-error, retry-until-pass, weakened assertion or fixture-only pass. Resolution is recorded only when the
+  cause is corrected in code, regression evidence shows the defective path removed with the mandatory successful-write
+  requirement and the WriteFailed refusal retained for every source-consuming mode, and the unchanged gate is observed
+  passing at that exact revision, each independently verified. Non-reproduction, a passing subset or a corrected harness
+  alone is NOT resolution. On ACCEPT, EP issues a SEPARATE bounded integration authorisation naming the candidate, the
+  expected target tip re-read at issue, the two-path scope and the checks at the integrated revision; FINAL CLOSURE
+  REQUIRES VERIFICATION AT THE INTEGRATED REVISION. On REVISE, EP increments the attempt (attempt 2) and restates the
+  corrected criterion; no retry-until-green. No integration, promotion, release, deployment, paid processing or
+  Owner-reserved act follows from this record.
+status: "submitted-for-review"
+candidate_ref: "solo-wo-n102-resolution-01-r01 - created by EX from the base; candidate 2e6443950d597468e919ecf8c7cc17a8c82e70cd; no target integration and no promotion"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
-candidate_sha: null
+candidate_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
 target_ref: "none - candidate branch only. Integration of any accepted result requires its own separate authorisation naming the exact candidate SHA, expected target tip, scope and checks; seaop/communication carries report, state, assignment and handoff publication only; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
-workspace: "solo-ex-n102-resolution-01"
-actor: "EX"
+workspace: "solo-rev-n102-resolution-01-review"
+actor: "REV"
 attempt: 1
-
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR IS EX, AND THE NEXT ACT IS THE CORRECTIVE ENGINEERING RUN OF N102-RESOLUTION-01-EX r1,
-  ATTEMPT 1. WORKSPACE FIELD SEMANTICS, applying the S15/S14 convention consistently: this field names the Actor-run alias
-  accountable for the next action recorded here - the RECEIVER - not the run that wrote the record.
-  Exact inputs: alias solo-ex-n102-resolution-01, with the exact private root only in the private Owner dispatch; run
-  scratch .temp/solo-ex-n102-resolution-01/; report slot .docs/reports/S51/ex-n102-resolution-01/execution-report.md, new
-  and exclusive; assignment .docs/assignments/N102-RESOLUTION-01-EX.md r1; handoff
-  .docs/handoffs/HO-N102-RESOLUTION-01-EX.md r1; base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; candidate branch
-  solo-wo-n102-resolution-01-r01.
-  WRITE AUTHORITY AND THE STATE FIELD: the assignment allocation governs the workspace alias, the report slot, the base,
-  the candidate branch and the write scope, and it fully displaces the earlier ETW slots. NO S51 STATE FIELD IS ASSIGNED
-  TO EX. EX writes only its own execution report, and the plan requirement at the order's section 8 for an S51 state update
-  is satisfied by that report. EP alone replaces the shared S51 record, so no Actor other than EP rewrites it.
-  The run applies the order's section 4 verification set and the unchanged Windows gate through free hosted CI, binds every
-  result to the candidate SHA with exact run and job IDs, separates observed, supplied, pending and not-run evidence, and
-  never records a partial gate as PASS.
-  AFTER THE SUBMISSION, EP consumes it without self-accepting, commissions the independent REV outcome review at a distinct
-  slot, and records resolution only if that verdict confirms every EX acceptance criterion and the unchanged gate at the
-  exact revision. M1-02 integration is restored only through its own separate authorisation after that verification.
-  NOT AUTHORISED: any ETW session, elevation, logman, capture, decode or diagnostic clock; any diagnostic attempt, T0,
-  subject materialisation or reproduction experiment; any integration, target advancement, promotion to main, release,
-  deployment, paid processing or Owner-reserved act; any historical rewrite; any change to the held M1-02 record, to the
-  AC4 gate or to any other order's scope; any self-acceptance or declaration of resolution.
-record_revision: 16
-
+  THE ACCOUNTABLE NEXT ACTOR IS REV, AND THE NEXT ACT IS THE INDEPENDENT OUTCOME REVIEW OF
+  N102-RESOLUTION-01-EX r1, REVIEW ATTEMPT 1. WORKSPACE FIELD SEMANTICS: this field names the Actor-run alias accountable
+  for the next action recorded here - the RECEIVER - not the run that wrote the record.
+  Exact inputs: alias solo-rev-n102-resolution-01-review, with the exact private root only in the private Owner dispatch;
+  run scratch .temp/solo-rev-n102-resolution-01-review/; report slot
+  .docs/reports/S51/rev-n102-resolution-01-review/execution-report.md, new and exclusive; assignment
+  .docs/assignments/N102-RESOLUTION-01-REV-REVIEW.md r1; handoff HO-N102-RESOLUTION-01-REV-REVIEW.md r1; candidate
+  2e6443950d597468e919ecf8c7cc17a8c82e70cd; base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975.
+  The review answers AC-1 to AC-8 and the unchanged gate independently from the objects and the CI identities - run
+  51321646620, Windows job 158546110100 steps 56 and 57, Ubuntu job 158546110862, the oracle skipped and not engaged -
+  and assesses the disclosed limitations rather than accepting the report's claims. It may inspect read-only and may
+  re-run the targeted N102 tests locally at its discretion; it may not dispatch CI, elevate, run ETW or edit the
+  candidate.
+  AFTER THE VERDICT: on ACCEPT, EP prepares the separate bounded integration order and only after the integrated
+  revision is verified is N102 resolution and closure recorded; on ACCEPT WITH CONDITIONS, EP discharges only narrow
+  conditions that lower no criterion; on REVISE, EP increments the attempt and restates the criterion. M1-02 integration
+  is restored only after the independent verification, through its own separate authorisation.
+  NO S51 FIELD IS WRITTEN BY EX OR REV: EP alone replaces this record. NOT AUTHORISED: any ETW session, elevation,
+  logman, capture, decode or diagnostic clock; any diagnostic attempt, T0, subject materialisation or reproduction
+  experiment; any new CI dispatch or paid runner; any integration, target advancement, promotion to main, release,
+  deployment or Owner-reserved act; any historical rewrite; any change to the held M1-02 record or to the AC4 gate; any
+  self-acceptance or declaration of resolution.
+record_revision: 17
 predecessors:
   - "Owner directive 23 December 2026, .docs/decisions/N102-RESOLUTION-01-OWNER-DIRECTIVE.md, published at seaop/communication@24b7114bcf75e8bd63259bab5b15827997b76a55 - binding; governs prospectively; confers no implementation, integration or release authority in itself"
-  - "Independent REV narrow readiness disposition, seaop/communication@397825a4c6da0dc893315a64e0936474b58d890c:.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md - ACCEPT WITH CONDITIONS; RD-1 to RD-7 PASS with no blocking weakening finding; C-1 blocking EX until discharged, discharged at r37"
-  - "EX corrective order .docs/assignments/N102-RESOLUTION-01-EX.md r1 and handoff .docs/handoffs/HO-N102-RESOLUTION-01-EX.md r1 - the authorised instrument, executed as written and not re-planned"
-  - "Execution plan r37 sections 4.9 (AC4 gate, unchanged in substance and byte-identical in its seven clauses), 4.18 (consolidated publication control), 4.19 (recovery provision) and 4.26 (this corrective route, dependency isolation and C-1 discharge) - published at the seaop/communication tip read at entry"
+  - "Independent REV narrow readiness disposition, seaop/communication@397825a4c6da0dc893315a64e0936474b58d890c:.docs/reports/S51/rev-n102-resolution-01-ready/execution-report.md - ACCEPT WITH CONDITIONS; RD-1 to RD-7 PASS with no blocking weakening finding; C-1 discharged at plan r37; consumed by the execution and carried to the outcome review"
+  - "EX corrective order .docs/assignments/N102-RESOLUTION-01-EX.md r1 and handoff .docs/handoffs/HO-N102-RESOLUTION-01-EX.md r1 - executed as written, not reopened or re-planned"
+  - "EX submission seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c:.docs/reports/S51/ex-n102-resolution-01/execution-report.md - candidate 2e6443950d597468e919ecf8c7cc17a8c82e70cd; diff exactly crates/solo-adapters/src/media_worker_host.rs and crates/solo-cli/tests/n102_resolution.rs; unchanged rust-verify run 51321646620 with Windows job 158546110100 steps 56 and 57 success; limitations disclosed"
+  - "Execution plan r38 sections 4.9 (AC4 gate, unchanged in substance and byte-identical in its seven clauses), 4.18 (consolidated publication control), 4.19 (recovery provision), 4.26 (withdrawn ETW route and isolation) and 4.27.1-4.27.3 (the submission consumption, the outcome-review commission and the resolution/integration route) - published at the seaop/communication tip read at entry"
   - "Observed recurrence: rust-verify run 50810943976, Windows job 156808621155, step 57 Windows N102 event-identity repeatability (Windows only, 12 runs), repetition 1 Worker(WriteFailed) at crates/solo-cli/tests/media_worker_host_smoke.rs:3237, test n102_01_extra_inheritable_handle_is_excluded, blob f1b488181f424a0225e0981d2c83df8224a753d7, byte-identical at cbfc2ffe, 129b9df0 and 1f33e5fc"
   - "Pinned baseline objects at cbfc2ffe1162bb8c079b7e5c1478e08b9f079975: media_worker_host.rs blob 8ae034999843c5a910e2db42a611cd3449345171 and graphic_image_inspection.rs blob 8d03aa1f2715069521d8afb6eefb04e4f3867c97 - independently re-read by REV at the readiness gate"
-  - "Held M1-02 record, unchanged by this record: attempt 3 unspent, candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3 preserved, C-2 and C-3 unauthorised, integration withheld; its integration path is restored only through its own separate authorisation after independent verification"
+  - "Held M1-02 record, unchanged by this record: attempt 3 unspent, candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3 preserved, C-2 and C-3 unauthorised, integration withheld; its progression path is restored only after the independent verification of N102 and through its own separate authorisation"
