@@ -1,0 +1,25 @@
+SEAOP M1-02-EX r3 - independent read of the integrated-revision gate run used only as a comparator for the
+Ubuntu failure observed at the fresh candidate. It is NOT evidence of M1-02 acceptance and no N102 result is
+inherited from it.
+
+Command and result (read-only, this session):
+  gh run view 51339706538 --repo provelopment/provelopment-foundation-solo --json databaseId,headSha,event,attempt,status,conclusion,createdAt
+  {"attempt":1,"conclusion":"success","createdAt":"2026-12-23T13:07:06Z","databaseId":51339706538,
+   "event":"workflow_dispatch","headSha":"2e6443950d597468e919ecf8c7cc17a8c82e70cd","status":"completed"}
+
+  gh run view 51339706538 --repo provelopment/provelopment-foundation-solo --json jobs
+  BASE JOB 158607537017 verify (windows-2025) success
+  BASE JOB 158607537398 verify (ubuntu-24.04) success
+     step 17 = success  Test (workspace, all targets, locked)
+  BASE JOB 158607539744 avif-reference-oracle skipped
+
+What this establishes, and only this: at the unchanged integrated revision 2e64439..., about one hour before the
+fresh candidate's run, the same unchanged workflow passed the workspace all-targets step on ubuntu-24.04. The
+failure observed at the candidate in test n093_01_... (see ci-51352335822-ubuntu-step17-failure.txt) is therefore
+not a deterministic property of the base revision, and the candidate's two-path delta does not touch that test or
+the media-worker path (media_worker_host_smoke.rs is blob f1b48818... at both revisions).
+
+It does NOT establish that the failure is a runner flake: no host-load, kernel or concurrency instrumentation
+accompanies either run, and n093_01_... exercises the Linux /proc-descendant observation path that the NF-05 open
+GAP already records as not observed end-to-end. The cause is NOT established. No retry, rerun or reproduction was
+performed at the candidate, and the failure is never recorded as a pass.

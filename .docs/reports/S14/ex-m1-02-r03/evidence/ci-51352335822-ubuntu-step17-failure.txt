@@ -1,0 +1,50 @@
+SEAOP M1-02-EX r3 - the Ubuntu job failure at the exact candidate (run 51352335822 attempt 1, step 17)
+Recorded verbatim. Not a pass; no retry was performed.
+
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3790416Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3790972Z ---- n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant stdout ----
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3791404Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3792375Z thread 'n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant' (7934) panicked at crates/solo-cli/tests/media_worker_host_smoke.rs:1700:5:
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3794039Z assertion `left == right` failed: the group proof must succeed: stdout="" stderr="error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n"
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3795246Z   left: Some(3)
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3795714Z  right: Some(0)
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3796038Z stack backtrace:
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3796444Z    0: __rustc::rust_begin_unwind
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3797183Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/panicking.rs:679:5
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3798283Z    1: core::panicking::panic_fmt
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3799062Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:80:14
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3799896Z    2: core::panicking::assert_failed_inner
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3800688Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:447:23
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3801733Z    3: core::panicking::assert_failed::<core::option::Option<i32>, core::option::Option<i32>>
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3802753Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:407:5
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3803891Z    4: media_worker_host_smoke::n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3804967Z              at ./tests/media_worker_host_smoke.rs:1700:5
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3805758Z    5: media_worker_host_smoke::n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant::{closure#0}
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3806342Z              at ./tests/media_worker_host_smoke.rs:1694:84
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3807054Z    6: <media_worker_host_smoke::n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3807950Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/ops/function.rs:250:5
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3808587Z    7: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3809197Z              at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/ops/function.rs:250:5
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3809772Z note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3810097Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3810103Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3810176Z failures:
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3810495Z     n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3810808Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3811273Z test result: FAILED. 85 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.92s
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3811633Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3929936Z error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3931420Z      Running tests/n102_resolution.rs (target/debug/deps/n102_resolution-b053812444c6b4e8)
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3944860Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3947241Z running 0 tests
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3948925Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3950393Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3951021Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3952137Z      Running tests/publication_artefact_payload_framing.rs (target/debug/deps/publication_artefact_payload_framing-7dc6079d2b93d1a9)
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3962646Z 
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3963416Z running 2 tests
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3965889Z m1_02_payload sha256_vectors host=os=linux arch=x86_64 empty=ok abc=ok twoblock=ok
+
+Failure summary (from the same log):
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3811273Z test result: FAILED. 85 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.92s
+verify (ubuntu-24.04)	Test (workspace, all targets, locked)	2026-12-23T14:13:16.3929936Z error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`

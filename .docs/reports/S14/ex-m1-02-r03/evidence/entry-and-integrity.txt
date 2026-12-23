@@ -1,0 +1,64 @@
+SEAOP M1-02-EX r3 - entry validation, framework integrity and pinned-object verification
+Run alias: solo-ex-m1-02-r03 | stream S14 | technical attempt 3 | mode local-only, test-only
+Captured 2026-12-23 (UTC) at the established permanent private project root. Commands and their
+observed exit codes are recorded; no value here is predicted or reconstructed.
+
+1. Dispatch and workspace
+- Assignment .docs/assignments/M1-02-EX.md r3 AUTHORISED; handoff .docs/handoffs/HO-M1-02-EX.md r4.
+- Pinned communication reference seaop/communication@f3ff66c80d4ac4ee7009c9de6e1c56d16d1bf4e6;
+  the live remote tip read at entry equalled the pin (no descendant drift requiring reconciliation).
+- git rev-parse --show-toplevel = the permanent root; HEAD = f3ff66c80d4ac4ee7009c9de6e1c56d16d1bf4e6
+  on branch seaop/communication; one worktree; no index lock.
+- git status --porcelain=v1 = 0 entries at entry. Ignored and present: .temp/ and target/ only.
+- .temp/ at entry contained no entries (empty directory). No other Actor's scratch was present.
+- Report slot .docs/reports/S14/ex-m1-02-r03/ was absent at entry (new and exclusive).
+
+2. Reference validation (git ls-remote origin, read at entry)
+- refs/heads/seaop/communication = f3ff66c80d4ac4ee7009c9de6e1c56d16d1bf4e6  (matches the pinned COMM)
+- refs/heads/solo-wo-118-avif-v4-r01 = 2e6443950d597468e919ecf8c7cc17a8c82e70cd  (the authorised base and target)
+- refs/heads/solo-wo-m1-02-r01 = 1f33e5fc330a5cb8818425b3394a88c3036fbae3  (preserved evidence candidate; unmoved)
+- refs/heads/solo-wo-m1-02-r03 = absent  (the allocated candidate branch did not exist)
+- refs/heads/main = 7b36b2495cc4f4132caf25705f8d8be5d03d2611  (Owner-reserved; read-only comparator; untouched)
+
+3. Base object verification
+- git cat-file -t 2e64439... = commit
+- git rev-parse 2e64439...^{tree} = 0280c0683ce04c3c4f91fe2d35573eafe17332da  (matches the authorised tree)
+- git rev-list --parents -n1 = 2e64439... cbfc2ffe1162bb8c079b7e5c1478e08b9f079975  (exactly one parent)
+- git merge-base 2e64439... 1f33e5fc... = cbfc2ffe1162bb8c079b7e5c1478e08b9f079975, confirming the two lines are
+  siblings and that no fast-forward to the preserved candidate exists.
+
+4. Framework integrity (AGENTS.md and .seaop, manifest v0.9-pilot, 32 entries)
+- Inventory: 31 files under .seaop/ plus AGENTS.md = 32, matching .seaop/manifest.json exactly.
+- SHA-256 over raw Git bytes at HEAD and over on-disk bytes: 32 of 32 match the manifest; 0 mismatches.
+- The match is an integrity check only; it proves neither authority nor readiness.
+
+5. Four-path line-ending correction (verified still corrected)
+- .git/info/attributes is ABSENT (Test-Path = False), so no temporary attribute exception is in force.
+- Each of the four historically CRLF report paths is byte-identical on disk to its published blob
+  (disk SHA-256 equals the blob SHA-256 in all four cases) and contains 0 CR bytes:
+    .docs/reports/S14/ep-m1-02-authorisation/execution-report.md  blob 407640d4050b77ec67854a977b277631118dd8db  18127 bytes  CR=0
+    .docs/reports/S14/rev-m1-02-review/execution-report.md        blob 1768197d7fd657b715136a8c98fb65be4266c8e7  52073 bytes  CR=0
+    .docs/reports/S51/ex-n102-etw-prereq-02/execution-report.md   blob 0419c821ee7544907a4b6a8fb28429cdcabe929c  29732 bytes  CR=0
+    .docs/reports/S51/rev-n102-etw-prereq-01-confirm/execution-report.md  blob 484e8d6e00792a454fb5b3596c67176d315584ee  34132 bytes  CR=0
+
+6. Host capability (read-only inspection; no build attempted)
+- No cargo, rustc, rustup, link or cl on PATH (Get-Command resolved none of them).
+- The pinned toolchain home exists (%USERPROFILE%\.cargo\bin\cargo.exe and %USERPROFILE%\.rustup\toolchains present),
+  but the MSVC linker/toolset is absent, so this host is NOT build-capable. No local compilation was attempted, and
+  no cargo gate is recorded as run. The C-2 route used was therefore the per-host per-target CI route the assignment
+  permits when no build-capable host is available.
+
+7. Pinned object preservation at the base (blob identities re-resolved in this session)
+- .github/workflows/rust-verify.yml                       8933fb2f1e0363962b62d49339e501428059439a  (unchanged workflow)
+- crates/solo-adapters/src/publication_artefact.rs        5748f8590bbe86350ca7d6e46da0558bb905b6ec  (zero production delta)
+- crates/solo-cli/tests/governed_v2_package.rs            0e112f42129f9772ebbd635a1f27662fa8a4bd48
+- Cargo.lock                                              77f2164531b3234d73ea5f7759e8600a60f66068
+- crates/solo-cli/tests/media_worker_host_smoke.rs        f1b488181f424a0225e0981d2c83df8224a753d7  (N102 exercised test)
+- Both required new test paths were ABSENT at 2e64439 (git cat-file -e failed for each).
+
+8. Required source blobs (the reconstruction inputs)
+- 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3  type=blob  size=55680 bytes  1313 LF  0 CR
+  SHA-256 f35ac23000fe4c5a66a5d74a5de95c4cbfb0c668d04b130c8fb472f11d8a1647
+- 236c19f7fa35385a597a5604af5392beb9598ced  type=blob  size=43112 bytes  1028 LF  0 CR
+  SHA-256 4108354bc6411a160a7daf4e5b04ed38d96a5d9cb0811019dad3aa52c76823b5
+- Both were resolved from the preserved candidate 1f33e5fc... in the local object store and reused verbatim.

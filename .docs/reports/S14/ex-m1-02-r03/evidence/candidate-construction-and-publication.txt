@@ -1,0 +1,69 @@
+SEAOP M1-02-EX r3 - candidate construction and publication record (the candidate is the subject; the
+report and this file do not attest their own later publication or cleanup)
+
+1. Isolated publication index (PUBINC control, section 4.18.4(B))
+- Absolute path: C:\Users\Sean\Documents\Provelopment\00.foundation-solo\.temp\solo-ex-m1-02-r03\index.m1-02-r03
+- Distinct from .git/index: TRUE (both paths resolved and compared)
+- Outside the Git directory entirely: TRUE
+- Inside the allocated run scratch .temp/solo-ex-m1-02-r03/: TRUE
+- Seeded from the exact approved parent tree by: git read-tree 2e6443950d597468e919ecf8c7cc17a8c82e70cd^{tree}  (exit 0)
+- Index entries after seeding and staging: 356
+
+2. Staged inventory (exact path list with an exact status per path, not a count)
+   A  crates/solo-adapters/tests/publication_artefact_framing.rs
+   A  crates/solo-cli/tests/publication_artefact_payload_framing.rs
+- git update-index --add --cacheinfo 100644,4e3dd937...,...framing.rs            exit 0
+- git update-index --add --cacheinfo 100644,236c19f7...,...payload_framing.rs    exit 0
+- git diff-index --cached --name-status 2e64439... returned exactly the two A rows above:
+  two additions, zero modifications, zero deletions, no third path.
+- No blob was re-hashed or re-authored: the two already-existing blob objects were referenced directly, which is
+  why the reconstruction is byte-exact by construction as well as by verification.
+
+3. Tree and commit objects
+- git write-tree = 2ab7c2003e3f8b6aedb4620d818823af0fac9608 (40 hex, exit 0)
+- Tree type validated; write-tree re-run before commit-tree returned the identical identifier.
+- Commit message was authored in .temp as LF-only bytes (1286 bytes) and supplied with git commit-tree -F.
+- git commit-tree 2ab7c200... -p 2e6443950d597468e919ecf8c7cc17a8c82e70cd -F commit-msg.txt = 14c7670c3b1206454e0c342d86000dd5be6b1303 (exit 0)
+- git cat-file -t 14c7670c... = commit; git cat-file -p showed tree 2ab7c200... and exactly one parent line,
+  parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd.
+
+4. Verified base -> candidate boundary
+- git rev-list --parents -n1 = "14c7670c... 2e6443950d597468e919ecf8c7cc17a8c82e70cd"  -> parent count 1
+- git diff --name-status 2e64439... 14c7670c... = exactly:
+    A  crates/solo-adapters/tests/publication_artefact_framing.rs
+    A  crates/solo-cli/tests/publication_artefact_payload_framing.rs
+- git diff --stat = 2 files changed, 2341 insertions(+); 0 deletions
+- git diff --numstat = 1313  0  .../publication_artefact_framing.rs | 1028  0  .../publication_artefact_payload_framing.rs
+- git rev-parse 14c7670c...:crates/solo-adapters/tests/publication_artefact_framing.rs = 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3
+- git rev-parse 14c7670c...:crates/solo-cli/tests/publication_artefact_payload_framing.rs  = 236c19f7fa35385a597a5604af5392beb9598ced
+- git merge-base --is-ancestor 2e64439... 14c7670c... exit 0  -> a later integration can be a fast-forward
+- Blob identities at the candidate for the preserved set are unchanged from the base because the diff contains
+  exactly two additions: workflow 8933fb2f..., publication_artefact.rs 5748f859..., governed_v2_package.rs
+  0e112f42..., Cargo.lock 77f21645..., media_worker_host_smoke.rs f1b48818....
+
+5. Local reference creation
+- git update-ref refs/heads/solo-wo-m1-02-r03 14c7670c... 0000000000000000000000000000000000000000 (exit 0),
+  i.e. created against an expected-absent old value. No existing branch was moved, reused or deleted.
+- HEAD, the checked-out branch, the normal index and the worktree were untouched: git status --porcelain=v1 = 0 entries.
+- solo-wo-m1-02-r01 (the preserved evidence candidate) was not modified by any command of this run.
+
+6. Publication (normal non-forced, single destination)
+- Pre-push independent re-read: refs/heads/solo-wo-m1-02-r03 absent; refs/heads/solo-wo-118-avif-v4-r01 = 2e64439...
+  (unchanged); source object exists and is a commit.
+- Resolved refspec, built by explicit concatenation and printed before invocation:
+    14c7670c3b1206454e0c342d86000dd5be6b1303:refs/heads/solo-wo-m1-02-r03
+  Form checks: no leading colon, no wildcard, no force prefix, exactly one destination, destination equals
+  refs/heads/solo-wo-m1-02-r03.
+- git push --no-follow-tags origin <refspec> exit 0; output line: "* [new branch] 14c7670c... -> solo-wo-m1-02-r03";
+  no "- [deleted]", no forced update, no second destination.
+- Independent remote readback: git ls-remote origin refs/heads/solo-wo-m1-02-r03 returned
+  14c7670c3b1206454e0c342d86000dd5be6b1303. A fetch of the exact ref into a remote-tracking ref then showed
+  tree 2ab7c200..., single parent 2e64439..., the same two A rows, "2 files changed, 2341 insertions(+)",
+  and the two blobs 4e3dd937... and 236c19f7... resolved from the fetched object.
+- No tag, pull request, merge, rebase, amend, mirror, all-refs push or main change was made. No other reference
+  was affected.
+
+7. Attempt accounting
+- Technical attempt 3 of 3 of the same M1-02 objective is CONSUMED by this construction and submission.
+- Attempt 1 produced 129b9df017146f2df440db60f00698176a13ee17; attempt 2 produced 1f33e5fc330a5cb8818425b3394a88c3036fbae3.
+- The counter is not reset, the objective is not renamed, and no clean ledger is manufactured.

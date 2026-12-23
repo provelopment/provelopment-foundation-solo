@@ -1,0 +1,27 @@
+SEAOP M1-02-EX r3 - A1 candidate-specific security snapshot (run 51352335822 attempt 1)
+Candidate: solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 | Cargo.lock blob 77f2164531b3234d73ea5f7759e8600a60f66068 (unchanged from base)
+Scanner: the workflow-pinned cargo-deny 0.20.2, acquired from a SHA-256-verified release archive on each host. Scope: all four classes (advisories, bans, licenses, sources) over the unchanged locked graph, deny.toml unchanged, fail-closed, no ignores.
+
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:26.0162377Z  advisories ok: 0 errors, 0 warnings, 0 notes
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:26.3904275Z  bans ok: 0 errors, 0 warnings, 0 notes
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:26.8063370Z  licenses ok: 0 errors, 0 warnings, 102 notes
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:27.1825330Z  sources ok: 0 errors, 0 warnings, 0 notes
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:27.2995763Z ##[notice]component security gate passed: cargo-deny 0.20.2 archive sha256 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f; RustSec 6c06395c4661f1b5e775137d274fe4a5b7bab578 fetched 2026-12-23T14:10:25Z; advisories, bans, licenses and sources all ok on the unchanged locked graph
+verify (ubuntu-24.04)	Component security gate ΓÇö cargo-deny 0.20.2 (Linux, verified archive)	2026-12-23T14:10:27.3003778Z security_gate=pass db_commit=6c06395c4661f1b5e775137d274fe4a5b7bab578 fetched_at=2026-12-23T14:10:25Z
+verify (ubuntu-24.04)	Advisory negative probe ΓÇö RUSTSEC-2026-0009 (Ubuntu only)	2026-12-23T14:10:27.3120409Z   DENY_DB_COMMIT_DATE: 2026-12-23T11:09:34+01:00
+verify (ubuntu-24.04)	Advisory negative probe ΓÇö RUSTSEC-2026-0009 (Ubuntu only)	2026-12-23T14:10:27.3121095Z   DENY_LOCK_SHA256: e891181e22e086c7d05e5428c0ba17a1261cea9f993be2044fc3b92d9c268ea3
+verify (ubuntu-24.04)	Advisory negative probe ΓÇö RUSTSEC-2026-0009 (Ubuntu only)	2026-12-23T14:10:29.3359565Z error[vulnerability]: Denial of Service via Stack Exhaustion
+verify (ubuntu-24.04)	Advisory negative probe ΓÇö RUSTSEC-2026-0009 (Ubuntu only)	2026-12-23T14:10:29.3478601Z  advisories FAILED: 1 errors, 0 warnings, 0 notes
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:41.3290945Z  advisories ok: 0 errors, 0 warnings, 0 notes
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:41.7857922Z  bans ok: 0 errors, 0 warnings, 0 notes
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:42.2407747Z  licenses ok: 0 errors, 0 warnings, 102 notes
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:42.6720655Z  sources ok: 0 errors, 0 warnings, 0 notes
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:42.7982270Z ##[notice]component security gate passed: cargo-deny 0.20.2 archive sha256 975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc; RustSec 6c06395c4661f1b5e775137d274fe4a5b7bab578 fetched 2026-12-23T14:10:40Z; advisories, bans, licenses and sources all ok on the unchanged locked graph
+verify (windows-2025)	Component security gate ΓÇö cargo-deny 0.20.2 (Windows, verified archive)	2026-12-23T14:10:42.8017081Z security_gate=pass db_commit=6c06395c4661f1b5e775137d274fe4a5b7bab578 fetched_at=2026-12-23T14:10:40Z
+
+Disposition notes
+- Raw findings: advisories 0 errors / 0 warnings / 0 notes on both hosts; bans 0/0/0; licenses 0/0/102 where the 102 are cargo-deny informational licence inventory, not findings; sources 0/0/0.
+- Applicable findings after triage: 0.
+- Negative control (Ubuntu step 11): the RUSTSEC-2026-0009 throwaway-manifest probe produced "advisories FAILED: 1 errors" as designed; it proves the scanner and the fail-closed route are live and is not a finding about this candidate.
+- R2 disposition: no applicable critical/high advisory and no untriaged material warning at this candidate; no R2 advisory hold arises. The clearance is candidate-specific and time-bound, not a standing clearance.
+- Not performed: no OSV-style version-exact advisory query (not one of the six required elements); F6 scanner currency (0.20.2 vs 0.22.3) remains live and undisposed.

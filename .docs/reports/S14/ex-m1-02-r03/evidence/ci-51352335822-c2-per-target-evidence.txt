@@ -1,0 +1,18 @@
+SEAOP M1-02-EX r3 - C-2 per-target, per-host evidence (run 51352335822 attempt 1, head 14c7670c3b1206454e0c342d86000dd5be6b1303)
+Source: the unchanged workflow step 17 "Test (workspace, all targets, locked)"; each row is that target's own executed Running line and its own test result line, verbatim.
+Aggregated workspace totals are NOT used. Format: host | timestamp (UTC) | Running line | test result line
+
+ubuntu-24.04 | 2026-12-23T14:12:01.1797128Z | Running unittests src/lib.rs (target/debug/deps/solo_adapters-7bf176ce2f5beec2) | test result: ok. 184 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+ubuntu-24.04 | 2026-12-23T14:12:15.1504411Z | Running tests/publication_artefact_framing.rs (target/debug/deps/publication_artefact_framing-a20048f6e8bf0dd1) | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+ubuntu-24.04 | 2026-12-23T14:12:24.5686457Z | Running unittests src/lib.rs (target/debug/deps/solo_application-79b6e8e86cb736ab) | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ubuntu-24.04 | 2026-12-23T14:12:26.2822814Z | Running unittests src/main.rs (target/debug/deps/solo_cli-fb70a107459c0b8a) | test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ubuntu-24.04 | 2026-12-23T14:12:50.0714226Z | Running tests/governed_v2_package.rs (target/debug/deps/governed_v2_package-0f0f7582ed2f4e7f) | test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+ubuntu-24.04 | 2026-12-23T14:13:16.3952137Z | Running tests/publication_artefact_payload_framing.rs (target/debug/deps/publication_artefact_payload_framing-7dc6079d2b93d1a9) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+ubuntu-24.04 | 2026-12-23T14:13:17.9438316Z | Running unittests src/lib.rs (target/debug/deps/solo_domain-f7a7c5b09c4f724e) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025 | 2026-12-23T14:12:25.8693642Z | Running unittests src\lib.rs (target\debug\deps\solo_adapters-692d0cfac4b70243.exe) | test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+windows-2025 | 2026-12-23T14:12:37.2936418Z | Running tests\publication_artefact_framing.rs (target\debug\deps\publication_artefact_framing-b3cc6a4d5b557b7b.exe) | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+windows-2025 | 2026-12-23T14:12:43.6001399Z | Running unittests src\lib.rs (target\debug\deps\solo_application-1786c99859bc1e07.exe) | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025 | 2026-12-23T14:12:45.0846851Z | Running unittests src\main.rs (target\debug\deps\solo_cli-6358e1df0b3420f5.exe) | test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025 | 2026-12-23T14:13:00.1809025Z | Running tests\governed_v2_package.rs (target\debug\deps\governed_v2_package-02b2e69c7de61150.exe) | test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.32s
+windows-2025 | 2026-12-23T14:13:20.9836994Z | Running tests\publication_artefact_payload_framing.rs (target\debug\deps\publication_artefact_payload_framing-6990a043c54a7406.exe) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+windows-2025 | 2026-12-23T14:13:22.1976555Z | Running unittests src\lib.rs (target\debug\deps\solo_domain-aa88b57b89b7ac5e.exe) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

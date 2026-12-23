@@ -1,0 +1,62 @@
+SEAOP M1-02-EX r3 - C-3 limb: Windows mandatory steps 59/61/63/64/66 actually executed
+run 51352335822 attempt 1 | head 14c7670c3b1206454e0c342d86000dd5be6b1303 | workflow rust-verify (blob 8933fb2f1e0363962b62d49339e501428059439a, unchanged)
+Windows job: 158650931805 verify (windows-2025) | status=completed | conclusion=success
+Ubuntu job: 158650931243 verify (ubuntu-24.04) | status=completed | conclusion=failure
+
+Windows step outcomes (authoritative census; number | conclusion | name):
+   54 | success | Concurrent Site addressing N135 gate (Windows)
+   55 | skipped | Six-format V4 whole-candidate N124 gate (Linux)
+   56 | success | Windows N102 isolation canaries (Windows only)
+   57 | success | Windows N102 event-identity repeatability (Windows only, 12 runs)
+   58 | skipped | Architecture checker on the real checkout (Linux)
+   59 | success | Architecture checker on the real checkout (Windows)
+   60 | skipped | Architecture refusal self-test (Linux)
+   61 | success | Architecture refusal self-test (Windows)
+   62 | skipped | Test-failure tripwire (Linux)
+   63 | success | Test-failure tripwire (Windows)
+   64 | success | Release build (workspace, locked)
+   65 | skipped | Release CLI smoke on the built binary (Linux)
+   66 | success | Release CLI smoke on the built binary (Windows)
+   67 | skipped | Forbidden import and bypass refusal with guaranteed restore (Ubuntu)
+   68 | skipped | Two clean release builds compared byte-for-byte (Ubuntu)
+   69 | skipped | Job summary (Linux)
+   70 | success | Job summary (Windows)
+   71 | skipped | R03 snapshot-test filesystem cleanup (Ubuntu only, guaranteed)
+
+The two mandatory N102 gates (unchanged, fail-closed) and their executed evidence:
+  verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-23T14:14:37.6292342Z Write-Output 'N102 gate: six required canaries executed and passed.'
+  verify (windows-2025)	Windows N102 isolation canaries (Windows only)	2026-12-23T14:14:38.0847216Z N102 gate: six required canaries executed and passed.
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:38.1442594Z Write-Output 'N102 event-identity repeatability: 12/12 consecutive native Windows runs passed.'
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:38.5929146Z N102 repeat 1/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:38.7282431Z N102 repeat 2/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:38.8566388Z N102 repeat 3/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:38.9968493Z N102 repeat 4/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.1225127Z N102 repeat 5/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.2485640Z N102 repeat 6/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.3758936Z N102 repeat 7/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.5064882Z N102 repeat 8/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.6385011Z N102 repeat 9/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.7721019Z N102 repeat 10/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:39.9063283Z N102 repeat 11/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:40.0404124Z N102 repeat 12/12 passed
+  verify (windows-2025)	Windows N102 event-identity repeatability (Windows only, 12 runs)	2026-12-23T14:14:40.0405120Z N102 event-identity repeatability: 12/12 consecutive native Windows runs passed.
+
+Linux-side counterparts of the same mandatory gates are host-inapplicable and were recorded skipped:
+   54 | skipped | Concurrent Site addressing N135 gate (Windows)
+   55 | skipped | Six-format V4 whole-candidate N124 gate (Linux)
+   56 | skipped | Windows N102 isolation canaries (Windows only)
+   57 | skipped | Windows N102 event-identity repeatability (Windows only, 12 runs)
+   58 | skipped | Architecture checker on the real checkout (Linux)
+   59 | skipped | Architecture checker on the real checkout (Windows)
+   60 | skipped | Architecture refusal self-test (Linux)
+   61 | skipped | Architecture refusal self-test (Windows)
+   62 | skipped | Test-failure tripwire (Linux)
+   63 | skipped | Test-failure tripwire (Windows)
+   64 | skipped | Release build (workspace, locked)
+   65 | skipped | Release CLI smoke on the built binary (Linux)
+   66 | skipped | Release CLI smoke on the built binary (Windows)
+   67 | skipped | Forbidden import and bypass refusal with guaranteed restore (Ubuntu)
+   68 | skipped | Two clean release builds compared byte-for-byte (Ubuntu)
+   69 | skipped | Job summary (Linux)
+   70 | skipped | Job summary (Windows)
+   71 | success | R03 snapshot-test filesystem cleanup (Ubuntu only, guaranteed)

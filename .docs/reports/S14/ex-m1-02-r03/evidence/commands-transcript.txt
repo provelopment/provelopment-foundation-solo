@@ -1,0 +1,75 @@
+SEAOP M1-02-EX r3 - command transcript (curated, contemporaneous)
+Every entry was executed in this session at the permanent root. Exit codes are those observed. Repeated
+read-only polls of the same CI run are consolidated below and that consolidation is stated expressly
+(REV prospective note RF-1). No command, timestamp or exit code is invented; where a value was not recorded
+at the time it is not presented as if it had been.
+
+[01] git rev-parse --show-toplevel | HEAD | --abbrev-ref HEAD                  exit 0
+     -> permanent root; f3ff66c80d4ac4ee7009c9de6e1c56d16d1bf4e6; seaop/communication
+[02] git status --porcelain=v1                                                  exit 0   -> 0 entries
+[03] git --no-pager log --oneline -8                                            exit 0
+[04] git for-each-ref --format='%(refname) %(objectname)' refs/heads/          exit 0
+[05] git fetch --no-tags origin                                                 exit 0
+[06] git ls-remote origin refs/heads/{solo-wo-118-avif-v4-r01,solo-wo-m1-02-r01,solo-wo-m1-02-r03,main,seaop/communication}
+                                                                                exit 0
+[07] git cat-file -t 2e64439... ; git merge-base 2e64439... 1f33e5fc... ; git rev-list --parents -n1 2e64439...
+                                                                                exit 0
+[08] framework manifest verification: for each of 32 entries, SHA-256 over on-disk bytes and over raw Git
+     bytes at HEAD (git cat-file -s for the byte count; git cat-file blob redirected to a run-owned file)
+                                                                                exit 0   -> 32/32 match, 0 mismatch
+     NOTE: an earlier attempt at this check in this session hashed a text re-encoded copy and produced false
+     mismatches; that method was discarded as invalid and replaced by the byte-exact method above. The failed
+     method is disclosed rather than hidden; no file, index entry or ref was affected.
+[09] git rev-parse 2e64439...^{tree} = 0280c0683ce04c3c4f91fe2d35573eafe17332da     exit 0
+[10] isolated index: path printed; distinct from .git/index; outside .git; inside run scratch
+                                                                                exit 0
+[11] GIT_INDEX_FILE=<scratch>/index.m1-02-r03; git read-tree 2e64439...^{tree}  exit 0
+[12] git update-index --add --cacheinfo 100644,4e3dd937...,...framing.rs        exit 0
+[13] git update-index --add --cacheinfo 100644,236c19f7...,...payload_framing.rs exit 0
+[14] git diff-index --cached --name-status 2e64439...                          exit 0   -> exactly two A rows
+[15] git write-tree                                                            exit 0   -> 2ab7c2003e3f8b6aedb4620d818823af0fac9608
+[16] git write-tree (re-check immediately before commit-tree)                  exit 0   -> identical identifier
+[17] git commit-tree 2ab7c200... -p 2e64439... -F <scratch>/commit-msg.txt      exit 0   -> 14c7670c3b1206454e0c342d86000dd5be6b1303
+[18] git cat-file -p / -t <commit>                                             exit 0   -> tree + exactly one parent
+[19] GIT_INDEX_FILE unset; git diff --name-status / --stat / --numstat 2e64439... 14c7670c...
+                                                                                exit 0   -> 2 A, 2341 insertions, 0 deletions
+[20] git rev-parse <commit>:<both paths>                                       exit 0   -> 4e3dd937... ; 236c19f7...
+[21] git merge-base --is-ancestor 2e64439... 14c7670c...                       exit 0
+[22] git update-ref refs/heads/solo-wo-m1-02-r03 14c7670c... 0000...0000       exit 0  (expected-absent old value)
+[23] pre-push re-read: git ls-remote --heads origin refs/heads/solo-wo-m1-02-r03 (absent) and
+     git ls-remote origin refs/heads/solo-wo-118-avif-v4-r01 (= 2e64439...); git cat-file -e/-t source
+                                                                                exit 0
+[24] resolved refspec printed and form-checked; git push --no-follow-tags origin <refspec>
+                                                                                exit 0
+     -> "* [new branch] 14c7670c... -> solo-wo-m1-02-r03"
+[25] remote readback: git ls-remote origin refs/heads/solo-wo-m1-02-r03 (exit 0) and
+     git fetch --no-tags origin refs/heads/solo-wo-m1-02-r03:refs/remotes/origin/solo-wo-m1-02-r03 (exit 0),
+     then git cat-file -p / git diff --name-status / --shortstat against the fetched object (exit 0)
+[26] gh run list --repo provelopment/provelopment-foundation-solo --branch solo-wo-m1-02-r03 --limit 10
+                                                                                exit 0   -> [] (no push-triggered run)
+[27] gh workflow run rust-verify.yml --repo provelopment/provelopment-foundation-solo --ref solo-wo-m1-02-r03
+                                                                                exit 0   -> run 51352335822 created
+[28] gh run view 51352335822 --json {databaseId,workflowName,event,headSha,headBranch,status,conclusion,attempt,createdAt,url}
+                                                                                exit 0   -> attempt 1, workflow_dispatch,
+     head 14c7670c..., branch solo-wo-m1-02-r03, created 2026-12-23T14:10:06Z
+     CONSOLIDATED: the run was polled repeatedly (4 further invocations of gh run view at increasing
+     intervals, each exit 0) to determine completion. The final snapshot is preserved as
+     ci-51352335822-jobs.json and the complete per-step census as ci-51352335822-step-census.txt.
+[29] gh run view 51352335822 --log > raw-log.txt                                exit 0   -> 1271547 bytes
+[30] gh run view 51339706538 --json {...} and --json jobs (read-only comparator at the base revision)
+                                                                                exit 0
+[31] evidence generation: caret-notation stripping, per-target extraction, step census, A1 extraction and
+     payload-evidence-line extraction, all from the captured log and jobs JSON  exit 0
+[32] publication of this report and its evidence companions to seaop/communication through a scoped
+     GIT_INDEX_FILE seeded from the re-read live tip, with the staged inventory, tree, commit, parent,
+     ancestry and refspec each validated, and a normal non-forced push.
+     The published commit, its readback and the post-publication cleanup are NOT stated in the published
+     set (section 4.18.3); they are returned in the Owner return.
+
+NOT RUN in this session, and never recorded as a pass:
+- any local build, test, lint, format, cargo-deny, architecture-checker, tripwire or release-build command
+  (the host is not build-capable: no MSVC linker; see entry-and-integrity.txt section 6);
+- an OSV-style version-exact advisory query (not one of the six required A1 elements);
+- any retry, rerun, reproduction or diagnostic act for the Ubuntu failure or for N102;
+- any ETW, elevation, logman, capture or decode activity.
+
