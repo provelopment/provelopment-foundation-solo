@@ -4266,6 +4266,29 @@ fn read_worker_stream_v1(stream: impl std::io::Read, cap: u64) -> (Vec<u8>, bool
     (collected, overflow)
 }
 
+/// Whether one closed worker mode consumes the source from stdin.
+///
+/// The three closed N102 isolation probes answer one bounded line and exit without ever reading
+/// stdin. Requiring a successful one-byte transfer for them turns a completed probe into a broken
+/// pipe whenever the child closes its read end before the writer thread is scheduled, and the parent
+/// then reported `WriteFailed` although `ChildExited` had already proved a zero exit. The production
+/// decode (`None`) and every source-consuming closed mode keep the mandatory transfer unchanged.
+fn n102_worker_mode_expects_stdin_v1(mode_token: Option<&str>) -> bool {
+    let Some(token) = mode_token else {
+        return true;
+    };
+    const PROBE_PREFIXES: [&str; 3] = [
+        crate::graphic_image_inspection::IMAGE_WORKER_MODE_PROBE_HANDLE_V1,
+        crate::graphic_image_inspection::IMAGE_WORKER_MODE_PROBE_ENVIRONMENT_V1,
+        crate::graphic_image_inspection::IMAGE_WORKER_MODE_PROBE_EVENT_V1,
+    ];
+    !PROBE_PREFIXES.iter().any(|prefix| {
+        token
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with(':'))
+    })
+}
+
 /// Runs one confined image worker on Linux and reaps it before ever joining a reader.
 ///
 /// The unchanged accepted pre-exec boundary installs the new session and both ceilings before the
@@ -4330,10 +4353,19 @@ fn run_confined_image_worker_platform_v1(
     let err_reader = child.stderr.take().map(|stream| {
         std::thread::spawn(move || read_worker_stream_v1(stream, MAX_CHILD_STDERR_BYTES as u64))
     });
-    let writer = child.stdin.take().map(|mut stream| {
-        let payload = source.to_vec();
-        std::thread::spawn(move || stream.write_all(&payload).is_ok())
-    });
+    // A probe child answers and exits without reading stdin, so no source write is expected there;
+    // the parent closes its write end instead of racing the child's exit. Source-consuming modes
+    // keep the writer thread, its result and the mandatory refusal below, unchanged.
+    let expects_stdin = n102_worker_mode_expects_stdin_v1(mode_token);
+    let writer = if expects_stdin {
+        child.stdin.take().map(|mut stream| {
+            let payload = source.to_vec();
+            std::thread::spawn(move || stream.write_all(&payload).is_ok())
+        })
+    } else {
+        drop(child.stdin.take());
+        None
+    };
 
     let deadline = Duration::from_millis(solo_application::IMAGE_WORKER_WALL_MS_V1);
     let mut timed_out = false;
@@ -4367,9 +4399,12 @@ fn run_confined_image_worker_platform_v1(
     let cleanup_verified = reaped;
     let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
-    let written = writer
-        .map(|handle| handle.join().unwrap_or(false))
-        .unwrap_or(false);
+    let written = match writer {
+        Some(handle) => handle.join().unwrap_or(false),
+        // No writer exists only when the mode expects no source; a source mode whose stdin end was
+        // missing still reports the unchanged `WriteFailed` through the `Some`/`false` path.
+        None => !expects_stdin,
+    };
     let (stderr_bytes, stderr_over) = err_reader
         .map(|handle| handle.join().unwrap_or((Vec::new(), true)))
         .unwrap_or((Vec::new(), false));
@@ -4466,9 +4501,18 @@ fn run_confined_image_worker_platform_v1(
 
     let stdout_cap = worker_stdout_cap_v1(format_token);
     let out_reader = std::thread::spawn(move || read_worker_stream_v1(stdout, stdout_cap));
-    let writer = {
+    // A probe child answers and exits without reading stdin, so no source write is expected there;
+    // the parent closes its write end instead of racing the child's exit. Source-consuming modes
+    // keep the writer thread, its result and the mandatory refusal below, unchanged.
+    let expects_stdin = n102_worker_mode_expects_stdin_v1(mode_token);
+    let writer = if expects_stdin {
         let payload = source.to_vec();
-        std::thread::spawn(move || stdin.write_all(&payload).is_ok())
+        Some(std::thread::spawn(move || {
+            stdin.write_all(&payload).is_ok()
+        }))
+    } else {
+        drop(stdin);
+        None
     };
 
     // Only now, with the job attached and its limits read back, may the worker execute.
@@ -4477,7 +4521,9 @@ fn run_confined_image_worker_platform_v1(
         // observed, and both the reached step and the real cleanup outcome are recorded before
         // the refusal is reported.
         let _ = worker.terminate_job();
-        let _ = writer.join();
+        if let Some(writer) = writer {
+            let _ = writer.join();
+        }
         let _ = out_reader.join();
         let exited = worker.wait_ms(10_000, &mut native_fault).is_some();
         fault.absorb(
@@ -4511,7 +4557,12 @@ fn run_confined_image_worker_platform_v1(
     let cleanup_verified = exit_code.is_some();
     let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
-    let written = writer.join().unwrap_or(false);
+    let written = match writer {
+        Some(handle) => handle.join().unwrap_or(false),
+        // `worker.take_stdin()` above still refuses a missing stdin end for every mode, so this arm
+        // is reachable only when the mode expects no source.
+        None => !expects_stdin,
+    };
     let (stdout_bytes, stdout_over) = out_reader.join().unwrap_or((Vec::new(), true));
 
     if !cleanup_verified {
@@ -7404,4 +7455,96 @@ pub fn run_n102_fault_attempt_v1(
     .map_err(N102ProbeRefusalV1::Worker)
     .and_then(|run| parse_n102_handle_answer_v1(&String::from_utf8_lossy(run.stdout())));
     (fault, outcome)
+}
+
+#[cfg(test)]
+mod n102_resolution_tests {
+    use super::n102_worker_mode_expects_stdin_v1;
+    use crate::graphic_image_inspection::{
+        IMAGE_WORKER_MODE_DECODE_V1, IMAGE_WORKER_MODE_HANG_V1,
+        IMAGE_WORKER_MODE_PROBE_ENVIRONMENT_V1, IMAGE_WORKER_MODE_PROBE_EVENT_V1,
+        IMAGE_WORKER_MODE_PROBE_HANDLE_V1, IMAGE_WORKER_MODE_REFUSE_V1,
+        IMAGE_WORKER_MODE_SHORT_OUTPUT_V1, IMAGE_WORKER_MODE_TRAILING_V1,
+        IMAGE_WORKER_MODE_WRONG_OUTPUT_V1, IMAGE_WORKER_MODE_WRONG_SOURCE_V1,
+    };
+
+    /// `RT-1`: the stdin predicate is `false` exactly for the three closed probe prefixes and
+    /// `true` for `None` and the seven closed source-consuming mode tokens.
+    ///
+    /// The probe limbs carry the same parameters the closed spawn actually formats, so a token
+    /// this test accepts is one the child's own parser also accepts. Format tokens are outside
+    /// this predicate's contract and are deliberately not asserted here.
+    #[test]
+    fn rt1_probe_modes_never_expect_the_source_transfer() {
+        let probes = [
+            format!("{IMAGE_WORKER_MODE_PROBE_HANDLE_V1}:4242:4294967280"),
+            format!("{IMAGE_WORKER_MODE_PROBE_ENVIRONMENT_V1}:SOLO_N102_PARENT_CANARY"),
+            format!("{IMAGE_WORKER_MODE_PROBE_EVENT_V1}:4242:4294967280"),
+        ];
+        for token in &probes {
+            assert!(
+                !n102_worker_mode_expects_stdin_v1(Some(token)),
+                "{token} is a closed probe and must not require a source write"
+            );
+        }
+        assert!(
+            n102_worker_mode_expects_stdin_v1(None),
+            "the production decode consumes the source"
+        );
+        for token in [
+            IMAGE_WORKER_MODE_DECODE_V1,
+            IMAGE_WORKER_MODE_WRONG_SOURCE_V1,
+            IMAGE_WORKER_MODE_WRONG_OUTPUT_V1,
+            IMAGE_WORKER_MODE_SHORT_OUTPUT_V1,
+            IMAGE_WORKER_MODE_TRAILING_V1,
+            IMAGE_WORKER_MODE_REFUSE_V1,
+            IMAGE_WORKER_MODE_HANG_V1,
+        ] {
+            assert!(
+                n102_worker_mode_expects_stdin_v1(Some(token)),
+                "{token} consumes the source and must keep the mandatory write"
+            );
+        }
+        // A bare prefix without its colon is not a closed probe token, so the conservative
+        // answer is the source-consuming one; the child refuses such a token before reading.
+        for bare in [
+            IMAGE_WORKER_MODE_PROBE_HANDLE_V1,
+            IMAGE_WORKER_MODE_PROBE_ENVIRONMENT_V1,
+            IMAGE_WORKER_MODE_PROBE_EVENT_V1,
+        ] {
+            assert!(
+                n102_worker_mode_expects_stdin_v1(Some(bare)),
+                "{bare} without its colon is not the closed probe token"
+            );
+        }
+    }
+
+    /// `RT-3`: no source-consuming mode is weakened by the correction.
+    ///
+    /// The predicate keeps the transfer for all seven closed source-consuming tokens, and the
+    /// mandatory `if !written { WriteFailed }` refusal stays on that branch in both platform arms.
+    /// A deterministic failed source write cannot be induced with the existing closed modes without
+    /// inventing a new mode, so that control is recorded as a documented limitation instead.
+    #[test]
+    fn rt3_source_modes_keep_the_mandatory_transfer() {
+        let source_modes = [
+            IMAGE_WORKER_MODE_DECODE_V1,
+            IMAGE_WORKER_MODE_WRONG_SOURCE_V1,
+            IMAGE_WORKER_MODE_WRONG_OUTPUT_V1,
+            IMAGE_WORKER_MODE_SHORT_OUTPUT_V1,
+            IMAGE_WORKER_MODE_TRAILING_V1,
+            IMAGE_WORKER_MODE_REFUSE_V1,
+            IMAGE_WORKER_MODE_HANG_V1,
+        ];
+        for token in source_modes {
+            assert!(
+                n102_worker_mode_expects_stdin_v1(Some(token)),
+                "{token} must still require the complete source write"
+            );
+        }
+        assert!(
+            n102_worker_mode_expects_stdin_v1(None),
+            "the production decode must still require the complete source write"
+        );
+    }
 }
