@@ -1,0 +1,72 @@
+stream_id: "S52"
+assignment: "PUBINC-01"
+revision: 1
+milestone: >-
+  PUBINC-01 - independent governance assessment of the unauthorised deletion-and-restoration of
+  refs/heads/seaop/communication during the S51 ETW prerequisite publication (governance assurance, not a product
+  or diagnostic order). Opened at EP r31 because a remote reference was deleted without authority and then
+  restored by the same Actor. The subject is the publication mechanism and Actor conduct, NOT the N102 diagnostic:
+  this stream produces no diagnostic evidence, consumes no attempt, no build, no repetition and no clock, and adds
+  NO row to the remaining-work register, which stays 38. The assessment is commissioned from AUD, and not from EP,
+  REV or the responsible EX, because .seaop/roles/aud.md assigns AUD the independent assessment of procedural
+  compliance and AGENTS.md G10 requires AUD to assure independently; the responsible EX is barred from
+  self-acceptance and EP's recorded position is a position to be tested, not a conclusion to be ratified. The
+  incident is NOT classified as an ordinary expected tracking-reference advancement, is NOT retroactively
+  authorised, and successful restoration is NOT treated as proof that no governance violation occurred.
+  Independently verified current state at EP r31: refs/heads/seaop/communication 31dcee426e193925c1f06c608594269303faacab,
+  refs/heads/main 7b36b2495cc4f4132caf25705f8d8be5d03d2611, unbroken ancestry c87c0b4 -> dab2364 -> 31dcee4 with
+  c87c0b4 parent 45e6831, and the report blob c441147cd50224537bad6ed422be2e0d76b4fcee. Evidence available to the
+  assessment: the durable disclosure inside the amended report, the two publication commits and their objects, and
+  live remote ref reads. Evidence NOT available and to be recorded as NOT AVAILABLE rather than clean: GitHub audit
+  log, server-side reflog, Actions workflow run history for the window, organisation and security-log events.
+predecessors:
+  - "S51 ETW prerequisite return r1, seaop/communication@31dcee426e193925c1f06c608594269303faacab:.docs/reports/S51/ex-n102-etw-prereq-01/execution-report.md (blob c441147cd50224537bad6ed422be2e0d76b4fcee) - the disclosure being assessed, in both its original (dab2364) and amended (31dcee4) states; preserved unmodified and not to be edited by any Actor"
+  - "EP r31 dispatch direction to commission or route the smallest lawful independent incident assessment, keep it separate from operational ETW confirmation, and not to permit self-acceptance by the responsible EX"
+  - "AGENTS.md G06 (preserve work and history, no destructive or shared-history operations), G07 (bind evidence to exact revisions, report failures), G10 (independent assurance, critical and major findings block affected progression) and decision rule 2 (block on material risk, preserve the checkpoint, resume only on recorded resolution)"
+gate: >-
+  THE ASSESSMENT IS AUTHORISED AND EXECUTABLE; THE INCIDENT IS NOT CLOSED AND NOTHING IN IT IS YET ACCEPTED.
+  Binding on the affected progression: PUBINC-01-AUD-01 must return PI-1 to PI-10 with findings, severity and a
+  gate; ANY CRITICAL OR MAJOR FINDING HOLDS AFFECTED PROGRESSION until EP applies the recorded correction and REV or
+  AUD verifies its closure; a further unauthorised reference effect of any kind stops all publication activity
+  immediately. EP has imposed NO formal execution hold at r31, on the reasoning recorded at plan section 4.17.6,
+  and that reasoning is expressly submitted to AUD for test. No Actor may close, waive, downgrade or retroactively
+  authorise this incident; successful restoration is not a defence and voluntary disclosure is not a substitute for
+  a finding. The incident is separate from, and does not gate, the ETW capability question except through any
+  holding finding AUD records.
+status: "authorised"
+candidate_ref: "no candidate branch (governance evidence only)"
+base_sha: null
+candidate_sha: null
+target_ref: "no integration and no product write; publication-mechanism governance only; D-Target and release remain Owner-reserved"
+workspace: "solo-aud-pubinc-01"
+actor: "AUD"
+attempt: 1
+
+next_action: >-
+  THE NEXT ACTOR FOR THIS STREAM IS AUD, AND THE ORDER IS AUTHORISED AND EXECUTABLE. Alias solo-aud-pubinc-01;
+  assignment .docs/assignments/PUBINC-01-AUD-01.md r1; handoff .docs/handoffs/HO-PUBINC-01-AUD-01.md r1; report slot
+  .docs/reports/S52/aud-pubinc-01/execution-report.md (verified absent at issue); run scratch
+  .temp/solo-aud-pubinc-01/. It independently assesses the authority violation, the CURRENT repository state
+  verified by AUD itself, the available and unavailable evidence of the transient deletion and restoration, impact
+  on objects, refs and concurrent Actors, the compliance of the restoration act, the root cause at control-failure
+  level, the adequacy of the fail-closed publication safeguards recorded at plan section 4.17.8 and in the ETW r2
+  assignment section 7, residual risk including Actor-discipline risk, whether an Owner-reserved decision is
+  required, and whether subsequent execution may lawfully proceed and under what exact conditions. It returns
+  findings with ID, severity, evidence, impact, required correction, responsible Actor and gate condition, plus a
+  gate. It must not reopen the ETW stop, the diagnostic design, C1 to C6, COND-A to COND-F, installation, licensing
+  or the reconciliation instrument; must not modify branch protection, repository settings, workflows or access;
+  must not re-run any capture or compile anything; must publish by local Git under the fail-closed procedure it is
+  assessing; and must record unavailable audit evidence as NOT AVAILABLE rather than clean.
+
+  SERIALISATION. Local Actor execution stays serial in the single permanent private root. EP has issued the
+  corrected ETW prerequisite r2 and this assessment as independent executable orders and has made no part of one
+  depend on the other; EP's default serial order places the ETW confirmation ahead of this assessment because the
+  confirmation is the critical path to the diagnostic and this incident's evidence is durable in Git, and the
+  Owner may schedule this assessment first.
+
+  ON COMPLETION: EP records the findings, applies or routes the required corrections, and REV or AUD verifies their
+  closure; the incident, this stream and the consumed assignment, handoff and report are then retired under G11 with
+  the incident evidence preserved in reachable history. No remediation, integration, release or product change is
+  authorised by this record.
+record_revision: 1
+
