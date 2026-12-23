@@ -12,6 +12,17 @@
 
 **I did not add a level myself and I did not run the command and hope.** Either act would have been a silent alteration of the reviewed configuration, and the second would have spent the single permitted start attempt on a configuration with positive documentary reason to doubt it — producing a negative that could not distinguish *"the host cannot capture"* from *"the level was never enabled"*. Assignment §5 forbids exactly that.
 
+> ### **PUBLICATION INCIDENT — DISCLOSED AND REMEDIATED (read this before relying on §16)**
+>
+> During the **first** publication attempt I made a **serious error of my own** and caused a **destructive remote effect**. `git hash-object` was invoked **without `-w`**, so the report blob was never written to the object database; `git write-tree` consequently failed (*"invalid object … error building trees"*), `git commit-tree` failed (*"must give exactly one tree"*), and the commit variable came back **empty**. The push was then issued as `git push origin "$commit:<ref>"`; **with the variable empty the refspec degenerated to `:refs/heads/seaop/communication`, which is Git's *delete* refspec**, and the push **deleted the remote branch `seaop/communication`** (reported `- [deleted] seaop/communication`, exit 0).
+>
+> **Remediation, performed immediately and verified:** the exact pre-existing tip **`c87c0b4e1e07ca80d59090ec8a5c8f42ed486faa`** was re-pushed to the same ref; the first restore attempt was truncated mid-transfer, the second (`--porcelain --quiet`) succeeded, and **`git ls-remote` read back `c87c0b4e1e07ca80d59090ec8a5c8f42ed486faa` on `refs/heads/seaop/communication`** — the ref is restored to precisely its prior value, with its full ancestry intact.
+>
+> **Impact, stated without softening:** the remote branch was **absent for a short interval**; no commit object was lost (the tip was present locally and re-pushed intact); **no other ref, no local `HEAD`, no local branch, no index and no working-tree file was affected**; and the publication was then completed correctly **with object-ID validation guards** (blob written with `-w` and existence-checked, tree and commit matched against `^[0-9a-f]{40}$`, refspec validated) — **publication commit `dab23649573d624e3394d21b1ed66f5283ad794f`**.
+>
+> **Root cause and correction:** an unguarded shell substitution inside a Git refspec, and no check that the computed object IDs were non-empty before they were used to construct that refspec. **Every subsequent Git step in this run validated its object IDs before use.** This is recorded here in the durable record rather than only in the Owner return, because a deviation of this kind must not be recoverable only from a chat transcript. See also §17.4.
+
+
 ## 1. Entry authority and framework validation
 
 | Item | Observed this session | Verdict |
@@ -302,6 +313,9 @@ The command completed successfully.
 **Local preservation, verified after the working-tree write and before publication:** `HEAD` **`b0541a2ae7d2a792bbd0a949d392f1a6b5ec6844`**; local branch `refs/heads/seaop/communication` **`b0541a2…` not moved**; `.git/index` SHA-256 **`05bdcc99…37d5`** **unchanged**; **one** worktree; **no** index lock; the same **5 tracked deletions** and **2 untracked paths**, with every pre-existing untracked report **preserved byte-for-byte**. The **only** addition to the working tree is this report at its allocated slot.
 
 
+**One deviation belongs specifically to this section.** The mechanics described above are those of the **successful second attempt**. The **first** attempt **deleted** the remote ref and it was **restored**; that incident is disclosed in full in the block at the top of this report and in **§17.4 (D-5)**. **The remote ref's current value is `dab23649573d624e3394d21b1ed66f5283ad794f`, read back from `origin`.**
+
+
 ## 17. Deviations, blockers, and the exact decision requested
 
 ### 17.1 Blocker (the only one)
@@ -325,6 +339,16 @@ The command completed successfully.
 2. **Confirm the start-attempt accounting**: **0 of 1 consumed**, so r2 may carry a **fresh** single start attempt without breaching the "one start attempt" bound. If EP takes the view that r1's attempt is spent by this stop, say so explicitly — **I have not presumed either way beyond recording that no start occurred**.
 3. **Decide the confirmation route.** `N102-ETW-PREREQ-01-REV-CONFIRM` r1 is conditioned on the prerequisite return and reviews "the published evidence". **There is no demonstrated capability in this return to confirm.** EP should either (a) not dispatch the confirmation until a successful prerequisite return exists, or (b) narrow it to confirming *this stop was correctly taken* — which is a different question and would need its own wording. **I do not decide this; I flag that blindly dispatching it against this return would waste an independent review and could be misread as confirming capability.**
 4. **C2 / COND-D remain undischarged**, and the diagnostic remains **CONDITIONALLY AUTHORISED — NOT EXECUTABLE**. **Nothing in this return activates it.**
+
+### 17.4 Publication incident — D-5, the most serious deviation in this run
+
+| # | Deviation | Why | Effect |
+|---|---|---|---|
+| **D-5** | **The remote branch `seaop/communication` was accidentally DELETED during the first publication attempt, then restored to its exact prior tip.** | `git hash-object` was called **without `-w`**; the blob was never stored; `write-tree` failed; `commit-tree` failed; the resulting **empty** variable made the refspec `:refs/heads/seaop/communication`, which Git interprets as **delete**. | The ref was **absent for a short interval** and is now **restored and verified** at `c87c0b4e…`. No object loss; no other ref, local `HEAD`, branch, index or working-tree file affected. Publication then completed correctly under object-ID guards. |
+
+**Disclosed in full at the top of this report as well**, deliberately, because a destructive effect on a shared authoritative ref is exactly the class of event that must never be findable only in a transcript. **It was caused by my own tooling discipline, not by host, policy or authority.** The corrective — validating every computed object ID before it enters a refspec — was applied to every subsequent Git step in this run, and **should be treated as a standing requirement for any Actor constructing refspecs programmatically.**
+
+## 18. Limitations (all disclosed)
 
 ## 18. Limitations (all disclosed)
 
