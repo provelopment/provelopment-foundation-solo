@@ -1,8 +1,9 @@
 stream_id: "S51"
 assignment: "N102-DIAG-01"
-revision: 6
+revision: 7
 milestone: >-
   N102-DIAG-01 - bounded Windows N102 event-identity repeatability diagnostic investigation (Spike). Registered at r22 under the EP registration authority expressly allocated by the independent REV M1-02 corrective outcome-review decision attempt 2 (C-4), with MCA concurrence on the bounded scope in principle. Objective: establish whether the observed failure reproduces under controlled conditions on an explicitly authorised Windows build-capable host, capture evidence sufficient to classify its cause if possible, and determine the competent corrective route. No root cause is assumed, no speculative production fix is proposed, non-reproduction is not resolution, and a diagnostic outcome does not authorise remediation. This addresses a newly observed recurrence under the binding AC4 conditions (plan section 4.9) and does not reopen or erase the historical M1-08 closure (a bounded investigation, never a fault resolution). Registration confers no execution authority. At r23 independent REV readiness returned ACCEPT WITH CONDITIONS; at r24 the Owner returned C-5 PARTIALLY (installation proposal approved, export workspace arrangement REFUSED, bounded elevated inbox ETW approved, frozen budget approved); at r25 the Owner issued a further authority supplement (installation CONDITIONAL including needed elevation, workspace REVIEW, host CONDITIONAL, reuse of the installed Rust toolchain, export refusal binding, no diagnostic execution). At r26 EP consumed the REV readiness disposition (READY WITH CONDITIONS) and published a complete superseding proposal plus corrected Owner wording. At r27 EP consumed the independent REV targeted re-review return (DEFECTS REMAIN: C-1 publication sequencing and reference effect; C-2 cleanup wording) and APPLIED both corrections in place to the Owner instrument, independently verified the Microsoft catalogue through a NON-TRUNCATING retrieval (HTTP 200, 211870 characters in the response body, complete; both product lines recorded), corrected the component-classification record (the MSVC x64/x86 toolset and the Windows 11 SDK are Recommended, so both require explicit --add), corrected the channel (https://aka.ms/vs/17/release/vs_buildtools.exe for the v143 line; aka.ms/vs/stable corresponds to an 18.0 channel), corrected licence competence (EX may not accept a Microsoft licence), redefined capability check 7 so that no subject tree is copied or exported, and separated non-building capability checks from compile-and-link proof. The installation order is revised to r3 and STAGED: Phase P (prerequisite evidence) is AUTHORISED and installs nothing; Phase I (installation) remains NOT AUTHORISED. One bounded confirmation of the amendment is commissioned.
+  At r28 EP consumed BOTH completed returns and closed Phase P: the EX Phase P prerequisite-evidence return at seaop/communication@503780878eac1e67ea0a4aff920ddc0feeec309e (G-1, G-2 and G-3a evidenced; nothing installed, executed or elevated; the downloaded executable and licence files removed) and the independent REV bounded confirmation at seaop/communication@f50fae6c696ef1d68f21e020302b832855cd8d92, which returned DEFECT REMAINS on exactly two textual residues - RC-3 (material: an unqualified no-ref-change guarantee survived in 8.1 Independent review) and RC-7 (precision: 6.4(5) cited cleanup as step (8) not (9)) - with RC-1, RC-2, RC-4, RC-5, RC-6 and RC-8 SATISFIED and no new defect introduced. EP applied EXACTLY those two corrections in place at r28 as Corrections A and B, added a provenance banner preserving the r26 and r27 committed versions, and commissioned one final narrowly bounded confirmation (N102-CTRL-RECON-01-REV-CONFIRM-02 r1). EP also established the zero-cost licensing position by retrieving both applicable Microsoft EULAs in full: the Build Tools EULA (EULAID VS_2022_Tools_2024Mar_ENU.1033) is a SUPPLEMENT that REQUIRES a valid Visual Studio Product licence, and its Open Source Dependencies fallback covers third-party OSI components only, NOT the Provelopment product; the Visual Studio Community 2022 EULA (EULAID VS_Comm_2022_ENU.1033) supplies the only zero-cost entitlement route, through the Individual License, the organisational OSI-approved-open-source clause, or the non-enterprise up-to-5-concurrent-users clause, the latter two unavailable to an enterprise (more than 250 PCs or users, or more than USD 1,000,000 in annual revenue). Whether Community must actually be installed, or whether valid licensing entitlement alone suffices, is UNRESOLVED on the retrieved text and is recorded as unresolved. A COND-B first-build capability-sequencing arrangement is proposed at plan 4.14 but is NOT authorised. At r28 EP also recorded that the working tree holds eight untracked files under two collapsed status entries, the eighth being the EX Phase P report present on disk and byte-identical to its published blob.
 predecessors:
   - "Owner authority supplement N102-DIAG-01 (stream S51), authority context seaop/communication@276f70936b9f26ddc4b98fd55ecb2d2003419515, recorded by EP at r25: conditional installation approval including the necessary elevation, reuse of the installed Rust toolchain, and approval of independent REV readiness review of the controlled reconciliation proposal - with workspace reconciliation, checkout switching, file restoration, alteration of workspace state and diagnostic execution all NOT AUTHORISED"
   - "Independent REV targeted re-review of the superseding reconciliation proposal, seaop/communication@dae87f3fd4c30bce84acd05637bc11dd9d868743:.docs/reports/S51/rev-n102-ctrl-recon-02-ready/execution-report.md (224 insertions; assignment N102-CTRL-RECON-01-REV-READY-02 r1) - disposition DEFECTS REMAIN: RP-1 to RP-6 SATISFIED; RP-7 NOT SATISFIED (C-1: the instrument required a local-Git publication it did not permit while defining that publication's observable reference effect as a stop, and left its clock cost unaccounted); RP-8 and RP-9 satisfied in substance (C-2: prohibition and cleanup wording). Consumed at r27; C-1 and C-2 applied in place at r27"
@@ -15,59 +16,84 @@ predecessors:
   - "MCA concurrence in principle on the separate bounded diagnostic scope (Owner dispatch): not Owner host/compute approval and not EX execution authority"
   - "Owner C-5 PARTIAL decision at r24 (Owner return, recorded by EP): host route prepare-installation-proposal APPROVED; workspace authority REFUSED; capture authority approve-bounded-elevated-inbox-ETW APPROVED; budget authority approve-40-reps-2-builds-45-min-global-zero-spend APPROVED"
   - "Preserved M1-08 acceptance and closure pins (bounded investigation, 4 repetitions / 72 canary executions / ~13.47 s, 0 failures; not a fault resolution)"
+  - "EX Phase P prerequisite-evidence return, seaop/communication@503780878eac1e67ea0a4aff920ddc0feeec309e:.docs/reports/S51/ex-n102-install-01-prereq/execution-report.md (blob a5cbd7aa03d957da1badc0920d3ad119769eaa51; one added path, 204 insertions, zero deletions; assignment N102-INSTALL-01-EX r3 Phase P) - CONSUMED AND CLOSED at r28: G-1 official 17.14 catalogue rows (workload VCTools; VC.Tools.x86.x64 and Windows11SDK.26100 both Recommended), G-2 bootstrapper 4472384 bytes SHA-256 83fd908a87523ed6430a7ab69473ff075ee55f04b69d7c6ee0cee1b9a30aa2f0 Authenticode Valid Microsoft signer thumbprint AB172913A2960A224809EE8A0C371CD47A079B72 ProductVersion Visual Studio 2022 FileVersion 17.14.38010.16, G-3a licence VS_2022_Tools_2024Mar_ read not accepted, and host state; the bootstrapper was never executed, nothing installed or elevated, no capability check ran, and the executable and licence files were removed"
+  - "Independent REV bounded confirmation, seaop/communication@f50fae6c696ef1d68f21e020302b832855cd8d92:.docs/reports/S51/rev-n102-ctrl-recon-confirm-01/execution-report.md (blob 0d7b35a6f71d26873f1730be562bca2170cf8844; one added path, 182 insertions, zero deletions; assignment N102-CTRL-RECON-01-REV-CONFIRM-01 r1) - disposition DEFECT REMAINS: RC-1, RC-2, RC-4, RC-5, RC-6 and RC-8 SATISFIED; RC-3 NOT SATISFIED (unqualified no-ref-change guarantee surviving in 8.1 Independent review); RC-7 NOT SATISFIED (6.4(5) cited step (8) not (9)); no new defect introduced. CONSUMED at r28; r28 Corrections A and B applied in place; one final bounded confirmation commissioned as N102-CTRL-RECON-01-REV-CONFIRM-02 r1"
+  - "EP r28 record, .docs/reports/S51/ep-n102-final-gates/execution-report.md (this stream): consumption of both Actor returns, the licence eligibility determination on the fully retrieved Build Tools and Community EULAs, r28 Corrections A and B with the semantic and cross-reference census, N102-INSTALL-01-EX r4 with the Phase I installer identity gate, the COND-B capability-sequencing proposal, the reference and workspace count reconciliation, and the consolidated Owner decision instrument"
 gate: >-
   Diagnostic DESIGN readiness is accepted (independent REV, ACCEPT WITH CONDITIONS); the reconciliation-proposal readiness disposition was consumed at r26 and its amendment was returned DEFECTS REMAIN at r27 with C-1 and C-2, which EP has now applied in place and submitted for one bounded confirmation. EX EXECUTION REMAINS NOT AUTHORISED and no lawful route to it exists today. Binding before any EX execution: (i) COND-B - an actually available, Owner-authorised build-capable Windows host. The permanent local host has the pinned Rust 1.99.1 MSVC toolchain installed under the user profile but absent from PATH, and has no MSVC link.exe, no cl.exe, no Visual Studio/Build Tools, no vswhere and no Windows Kits 10, so it cannot link. The r25 Owner supplement conditionally approves installation and the necessary elevation; at r27 EP verified the official catalogue in full and pinned the route (Visual Studio 2022 17.x line; https://aka.ms/vs/17/release/vs_buildtools.exe; workload Microsoft.VisualStudio.Workload.VCTools plus explicit Recommended components Microsoft.VisualStudio.Component.VC.Tools.x86.x64 and Microsoft.VisualStudio.Component.Windows11SDK.26100, with --includeRecommended omitted). Installation is STAGED: Phase P prerequisite evidence (catalogue rows, download hash and Authenticode, licence text, host state) is AUTHORISED and installs nothing; Phase I installation remains NOT AUTHORISED pending that evidence, the Owner G-3b licence decision and a separate EP G-5 authorisation. (ii) COND-E - a lawful workspace arrangement. The export-materialised arrangement is REFUSED and binding; controlled reconciliation of the permanent checkout is a superseding proposal awaiting one bounded confirmation and an explicit Owner decision. (iii) Operational ETW capture capability - privilege approved, mechanism unverified. (iv) A separate EP EX authorisation naming the exact subjects, the host and the frozen budget. The diagnostic order and handoff remain N102-DIAG-01-EX r3 / HO-N102-DIAG-01-EX r3, PREPARED - NOT AUTHORISED, with no typed-error-only capture fallback and no diagnostic attempt consumed.
+  The three authority boundaries are distinct and MUST NOT be conflated: PHASE P PREREQUISITE EVIDENCE GATHERING IS COMPLETED AND CONSUMED (it produced evidence only and installed nothing); PHASE I INSTALLATION IS NOT AUTHORISED; DIAGNOSTIC EXECUTION IS NOT AUTHORISED. At r28 EP recorded the reference-count explanation reported by EX (the total includes the symbolic refs/remotes/origin/HEAD and a tool-managed refs/cline/checkpoints class, and the counting convention differs between reports) as a plausible cause of the one-count variance and NOT as conclusive proof of every historical count discrepancy; and reconciled the reported workspace counts as consistent once individual files are distinguished from collapsed untracked directory entries: EX recorded five tracked deletions and seven untracked FILES at its entry; git status collapses the whole untracked .docs/reports tree into ONE entry, so the status text is five deletions plus two untracked PATHS (seven status lines), and the untracked file count is now EIGHT because the EX Phase P report itself is present on disk.
 status: "blocked"
 candidate_ref: "no candidate branch (diagnostic evidence only); baseline cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 versus corrective candidate 1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
 candidate_sha: "1f33e5fc330a5cb8818425b3394a88c3036fbae3"
 target_ref: "diagnostic evidence only; no integration, no product write; D-Target and release remain Owner-reserved"
-workspace: "solo-ex-n102-install-01-prereq"
-actor: "EX"
+workspace: "solo-rev-n102-ctrl-recon-confirm-02"
+actor: "REV"
 attempt: 1
 
 next_action: >-
-  THE NEXT EXECUTABLE LOCAL ACTORS ARE EX (Phase P prerequisite evidence) AND REV (bounded confirmation of the r27
-  amendment). They are independent and MUST be serialised in the one permanent root. Installation itself is still gated.
+  AT r28 THE TWO PREVIOUSLY EXECUTABLE LOCAL ACTS HAVE BOTH COMPLETED AND ARE CONSUMED. The only executable local act
+  now is the FINAL BOUNDED REV CONFIRMATION (item 2). Installation and diagnostic execution remain NOT AUTHORISED, and
+  the three authority boundaries below are distinct and must not be conflated.
 
-  (1) EX / N102-INSTALL-01-EX r3 PHASE P - AUTHORISED AND EXECUTABLE NOW. Alias solo-ex-n102-install-01-prereq, slot
-  .docs/reports/S51/ex-n102-install-01-prereq/execution-report.md (verified absent). Gather ONLY: the official catalogue
-  rows quoted verbatim for the resolved line (workload / MSVC v143 / Windows 11 SDK) through a non-truncating path; a
-  download of https://aka.ms/vs/17/release/vs_buildtools.exe into run-owned scratch with byte size, SHA-256,
-  Authenticode Status and signer subject and file version - WITHOUT EXECUTING IT; the published licence text with exact
-  title, version and URL; host state and unchanged rustc/cargo versions. Phase P installs nothing, elevates nothing,
-  executes nothing, builds nothing and spends nothing, and returns to EP.
+  (1) PHASE P PREREQUISITE EVIDENCE - COMPLETED, CONSUMED AND CLOSED at r28. Return:
+  seaop/communication@503780878eac1e67ea0a4aff920ddc0feeec309e, report
+  .docs/reports/S51/ex-n102-install-01-prereq/execution-report.md (blob a5cbd7aa03d957da1badc0920d3ad119769eaa51,
+  one path, +204/-0). G-1, G-2 and G-3a are evidenced and are recorded in N102-INSTALL-01-EX r4. The bootstrapper was
+  never executed, nothing was installed or elevated, no capability check ran, and the downloaded executable and licence
+  retrieval files were removed. PHASE P MUST NOT BE REPEATED.
 
-  (2) REV / N102-CTRL-RECON-01-REV-CONFIRM-01 r1 - AUTHORISED AND EXECUTABLE. Alias
-  solo-rev-n102-ctrl-recon-confirm-01, slot .docs/reports/S51/rev-n102-ctrl-recon-confirm-01/execution-report.md
-  (verified absent). Bounded confirmation that the r27 amendment applies REV C-1 (five elements) and C-2 (two
-  elements) faithfully with no new defect. Read-only and documentation only; returns CONFIRMED or DEFECT REMAINS.
+  (2) REV / N102-CTRL-RECON-01-REV-CONFIRM-02 r1 - AUTHORISED AND EXECUTABLE NOW. Alias
+  solo-rev-n102-ctrl-recon-confirm-02, slot .docs/reports/S51/rev-n102-ctrl-recon-confirm-02/execution-report.md
+  (verified absent at f50fae6 and on disk). Final bounded confirmation of exactly TWO corrections applied at r28:
+  RC-3 (8.1 Independent review reconciled with the disclosed publication reference effects) and RC-7 (6.4(5) cleanup
+  now cites step (9)), plus a narrow no-regression check on the r27 to r28 delta. Do NOT reopen RC-1, RC-2, RC-4,
+  RC-5, RC-6, RC-8 or any P or E disposition. Read-only and documentation only; returns CONFIRMED or DEFECT REMAINS.
+  Route A becomes presentable to the Owner ONLY after this returns CONFIRMED.
 
-  (3) PHASE I (INSTALLATION) REMAINS NOT AUTHORISED. It may begin only when all four hold and are evidenced: G-1
-  identifiers quoted for the resolved line; G-2 Authenticode Valid with a Microsoft signer; G-3b the OWNER'S licence
-  acceptance or a bounded written delegation (EX has no inferred authority to accept a Microsoft licence); and a
-  separate EP G-5 authorisation naming the verified ids, the exact command, the install path, the elevation authority
-  and the zero-spend ceiling. Installation is not a diagnostic attempt, consumes no build, and does not discharge
-  COND-B by itself: the eight post-installation checks prove TOOL PRESENCE only, and a compile-and-link proof is a
-  build that belongs to the diagnostic authorisation.
+  (3) THE PREVIOUS BOUNDED CONFIRMATION IS CONSUMED. N102-CTRL-RECON-01-REV-CONFIRM-01 r1 returned DEFECT REMAINS at
+  seaop/communication@f50fae6c696ef1d68f21e020302b832855cd8d92 (report blob 0d7b35a6f71d26873f1730be562bca2170cf8844,
+  one path, +182/-0): RC-1, RC-2, RC-4, RC-5, RC-6 and RC-8 SATISFIED; RC-3 and RC-7 NOT SATISFIED; no new defect
+  introduced. Its two findings are discharged by r28 Corrections A and B.
 
-  OWNER DECISIONS STILL REQUIRED, none inferable from the r25 supplement: (a) the WORKSPACE ROUTE - approve controlled
-  reconciliation (route A), authorise a different lawful arrangement (route B), or refuse and leave COND-E blocked
-  (route C); the export arrangement stays refused and is not re-proposed under any name - route A becomes presentable
-  only after the bounded confirmation returns CONFIRMED; (b) the EXCEPTIONAL RECOVERY-ONLY decision, separate and
-  refusable independently, permitting restoration only beyond the 45-minute cap, forbidding further
-  repetitions/builds/retries, requiring disclosure and independent assessment, and conferring no spending authority;
-  (c) G-3b LICENCE ACCEPTANCE OR A BOUNDED WRITTEN DELEGATION; and (d) ONLY IF THE OWNER INTENDS IT, an explicit
-  by-identity re-determination of the diagnostic host, which EP otherwise reads as already conditionally granted once
-  capability is evidenced.
+  (4) PHASE I (INSTALLATION) REMAINS NOT AUTHORISED. It may begin only when all five hold and are evidenced: G-1
+  identifiers re-quoted for the resolved 17.x line; installer authenticity for the bytes Phase I actually downloads
+  under N102-INSTALL-01-EX r4 gate I-1 to I-10 (the Phase P executable is gone, so a changed installer requires the
+  explicitly authorised I-7(b) discrepancy disposition and is never silently accepted); the OWNER G-3b record
+  establishing licensing ELIGIBILITY as well as acceptance or a bounded written delegation (EX has no inferred
+  authority to accept a Microsoft licence or to determine eligibility); a separate EP G-5 authorisation naming the
+  ids, the exact command, the install path, the elevation authority, the zero-spend ceiling and any I-7(b) mechanism;
+  and all of those true at the moment of execution. Installation is not a diagnostic attempt, consumes no build, and
+  does not discharge COND-B: the eight post-installation checks prove TOOL PRESENCE only, and a compile-and-link proof
+  is a build that belongs to the diagnostic authorisation.
 
-  No new approval is requested for installation or elevation - both were conditionally approved at r25.
+  (5) COND-B CAPABILITY SEQUENCING - PROPOSED, NOT AUTHORISED (plan 4.14). The first build that actually links is
+  proposed to be a separately defined CONDITIONAL FIRST-BUILD CAPABILITY GATE that uses the baseline subject
+  solo-wo-118-avif-v4-r01@cbfc2ffe (the baseline is built first; the candidate is not built at this gate), with
+  mandatory pre-build evidence (host identity, elevation state, where link.exe and cl.exe, SDK environment, rustc -vV
+  and cargo -V unchanged, no trace or cargo residue, run-owned CARGO_TARGET_DIR), an exact conditional authority
+  boundary (one build, cargo build -p solo-cli --tests --locked, inside the frozen budget, T0 at the first preparation
+  command), a demonstration that the build's own link step establishes native linking capability, a failure stop that
+  forbids workaround and consumes the build, attempt accounting (this is one of the two frozen builds, not an extra
+  one, and consumes no diagnostic attempt), and the global 45-minute clock. NO additional build, NO automatic retry,
+  and NO repetition before the applicable capability and capture gates hold. This arrangement is NOT authorised today
+  and requires either an explicit Owner clarification or an independent review before it can become binding; COND-B is
+  not weakened by it.
 
-  PRESERVED UNCHANGED: the frozen budget (40 repetitions maximum, two builds maximum, 45-minute GLOBAL clock with T0 at
-  the first diagnostic preparation command, T+38/T+40 cut-offs, zero additional spend, no concurrent full-workspace
-  build, no automatic retry); the approved bounded ELEVATED inbox ETW capture with no typed-error-only substitute; all
-  seven binding AC4 conditions verbatim; and diagnostic attempt 1, which remains UNSPENT. Non-reproduction is not
-  resolution; no remediation, integration, closure or release is authorised; D-Target and release remain
-  Owner-reserved.
-record_revision: 6
+  (6) OWNER DECISIONS STILL REQUIRED, none inferable and none to be combined into a single blanket authorisation:
+  (A) MICROSOFT LICENSING - the applicable Build Tools and Community licence eligibility position and acceptance, or a
+  bounded written delegation, per the consolidated Owner decision instrument; (B) WORKSPACE ROUTE A, B or C, with
+  route A conditional on the final bounded confirmation returning CONFIRMED; (C) the EXCEPTIONAL RECOVERY-ONLY
+  decision, separately refusable; (D) only if the Owner intends a different host, or existing authority cannot support
+  the proposed capability sequence, an explicit by-identity host re-determination.
 
+  No new approval is requested for installation or elevation - both were conditionally approved at r25 - and no repeat
+  approval is requested for Phase P.
+
+  PRESERVED UNCHANGED: the frozen budget (40 repetitions maximum, 20 per subject, two builds maximum, 45-minute GLOBAL
+  clock with T0 at the first diagnostic preparation command, no new repetition after T+38, in-flight termination at
+  T+40, cleanup within T+40 to T+45, zero additional spend, no concurrent full-workspace build, no automatic retry);
+  the approved bounded ELEVATED inbox ETW capture with no typed-error-only substitute; all seven binding AC4
+  conditions verbatim; and diagnostic attempt 1, which remains UNSPENT. Non-reproduction is not resolution; no
+  remediation, integration, closure or release is authorised; D-Target and release remain Owner-reserved.
+record_revision: 7
