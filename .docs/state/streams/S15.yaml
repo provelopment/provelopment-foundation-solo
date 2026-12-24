@@ -2,83 +2,74 @@ stream_id: "S15"
 assignment: "M1-03-EX"
 revision: 3
 milestone: >-
-  M1-03 - residual Platform catalogue/source/root verification and exact revision/root/pin retention at the existing
-  library seams. Substantive product implementation contributing to M1 completion and to the M2 usable local publishing
-  path. Registered and issued by EP at plan r36 under the Owner direction of EP-RECOVERY-01, which requires product
-  delivery to resume and forbids concentration on verification prerequisites at the expense of engineering progress.
-  This order has NO N102 dependency: its only predecessor is the closed M1-01 acceptance, and neither N102 acceptance nor
-  N102 integration is a precondition. Scope is the residual Platform catalogue, platform source read and Platform
-  graphic baseline behaviour only - exact approved catalogue rows and absence of unapproved references, retained and
-  opened/closed revision/root/pin state with exact identity, substituted root/revision/catalogue refusal,
-  missing/extra/empty reference refusal each with a control, and preservation of the opt-in catalogue and the zero
-  automatic graphics defaults rule. governed_graphic_delivery.rs is excluded because M1-06 owns it and the dependency
-  order must not be inverted. No new dependency, no version change, no workflow edit, no deployment, no release, no
-  promotion to main.
-
-  READINESS IS COMPLETE AND THE ORDER IS AUTHORISED AT r2. The independent review at
-  .docs/assignments/EP-RECOVERY-01-REV-READY-02.md r2 returned ACCEPT WITH CONDITIONS at
+  M1-03 - residual Platform catalogue/source/root verification and exact revision/root/pin retention at the
+  existing library seams. Substantive product implementation contributing to M1 completion and to the M2 usable
+  local publishing path. Registered and issued by EP at plan r36 under EP-RECOVERY-01; independent readiness
+  review (.docs/assignments/EP-RECOVERY-01-REV-READY-02.md r2) returned ACCEPT WITH CONDITIONS at
   seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c
-  (.docs/reports/S15/rev-ep-recovery-01-ready-02/execution-report.md): RD-1 to RD-6, RD-8 and RD-9 answered, RD-7
-  recorded non-applicable, no blocking weakening finding, and the seven section 4.9 AC4 clauses byte-identical at r36
-  and r37. Its four conditions are DISCHARGED in execution plan r38 section 4.27.4-4.27.7 and in M1-03-EX r2: C-1, the
-  authoritative section 4.2 M2-01 predicate now reads M1-03 and M1-04 accepted and integrated and no other section 4.2
-  predicate contradicts the 4.26.6 isolation table; C-2, the 4.26.6 M1-03 proof is restated accurately (no N102 gate,
-  instrument or artefact is a predecessor, and the order modifies neither the probe modes nor the canaries, although the
-  platform read path does consume confined-worker observations); C-3, the readiness citation is re-pointed to
-  EP-RECOVERY-01-REV-READY-02 r2; C-4, the AC-4 lifecycle boundary is settled at the minimum sufficient implementation
-  boundary - exactly one new public closed-lifecycle value type in crates/solo-adapters/src/platform_asset_read.rs
-  recording the exact opening evidence (identity, provenance, approved library revision constant, approved catalogue pin
-  constant) and returned only by a consuming close, plus exactly one added export name in the existing
-  pub use platform_asset_read list in crates/solo-adapters/src/lib.rs, no new module, no second reader, no synthetic slot
-  and no other crate-root edit. The objective, scope, exclusions, base, candidate branch, acceptance criteria AC-1 to
-  AC-6, targeted tests, standard gates and two-host CI are UNCHANGED; evidence for AC-4 is an integration test at the
-  public seam, and the private in-file-only route is not authorised because it would be a fixture-only pass.
+  (.docs/reports/S15/rev-ep-recovery-01-ready-02/execution-report.md), and conditions C-1 to C-4 were discharged
+  at plan r38 section 4.27.4-4.27.7 in M1-03-EX r2.
+
+  BASELINE RECONCILED AT PLAN r44 SECTION 4.33.6 (M1-03-EX r3 AUTHORISED - EXECUTABLE). Before EX execution
+  (solo-wo-m1-03-r01 still absent locally and remotely; slot .docs/reports/S15/ex-m1-03/execution-report.md still
+  absent), M1-03's authorised base_sha is reconciled from cbfc2ffe1162bb8c079b7e5c1478e08b9f079975 to the current
+  integrated technical revision refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree
+  0280c0683ce04c3c4f91fe2d35573eafe17332da). All twelve files in M1-03's write set and boundary exclusion
+  (platform_asset_catalogue.rs, platform_asset_read.rs, crates/solo-adapters/src/lib.rs,
+  crates/solo-application/src/platform_asset_*, platform_graphic_baseline.rs, their five test files, and
+  governed_graphic_delivery.rs) are verified BYTE-IDENTICAL between cbfc2ffe and 2e644395, so every readiness
+  proof from EP-RECOVERY-01-REV-READY-02 r2 and all four C-1..C-4 discharges hold unchanged without re-review.
+  M1-03 is BOTH N102-FREE and N093-FREE: neither N093-RESOLUTION-01 readiness, execution, acceptance, integration
+  nor closure gates M1-03 implementation.
 predecessors:
   - "M1-01 acceptance 708c7f369d432cb333fca0a96d76e671f489af4b:.docs/reports/S11/rev-m1-01-r2/execution-report.md (M1-01 closed; M1-01 records and S11 retired under G11 with that evidence reachable)"
-  - "M1-09 closure 7376c36157ecad91ad0a006bdd715fe9f1be8224:.docs/reports/S13/rev-m1-09-integration-confirm/execution-report.md (integrated technical revision cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; NF-05 GAP open and carried)"
-  - "Independent REV readiness disposition, seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c:.docs/reports/S15/rev-ep-recovery-01-ready-02/execution-report.md - ACCEPT WITH CONDITIONS C-1 to C-4; RD-1 to RD-6, RD-8 and RD-9 PASS, RD-7 non-applicable, no blocking weakening"
-  - "Execution plan r38 sections 4.2 (M1-03, with the reconciled M2-01 predicate), 4.8 (F1-F6 live currency obligations), 4.18 (consolidated publication control), 4.19 (recovery provision) and 4.27.4-4.27.7 (the four condition discharges, the AC-4 boundary and the M2-01 reconciliation) - published at the seaop/communication tip read at entry"
-  - "Subject order .docs/assignments/M1-03-EX.md r2 and handoff .docs/handoffs/HO-M1-03-EX.md r2 - AUTHORISED, executable, not re-planned beyond the four condition discharges"
-  - "No N102 dependency: neither the N102 diagnostic, the corrective order, its acceptance nor its integration gates this order, and this record deliberately creates no such dependency"
+  - "M1-09 closure 7376c36157ecad91ad0a006bdd715fe9f1be8224:.docs/reports/S13/rev-m1-09-integration-confirm/execution-report.md (NF-05 GAP open and carried)"
+  - "Current integrated technical baseline refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree 0280c0683ce04c3c4f91fe2d35573eafe17332da; all 12 M1-03 scope and exclusion files verified byte-identical to cbfc2ffe1162bb8c079b7e5c1478e08b9f079975)"
+  - "Independent REV readiness disposition seaop/communication@749f1bbd0d04748f08460f4360b6afb9cacbd83c:.docs/reports/S15/rev-ep-recovery-01-ready-02/execution-report.md - ACCEPT WITH CONDITIONS C-1 to C-4, all discharged at plan r38 section 4.27.4-4.27.7 and preserved unchanged in M1-03-EX r3"
+  - "Execution plan r44 sections 4.2 (M1-03), 4.8 (F1-F6 live currency obligations), 4.18 (consolidated publication control), 4.19 (recovery provision), 4.27.4-4.27.7 and 4.33.6 (M1-03 baseline reconciliation and shared-target integration coordination)"
+  - "Subject order .docs/assignments/M1-03-EX.md r3 and handoff .docs/handoffs/HO-M1-03-EX.md r3 - AUTHORISED, executable, reconciled to base 2e6443950d597468e919ecf8c7cc17a8c82e70cd"
+  - "Zero N102 and zero N093 dependency: neither N102 nor N093-RESOLUTION-01 (S53) gates M1-03 implementation"
 gate: >-
-  AUTHORISED - EXECUTABLE. M1-03-EX r2 may be executed as written: alias solo-ex-m1-03, report slot
-  .docs/reports/S15/ex-m1-03/execution-report.md, base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975, candidate branch
-  solo-wo-m1-03-r01. Acceptance requires AC-1 to AC-6 observed on the candidate with the five named targeted test
-  binaries, the standard gates actually run and reported, and free two-host CI bound to the exact candidate revision;
-  observed, supplied, pending and not-run evidence are separated and no partial gate is recorded as PASS. The AC-4
-  evidence is an integration test at the authorised public lifecycle boundary. Integration requires a SEPARATE
-  integration authorisation naming the exact candidate, expected target tip and checks; acceptance is not integration and
-  no acceptance, closure, retirement or promotion follows from this record. main remains Owner-reserved under D-Target.
-  EX writes only its own report; no S15 state field is assigned to EX, and EP alone replaces this record.
+  AUTHORISED - EXECUTABLE. M1-03-EX r3 may be executed as written in its serial local-workspace slot: alias
+  solo-ex-m1-03, report slot .docs/reports/S15/ex-m1-03/execution-report.md, reconciled base
+  2e6443950d597468e919ecf8c7cc17a8c82e70cd, candidate branch solo-wo-m1-03-r01. Acceptance requires AC-1 to AC-6
+  observed on the candidate with the five named targeted test binaries, the standard gates actually run and
+  reported, and free two-host CI bound to the exact candidate revision; observed, supplied, pending and not-run
+  evidence are separated and no partial gate is recorded as PASS. The AC-4 evidence is an integration test at
+  the authorised public lifecycle boundary. Integration requires a SEPARATE post-acceptance integration
+  authorisation naming the exact candidate, expected target tip and checks (if S53 N093-RESOLUTION-01 integrates
+  first and advances solo-wo-118-avif-v4-r01 past 2e644395, M1-03's disjoint accepted candidate blobs re-found
+  onto that new tip under its integration/re-founding authorisation; conversely, if M1-03 integrates first onto
+  2e644395, S53 re-founds onto the new tip). main remains Owner-reserved under D-Target. EX writes only its own
+  report; no S15 state field is assigned to EX, and EP alone replaces this record.
 status: "authorised"
-candidate_ref: "solo-wo-m1-03-r01 - allocated; to be created by EX from the base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975; no target integration"
-base_sha: "cbfc2ffe1162bb8c079b7e5c1478e08b9f079975"
+candidate_ref: "solo-wo-m1-03-r01 - allocated; to be created by EX from the reconciled base 2e6443950d597468e919ecf8c7cc17a8c82e70cd; no target integration"
+base_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
 candidate_sha: null
-target_ref: "solo-wo-118-avif-v4-r01 (and only under a separate integration authorisation); seaop/communication for report, state, assignment and handoff publication only; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved (D-Target)"
+target_ref: "refs/heads/solo-wo-118-avif-v4-r01 (and only under a separate post-acceptance integration authorisation); seaop/communication for report, state, assignment and handoff publication only; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved (D-Target)"
 workspace: "solo-ex-m1-03"
 actor: "EX"
 attempt: 1
-
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR IS EX, AND THE NEXT ACT IS THE M1-03 PRODUCT IMPLEMENTATION RUN AT r2, ATTEMPT 1.
-  WORKSPACE FIELD SEMANTICS: this field names the Actor-run alias accountable for the next action recorded here - the
-  RECEIVER - not the run that wrote the record.
-  Exact inputs: alias solo-ex-m1-03, with the exact private root only in the private Owner dispatch; run scratch
-  .temp/solo-ex-m1-03/; report slot .docs/reports/S15/ex-m1-03/execution-report.md, new and exclusive; assignment
-  .docs/assignments/M1-03-EX.md r2; handoff HO-M1-03-EX.md r2; base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975;
-  candidate branch solo-wo-m1-03-r01.
-  The run implements AC-1 to AC-6 within the authorised write set: the five named source files, their five named tests,
-  new test files under those two tests directories, and exactly one added export name in
+  THE ACCOUNTABLE NEXT ACTOR ON S15 IS EX, AND THE NEXT ACT IS THE M1-03 PRODUCT IMPLEMENTATION RUN AT r3,
+  ATTEMPT 1, ON RECONCILED BASE 2e6443950d597468e919ecf8c7cc17a8c82e70cd.
+  WORKSPACE FIELD SEMANTICS: names the receiver alias accountable for this action.
+  Exact inputs: alias solo-ex-m1-03 (exact private root only in private Owner dispatch); run scratch
+  .temp/solo-ex-m1-03/; report slot .docs/reports/S15/ex-m1-03/execution-report.md (new, exclusive, verified
+  absent); assignment .docs/assignments/M1-03-EX.md r3; handoff .docs/handoffs/HO-M1-03-EX.md r3; reconciled
+  base 2e6443950d597468e919ecf8c7cc17a8c82e70cd; candidate branch solo-wo-m1-03-r01.
+  The run implements AC-1 to AC-6 within the authorised write set: the five named source files, their five named
+  tests, new test files under those two tests directories, and exactly one added export name in
   crates/solo-adapters/src/lib.rs for the AC-4 lifecycle type. It runs the targeted platform_asset_catalogue,
-  platform_asset_read and platform_graphic_baseline tests, the standard gates and the unchanged two-host rust-verify on
-  the candidate, publishes the local-Git report and returns the candidate SHA and exact results to EP. Free public
-  GitHub-hosted CI is permitted under G08; paid processing and any deployment remain reserved.
-  INDEPENDENCE: neither N102 acceptance nor N102 integration is a precondition, and no N102 path, instrument or gate may
-  be touched.
-  AFTER SUBMISSION: EP consumes the submission without self-accepting and commissions the independent REV outcome
-  review at a distinct slot against AC-1 to AC-6 and the exact candidate; integration then requires its own separate
-  authorisation.
-  NOT AUTHORISED by this record: any write to main, any integration, any release, any deployment, any dependency or
-  version change, any workflow edit, any edit to governed_graphic_delivery.rs, any N102 work, any change to the held
-  M1-02 state or to the AC4 N102 gate, and any self-acceptance.
-record_revision: 3
+  platform_asset_read and platform_graphic_baseline tests, the standard gates and the unchanged two-host
+  rust-verify on the candidate, publishes the local-Git report under section 4.18, and returns the candidate SHA
+  and exact results to EP.
+  INDEPENDENCE AND SCHEDULING: M1-03 has zero implementation dependency on N102 or N093-RESOLUTION-01 (S53),
+  and touches no media-worker probe or canary path; local execution in the single permanent project root is
+  serialised with S53 runs per the standing workspace rule.
+  AFTER SUBMISSION: EP consumes the submission without self-accepting and commissions independent REV outcome
+  review at a distinct slot; separate target integration follows acceptance and coordinates serially with S53.
+  NOT AUTHORISED by this record: any write to main, any integration, any release, any deployment, any dependency
+  or version change, any workflow edit, any edit to governed_graphic_delivery.rs or media_worker_host*.rs, any
+  change to S14 or S53 state, and any self-acceptance.
+record_revision: 4

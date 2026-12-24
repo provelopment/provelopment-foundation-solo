@@ -1,82 +1,72 @@
 stream_id: "S14"
 assignment: "M1-02-REV-REVIEW-03"
-revision: 14
+revision: 15
 milestone: >-
   M1-02 - residual physical mapping/no-overwrite and independent candidate framing on the immutable v4
-  artefact/store. Technical attempt 3 was executed as the RE-FOUNDING the r42 section 4.31 authorisation required:
-  the fresh candidate solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 (tree
-  2ab7c2003e3f8b6aedb4620d818823af0fac9608, exactly one parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd)
-  adds exactly the two accepted test files byte-identically at blobs 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3
-  and 236c19f7fa35385a597a5604af5392beb9598ced, 2 files, 2,341 insertions, 0 modifications, 0 deletions, so a
-  later integration can be a lawful fast-forward while the target tip has not advanced. The submission is
-  CONSUMED and the independent outcome review attempt 3 is COMMISSIONED under M1-02-REV-REVIEW-03 r1. It is NOT
-  accepted, NOT integration-ready and NOT closure-eligible. The submission reports C-2 satisfied by the
-  permitted per-host per-target route and C-3 satisfied on Windows steps 59/61/63/64/66, but the complete
-  two-host gate set is NOT satisfied: the Ubuntu job of run 51352335822 attempt 1 failed at step 17 in the
-  pre-existing test n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant with
-  MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED, a test whose file blob
-  f1b488181f424a0225e0981d2c83df8224a753d7 and whose production module blob
-  e9b81818490b348711b81825c80300fb99074ccd are identical at base and candidate. The cause is unestablished and
-  no retry, re-run or reproduction was performed; the baseline comparator run 51339706538 passed step 17 on both
-  hosts. Acceptance criteria AC1 to AC8 with the binding C1 definition, all twelve AC5-P items, C2-1/C2-2 and the
-  discharged E1/E2 corrections are RETAINED UNCHANGED and are adjudicated at this candidate. M1-02 inherits
-  NOTHING from the N102 resolution and closure.
+  artefact/store. Independent outcome review attempt 3 (.docs/assignments/M1-02-REV-REVIEW-03.md r1) returned
+  at seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793
+  (.docs/reports/S14/rev-m1-02-review-03/execution-report.md and three evidence companions) and is CONSUMED at
+  execution plan r44 section 4.33. Recorded disposition: Independent disposition ACCEPT IN PART; Technical
+  objective ACHIEVED (AC1-AC8 with binding C1, all twelve AC5-P items, C2-1/C2-2, and E1/E2 non-reopening
+  satisfied at solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303, tree
+  2ab7c2003e3f8b6aedb4620d818823af0fac9608); Complete verification obligation NOT SATISFIED (C-2 satisfied per
+  host, C-3 satisfied on Windows job 158650931805 steps 59/61/63/64/66 with N102 gates 56/57 unedited and
+  fail-closed, A1 satisfied as a candidate-specific time-bound snapshot with F1-F6 undisposed, but mandatory
+  unchanged two-host gate set incomplete because ubuntu-24.04 job 158650931243 of run 51352335822 attempt 1
+  failed at step 17 in pre-existing byte-identical test
+  n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant with MEDIA_HOST_PROBE_REFUSED:
+  HOST_DESCENDANT_UNVERIFIED, skipping Linux steps 18-71); Overall acceptance NOT ACCEPTED; Integration
+  readiness NOT READY; Technical attempt 3 FAILED FINAL ATTEMPT; Attempt allowance EXHAUSTED (3 of 3 consumed:
+  attempt 1 129b9df017146f2df440db60f00698176a13ee17, attempt 2 1f33e5fc330a5cb8818425b3394a88c3036fbae3,
+  attempt 3 14c7670c3b1206454e0c342d86000dd5be6b1303). MCA strategic resolution route recorded: separate bounded
+  N093 corrective engineering order (N093-RESOLUTION-01 on stream S53), preservation of exact M1-02 candidate
+  and all evidence, and continuation of unaffected product implementation (M1-03 on S15).
+predecessors:
+  - "Consumed independent outcome review attempt 3 - seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793:.docs/reports/S14/rev-m1-02-review-03/execution-report.md and its three evidence companions (ACCEPT IN PART; technical objective ACHIEVED; complete verification NOT SATISFIED; overall NOT ACCEPTED; integration NOT READY; attempt 3 FAILED FINAL ATTEMPT; attempt allowance EXHAUSTED)"
+  - "Preserved attempt-3 submission and candidate - .docs/reports/S14/ex-m1-02-r03/execution-report.md (blob 6e4873c31449e8fc367e880cec210f522c22c606) with 13 evidence companions at seaop/communication@93b5b9de19e5ca22d5f11fcd38f68bbc3150f1e5; candidate solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 (tree 2ab7c2003e3f8b6aedb4620d818823af0fac9608, single parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd; blobs 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3 and 236c19f7fa35385a597a5604af5392beb9598ced)"
+  - "Preserved earlier M1-02 evidence - attempt 1 candidate 129b9df017146f2df440db60f00698176a13ee17, attempt 2 candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 (unmoved), rev-m1-02-review-02, C-1 evidence correction and confirmation, and readiness records; zero G11 retirement while S14 remains open"
+  - "Verified CI comparators - failing candidate run 51352335822 attempt 1 (head 14c7670c, ubuntu-24.04 job 158650931243 failed step 17 only in n093_01; windows-2025 job 158650931805 passed all 73 steps; branch total_count 1) vs passing baseline comparator run 51339706538 attempt 1 (head 2e644395, Windows 158607537017 and Ubuntu 158607537398 both passed step 17)"
+  - "Commissioned separate bounded N093 corrective order - N093-RESOLUTION-01 on stream S53 (.docs/state/streams/S53.yaml record_revision 1; .docs/assignments/N093-RESOLUTION-01-EX.md r1 submitted for narrow readiness review under .docs/assignments/N093-RESOLUTION-01-REV-READY.md r1)"
+  - "Execution plan r44 sections 4.1, 4.2, 4.9 (seven AC4 clauses byte-identical), and 4.33 (M1-02 escalation disposition, N093 commission, M1-02 resume gate and Owner decision D-M1-02-RESUME-01, N102 condition-5 assessment, and M1-03 baseline reconciliation)"
+  - "N102 formal closure preserved as context only - .docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md and execution plan section 4.30; M1-02 inherits nothing from N102"
 gate: >-
-  REVIEW IN PROGRESS - the submission is consumed and the independent outcome review attempt 3 is AUTHORISED at
-  the exact candidate under .docs/assignments/M1-02-REV-REVIEW-03.md r1 with
-  .docs/handoffs/HO-M1-02-REV-REVIEW-03.md r1, alias solo-rev-m1-02-review-03, slot
-  .docs/reports/S14/rev-m1-02-review-03/execution-report.md (allocated and verified absent). Nothing may be
-  accepted, integrated, closed, retired, released or promoted until that review returns, and the review itself
-  may grant none of those. Technical attempt 3 of 3 is CONSUMED by the construction and submission; the counter
-  is not reset, the objective is not renamed, and NO FOURTH TECHNICAL ATTEMPT EXISTS or may be authorised. If the
-  review is anything other than an unqualified acceptance, attempt 3 is a failed attempt and the escalation and
-  exhaustion rules of AGENTS.md decision rule 2 apply as written, routed to Owner/MCA through EP. Integration
-  requires a SEPARATE integration authorisation naming the exact candidate and the expected target tip and can be
-  a fast-forward only while solo-wo-118-avif-v4-r01 has not advanced; acceptance is not integration. main
-  7b36b2495cc4f4132caf25705f8d8be5d03d2611 remains Owner-reserved under D-Target. Section 4.9 and its seven AC4
-  clauses remain BYTE-IDENTICAL and binding, and condition 5 is applied as written at execution plan section
-  4.32.3. No separate N093 order is issued: the contingency under which EP would issue one is fixed prospectively
-  at section 4.32.4. No self-acceptance, no closure, no retirement, no promotion.
-status: "submitted-for-review"
-candidate_ref: "solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 - constructed and published by the authorised EX from base 2e6443950d597468e919ecf8c7cc17a8c82e70cd; tree 2ab7c2003e3f8b6aedb4620d818823af0fac9608, exactly one parent, ref present at the remote. The preserved evidence candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 remains unmoved and is never rewritten, rebased or force-integrated"
+  ESCALATED - TECHNICAL ATTEMPT ALLOWANCE EXHAUSTED (3 of 3); HELD AT THE M1-02 RESUME GATE (execution plan r44
+  section 4.33.4). No fourth M1-02 technical attempt, no attempt-counter reset, no objective renaming, no retry
+  or re-run on 14c7670c, no integration of an unaccepted candidate, and no verification waiver is permitted.
+  Preserved candidate solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 demonstrates technical
+  satisfaction of the two test blobs (4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3 and
+  236c19f7fa35385a597a5604af5392beb9598ced) at 2e644395, which is kept distinct from verification of a future
+  combined revision after target advancement. Resuming S14 requires ALL of: (1) N093-RESOLUTION-01 on S53
+  independently accepted, integrated onto refs/heads/solo-wo-118-avif-v4-r01 (advancing the target tip to
+  T_post_n093), independently confirmed at the integrated revision, and closed under G11; (2) recorded Owner
+  decision D-M1-02-RESUME-01 resolving the AGENTS.md decision rule 2 / stream.schema.json attempt-ceiling (max
+  3) conflict by authorising one post-escalation combined-verification and fast-forward re-founding step carrying
+  the exact byte-frozen M1-02 two-blob payload (zero edits permitted; any required blob edit is a hard STOP,
+  never a fourth technical attempt) onto T_post_n093; and (3) separate EP resume authorisation, full unchanged
+  two-host rust-verify + current A1 at the combined revision, independent REV unqualified ACCEPT, separate target
+  fast-forward integration authorisation, and independent REV integrated-revision confirmation before G11 closure.
+status: "escalated"
+candidate_ref: "solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303 - preserved exact attempt-3 candidate (tree 2ab7c2003e3f8b6aedb4620d818823af0fac9608, single parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd; blobs 4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3 and 236c19f7fa35385a597a5604af5392beb9598ced); technical objective achieved, verification incomplete, not accepted, not integrated; preserved attempt-2 candidate solo-wo-m1-02-r01@1f33e5fc330a5cb8818425b3394a88c3036fbae3 also unmoved at remote"
 base_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
 candidate_sha: "14c7670c3b1206454e0c342d86000dd5be6b1303"
-target_ref: "solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (unchanged current integrated technical revision; no integration authorised for M1-02 and integration needs its own separate authorisation naming the exact candidate and expected tip) and seaop/communication (report, state, assignment and handoff publication only); main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
-workspace: "solo-rev-m1-02-review-03"
-actor: "REV"
+target_ref: "refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (integration NOT READY and NOT AUTHORISED; main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 Owner-reserved under D-Target) and seaop/communication (documentation and report publication only)"
+workspace: null
+actor: "OWN"
 attempt: 3
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR IS REV, AND THE NEXT ACT IS THE INDEPENDENT M1-02 OUTCOME REVIEW ATTEMPT 3.
-  WORKSPACE FIELD SEMANTICS: this field names the Actor-run alias accountable for the next action recorded here -
-  the RECEIVER - not the run that wrote the record.
-  Exact inputs: alias solo-rev-m1-02-review-03, with the exact private root only in the private Owner dispatch;
-  run scratch .temp/rev-m1-02-review-03/; report slot .docs/reports/S14/rev-m1-02-review-03/execution-report.md,
-  new and exclusive, verified absent at issue; assignment .docs/assignments/M1-02-REV-REVIEW-03.md r1; handoff
-  HO-M1-02-REV-REVIEW-03.md r1; candidate solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303; base and
-  target 2e6443950d597468e919ecf8c7cc17a8c82e70cd; product-read-only.
-  The review adjudicates AC1 to AC8 with the binding C1 definition, all twelve AC5-P items individually, C2-1 and
-  C2-2, and confirms E1/E2 are not reopened; adjudicates C-2 item by item per host under the prospective route of
-  section 4.31.4 and C-3 on Windows job 158650931805 steps 59/61/63/64/66 with gates 56/57 unedited and
-  fail-closed; reconciles every gate against run 51352335822 attempt 1 (Ubuntu job 158650931243 failure at step 17
-  only, Windows job 158650931805 success, branch total_count 1 so no retry) and comparator 51339706538 attempt 1;
-  adjudicates the Ubuntu N093 failure as its own finding, including whether the two-host gate set is satisfied,
-  whether section 4.9 condition 5 is engaged on the EP reading at section 4.32.3, and whether a separate bounded
-  order is required; assesses A1 provenance and completeness; keeps four separate findings; and returns ONE
-  disposition with no integration authority.
-  AFTER THE REVIEW: EP consumes the decision without self-accepting. An unqualified acceptance permits EP to seek
-  a separate integration authorisation; anything else makes attempt 3 a failed final attempt and routes the
-  escalation to Owner/MCA under AGENTS.md decision rule 2. Neither route is authorised here.
-  NOT AUTHORISED by this record: any write to main, any integration, any release, any deployment, any dependency
-  or version change, any workflow edit, any edit to either accepted test blob, any third added path, any change to
-  the preserved candidate branch or to the N102 candidate branch, any change to section 4.9 or its seven AC4
-  clauses, any N093 reproduction or CI re-run, any fourth technical attempt, and any self-acceptance.
-record_revision: 14
-predecessors:
-  - "Attempt-3 submission consumed - .docs/reports/S14/ex-m1-02-r03/execution-report.md (blob 6e4873c31449e8fc367e880cec210f522c22c606) with 13 evidence companions under its evidence/ directory, published at seaop/communication@93b5b9de19e5ca22d5f11fcd38f68bbc3150f1e5; the delivered bytes this review adjudicates, retained live pending lawful M1-02 disposition"
-  - "Live-verified CI identities, read by EP at commission from the GitHub API and NOT from the submission's own claims - run 51352335822 attempt 1 (workflow_dispatch, head 14c7670c, created 2026-12-23T14:10:06Z, conclusion failure; Ubuntu job 158650931243 failure at step 17 only of 73; Windows job 158650931805 success, 73 steps; oracle 158650934501 skipped; the branch holds exactly one run so no re-run, retry or second dispatch exists) and baseline comparator run 51339706538 attempt 1 (head 2e64439, created 2026-12-23T13:07:06Z, Windows 158607537017 success, Ubuntu 158607537398 success with step 17 success on both hosts)"
-  - "Execution plan r43 sections 4.2 (M1-02), 4.9 (the seven AC4 clauses, BYTE-IDENTICAL), 4.31 (the r42 authorisation and its C-2/C-3 dispositions) and 4.32 (this commission, the N093 disposition and the condition-5 application) - published at the seaop/communication tip read at issue"
-  - "Execution plan r42 section 4.31 - the SEPARATE post-N102-closure progression authorisation: M1-02-EX r3 with HO-M1-02-EX.md r4 (blobs 210076d7c900a316f664d6a7c29494efd40211b2 and de51c9769638da7f74952bcbfe9f02fbd53408a2), the re-founding requirement, the narrowed write boundary, the C-2 prospective disposition and the C-3 mandatory acceptance limb"
-  - "Attempt accounting - attempt 1 produced 129b9df017146f2df440db60f00698176a13ee17, corrective attempt 2 produced 1f33e5fc330a5cb8818425b3394a88c3036fbae3, attempt 3 produced 14c7670c3b1206454e0c342d86000dd5be6b1303 and is CONSUMED; the preserved candidate solo-wo-m1-02-r01 remains unmoved at the remote as evidence and is never force-integrated"
-  - "Accepted independent outcome review attempt 2 - .docs/reports/S14/rev-m1-02-review-02/execution-report.md - the origin of the retained AC1 to AC8 criteria with the binding C1, the twelve AC5-P items, C2-1/C2-2 and the discharged E1/E2 corrections, and of conditions C-1 to C-5; not reopened, not retroactively extended to attempt 3"
-  - "N102 resolution and closure - .docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md with execution plan section 4.30 - CONTEXT ONLY: M1-02 inherits nothing from N102, and no N102 gate result, run identity or limb is evidence for this stream"
-  - "M1-03-EX r2 AUTHORISED-EXECUTABLE and N102-FREE at S15 record_revision 3 (alias solo-ex-m1-03, base cbfc2ffe1162bb8c079b7e5c1478e08b9f079975, candidate branch solo-wo-m1-03-r01, ref not yet created at the remote) - untouched and independent of this record; note prospectively that whichever of M1-02 or M1-03 integrates first advances the target tip and the other must then re-found its candidate on the new tip, which its own later integration authorisation must state"
+  NO LOCAL ACTOR IS DISPATCHED ON S14 AT r44 (workspace is deliberately null per the r25 receiver-alias rule).
+  S14 is held at the M1-02 resume gate (execution plan r44 section 4.33.4) under the MCA strategic resolution
+  route while: (a) N093-RESOLUTION-01 proceeds independently on stream S53 (currently at S53 record_revision 1,
+  N093-RESOLUTION-01-REV-READY r1 AUTHORISED for REV); and (b) unaffected product implementation M1-03 proceeds
+  independently on stream S15 (M1-03-EX r3 AUTHORISED-EXECUTABLE on reconciled base 2e6443950d597468e919ecf8c7cc17a8c82e70cd).
+  REQUIRED TO RESUME S14 AFTER S53 CLOSURE: (1) N093-RESOLUTION-01 accepted, integrated onto
+  refs/heads/solo-wo-118-avif-v4-r01, confirmed at the integrated revision, and closed; (2) explicit Owner
+  decision D-M1-02-RESUME-01 (section 4.33.4) authorising the post-escalation byte-frozen two-blob re-parenting
+  and combined verification onto the post-N093 integrated tip T_post_n093 without a fourth technical attempt,
+  counter reset, objective renaming, unaccepted integration, or gate waiver; and (3) EP issuance of the bounded
+  combined-verification instrument followed by unchanged two-host CI + current A1, independent REV ACCEPT,
+  separate fast-forward integration authorisation, and independent REV integrated confirmation.
+  PROHIBITED ON S14: any fourth M1-02 technical attempt, any edit to either accepted test blob, any CI re-run or
+  retry on 14c7670c, any attempt-counter reset or renaming, any integration of 14c7670c or 1f33e5fc, any G11
+  retirement of live S14 evidence, and any gate weakening.
+record_revision: 15

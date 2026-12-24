@@ -1,0 +1,133 @@
+# Assignment N093-RESOLUTION-01-EX r1 — SUBMITTED FOR READINESS — investigate and correct the Linux `N093` descendant-process verification defect (S53)
+
+- **Role / class / milestone / stream / attempt:** EX / Standard **bounded corrective engineering** (source analysis, root-cause determination, justified fix, and regression proof within one order; no intended public CLI or product contract change) / **M1 — Publication authority (`N093` Linux owned-group descendant-observation defect resolution)** / **S53** / **attempt 1 of 3**.
+- **Subject order versus readiness assignment:** This is the **subject engineering order** (`N093-RESOLUTION-01`, stream `S53`, state `.docs/state/streams/S53.yaml` `record_revision: 1`). Its companion readiness commission is `.docs/assignments/N093-RESOLUTION-01-REV-READY.md` **r1**.
+- **Authority decision / status:** drafted and submitted for readiness by **EP** at `.docs/execution-plan.md` **r44 §4.2 and §4.33.3** under the Owner/MCA strategic resolution commission following `M1-02-REV-REVIEW-03` r1 (`ACCEPT IN PART`), and under execution plan **§4.9 conditions 3, 4 and 5** (because the authorised write boundary includes `crates/solo-adapters/src/media_worker_host.rs` and `crates/solo-adapters/src/media_worker_host_native.rs`). Status at r1: **SUBMITTED FOR READINESS — NOT YET AUTHORISED FOR EX EXECUTION.** Per `AGENTS.md` decision rule 1 and execution plan §1 (*"No EX before readiness and authorisation"*), EX **must not** execute this order until `.docs/assignments/N093-RESOLUTION-01-REV-READY.md` r1 returns an independent REV readiness disposition and EP transitions `S53` to `status: authorised` / `actor: EX` (discharging any readiness conditions). No diagnostic-only cycle precedes this order, and no discretionary governance cycle is added.
+- **Required model capability / provider + tag / cloud authority / phase:** EX engineering capability on the authorised permanent local project root, Rust 2024 / `rustc 1.99.1` and locked dependencies; `MODEL RECOMENDED: deepseek-v4.1-flash` (Owner direction 21 Dec 2026; serving model unobservable from inside the run — disclose honestly under G09, no silent provider switch or paid overage); single pass; zero additional expenditure; free public GitHub-hosted CI only under G08 (`public / no deployment`).
+- **Objective / purpose:** establish the actual cause of the Linux descendant-process verification failure in `n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant` (`error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED`) and implement a justified, minimum-sufficient correction with meaningful regression evidence within **one** bounded engineering assignment, passing the **unchanged** mandatory two-host `rust-verify` gate set at the exact candidate revision while preserving every process-identity, group-termination, confinement and `§4.9` N102 isolation invariant.
+
+## 1. Exact baseline, failing comparator, passing comparator and pinned inputs
+
+- **Integrated baseline (`base_sha`):** `refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd` (tree `0280c0683ce04c3c4f91fe2d35573eafe17332da`, single parent `cbfc2ffe1162bb8c079b7e5c1478e08b9f079975`). If an independent order (`M1-03` on `S15`) integrates onto `refs/heads/solo-wo-118-avif-v4-r01` before EP issues the post-readiness EX authorisation, EP will pin that re-read integrated tip in the post-readiness authorisation so fast-forward eligibility is preserved.
+- **Passing baseline comparator:** `rust-verify` `workflow_dispatch` run **`51339706538`**, `run_attempt` **1**, head `2e6443950d597468e919ecf8c7cc17a8c82e70cd`, created `2026-12-23T13:07:06Z`, conclusion `success`; `verify (ubuntu-24.04)` job **`158607537398`** `success` (including step 17) and `verify (windows-2025)` job **`158607537017`** `success` (including steps 56/57 and 59/61/63/64/66). Proves only that the failure is not deterministic on every run of the baseline bytes.
+- **Failing comparator:** `rust-verify` `workflow_dispatch` run **`51352335822`**, `run_attempt` **1**, head `solo-wo-m1-02-r03@14c7670c3b1206454e0c342d86000dd5be6b1303` (tree `2ab7c2003e3f8b6aedb4620d818823af0fac9608`), created `2026-12-23T14:10:06Z`, conclusion `failure`:
+  - `verify (ubuntu-24.04)` job **`158650931243`**: failed **only** at step **17** `Test (workspace, all targets, locked)` (`2026-12-23T14:10:56Z`–`14:13:18Z`), in `n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant` (`crates/solo-cli/tests/media_worker_host_smoke.rs:1694`, assertion at line `1700`), with `stdout=""`, `stderr="error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n"`, `left: Some(3)`, `right: Some(0)`, suite summary `test result: FAILED. 85 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.92s`; Linux steps 18–71 skipped due to step-17 failure.
+  - `verify (windows-2025)` job **`158650931805`**: `success` across all 73 steps (Windows runs 82 cases in `media_worker_host_smoke`, excluding the four `#[cfg(target_os = "linux")]` `n093_0*` cases).
+- **Exact relevant blobs at `2e6443950d597468e919ecf8c7cc17a8c82e70cd` (all byte-identical at `14c7670c3b1206454e0c342d86000dd5be6b1303`):**
+  - `crates/solo-adapters/src/media_worker_host.rs` — blob `e9b81818490b348711b81825c80300fb99074ccd`
+  - `crates/solo-adapters/src/media_worker_host_native.rs` — blob `9a26e195b295974b54f7e2da7ce7ae8fbc510c4a`
+  - `crates/solo-cli/tests/media_worker_host_smoke.rs` — blob `f1b488181f424a0225e0981d2c83df8224a753d7`
+  - `crates/solo-cli/tests/n102_resolution.rs` — blob `4dd619ea5c5de676638f258eb2f4901cdcfa0654`
+  - `.github/workflows/rust-verify.yml` — blob `8933fb2f1e0363962b62d49339e501428059439a`
+- **Pinned governance and review inputs (no external document-store links):**
+  - `.docs/reports/S14/rev-m1-02-review-03/execution-report.md` (especially §8) and `.docs/reports/S14/rev-m1-02-review-03/evidence/independent-raw-ci-lines.txt`, `independent-ci-facts.txt`, `independent-object-and-source-checks.txt` at `seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793`.
+  - `.docs/execution-plan.md` r44 §1, §4.2 (`N093-RESOLUTION-01`), §4.8 (`NF-05` open GAP; `F1`–`F6`), §4.9 (all seven AC4 clauses byte-identical), §4.18, §4.19, §4.30 (N102 closure), and §4.33.
+
+## 2. Starting point from independent review findings — establish the cause, never assume it
+
+The independent review (`M1-02-REV-REVIEW-03` r1 §8.1, §8.3, §8.6) establishes the exact refusal sites in the baseline code without assuming which branch fired:
+
+1. `SmokeRefusalV1::HostDescendantUnverified` (`HOST_DESCENDANT_UNVERIFIED`, `media_worker_host.rs:468, 485`) is emitted on the Linux `--internal-media-host-probe-v1 group-parent` path (`run_group_probe` → `probe_group_after_readiness` → `validate_group_attempt_v1`) at exactly two places:
+   - **Pre-signal start-time read (`media_worker_host.rs:3731–3734`):** `observe_process_state_v1(descendant_pid)` does not yield `Ok(ProcessStateV1::Running { start_time })` with `start_time > 0`.
+   - **Post-signal / post-leader-reap validation (`media_worker_host.rs:1914–1919`):** `validate_group_attempt_v1` refuses when `!attempt.descendant_nonrunning || attempt.descendant_start_before == 0 || attempt.descendant_start_after != attempt.descendant_start_before`, after the bounded post-reap poll loop (`media_worker_host.rs:3756–3782`) queries `observe_process_state_v1(descendant_pid)` (`media_worker_host_native.rs:453–514`).
+2. Inspect the full pre-signal and post-signal lifecycle across `probe_group_after_readiness` (`media_worker_host.rs:3700–3802`) and `observe_process_state_v1` / `parse_proc_stat_v1` (`media_worker_host_native.rs:453–514`) — including how Linux procfs behaves when `/proc/<pid>/stat` is opened and read while a `SIGKILL`-signalled descendant is concurrently exiting/reaped (e.g., `File::open` succeeding before task teardown while `read_to_end` encounters kernel teardown `ESRCH` or empty/transient procfs state, combined with `Err(_) => break` at `media_worker_host.rs:3776` aborting the poll loop on the first error before `deadline_at`), how process-state characters and `starttime` fields are parsed, and how concurrent test-harness execution (`cargo test` default threads vs `--test-threads=1`) interacts with process observation.
+3. **Mandatory non-assumption rule:** The mechanisms noted in the review and above are **candidate hypotheses to test against the code and Linux kernel/procfs semantics, NOT an assumed root cause and NOT a prescribed fix.**
+   - Do **not** assume a root cause without source-level and behavioural proof.
+   - Do **not** classify the failure as a "flake" or dismiss it on non-reproduction.
+   - Do **not** prescribe or ship a speculative change unsupported by evidence.
+   - Establish the actual mechanism(s) capable of causing `HOST_DESCENDANT_UNVERIFIED` on a live Linux group termination, demonstrate it deterministically (by unit/fault-model and/or controlled Linux execution), and implement the **minimum justified correction** that resolves the defect while preserving every invariant in §4.
+
+## 3. Narrow authorised source and regression-test boundaries
+
+- **Permitted source writes (strictly bounded to the established Linux `N093` cause):**
+  1. `crates/solo-adapters/src/media_worker_host.rs` — confined strictly to the Linux `group-parent` observation/validation path (`probe_group_after_readiness`, `validate_group_attempt_v1` only if diagnostic sub-reason internal plumbing requires it without weakening any refusal condition, and `#[cfg(test)]` unit tests).
+  2. `crates/solo-adapters/src/media_worker_host_native.rs` — permitted **only if** the established cause resides in `observe_process_state_v1` / `parse_proc_stat_v1` / `ProcessStateRefusalV1` inside the `#[cfg(target_os = "linux")]` module (plus `#[cfg(test)]` unit tests). If the correction requires no change in `media_worker_host_native.rs`, leave it byte-identical at `9a26e195b295974b54f7e2da7ce7ae8fbc510c4a`.
+- **Permitted regression-test write:**
+  3. Exactly **one** new integration/regression test target: `crates/solo-cli/tests/n093_resolution.rs`.
+- **Strictly read-only (zero modifications permitted — byte-identity required at submission):**
+  - `crates/solo-cli/tests/media_worker_host_smoke.rs` (blob `f1b488181f424a0225e0981d2c83df8224a753d7`) — **must remain byte-identical** so `n093_01`..`n093_06` and `n102_01`..`n102_06` are guaranteed unedited and unweakened.
+  - `crates/solo-cli/tests/n102_resolution.rs` (blob `4dd619ea5c5de676638f258eb2f4901cdcfa0654`) — **must remain byte-identical**.
+  - `.github/workflows/rust-verify.yml` (blob `8933fb2f1e0363962b62d49339e501428059439a`) — **must remain byte-identical**.
+  - `Cargo.toml`, `Cargo.lock` (`77f2164531b3234d73ea5f7759e8600a60f66068`), `deny.toml`, `rust-toolchain.toml`, all crate roots (`crates/*/src/lib.rs`, `crates/solo-cli/src/main.rs`), `graphic_image_inspection.rs`, `publication_artefact.rs`, `platform_asset_*.rs`, and all fixtures — **all strictly read-only**.
+- **Communication-branch writes by EX:** `.docs/reports/S53/ex-n093-resolution-01/execution-report.md` and optional durable evidence files under `.docs/reports/S53/ex-n093-resolution-01/evidence/` only. **No `S53.yaml` write by EX** (`EP` alone updates `.docs/state/streams/S53.yaml`).
+
+## 4. Non-negotiable process identity, termination, observation and confinement invariants
+
+Every proposed edit MUST preserve all six invariants below:
+
+- **`I-1` — Verified owned group and session before signal:** `leader_pid > 1`, `descendant_pid > 1`, `descendant_pid != leader_pid`, `leader_pgid == leader_pid`, `leader_sid == leader_pid`, `descendant_pgid == leader_pid`, `descendant_sid == leader_pid`, and parent `own_group != leader_group`, proved from the parent's own kernel queries inside a live-leader `try_wait` bracket before any signal is sent. No child-reported text sets any accepted identity field.
+- **`I-2` — Pre-signal live descendant start-time identity:** `descendant_start_before > 0` must be observed from the live running descendant before `terminate_owned_group_v1`; a non-running, unreadable, or zero-start-time pre-signal descendant refuses fail-closed (`HostDescendantUnverified`) with zero group signal issued.
+- **`I-3` — Single group `SIGKILL` and distinct checked leader reap:** `terminate_owned_group_v1` issues at most one `SIGKILL` (`-leader_pid`) to the verified owned process group; `leader_reaped` is established solely by a checked `Child::wait()` reporting `SIGKILL` (`9`). Signal request, leader reap, descendant non-running observation, and descendant reap remain strictly distinct facts (no descendant reap is claimed or represented).
+- **`I-4` — Same-descendant non-running proof and fail-closed PID-reuse / error handling (no artificial success):**
+  - `descendant_nonrunning` may be `true` **only** when the **same** descendant (`start_time == descendant_start_before`) is observed `Zombie { start_time }` or genuinely absent from `/proc` (`Gone`) with no conflicting `start_time` observed.
+  - Any observed `start_time != descendant_start_before` (PID recycle) **must** immediately stop and refuse as `HostDescendantUnverified`.
+  - **No artificial success:** generic I/O errors, permission refusals (`EACCES`/`EPERM`), oversized/truncated records, or malformed `/proc/<pid>/stat` contents **must never** be converted into `ProcessStateV1::Gone` or treated as non-running success. If a specific Linux kernel procfs task-teardown condition (for example `ESRCH` / `NotFound` returned when a `/proc/<pid>/stat` handle opened just before task death is read as the task vanishes, or bounded retry across a transient read failure strictly before `deadline_at`) is handled, the classification/retry **must** be narrowed strictly to that exact kernel semantics, bounded by `deadline_at`, and proved fail-closed on every non-teardown error (`EACCES`, `EIO`, malformed text, PID reuse, and deadline expiry).
+- **`I-5` — Fixed deadline and closed CLI/output schema:** single `GROUP_DEADLINE_MS` (`15_000` ms) starting before `Command::spawn` (`0 < wall_ms < GROUP_DEADLINE_MS`, else `HostWallTimeout`); exact accepted line `media_host_group=terminated leader_pid=<n> descendant_pid=<n> pgid=<n> sid=<n> signal=9 leader_reaped=1 descendant_nonrunning=1 wall_ms=<n>\n` with empty stderr and zero readiness-record leakage; unchanged refusal tokens and exit status (`3`) for `N093-02`, `N093-03`, `N093-04`, `N093-05`, `N093-06` and `N093-07`.
+- **`I-6` — Confinement and `§4.9` N102 isolation untouched:** `install_linux_child_limits_v1` (new session + hard/soft `RLIMIT_AS` and `RLIMIT_CPU`), `terminate_own_group_v1`, `n102_worker_mode_expects_stdin_v1`, the mandatory `WriteFailed` source-consuming guards in `run_confined_image_worker_platform_v1` (both Linux and Windows arms), Windows Job Object and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` confinement, and all six N102 canaries + 12-run `n102_01` event-identity repeat remain completely untouched and unweakened.
+
+## 5. Finite investigation and execution budget, and explicit stop conditions
+
+- **Budget (binding for attempt 1; respects `§4.9` condition 4 and G08):**
+  - **Local / Actor-operated Linux environment budget:** if a build-capable Linux host/container is available to EX, run bounded targeted baseline/candidate checks (`--test-threads` default and `--test-threads=1`, ≤ 64 bounded `group-parent` repetitions per check, total local investigation + test wall-clock ≤ 30 minutes), recording T0, OS/kernel version, `/proc` mount options, load average, concurrency and exact outcomes. If the local Windows permanent checkout lacks MSVC `link.exe` and no local Linux build environment is available, record local compilation/execution honestly as `not run` with the exact host limitation — do **not** install system software, elevate privileges or alter the permanent checkout outside run scratch `.temp/solo-ex-n093-resolution-01/`.
+  - **Remote free public GitHub-hosted CI budget (`rust-verify` `workflow_dispatch`):** strictly **at most 2 `workflow_dispatch` runs total** on `solo-wo-n093-resolution-01-r01` during attempt 1, and **exactly 1 `workflow_dispatch` run (`run_attempt = 1`, zero re-runs)** at the final submitted candidate SHA. **Retry-until-green on unchanged candidate bytes is strictly prohibited.** Zero paid runners, zero paid services, zero workflow edits.
+- **Explicit stop conditions (`SC-1` to `SC-7` — stop immediately and return to EP with preserved evidence):**
+  - **`SC-1` Unestablished cause or out-of-scope defect:** source analysis and bounded evidence within the budget above cannot establish a justified root cause inside `media_worker_host.rs` / `media_worker_host_native.rs`.
+  - **`SC-2` Boundary or contract conflict:** fixing the defect would require editing `media_worker_host_smoke.rs`, `n102_resolution.rs`, `.github/workflows/rust-verify.yml`, crate roots, dependencies, `GROUP_DEADLINE_MS`, or any public/internal contract invariant `I-1`–`I-6`.
+  - **`SC-3` N102 reopening / regression (`§4.9` condition 5):** any N102 canary (Windows step 56), the 12-run `n102_01` repeat (Windows step 57), or `n102_resolution` fails on the candidate.
+  - **`SC-4` Candidate CI failure:** the unchanged two-host `rust-verify` run at the candidate SHA fails on any step (do **not** re-run or retry the failed run; report the exact failure and return).
+  - **`SC-5` A1 security hold (REV R2):** `cargo-deny 0.20.2` or advisory triage identifies an applicable critical/high vulnerability or untriaged material warning.
+  - **`SC-6` Reference or ancestry drift:** `refs/heads/solo-wo-118-avif-v4-r01` or `refs/heads/seaop/communication` diverges incompatibly from the authorised parent/base.
+  - **`SC-7` Budget exhaustion:** either the local or the 2-dispatch CI ceiling is reached without a verified green candidate.
+
+## 6. Required meaningful regression evidence (`RT-N093-1` to `RT-N093-4`)
+
+- **`RT-N093-1` — Deterministic proof of the corrected defect mechanism:** Unit and/or integration test(s) demonstrating the exact identified failure state (for example, the specific `/proc/<pid>/stat` mid-teardown error/state or post-reap poll transition) proving that the pre-correction logic fails with `HostDescendantUnverified` and the corrected logic handles it lawfully under `I-4`.
+- **`RT-N093-2` — Fail-closed negative controls (`HostDescendantUnverified` and sibling refusals preserved):** Explicit tests proving that genuine unverified states **still fail closed**:
+  1. Pre-signal non-running or `start_time == 0` descendant → `Err(SmokeRefusalV1::HostDescendantUnverified)` before any group signal;
+  2. Post-signal PID recycle (`descendant_start_after != descendant_start_before`, both `Running` and `Zombie`) → `Err(SmokeRefusalV1::HostDescendantUnverified)`;
+  3. Descendant remaining `Running` with unchanged `start_time` through deadline expiry → `Err(SmokeRefusalV1::HostDescendantUnverified)` (or `HostWallTimeout` if `wall_ms >= GROUP_DEADLINE_MS`);
+  4. Non-teardown `/proc` errors (permission/unreadable non-absence error, malformed/truncated stat payload) → refused fail-closed, **never** classified as `ProcessStateV1::Gone` or `descendant_nonrunning = true`.
+- **`RT-N093-3` — Bounded concurrent Linux owned-group termination stress test (`crates/solo-cli/tests/n093_resolution.rs`):** On Linux (`#[cfg(target_os = "linux")]`, with a compile-clean non-Linux build or explicit platform-inapplicable skip notice that never falsifies Linux proof), execute a bounded multi-iteration and multi-threaded `--internal-media-host-probe-v1 group-parent` regression check (e.g., 32–64 total bounded invocations across concurrent worker threads inside a strict wall-clock cap), asserting exit `0`, empty stderr, exact `media_host_group=terminated` schema, `leader_reaped=1`, `descendant_nonrunning=1`, and `0 < wall_ms < 15_000` on every invocation, emitting host/timing observation lines.
+- **`RT-N093-4` — Structural non-weakening and N102 non-regression verification:** Confirm byte-identical blobs for `media_worker_host_smoke.rs` (`f1b48818…`), `n102_resolution.rs` (`4dd619ea…`) and `.github/workflows/rust-verify.yml` (`8933fb2f…`), and confirm all `n093_01`..`n093_07` and `n102_01`..`n102_06` + `n102_resolution` tests execute and pass.
+
+## 7. Prohibitions
+
+- **No test suppression, `#[ignore]`, filter exclusion, weaker assertion, relaxed timeout, artificial success, confinement bypass, `continue-on-error`, or retry-until-green.**
+- **No assumption of root cause, no "flake" dismissal, and no resolution claim from non-reproduction alone.**
+- **No ETW session, elevation, `logman`, capture, decode, diagnostic clock, or reopening of `S51`.**
+- **No modification to `M1-02` preserved branches (`solo-wo-m1-02-r03`, `solo-wo-m1-02-r01`), `M1-03` (`S15`), `refs/heads/solo-wo-118-avif-v4-r01`, or `refs/heads/main`.**
+
+## 8. Unchanged mandatory verification, acceptance criteria and downstream gates
+
+- **Mandatory verification at the exact candidate SHA** (per plan §1; persist raw logs and verbatim command transcripts under `.docs/reports/S53/ex-n093-resolution-01/evidence/`):
+  1. `cargo fmt --all -- --check`
+  2. `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+  3. Targeted tests: `cargo test -p solo-adapters --lib --locked`, `cargo test -p solo-cli --test n093_resolution --locked`, `cargo test -p solo-cli --test media_worker_host_smoke --locked`, `cargo test -p solo-cli --test n102_resolution --locked`
+  4. `cargo test --workspace --all-targets --locked --no-fail-fast`
+  5. Pinned `cargo-deny 0.20.2` (`--config deny.toml --locked --all-features check`) with scanner provenance, RustSec DB commit, fetch timestamp, raw counts across all four classes, applicable-after-triage count, and negative control
+  6. `cargo test --locked -p solo-cli --test check-architecture` and `-- --self-test`, plus tripwire normal and `SOLO_CI_INJECT_TEST_FAILURE=1` control
+  7. `cargo build --workspace --release --locked` and release CLI smoke
+  8. **Unchanged two-host `rust-verify` `workflow_dispatch`** on `solo-wo-n093-resolution-01-r01` at the exact candidate SHA (`run_attempt = 1`, `total_count` and all run IDs disclosed): both `verify (ubuntu-24.04)` (all applicable steps including step 17 and Linux post-test gates) and `verify (windows-2025)` (all applicable steps including steps **56**, **57**, **59**, **61**, **63**, **64**, **66**) must conclude `success`. Record unrunnable local host checks honestly as `not run` (never as PASS).
+- **Observable acceptance criteria (`AC-1` to `AC-9`):**
+  - **`AC-1` Cause established on evidence:** actual cause of `HOST_DESCENDANT_UNVERIFIED` in `n093_01` established from source and Linux kernel/procfs behaviour without root-cause assumption or flake labelling.
+  - **`AC-2` Minimum justified correction:** code change resolves the established cause within the narrow §3 boundary with zero public contract or CLI change.
+  - **`AC-3` Invariants `I-1`–`I-5` preserved:** owned group/session proof, pre-signal start-time check, single `SIGKILL`, checked leader reap, same-descendant non-running proof, PID-recycle refusal, non-teardown error refusal, and deadline/schema invariants hold.
+  - **`AC-4` `RT-N093-1` to `RT-N093-4` satisfied:** positive mechanism proof, fail-closed negative controls, bounded concurrent Linux stress test, and structural non-weakening checks all pass.
+  - **`AC-5` `n093_01`..`n093_07` pass unedited:** `media_worker_host_smoke.rs` is byte-identical (`f1b48818…`) and all `N093` cases pass on `ubuntu-24.04` (and `n093_04`/`n093_06` on `windows-2025`).
+  - **`AC-6` `§4.9` condition 5 N102 re-examination satisfied (`I-6`):** N102 stdin/probe/confinement paths and `n102_resolution.rs` (`4dd619ea…`) are unweakened, and Windows steps **56** (6 isolation canaries) and **57** (12-run `n102_01` repeat) pass fail-closed at the candidate SHA.
+  - **`AC-7` Complete unchanged two-host gate set and A1 snapshot:** `rust-verify` `workflow_dispatch` concludes `success` on both `ubuntu-24.04` and `windows-2025` at `run_attempt = 1` within the §5 budget, with complete candidate-specific time-bound A1 evidence and zero applicable R2 holds (`F1`–`F6` and `NF-05` carried honestly).
+  - **`AC-8` Scope, ancestry and ref integrity:** single-parent candidate commit on `solo-wo-n093-resolution-01-r01` from authorised `base_sha`; diff confined strictly to §3; `solo-wo-118-avif-v4-r01`, `main`, `solo-wo-m1-02-r03` and `solo-wo-m1-02-r01` unmoved.
+  - **`AC-9` Reporting and `§4.18`/`§4.19` publication compliance:** durable report and raw evidence published to `.docs/reports/S53/ex-n093-resolution-01/` via isolated index in `.temp/solo-ex-n093-resolution-01/`, zero self-attestation (`§4.18.3`), clean workspace and zero scratch residue.
+- **Downstream route (all separate gates; none conferred here):**
+  1. **Readiness gate (current):** `N093-RESOLUTION-01-REV-READY` r1 → EP post-readiness EX authorisation.
+  2. **Independent outcome review:** after EX submission, EP commissions `N093-RESOLUTION-01-REV-REVIEW` r1 in a distinct REV session at `.docs/reports/S53/rev-n093-resolution-01-review/execution-report.md`.
+  3. **Separate integration and integrated-revision confirmation:** only after unqualified REV `ACCEPT`, EP issues `N093-RESOLUTION-01-INT-EX` r1 (non-forced fast-forward of `refs/heads/solo-wo-118-avif-v4-r01` from re-read expected tip + unchanged two-host `rust-verify` at integrated SHA + push-triggered `avif-reference-oracle` reported honestly), followed by independent REV confirmation `N093-RESOLUTION-01-INT-REV-CONFIRM` r1 at `.docs/reports/S53/rev-n093-resolution-01-int-confirm/execution-report.md`, and G11 closure of `S53` (which satisfies Limb 1 of the `M1-02` resume gate at plan §4.33.4).
+
+## 9. Workspace, candidate branch and report slot
+
+- **Workspace alias:** `solo-ex-n093-resolution-01` on the single established permanent private project root (exact root supplied only in private Owner dispatch after readiness; no clone, worktree or alternate root).
+- **Run scratch:** `.temp/solo-ex-n093-resolution-01/` (removed with verified absence before return; redirect subprocess `TEMP`/`TMP`/`TMPDIR` there where supported).
+- **Candidate branch:** `solo-wo-n093-resolution-01-r01` (created only upon post-readiness EX authorisation from `base_sha`).
+- **Report slot:** `.docs/reports/S53/ex-n093-resolution-01/execution-report.md` (with `evidence/` directory beneath it), published by local Git under `.docs/execution-plan.md` **§4.18** and **§4.19**.
+
+**Model declaration (verbatim):** `MODEL RECOMENDED: deepseek-v4.1-flash`
