@@ -1,0 +1,51 @@
+M1-02-REV-REVIEW-03 r1 — raw CI lines: A1 security snapshot and the N093 step-17 failure
+Read in this review session from the raw ubuntu-24.04 job log (158650931243) and windows-2025 job log (158650931805).
+Line-leading ISO timestamps are preserved; ANSI sequences removed.
+
+A1 — COMPONENT SECURITY GATE (step 9 Ubuntu / step 10 Windows)
+  [ubuntu] scanner=cargo-deny 0.20.2 archive_sha256=9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+  [ubuntu] ##[notice]component security gate passed: cargo-deny 0.20.2 archive sha256 9f12ed4c...(as above);
+           RustSec 6c06395c4661f1b5e775137d274fe4a5b7bab578 fetched 2026-12-23T14:10:25Z;
+           advisories, bans, licenses and sources all ok on the unchanged locked graph
+  [windows] scanner=cargo-deny 0.20.2 archive_sha256=975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc
+  [windows] ##[notice]component security gate passed: ... RustSec 6c06395c4661f1b5e775137d274fe4a5b7bab578
+           fetched 2026-12-23T14:10:40Z; advisories, bans, licenses and sources all ok on the unchanged locked graph
+  [ubuntu]  advisories ok: 0 errors, 0 warnings, 0 notes
+  [ubuntu]  bans ok: 0 errors, 0 warnings, 0 notes
+  [ubuntu]  licenses ok: 0 errors, 0 warnings, 102 notes
+  [ubuntu]  sources ok: 0 errors, 0 warnings, 0 notes
+  [ubuntu] NEGATIVE CONTROL (step 11, RUSTSEC-2026-0009 throwaway manifest):
+            advisories FAILED: 1 errors, 0 warnings, 0 notes   exit=1   (designed refusal, not a candidate finding)
+  [workflow env, both hosts] DENY_DB_COMMIT=6c06395c4661f1b5e775137d274fe4a5b7bab578
+                             DENY_DB_COMMIT_DATE=2026-12-23T11:09:34+01:00
+                             DENY_SCANNER_VERSION=cargo-deny 0.20.2
+
+N093 — UBUNTU STEP 17 FAILURE (job 158650931243)
+  2026-12-23T14:12:56.8528983Z test n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant ... FAILED
+  2026-12-23T14:13:16.3790976Z ---- n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant stdout ----
+  2026-12-23T14:13:16.3792394Z thread 'n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant' (7934)
+                              panicked at crates/solo-cli/tests/media_worker_host_smoke.rs:1700:5:
+  2026-12-23T14:13:16.3811276Z test result: FAILED. 85 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.92s
+  2026-12-23T14:13:18.0118159Z ##[error]test n093_01_... ... FAILED
+  assertion text recorded by the harness: assertion `left == right` failed: the group proof must succeed:
+      stdout="" stderr="error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n"  left: Some(3)  right: Some(0)
+
+REFUSAL ORIGIN IN THE PRODUCTION MODULE (media_worker_host.rs, blob e9b81818..., identical at base and candidate)
+  468  HostDescendantUnverified,                                     (variants)
+  485  Self::HostDescendantUnverified => "HOST_DESCENDANT_UNVERIFIED",
+  1918 return Err(SmokeRefusalV1::HostDescendantUnverified);         (validate_group_attempt_v1)
+  3733 _ => return Err(SmokeRefusalV1::HostDescendantUnverified),     (probe path)
+  guard condition at 1914-1919 (validate_group_attempt_v1): raised when descendant_nonrunning is false, or
+      descendant_start_before == 0, or descendant_start_after != descendant_start_before
+  -> the proof could not establish that the SAME descendant process had stopped; the log does not distinguish which
+     of the three conditions fired, which is exactly the evidence a bounded attribution order would need.
+
+STEP 17 COMMAND (unchanged workflow blob 8933fb2f..., identical at base and candidate)
+  shell: pwsh ; run: cargo test --workspace --all-targets --locked --no-fail-fast   (exit status propagated)
+  -> the workspace suite ran to completion on both hosts; the failure is one test result inside it.
+
+TRIPWIRE CONTROL (step 63, Windows) — internal FAILED is the control, the step concludes success
+  2026-12-23T14:14:55.6381665Z SOLO_CI_TRIPWIRE_INJECTED_FAILURE: deliberate test-only fault for CI failure-sensitivity evidence
+  2026-12-23T14:14:55.6391480Z test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+  2026-12-23T14:14:55.6430024Z tripwire=verified normal=pass injected_exit=101
+  step body then clears LASTEXITCODE and exits 0 only after asserting the injected run failed with that diagnostic.

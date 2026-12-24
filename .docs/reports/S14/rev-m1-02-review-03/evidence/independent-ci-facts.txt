@@ -1,0 +1,68 @@
+SEAOP REV — M1-02-REV-REVIEW-03 r1 — independently derived CI facts (S14)
+Every value below was read in this review session from the GitHub API and from the two raw job logs
+downloaded for this run. Nothing here is copied from the submission under review.
+
+RUN 51352335822
+  name=rust-verify  event=workflow_dispatch  status=completed  conclusion=failure
+  run_attempt=1  head_sha=14c7670c3b1206454e0c342d86000dd5be6b1303  head_branch=solo-wo-m1-02-r03
+  created_at=2026-12-23T14:10:06Z  updated_at=2026-12-23T14:16:32Z
+  runs on branch solo-wo-m1-02-r03: total_count=1, attempts=[1], shas=[14c7670c...]  -> no re-run, no retry, no second dispatch
+
+JOB 158650931243  verify (ubuntu-24.04)  status=completed  conclusion=failure  steps=73
+  tally: success=15  skipped=57  failure=1
+  failed steps: [17] Test (workspace, all targets, locked)  started 14:10:56Z  completed 14:13:18Z
+
+JOB 158650931805  verify (windows-2025)  status=completed  conclusion=success  steps=73
+  tally: success=41  skipped=32  failure=0
+  step 17  Test (workspace, all targets, locked)                        success
+  step 56  Windows N102 isolation canaries (Windows only)               success  14:14:37-38
+  step 57  Windows N102 event-identity repeatability (12 runs)          success  14:14:38-40
+  step 59  Architecture checker on the real checkout (Windows)          success 14:14:40Z-14:14:47Z
+  step 61  Architecture refusal self-test (Windows)                     success 14:14:47Z-14:14:55Z
+  step 63  Test-failure tripwire (Windows)                              success 14:14:55Z-14:14:55Z
+  step 64  Release build (workspace, locked)                            success 14:14:55Z-14:16:27Z
+  step 66  Release CLI smoke on the built binary (Windows)              success 14:16:27Z-14:16:27Z
+  step 70  Job summary (Windows)                                        success
+
+JOB 158650934501  avif-reference-oracle  conclusion=skipped  (push-conditioned; not an M1-02 gate)
+
+COMPARATOR 51339706538  event=workflow_dispatch  run_attempt=1  head_sha=2e6443950d597468e919ecf8c7cc17a8c82e70cd
+  created_at=2026-12-23T13:07:06Z  conclusion=success
+  verify (windows-2025) 158607537017 success ; verify (ubuntu-24.04) 158607537398 success (step 17 success on both)
+
+PER-TARGET CENSUS, step 17, derived by pairing each target's own "Running" line with its own "test result:" line
+UBUNTU (log 225,173 bytes as captured for this review)
+  Running tests/publication_artefact_framing.rs          14:12:15.150  -> ok. 6 passed; 0 failed; 0 ignored
+  Running unittests src/lib.rs (solo_adapters-7bf176ce)  14:12:01.179  -> ok. 184 passed; 0 failed; 0 ignored
+  Running tests/governed_v2_package.rs                   14:12:50.071  -> ok. 75 passed; 0 failed; 0 ignored
+  Running tests/publication_artefact_payload_framing.rs 14:13:16.395  -> ok. 2 passed; 0 failed; 0 ignored
+  Running tests/media_worker_host_smoke.rs                             -> FAILED. 85 passed; 1 failed; 0 ignored; 23.92s
+  other lib targets: solo_application 15 passed, solo_domain 3 passed
+WINDOWS (log 543,068 bytes as captured for this review)
+  Running unittests src\lib.rs (solo_adapters-692d0cfac4b70243.exe)  -> ok. 186 passed; 0 failed; 0 ignored
+  Running tests\publication_artefact_framing.rs                      -> ok. 6 passed; 0 failed; 0 ignored
+  Running tests\governed_v2_package.rs                               -> ok. 75 passed; 0 failed; 0 ignored
+  Running tests\publication_artefact_payload_framing.rs              -> ok. 2 passed; 0 failed; 0 ignored
+  Running tests\media_worker_host_smoke.rs                           -> ok. 82 passed; 0 failed; 0 ignored
+  other lib targets: solo_application 15 passed, solo_domain 3 passed
+  NOTE: 86 Ubuntu cases vs 82 Windows cases in the same suite = the four Linux-only n093_0* cases, so the
+  passing Windows job says nothing about n093_01.
+
+C-2 PER-ITEM EVIDENCE LINES (raw stdout), identical values on both hosts
+  linux   14:13:16.396  m1_02_payload sha256_vectors host=os=linux arch=x86_64 empty=ok abc=ok twoblock=ok
+  linux   14:13:16.555  m1_02_payload ac5p host=os=linux arch=x86_64 root_a=publication-payload-a root_b=publication-payload-b
+                        payload_a_sha256=b3b9efe4c530cdb4624cd695a69157976cf9d9d165c55491f3a098d16eb65e4c payload_a_len=438
+                        payload_b_sha256=ce9ea48a3d7bc41673f969727c49eb5dd111d27451d27adab403faf3fa3362d5 payload_b_len=496
+                        inventory_a=021554e711d01dbfcb6a66e8bff44f82cd0eb61551bb992838e01dc22028d496
+                        inventory_b=12d04bbe67362668b75b34400cf99cebacd688c9fe2f3a1d4ea2434d3b25f5c9
+                        payload_distinct=true candidate_distinct=true manifest_distinct=true page_distinct=true
+                        inventory_distinct=true rows_exact=true media_exact=true reload_own=accepted
+                        cross_a_to_b=corrupt-record/expected-inventory-digest
+                        cross_b_to_a=corrupt-record/expected-inventory-digest leakage=none
+  windows 14:13:20.991  m1_02_payload sha256_vectors host=os=windows arch=x86_64 empty=ok abc=ok twoblock=ok
+  windows 14:13:21.183  m1_02_payload ac5p host=os=windows arch=x86_64 ... (same eleven booleans/tokens as linux)
+  per host, 7 "m1_02 ac*" evidence lines from the reviewed target (ac2_ac3, ac4, ac5, ac6, ac7, ac1_ac8, ac2_authored)
+  framing twin inventory identities, identical across hosts: f81e291ab56e088b920f5bb148f2e55909928626493d82cdac47b46f30a8c7a7
+                                                            b1247b5fe73255e626556b5d8a39fa56cddfa4c03edc240643bf6193c31923e5
+  framing ac5 line records: payloads=none[not-exercisable] cross_root=corrupt-record/expected-inventory-digest
+  framing ac1_ac8 line records: grants_serving_authority=false nf05=open-GAP atomic_whole_tree_snapshot=not-claimed

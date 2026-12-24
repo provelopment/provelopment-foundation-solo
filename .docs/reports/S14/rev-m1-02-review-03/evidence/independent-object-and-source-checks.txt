@@ -1,0 +1,64 @@
+M1-02-REV-REVIEW-03 r1 — independent object, blob and source checks
+Every value below was resolved in this review session from Git objects in the project repository, from byte-exact
+extracts of the candidate blobs, or by read-only file hashing. No value is taken from the submission under review.
+
+CANDIDATE AND BASE
+  candidate   14c7670c3b1206454e0c342d86000dd5be6b1303   tree 2ab7c2003e3f8b6aedb4620d818823af0fac9608
+              parent count = 1, parent = 2e6443950d597468e919ecf8c7cc17a8c82e70cd
+  base/target 2e6443950d597468e919ecf8c7cc17a8c82e70cd   tree 0280c0683ce04c3c4f91fe2d35573eafe17332da
+              single parent cbfc2ffe1162bb8c079b7e5c1478e08b9f079975
+  ancestry    merge-base --is-ancestor 2e64439... 14c7670c...  -> success
+  diff        A crates/solo-adapters/tests/publication_artefact_framing.rs   numstat 1313 0
+              A crates/solo-cli/tests/publication_artefact_payload_framing.rs numstat 1028 0
+              stat: 2 files changed, 2341 insertions(+) ; no third path, no modification, no deletion
+  remote refs main=7b36b2495cc4f4132caf25705f8d8be5d03d2611  solo-wo-118-avif-v4-r01=2e64439...
+              solo-wo-m1-02-r01=1f33e5fc330a5cb8818425b3394a88c3036fbae3 (unmoved)
+              solo-wo-m1-02-r03=14c7670c...  seaop/communication=e60f361ebc71bdd0efa950f29a96c879725a83b3
+
+PRESERVED IDENTITIES, byte-identical at base and candidate
+  crates/solo-adapters/src/publication_artefact.rs          5748f8590bbe86350ca7d6e46da0558bb905b6ec
+  crates/solo-adapters/src/media_worker_host.rs             e9b81818490b348711b81825c80300fb99074ccd
+  crates/solo-cli/tests/media_worker_host_smoke.rs          f1b488181f424a0225e0981d2c83df8224a753d7
+  crates/solo-cli/tests/governed_v2_package.rs              0e112f42129f9772ebbd635a1f27662fa8a4bd48
+  Cargo.lock                                                77f2164531b3234d73ea5f7759e8600a60f66068
+  .github/workflows/rust-verify.yml                         8933fb2f1e0363962b62d49339e501428059439a (227,520 bytes)
+  same path on main and on seaop/communication             76a9c0fa41f75d66551be64b4ce4b07eb2bf8b1a  (observation only)
+  candidate added blobs, sizes verified byte-exact after extraction by re-hashing to the blob id:
+    4e3dd9373d4c0640ab3da2a65bcd03cfba8e1fe3  55,680 bytes
+    236c19f7fa35385a597a5604af5392beb9598ced 43,112 bytes
+
+WORKFLOW GATE FACTS (from the workflow object at the candidate)
+  push trigger: branches: [main, solo-wo-118-avif-v4-r01]        -> the candidate branch push created no run
+  no `continue-on-error` key set to true or to an expression anywhere in the file
+  steps 56/57 are hard-fail (`throw`) with exact six-canary-name, exact-count, 12-repetition assertions
+  step 63 asserts the injected failure, then clears LASTEXITCODE and exits 0 only on the controlled result
+
+PINNED SOURCE DIGESTS RE-DERIVED FROM THE CANDIDATE'S OWN BYTES
+  crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-about.svg  439 bytes
+     sha256 bf4377dff0aaaddf1676a4bb7292f90f1102f19daaca7021331ba6a191317c1c  = FIXTURE_A_SOURCE_SHA256
+  crates/solo-cli/tests/fixtures/foundation-donor-icons/icons/icon-home.svg   482 bytes
+     sha256 cb742a3b1aa0007ec0c3f26f898e5833c6e67476e136b8eae3c52e2f2c751b5c  = FIXTURE_B_SOURCE_SHA256
+  derived canonical lengths reported by the run are 438 and 496, i.e. transformed from 439 and 482
+  -> the first link of the C2-1 chain is a repository fact, and the expectation is canonicalised, not copied
+
+PROHIBITED-HELPER AND HARD-CODED-VALUE SEARCHES in publication_artefact_payload_framing.rs
+  output_sha256              1 hit  (line 21, prose forbidding its use)      no call site
+  publication_artefact_sha256_v1  1 hit (line 22, prose)                    no call site
+  inventory_sha256          2 hits (lines 22, 614, prose)                  no call site
+  html_sha256               2 hits (lines 22, 614, prose)                  no call site
+  canonical_digest          1 hit  (line 21, prose)                        no call site
+  b3b9efe4  0 hits     ce9ea48a  0 hits     021554e7  0 hits     12d04bbe  0 hits
+  438       0 hits     496       0 hits
+  -> no production helper supplies an expectation and no observed value is hard-coded
+
+AC6 REFUSAL DISTINCTNESS IN publication_artefact.rs (unchanged production module)
+  line 1459  Kind::Io, "root-unsafe"            <- NativeError::Unsafe          (not exercised by any case at this candidate)
+  line 1464  Kind::Io, "parent-untrusted"       <- NativeError::UntrustedParent (exercised: framing AC6)
+  line 1456  Kind::ForeignRecord, "root-exists" <- NativeError::Collision       (exercised: framing AC6)
+  line 4444  fn a_root_beneath_a_symlinked_parent_is_refused_as_unsafe  (#[cfg(unix)]) asserts Kind::Io with a detail
+             beginning "adopt-parent:", NOT "root-unsafe" -> the reviewed target's "[covered-by-in-file-test]" label
+             is imprecise (recorded as a documentary defect, not a criterion failure)
+
+FRAMEWORK PACK INTEGRITY AT ENTRY
+  .seaop/manifest.json version 0.9-pilot, 32 entries, 32/32 SHA-256 match over raw Git bytes AND disk bytes,
+  0 mismatches. Integrity only: a match proves neither authority nor readiness.
