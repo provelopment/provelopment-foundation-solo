@@ -466,15 +466,40 @@ mod linux {
         };
 
         let mut buffer = Vec::new();
-        let read = file
-            .take(PROC_STAT_READ_CAP)
-            .read_to_end(&mut buffer)
-            .map_err(|_| ProcessStateRefusalV1::Unreadable)?;
+        let read = match file.take(PROC_STAT_READ_CAP).read_to_end(&mut buffer) {
+            Ok(read) => read,
+            // The task was reaped between the `open` above and this read: the kernel's own report
+            // of one and the same absence, and classified as the absence it is.
+            Err(error) if read_error_is_task_absence_v1(&error) => {
+                return Ok(ProcessStateV1::Gone);
+            }
+            Err(_) => return Err(ProcessStateRefusalV1::Unreadable),
+        };
         if u64::try_from(read).unwrap_or(u64::MAX) >= PROC_STAT_READ_CAP {
             return Err(ProcessStateRefusalV1::Malformed);
         }
         let text = std::str::from_utf8(&buffer).map_err(|_| ProcessStateRefusalV1::Malformed)?;
         parse_proc_stat_v1(text)
+    }
+
+    /// Whether one failed `/proc/<pid>/stat` **read** reports that the task is genuinely absent.
+    ///
+    /// The path is resolved to the pid's `proc` inode at `open`, but the record itself is produced at
+    /// **read**. A task reaped between the two therefore yields a handle that opens successfully and
+    /// then fails, and the kernel reports precisely that as `ESRCH`, "no such process". `open`
+    /// reports the very same condition — no task with this pid — as `ENOENT`, which
+    /// [`observe_process_state_v1`] already accepts as [`ProcessStateV1::Gone`]. Classifying only one
+    /// of the two as absence lets the race between two adjacent syscalls decide whether a terminated
+    /// descendant is accepted or refused, which is a property of scheduling and not of the process
+    /// tree the proof is about.
+    ///
+    /// The test is deliberately exactly one errno wide. `EACCES`, `EPERM`, `EIO`, `EINTR`, a short
+    /// read, an off-schema record and every other failure are **not** absence: they remain typed
+    /// `Unreadable`/`Malformed` refusals and are never converted into a termination. A recycled pid
+    /// is unaffected, because it answers a **successful** read with a different `starttime` and is
+    /// refused by the caller on that evidence.
+    fn read_error_is_task_absence_v1(error: &std::io::Error) -> bool {
+        error.raw_os_error() == Some(libc::ESRCH)
     }
 
     /// Parses one `/proc/<pid>/stat` record into a typed state and start-time identity.
@@ -627,6 +652,102 @@ mod linux {
                 NativeReadbackRefusalV1::AddressSpaceCeilingRejected,
                 NativeReadbackRefusalV1::CpuCeilingRejected,
                 "each selector keeps its own closed refusal"
+            );
+        }
+
+        /// `N093-R01-01`: the mid-teardown read is proved **on the real kernel** and classified as
+        /// the absence it is.
+        ///
+        /// A handle is opened against a live task, the task is then reaped, and only afterwards is
+        /// that already-open handle read — the exact ordering the `group-parent` post-reap
+        /// observation can hit. The ordering makes it deterministic: the reap strictly precedes the
+        /// read, so this is a kernel-semantics proof and not a race that has to be won.
+        #[test]
+        fn n093_r01_01_a_read_of_a_reaped_task_is_its_absence() {
+            use std::io::Read as _;
+
+            let mut child = std::process::Command::new("/bin/sleep")
+                .arg("0.05")
+                .spawn()
+                .expect("the probe child must launch");
+            let path = format!("/proc/{}/stat", child.id());
+            let mut handle = std::fs::File::open(&path).expect("a live task must be openable");
+
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            child.wait().expect("the probe child must reap");
+
+            let mut buffer = Vec::new();
+            let error = handle
+                .read_to_end(&mut buffer)
+                .expect_err("a reaped task must not answer a read from a handle opened while live");
+            assert_eq!(
+                error.raw_os_error(),
+                Some(libc::ESRCH),
+                "the kernel reports a task reaped since the open as ESRCH"
+            );
+            assert!(
+                read_error_is_task_absence_v1(&error),
+                "the one errno that means absence is classified as absence"
+            );
+
+            assert!(
+                matches!(
+                    observe_process_state_v1(child.id()),
+                    Ok(ProcessStateV1::Gone)
+                ),
+                "a fresh observation of the same reaped pid reports the same absence, so the two \
+                 adjacent syscalls can no longer disagree"
+            );
+            assert!(
+                !path.is_empty() && !std::path::Path::new(&path).exists(),
+                "the record is genuinely absent, not merely unreadable"
+            );
+        }
+
+        /// `N093-R01-02`: no other read failure is ever absence. Fail-closed is proved at the
+        /// decision rather than by injecting a syscall failure, so no privilege is used and no
+        /// kernel state is altered.
+        #[test]
+        fn n093_r01_02_every_non_teardown_read_error_stays_a_refusal() {
+            for errno in [
+                libc::EACCES,
+                libc::EPERM,
+                libc::EIO,
+                libc::EINTR,
+                libc::EINVAL,
+                libc::ETIMEDOUT,
+            ] {
+                let error = std::io::Error::from_raw_os_error(errno);
+                assert!(
+                    !read_error_is_task_absence_v1(&error),
+                    "errno {errno} must never be read as the task's absence"
+                );
+            }
+            assert!(
+                !read_error_is_task_absence_v1(&std::io::Error::other("synthetic non-errno")),
+                "a failure with no errno must never be read as the task's absence"
+            );
+        }
+
+        /// `N093-R01-03`: the narrowed classification cannot become an artificial success. An
+        /// off-schema or truncated record is still refused, and a well-formed zombie still reports
+        /// its own start time.
+        #[test]
+        fn n093_r01_03_off_schema_records_are_still_refused() {
+            for text in ["", "1234 (x) R", "1234 (x) Z", "1234 (x) Q 1 2 3"] {
+                assert!(
+                    parse_proc_stat_v1(text).is_err(),
+                    "off-schema record {text:?} must be refused, never reported as a state"
+                );
+            }
+
+            let zombie = "1234 (sleep) Z 1 2 2 0 -1 4194304 456 0 0 0 0 0 0 0 20 0 1 0 987654 0 0";
+            assert!(
+                matches!(
+                    parse_proc_stat_v1(zombie),
+                    Ok(ProcessStateV1::Zombie { start_time }) if start_time == 987_654
+                ),
+                "a well-formed zombie record still reports its own start-time identity"
             );
         }
     }
