@@ -1,6 +1,6 @@
 stream_id: "S53"
-assignment: "N093-RESOLUTION-01-REV-READY"
-revision: 1
+assignment: "N093-RESOLUTION-01-EX"
+revision: 2
 milestone: >-
   N093-RESOLUTION-01 - bounded Linux group-termination descendant-observation defect investigation and corrective
   engineering. Commissioned by EP at execution plan r44 section 4.33.3 under the MCA strategic resolution route
@@ -17,51 +17,81 @@ milestone: >-
   condition 5 (change touching the media-worker isolation/probe module); N102 formal closure stands intact and
   the resulting section 4.9 obligations are explicitly identified and enforced before EX execution authority
   issues, starting with this single narrow independent REV readiness review (N093-RESOLUTION-01-REV-READY r1).
+
+  POST-READINESS EXECUTION AUTHORISATION AT RECORD_REVISION 2 (execution plan r45 section 4.34). The narrow
+  independent readiness review N093-RESOLUTION-01-REV-READY r1 returned ACCEPT WITH CONDITIONS at
+  .docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md with evidence companion
+  .docs/reports/S53/rev-n093-resolution-01-ready/evidence/independent-readiness-checks.txt: RD-1 PASS (accuracy
+  defect carried to C-2), RD-2 PASS, RD-3 PASS (I-5 identifier defect carried to C-1), RD-4 PASS, blocking RD-5
+  PASS with all seven section 4.9 AC4 clauses verified byte-identical, RD-6 CONDITION (RT-N093-4 unsatisfiable as
+  written), RD-7 PASS. EP consumed that disposition and DISCHARGED BOTH CONDITIONS in one publication at
+  assignment N093-RESOLUTION-01-EX r2 section 10. C-1 discharged: the non-existent N093 identifiers n093_05 and
+  n093_07 are removed from the live instrument and the verified five-case set n093_01, n093_02, n093_03, n093_04
+  and n093_06 is stated with the explicit per-host expectation (ubuntu-24.04: n093_01, n093_02, n093_03,
+  n093_06; windows-2025: n093_04, n093_06) and with n102_resolution.rs recorded as a #![cfg(windows)] target
+  whose evidence is Windows-host, in RT-N093-4, I-5 and AC-5. C-2 discharged: the section 1 comparator platform
+  census is corrected to THREE Linux-gated N093 cases (n093_01, n093_02, n093_03), with n093_04 Windows-only and
+  n093_06 on both hosts, so the N093 contribution to the Ubuntu/Windows case-count difference is TWO cases, not
+  four. Consumed M1-02 review evidence is unedited. NO FURTHER READINESS REVIEW IS REQUIRED for these exact
+  corrections, which change no objective, boundary, invariant, budget, stop condition or verification gate.
 predecessors:
+  - "Consumed narrow independent readiness disposition - seaop/communication@faaf68e1c9feb5dd053b4d724b8d09972989dd78:.docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md and its evidence companion .docs/reports/S53/rev-n093-resolution-01-ready/evidence/independent-readiness-checks.txt (ACCEPT WITH CONDITIONS; RD-1 to RD-7 adjudicated; blocking RD-5 PASS with all seven section 4.9 AC4 clauses byte-identical; C-1 and C-2 discharged by EP at execution plan r45 section 4.34 and assignment N093-RESOLUTION-01-EX r2 section 10)"
   - "Independent M1-02 outcome review attempt 3 - seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793:.docs/reports/S14/rev-m1-02-review-03/execution-report.md section 8 and its three evidence companions (source-level findings locating SmokeRefusalV1::HostDescendantUnverified at media_worker_host.rs:1914-1919, 3731-3734, 3756-3782 and media_worker_host_native.rs:453-514)"
   - "Integrated baseline and CI comparators - refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree 0280c0683ce04c3c4f91fe2d35573eafe17332da); passing baseline comparator run 51339706538 attempt 1 (Ubuntu 158607537398 and Windows 158607537017 both success); failing comparator run 51352335822 attempt 1 at 14c7670c3b1206454e0c342d86000dd5be6b1303 (Ubuntu job 158650931243 failed step 17 in n093_01; media_worker_host.rs blob e9b81818490b348711b81825c80300fb99074ccd, media_worker_host_native.rs blob 9a26e195b295974b54f7e2da7ce7ae8fbc510c4a, and media_worker_host_smoke.rs blob f1b488181f424a0225e0981d2c83df8224a753d7 byte-identical at base and failing candidate)"
   - "Preserved N102 closure and binding AC4 gate - .docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md and execution plan sections 4.9 (all seven AC4 clauses byte-identical) and 4.30; limb 2 of condition 5 engaged prospectively and satisfied by fresh order, readiness gate, N102 isolation preservation, and mandatory fail-closed steps 56/57 verification"
   - "Execution plan r44 sections 1, 4.1, 4.2 (N093-RESOLUTION-01), 4.18, 4.19, and 4.33.3-4.33.5"
   - "Subject order submitted for readiness - .docs/assignments/N093-RESOLUTION-01-EX.md r1 and prepared handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r1 (not yet executable by EX)"
 gate: >-
-  READINESS REVIEW AUTHORISED - .docs/assignments/N093-RESOLUTION-01-REV-READY.md r1 with
-  .docs/handoffs/HO-N093-RESOLUTION-01-REV-READY.md r1 is AUTHORISED and EXECUTABLE NOW by independent REV
-  (alias solo-rev-n093-resolution-01-ready, slot .docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md,
-  product-read-only). Subject engineering order .docs/assignments/N093-RESOLUTION-01-EX.md r1 is SUBMITTED FOR
-  READINESS and NOT YET AUTHORISED for EX execution: per AGENTS.md decision rule 1 and execution plan section 1,
-  EX executes only after REV returns its readiness disposition (RD-1 to RD-7, including blocking RD-5
-  no-weakening and section 4.9 condition-5 verification) and EP records the post-readiness execution
-  authorisation (discharging any conditions) on S53. Unrelated product orders (including M1-03 on S15, M1-04 on
-  S16, and M2-01 on S21) have ZERO implementation dependency on S53. Acceptance is not integration: integration
-  requires a separate post-acceptance authorisation (N093-RESOLUTION-01-INT-EX) and independent integrated
-  confirmation (N093-RESOLUTION-01-INT-REV-CONFIRM). main remains Owner-reserved under D-Target.
-status: "submitted-for-readiness"
-candidate_ref: "solo-wo-n093-resolution-01-r01 - allocated to subject order N093-RESOLUTION-01-EX r1; not yet created; to branch from 2e6443950d597468e919ecf8c7cc17a8c82e70cd (or reconciled target tip at EX authorisation); no target integration"
+  AUTHORISED - EXECUTABLE NOW. .docs/assignments/N093-RESOLUTION-01-EX.md r2 with
+  .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r2 is AUTHORISED for immediate EX execution in the single permanent
+  private project root (alias solo-ex-n093-resolution-01, scratch .temp/solo-ex-n093-resolution-01/, report slot
+  .docs/reports/S53/ex-n093-resolution-01/execution-report.md verified absent at issue, attempt 1 of 3 with
+  technical attempt 1 UNSPENT). Both readiness conditions C-1 and C-2 are DISCHARGED at execution plan r45
+  section 4.34 and assignment r2 section 10, so NO further readiness review is required for these exact
+  corrections. base_sha is re-read and pinned at 2e6443950d597468e919ecf8c7cc17a8c82e70cd (remote target unmoved;
+  no independent order has integrated), the candidate branch solo-wo-n093-resolution-01-r01 is verified absent
+  locally and remotely and is authorised for creation on first use, and the failing comparator
+  14c7670c3b1206454e0c342d86000dd5be6b1303 and the preserved M1-02 branches are unmoved. EX must establish the
+  actual cause, implement the minimum justified correction inside the narrow boundary, satisfy I-1 to I-6,
+  RT-N093-1 to RT-N093-4 and AC-1 to AC-9, keep media_worker_host_smoke.rs, n102_resolution.rs and
+  .github/workflows/rust-verify.yml byte-identical, and publish under sections 4.18 and 4.19. Budget: at most 2
+  rust-verify workflow_dispatch runs total on the candidate branch with exactly 1 at run_attempt=1 on the final
+  submitted candidate SHA; zero retry-until-green, zero paid compute, zero workflow edits, zero ETW, zero
+  elevation. Acceptance is not integration: integration requires a SEPARATE post-acceptance authorisation
+  (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation (N093-RESOLUTION-01-INT-REV-CONFIRM).
+  Unrelated product orders (M1-03 on S15, M1-04 on S16, M2-01 on S21) retain ZERO implementation dependency on
+  S53. main remains Owner-reserved under D-Target.
+status: "authorised"
+candidate_ref: "solo-wo-n093-resolution-01-r01 - allocated and AUTHORISED FOR CREATION by EX from 2e6443950d597468e919ecf8c7cc17a8c82e70cd; verified absent locally and remotely at the r2 authorisation; candidate ref only, no target integration"
 base_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
 candidate_sha: null
-target_ref: "refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (only under a separate post-acceptance integration authorisation) and seaop/communication (report, state, assignment and handoff publication only); main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
-workspace: "solo-rev-n093-resolution-01-ready"
-actor: "REV"
+target_ref: "refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (re-read unchanged at the r2 authorisation; integration NOT authorised and requires a separate post-acceptance authorisation) and seaop/communication (report, state, assignment and handoff publication only); main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
+workspace: "solo-ex-n093-resolution-01"
+actor: "EX"
 attempt: 1
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR ON S53 IS REV, AND THE NEXT ACT IS THE NARROW INDEPENDENT READINESS REVIEW OF
-  N093-RESOLUTION-01-EX r1 UNDER N093-RESOLUTION-01-REV-READY r1.
+  THE ACCOUNTABLE NEXT ACTOR ON S53 IS EX, AND THE NEXT ACT IS THE N093-RESOLUTION-01 ENGINEERING RUN AT
+  N093-RESOLUTION-01-EX r2, ATTEMPT 1 (TECHNICAL ATTEMPT 1 UNSPENT).
   WORKSPACE FIELD SEMANTICS: names the receiver alias accountable for this action.
-  Exact inputs: alias solo-rev-n093-resolution-01-ready (exact private root only in private Owner dispatch); run
-  scratch .temp/solo-rev-n093-resolution-01-ready/; report slot
-  .docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md (new, exclusive, verified absent at issue);
-  receiving assignment .docs/assignments/N093-RESOLUTION-01-REV-READY.md r1; handoff
-  .docs/handoffs/HO-N093-RESOLUTION-01-REV-READY.md r1; subject order under review
-  .docs/assignments/N093-RESOLUTION-01-EX.md r1 with prepared handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md
-  r1; pinned baseline objects at 2e6443950d597468e919ecf8c7cc17a8c82e70cd; mode local-only, product-read-only.
-  REV evaluates RD-1 to RD-7 against the pinned Git objects and returns ACCEPT, ACCEPT WITH CONDITIONS, or
-  REVISE to EP by local-Git report publication under section 4.18.
-  AFTER READINESS RETURN: on ACCEPT (or ACCEPT WITH CONDITIONS once discharged), EP transitions S53 to status
-  authorised / actor EX / workspace solo-ex-n093-resolution-01 (re-confirming the live target tip as base_sha if
-  M1-03 integrated meanwhile) and dispatches EX to execute N093-RESOLUTION-01-EX; EX submission then goes to
-  independent REV outcome review, separate integration authorisation, independent REV integrated confirmation,
-  and G11 closure.
-  NOT AUTHORISED by this record: any product, test, workflow, manifest, lockfile, plan, state, assignment or
-  handoff edit by REV; any build, test, lint, scan, CI dispatch, reproduction or ETW act; any EX execution before
-  EP's post-readiness authorisation; any integration, release, deployment or main promotion.
-record_revision: 1
+  Exact inputs: alias solo-ex-n093-resolution-01 (exact private permanent root supplied only in private Owner
+  dispatch); run scratch .temp/solo-ex-n093-resolution-01/ removed with verified absence before return; report
+  slot .docs/reports/S53/ex-n093-resolution-01/execution-report.md plus evidence/ beneath it (new, exclusive,
+  verified absent at issue); receiving assignment .docs/assignments/N093-RESOLUTION-01-EX.md r2 including its
+  section 10 C-1/C-2 discharge record; handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r2; base
+  2e6443950d597468e919ecf8c7cc17a8c82e70cd; candidate branch solo-wo-n093-resolution-01-r01 (absent at issue,
+  create on first use); mode local-only.
+  EX establishes the actual cause of HOST_DESCENDANT_UNVERIFIED in
+  n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant, implements the minimum
+  justified correction inside the section 3 boundary, satisfies I-1 to I-6, RT-N093-1 to RT-N093-4 and AC-1 to
+  AC-9, keeps media_worker_host_smoke.rs, n102_resolution.rs and .github/workflows/rust-verify.yml
+  byte-identical, publishes the candidate branch and the execution report plus raw evidence under sections 4.18
+  and 4.19, and returns the candidate SHA and exact results to EP.
+  AFTER SUBMISSION: EP consumes the submission without self-accepting and commissions the independent REV
+  outcome review N093-RESOLUTION-01-REV-REVIEW at a distinct slot; only after an unqualified ACCEPT does a
+  SEPARATE integration authorisation (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation
+  (N093-RESOLUTION-01-INT-REV-CONFIRM) follow, then G11 closure, which satisfies limb 1 of the M1-02 resume gate.
+  NOT AUTHORISED by this record: any write by EX to S53.yaml, any target integration, any main write, any
+  release, deployment or promotion, any retry-until-green or re-run of a failed candidate run, any weakening or
+  suppression of an N093 or N102 gate, any ETW act or elevation, any fourth M1-02 technical attempt, and any
+  attempt-counter reset or objective renaming.
+record_revision: 2
