@@ -1,0 +1,145 @@
+SEAOP REV — N093-RESOLUTION-01-REV-READY r1 — independently derived readiness checks (S53)
+Every value below was computed in this review session from the local Git object store, from the
+pinned blobs' own bytes, and from the consumed S14 evidence. Nothing is copied from the subject
+order under review. This is a product-read-only review: no build, test, lint, scan, reproduction,
+CI dispatch or ETW act was performed.
+
+ENTRY / FRAMEWORK
+  repository            C:/Users/Sean/Documents/Provelopment/00.foundation-solo (single permanent root)
+  HEAD / branch         seaop/communication, normal index present (.git/index), one worktree
+  pin check             live remote refs/heads/seaop/communication == pinned COMM (see Owner return)
+  .git/info/attributes  absent  (no clone-local attribute override)
+  GIT_INDEX_FILE        unset at entry
+  .gitattributes        *.md text eol=lf  ->  .docs reports are stored LF
+  manifest.json          version 0.9-pilot, 32 files, 32/32 SHA-256 match against BOTH raw Git bytes
+                        and physical disk bytes (0 mismatches). Integrity only: a match proves
+                        neither authority nor readiness.
+
+TECHNICAL OBJECTS
+  baseline 2e6443950d597468e919ecf8c7cc17a8c82e70cd
+      tree   0280c0683ce04c3c4f91fe2d35573eafe17332da
+      parent cbfc2ffe1162bb8c079b7e5c1478e08b9f079975  (single parent)          -> matches order
+  comparator 14c7670c3b1206454e0c342d86000dd5be6b1303
+      tree   2ab7c2003e3f8b6aedb4620d818823af0fac9608
+      parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd  (single parent)          -> matches order
+  allocated candidate branch solo-wo-n093-resolution-01-r01: absent locally (rev-parse fatal)
+      and absent on the remote (ls-remote returns no line)                        -> matches order
+
+BLOB IDENTITY AT BOTH REVISIONS (base == comparator, byte-identical)
+  crates/solo-adapters/src/media_worker_host.rs          e9b81818490b348711b81825c80300fb99074ccd
+  crates/solo-adapters/src/media_worker_host_native.rs  9a26e195b295974b54f7e2da7ce7ae8fbc510c4a
+  crates/solo-cli/tests/media_worker_host_smoke.rs      f1b488181f424a0225e0981d2c83df8224a753d7
+  crates/solo-cli/tests/n102_resolution.rs              4dd619ea5c5de676638f258eb2f4901cdcfa0654
+  .github/workflows/rust-verify.yml                     8933fb2f1e0363962b62d49339e501428059439a
+  Cargo.lock                                            77f2164531b3234d73ea5f7759e8600a60f66068
+  -> all six identifiers match the subject order exactly.
+
+CITED SOURCE SITES, READ FROM THE BLOB ITSELF (media_worker_host.rs e9b81818, 7,550 lines)
+   468  HostDescendantUnverified          (enum variant declaration)                -> cited OK
+   485  Self::HostDescendantUnverified => "HOST_DESCENDANT_UNVERIFIED"             -> cited OK
+  1886  pub fn validate_group_attempt_v1(  (the validator)
+  1914-1919  if !attempt.descendant_nonrunning || descendant_start_before == 0
+             || descendant_start_after != descendant_start_before
+             { return Err(SmokeRefusalV1::HostDescendantUnverified); }             -> cited OK
+  3700  fn probe_group_after_readiness(   ... 3802  }  (function extent)           -> cited OK
+  3725-3728  descendant group/session must equal the owner, else HostLimitUnavailable
+  3731-3734  let descendant_start_before = match observe_process_state_v1(pid) {
+                 Ok(Running{start_time}) if start_time > 0 => start_time,
+                 _ => return Err(HostDescendantUnverified) };                     -> cited OK
+  3736-3738  if !matches!(child.try_wait(), Ok(None)) { return Err(HostExitAbnormal); }
+  3740      terminate_owned_group_v1(...) after the live-leader bracket
+  3750-3752 let leader_signal = group_wait_signal_v1(child.wait())?; leader_reaped = true;
+  3756-3782  post-reap bounded poll loop; note line 3776  `Err(_) => break,`       -> cited OK
+  3784      wall_ms = started.elapsed();  deadline_at = started + 15_000 ms
+  3928  fn cleanup_owned_leader(
+  constants   GROUP_DEADLINE_MS: u64 = 15_000 (test declaration at smoke:1687);
+              POLL_INTERVAL = 10 ms;  GROUP_TERMINATION_SIGNAL_V1: i32 = 9
+
+  media_worker_host_native.rs (9a26e195, 1,643 lines)
+   423-436  enum ProcessStateV1 { Running{start_time}, Zombie{start_time}, Gone }
+   440-445  enum ProcessStateRefusalV1 { Unreadable, Malformed }
+   453-514  observe_process_state_v1 / parse_proc_stat_v1                       -> cited OK
+              File::open NotFound -> Ok(Gone); other open error -> Err(Unreadable)
+              read_to_end error -> Err(Unreadable)  (never -> Gone: baseline is fail-closed)
+              state chars R S D I T t W P -> Running; Z X x -> Zombie; else Malformed
+              PROC_STAT_READ_CAP = 4096;  PROC_STAT_START_TIME_OFFSET = 19
+   177  install_linux_child_limits_v1
+   353  terminate_owned_group_v1
+   526  terminate_own_group_v1
+  -> the order's conditional native write boundary (observe / parse / ProcessStateRefusal only)
+     therefore EXCLUDES terminate_owned_group_v1, which preserves invariant I-3.
+
+FAILING-TEST IDENTITY (media_worker_host_smoke.rs f1b48818, 13,738 lines)
+  1686-1687  #[cfg(target_os = "linux")] const GROUP_DEADLINE_MS: u64 = 15_000;
+  1692-1694  #[cfg(target_os = "linux")] #[test]
+             fn n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant()
+  1700       assert_eq!(observed.exit_code, Some(0), ...)
+  -> the subject order's "1694 / assertion 1700" is exact.
+  -> verbatim CI failure matches .docs/reports/S14/ex-m1-02-r03/evidence/
+     ci-51352335822-ubuntu-step17-failure.txt: panicked at :1700:5, stdout="", stderr=
+     "error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n", left Some(3) right Some(0),
+     "test result: FAILED. 85 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 23.92s".
+
+TEST CENSUS — platform gating verified by the enclosing attribute, not by inference
+  n093_01  #[cfg(target_os = "linux")]       Linux only
+  n093_02  #[cfg(target_os = "linux")]       Linux only
+  n093_03  #[cfg(target_os = "linux")]       Linux only
+  n093_04  #[cfg(not(target_os = "linux"))]  Windows only
+  n093_06  (no cfg)                          both hosts
+  n093_05  DOES NOT EXIST        n093_07  DOES NOT EXIST
+  `git log --all -S n093_05` and `-S n093_07` over media_worker_host_smoke.rs return no commit:
+  neither identifier has ever existed in this repository. Total N093 cases = 5, not 7.
+  N093 contribution to the Ubuntu/Windows case-count difference = four minus two = 2, not four.
+  n102_01..n102_06 are present in media_worker_host_smoke.rs (six cases).
+  n102_resolution.rs (4dd619ea) is `#![cfg(windows)]` at FILE scope and holds one test,
+  `rt2_probe_burst_never_reports_a_write_failure`; on Ubuntu the binary reports "running 0 tests"
+  by design (observed in the step-17 log), so that target's evidence is Windows-host only.
+
+WORKFLOW STEP IDENTITIES (rust-verify.yml 8933fb2f, 3,487 lines; log step = authored step + 1)
+  log step 17  Test (workspace, all targets, locked)
+  log step 56  Windows N102 isolation canaries (Windows only)                     (line 2610)
+  log step 57  Windows N102 event-identity repeatability (Windows only, 12 runs)  (line 2651)
+  -> the subject order's step 17 / steps 56 / 57 identities are exact.
+  -> step-level assertions are hard failures (`throw`), six named canaries plus a 12-repetition
+     loop; no `continue-on-error` is set anywhere in the file (consumed evidence, re-read).
+
+SECTION 4.9 AC4 CLAUSE STABILITY (content-matched extraction, not line-indexed)
+  The seven numbered clauses were extracted by pattern from .docs/execution-plan.md at
+  93b5b9de19e5ca22d5f11fcd38f68bbc3150f1e5 (r43 EX submission), at
+  26c8e7527aa5665d207ab61e81227e5acb538793 (r43 REV review publication) and at HEAD (r44):
+  clause count = 7 at each revision and the three extracted blocks hash identically.
+  -> RD-5(a) satisfied: the r44 commissioning revision altered NO AC4 clause.
+
+CONSUMED CI FACTS (read from S14 review-03 evidence; this run dispatched nothing)
+  run 51352335822  attempt 1, head 14c7670c, branch total_count = 1, attempts [1]  -> no retry
+  job 158650931243 ubuntu-24.04 failure, steps 73, only step 17 failed (success 15, skipped 57)
+  job 158650931805 windows-2025 success, steps 73; steps 17, 56, 57, 59, 61, 63, 64, 66 success
+  job 158650934501 avif-reference-oracle skipped (push-conditioned; not an N093/N102 gate)
+  comparator 51339706538 attempt 1 head 2e644395; Windows 158607537017 and Ubuntu 158607537398
+  both success including step 17.
+  -> the order's comparator statements are accurate. Classification: SUPPLIED by a consumed
+     independent review and cross-read here; NOT observed by this run.
+
+STATE RECORDS — read only, none modified by this run
+  S53.yaml  record_revision 1: status submitted-for-readiness, actor REV, attempt 1,
+            workspace solo-rev-n093-resolution-01-ready, base_sha 2e644395..., candidate_sha null,
+            target_ref present, next_action names REV. All schema-required keys present;
+            status and actor within the schema enums; attempt within 1..3; SHAs match the
+            40-hex pattern; predecessors are non-empty and unique -> schema-valid.
+            Schema validity alone is not readiness.
+  S14.yaml  record_revision 15: escalated, actor OWN, workspace null, attempt 3,
+            candidate 14c7670c..., M1-02 resume gate at plan 4.33.4, D-M1-02-RESUME-01
+            still an outstanding Owner decision                                       -> preserved
+  S15.yaml  record_revision 4: M1-03 authorised, base 2e644395..., stated "N093-FREE"    -> independent
+  M1-02 preserved candidate, attempt-2 candidate and S14 evidence: presence only; nothing
+  was modified, and no reconstruction or fourth attempt was performed or contemplated.
+
+REPORT SLOT
+  .docs/reports/S53/ did not exist at entry. The allocated slot was verified absent before
+  writing, so no earlier report could be overwritten and no unsubmitted report was disturbed.
+
+WORKSPACE CLASSIFICATION AT ENTRY
+  tracked modifications: none. Staged: none. Untracked: none.
+  Ignored: a pre-existing `target/` build-output tree (Cargo artefacts). It is not run-owned
+  by this review, was not created by it, and was preserved untouched. No `.temp/` existed at
+  entry; the run scratch below was created by this run and removed before return.
