@@ -1,4 +1,4 @@
-# Handoff HO-N093-RESOLUTION-01-EX r1 — PREPARED FOR READINESS (NOT YET AUTHORISED FOR EX DISPATCH) — `N093-RESOLUTION-01` corrective engineering (S53)
+# Handoff HO-N093-RESOLUTION-01-EX r2 — AUTHORISED — EXECUTABLE NOW — `N093-RESOLUTION-01` corrective engineering (S53)
 
 - **From / to role / action / access mode:** EP → **EX** / bounded Linux `N093` descendant-observation investigation and corrective engineering / `local-only` (local Git publication of the candidate branch and the execution report; no remote API or MCP writes).
 - **Repo URL / stream / assignment ID + revision:** https://github.com/provelopment/provelopment-foundation-solo / **S53** / `.docs/assignments/N093-RESOLUTION-01-EX.md` **r2**.
