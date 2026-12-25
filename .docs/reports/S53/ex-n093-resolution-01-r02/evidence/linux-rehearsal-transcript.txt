@@ -1,0 +1,777 @@
+# Linux WSL2 pre-dispatch rehearsal transcript at HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+# Redaction notice: private local root path, home directory, username and hostname replaced with <private-root>, <private-home>, <private-user>, <private-host>.
+
+========================================================================
+FILE: 00-env.log
+========================================================================
+T0=2026-12-25T09:55:25Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+BRANCH=solo-wo-n093-resolution-01-r02
+UNAME=Linux <private-host> 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+OS=PRETTY_NAME="Ubuntu 26.04.1 LTS"
+PROC_MOUNT=proc on /proc type proc (rw,nosuid,nodev,noexec,noatime)
+CPUS=20
+LOADAVG_START=2.81 1.77 1.25 2/749 13858
+RUSTC=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+CARGO=cargo 1.99.1 (5f94df478 2026-08-27)
+RUN_EXT4_TMP=/tmp/solo-ex-n093-resolution-01-r02 mode=700
+
+========================================================================
+FILE: 01-fmt.log
+========================================================================
+START=2026-12-25T09:55:25Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo fmt --all -- --check
+---
+EXIT=0 ELAPSED_S=3
+
+========================================================================
+FILE: 02-clippy.log
+========================================================================
+START=2026-12-25T09:55:28Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+---
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.89s
+EXIT=0 ELAPSED_S=3
+
+========================================================================
+FILE: 03-arch-real.log
+========================================================================
+START=2026-12-25T09:55:31Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check-architecture
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s
+     Running tests/check_architecture.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/check_architecture-713973671dc47dc5)
+architecture=legal packages=4 targets=56 files=115 edges=222
+EXIT=0 ELAPSED_S=19
+
+========================================================================
+FILE: 04-arch-self-test.log
+========================================================================
+START=2026-12-25T09:55:50Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check-architecture -- --self-test
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.12s
+     Running tests/check_architecture.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/check_architecture-713973671dc47dc5)
+ok   real-tree                  4 packages, 56 declared targets, 115 source files, 222 graph edges
+ok   direct-outward             refused as layer-outward-reference (1 finding(s))
+ok   renamed-alias              refused as layer-outward-reference (1 finding(s))
+ok   reexport-chain             refused as layer-outward-reference (1 finding(s))
+ok   qualified-path             refused as layer-outward-reference (1 finding(s))
+ok   private-internal           refused as private-crate-internal (1 finding(s))
+ok   undeclared-crate           refused as undeclared-crate (1 finding(s))
+ok   path-attribute-escape      refused as module-source-escape (1 finding(s))
+ok   include-escape             refused as include-escape (1 finding(s))
+ok   missing-module             refused as module-source-unresolved (1 finding(s))
+ok   macro-generated            refused as macro-unsupported (2 finding(s))
+ok   macro-argument             refused as layer-outward-reference (1 finding(s))
+ok   dynamic-load               refused as dynamic-loading (1 finding(s))
+ok   unsafe-block               refused as unsafe-code (1 finding(s))
+ok   unparsable-source          refused as unparsable-source (1 finding(s))
+ok   syn-outside-cli            refused as unapproved-external-crate (1 finding(s))
+ok   dev-in-runtime             refused as unapproved-external-crate (1 finding(s))
+ok   graph-illegal              refused as graph-illegal-edge (2 finding(s))
+ok   graph-unapproved-dev       refused as graph-unapproved-dependency (3 finding(s))
+ok   checker-bypass             refused as layer-outward-reference (1 finding(s))
+ok   cfg-attr-path              refused as conditional-module-path (1 finding(s))
+ok   cfg-attr-nested            refused as conditional-module-path (1 finding(s))
+ok   path-duplicate             refused as module-source-ambiguous (1 finding(s))
+ok   path-nonliteral            refused as module-source-unresolved (1 finding(s))
+ok   legal-application          legal form accepted
+ok   legal-cli-test-dev-deps    legal form accepted
+ok   legal-macro-usage          legal form accepted
+ok   legal-inline-module        legal form accepted
+ok   legal-cfg-attr-harmless    legal form accepted
+self-check=passed cases=29
+EXIT=0 ELAPSED_S=18
+
+========================================================================
+FILE: 05-arch-fixtures.log
+========================================================================
+START=2026-12-25T09:56:08Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check_architecture_fixtures
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.89s
+     Running tests/check_architecture_fixtures.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/check_architecture_fixtures-49c7d54fee31063f)
+
+running 35 tests
+test architecture_checks::source::dual_host_process_module_tests::the_exact_dual_host_declaration_passes_with_positive_inner_gates ... ok
+test architecture_checks::source::dual_host_process_module_tests::a_naked_unsafe_occurrence_is_still_refused ... ok
+test architecture_checks::source::dual_host_process_module_tests::a_broadened_or_negated_availability_predicate_is_not_recognised ... ok
+test architecture_checks::source::dual_host_process_module_tests::another_package_or_module_name_does_not_acquire_the_exception ... ok
+test architecture_checks::source::dual_host_process_module_tests::a_missing_duplicate_or_misdirected_allowance_is_refused ... ok
+test fixture_outcomes_and_exit_codes_are_distinguishable ... ok
+test every_fixture_reports_its_expected_category_and_outcome ... ok
+test every_forbidden_fixture_is_refused_by_its_expected_category ... ok
+test g074_02_the_source_read_module_remains_windows_only ... ok
+test g074_03_the_reserved_process_path_accepts_only_positive_os_gates ... ok
+test g074_04_no_ambiguous_predicate_establishes_an_os_proof ... ok
+test g074_05_unsafe_outside_the_two_modules_is_always_refused ... ok
+test legal_twins_are_accepted ... ok
+test the_checker_allows_unsafe_only_inside_the_windows_gated_approved_module ... ok
+test the_checker_refuses_unsafe_outside_a_positive_windows_gate ... ok
+test an_existing_fixture_directory_is_never_adopted_or_deleted ... ok
+test a_redirected_scratch_ancestor_is_refused_before_any_write ... ok
+test discovery_fixtures_are_owned_and_foreign_scratch_is_untouched ... ok
+test the_anchor_requires_a_workspace_manifest_a_git_root_and_crates_layout ... ok
+test a_redirected_discovery_ancestor_is_refused_before_its_first_list ... ok
+test a_redirected_discovery_root_is_refused_before_its_first_list ... ok
+test a_redirected_package_ancestor_is_refused ... ok
+test a_redirected_package_root_is_refused_before_its_source_is_used ... ok
+test a_missing_real_module_source_is_refused ... ok
+test a_conditional_module_path_is_refused_even_with_a_valid_default ... ok
+test a_discovery_metadata_failure_on_a_non_source_entry_is_refused ... ok
+test the_real_discovery_accepts_a_clean_package ... ok
+test a_redirected_discovery_directory_is_refused_and_preserved ... ok
+test a_redirected_include_is_refused_before_its_content_is_consumed ... ok
+test a_redirected_path_module_is_refused ... ok
+test a_queued_directory_is_validated_before_it_is_listed ... ok
+test a_redirected_default_module_is_refused ... ok
+test legal_in_package_loading_still_succeeds ... ok
+test the_real_tree_satisfies_the_source_boundary_contract ... ok
+test the_self_test_matrix_is_complete_and_passing ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.28s
+
+EXIT=0 ELAPSED_S=16
+
+========================================================================
+FILE: 06b-adapters-lib-media-worker.log
+========================================================================
+START=2026-12-25T09:56:27Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-adapters --lib --locked media_worker_host
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.74s
+     Running unittests src/lib.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_adapters-f144e7bd6380a1ae)
+
+running 64 tests
+test media_worker_host::tests::n081_01_the_wall_negative_uses_the_fixed_deadline_and_profile ... ok
+test media_worker_host::tests::n079_03_values_outside_the_fixed_profile_are_refused ... ok
+test media_worker_host::tests::n081_04_only_a_reaped_sigkill_is_a_termination ... ok
+test media_worker_host::n102_resolution_tests::rt3_source_modes_keep_the_mandatory_transfer ... ok
+test media_worker_host::n102_resolution_tests::rt1_probe_modes_never_expect_the_source_transfer ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_01_invalid_pre_signal_descendant_refuses_before_signalling ... ok
+test media_worker_host::tests::n079_03_child_exit_statuses_are_classified ... ok
+test media_worker_host::tests::n081_04_the_terminated_evidence_line_is_fixed_and_never_accepted_wording ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_04_post_signal_non_teardown_and_malformed_errors_refuse ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_02_post_signal_pid_recycle_running_and_zombie_both_refuse ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_03_descendant_running_through_deadline_expiry_refuses ... ok
+test media_worker_host::tests::n079_03_malformed_observations_are_refused_without_partial_values ... ok
+test media_worker_host::tests::n083_03_malformed_denials_are_refused_without_partial_values ... ok
+test media_worker_host::tests::n083_03_every_abnormal_supervision_is_refused ... ok
+test media_worker_host::tests::n079_03_only_the_exact_observation_line_is_accepted ... ok
+test media_worker_host::tests::n081_04_out_of_profile_wall_readiness_is_refused ... ok
+test media_worker_host::tests::n081_04_malformed_wall_readiness_is_refused ... ok
+test media_worker_host::tests::n081_03_the_wall_tokens_are_closed_and_additive ... ok
+test media_worker_host::tests::n079_03_the_reserved_flag_is_honoured_only_in_second_position ... ok
+test media_worker_host::tests::n079_03_every_wrong_internal_token_shape_is_a_typed_refusal ... ok
+test media_worker_host::tests::n083_03_only_the_exact_denial_line_is_accepted ... ok
+test media_worker_host::tests::n083_03_the_evidence_line_is_fixed_and_bounded ... ok
+test media_worker_host::tests::n083_03_the_fixed_request_exceeds_the_whole_address_space_ceiling ... ok
+test media_worker_host::tests::n083_03_the_reservation_tokens_are_closed_and_additive ... ok
+test media_worker_host::tests::n085_03_every_unexpected_cpu_termination_is_refused ... ok
+test media_worker_host::tests::n085_03_malformed_cpu_readiness_is_refused ... ok
+test media_worker_host::tests::n085_03_only_the_exact_cpu_readiness_line_is_accepted ... ok
+test media_worker_host::tests::n085_03_refused_cpu_attempts_never_become_evidence ... ok
+test media_worker_host::tests::n085_03_the_cpu_evidence_line_is_fixed_and_bounded ... ok
+test media_worker_host::tests::n085_03_the_cpu_tokens_are_closed_and_additive ... ok
+test media_worker_host::tests::n085_03_the_fixed_cpu_profile_is_the_ten_second_kernel_limit ... ok
+test media_worker_host::tests::n087_03_a_forged_session_line_is_never_accepted_without_a_live_observation ... ok
+test media_worker_host::tests::n087_03_every_incomplete_session_lifecycle_is_refused ... ok
+test media_worker_host::tests::n087_03_only_the_exact_session_readiness_line_is_accepted ... ok
+test media_worker_host::tests::n087_03_the_fixed_session_deadline_and_markers_are_the_ordered_values ... ok
+test media_worker_host::tests::n087_03_the_fixed_session_window_is_four_seconds_inside_the_deadline ... ok
+test media_worker_host::tests::n087_03_the_session_evidence_line_is_fixed_and_bounded ... ok
+test media_worker_host::tests::n087_03_the_session_tokens_are_closed_and_additive ... ok
+test media_worker_host::tests::n089_01_an_attempt_without_the_readiness_gate_is_refused ... ok
+test media_worker_host::tests::n089_02_the_gated_line_and_the_full_stream_must_agree_exactly ... ok
+test media_worker_host::tests::n089_03_readiness_must_report_this_handles_own_pid ... ok
+test media_worker_host::tests::n089_04_the_readiness_line_is_bounded_by_the_total_stdout_cap ... ok
+test media_worker_host::tests::n089_05_the_gate_is_the_same_strict_pair_as_the_final_stream ... ok
+test media_worker_host::tests::n090_01_a_confirmed_reap_keeps_the_refusal_and_permits_joining ... ok
+test media_worker_host::tests::n090_02_a_failed_reap_overrides_the_readiness_refusal ... ok
+test media_worker_host::tests::n090_03_a_kill_result_cannot_stand_in_for_a_reap ... ok
+test media_worker_host::tests::n090_04_the_cleanup_rule_is_total_over_every_refusal ... ok
+test media_worker_host::tests::n090_05_a_reader_failure_cannot_become_success ... ok
+test media_worker_host::tests::n093_05_both_group_records_are_closed_schemas ... ok
+test media_worker_host::tests::n093_05_every_wrong_group_or_descendant_identity_refuses ... ok
+test media_worker_host::tests::n093_05_signal_reap_observation_and_deadline_facts_stay_distinct ... ok
+test media_worker_host::tests::n093_05_the_fully_proved_group_attempt_is_the_only_accepted_shape ... ok
+test media_worker_host::tests::n093_07_a_failed_wait_classifies_as_a_reap_refusal ... ok
+test media_worker_host::tests::n102_event_answer_refuses_noncanonical_values ... ok
+test media_worker_host::tests::n102_event_run_validation_refuses_every_inconsistent_observation ... ok
+test media_worker_host::tests::n102_event_answer_refuses_wrong_protocol_and_missing_fields ... ok
+test media_worker_host::tests::the_refusal_vocabulary_is_fixed_and_closed ... ok
+test media_worker_host_native::linux::tests::n076_01_getrlimit_rlimit_as_and_rlimit_cpu_observe_the_real_kernel ... ok
+test media_worker_host_native::linux::tests::n076_02_ceilings_keep_their_full_range_and_repeat_consistently ... ok
+test media_worker_host_native::linux::tests::n076_03_a_rejected_status_is_a_typed_refusal_not_a_partial_observation ... ok
+test media_worker_host_native::linux::tests::n093_r01_02_every_non_teardown_read_error_stays_a_refusal ... ok
+test media_worker_host_native::linux::tests::n093_r01_03_off_schema_records_are_still_refused ... ok
+test media_worker_host::n093_regression_controls::n093_rt1_pre_correction_refuses_and_corrected_accepts_kernel_esrch ... ok
+test media_worker_host_native::linux::tests::n093_r01_01_a_read_of_a_reaped_task_is_its_absence ... ok
+
+test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 128 filtered out; finished in 0.26s
+
+EXIT=0 ELAPSED_S=2
+
+========================================================================
+FILE: 07-n093-resolution-default.log
+========================================================================
+START=2026-12-25T09:56:29Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test n093_resolution --locked
+---
+   Compiling solo-cli v0.1.0 (<private-root>/crates/solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.96s
+     Running tests/n093_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/n093_resolution-312b18103e2be00f)
+
+running 1 test
+test linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency ... FAILED
+
+failures:
+
+---- linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency stdout ----
+
+thread 'linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency' (14479) panicked at crates/solo-cli/tests/n093_resolution.rs:168:9:
+assertion `left == right` failed: invocation 17 must succeed under contention: stdout="" stderr="error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n"
+  left: Some(3)
+ right: Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+error: test failed, to rerun pass `-p solo-cli --test n093_resolution`
+EXIT=101 ELAPSED_S=4
+
+========================================================================
+FILE: 08-n093-resolution-t1.log
+========================================================================
+START=2026-12-25T09:58:54Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test n093_resolution --locked -- --test-threads=1
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.82s
+     Running tests/n093_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/n093_resolution-312b18103e2be00f)
+
+running 1 test
+test linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency ... n093_concurrency=host=os=linux arch=x86_64 invocations=32 workers=4 elapsed_ms=264 min_wall_ms=9 worst_wall_ms=30 deadline_ms=15000
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+EXIT=0 ELAPSED_S=3
+
+========================================================================
+FILE: 10-media-smoke-n093-t1.log
+========================================================================
+START=2026-12-25T09:59:21Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test media_worker_host_smoke --locked n093 -- --test-threads=1
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.95s
+     Running tests/media_worker_host_smoke.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/media_worker_host_smoke-b65390bb4a3c8b11)
+
+running 4 tests
+test n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant ... n093_group=terminated leader_pid=16325 descendant_pid=16328 pgid=16325 sid=16325 signal=9 leader_reaped=1 descendant_nonrunning=1 wall_ms=17
+ok
+test n093_02_the_invalid_readiness_path_refuses_before_any_group_signal ... n093_refusal=invalid_readiness=HOST_OUTPUT_INVALID stdout_bytes=0 group_signal=none leader_cleanup=checked wall_ms=30
+ok
+test n093_03_direct_group_invocations_and_every_wrong_token_refuse ... n093_direct=group-leader exit=71
+n093_direct=group-invalid-leader exit=71
+ok
+test n093_06_the_public_cli_and_every_earlier_marker_are_unchanged ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 82 filtered out; finished in 0.37s
+
+EXIT=0 ELAPSED_S=3
+
+========================================================================
+FILE: 11-n102-resolution.log
+========================================================================
+START=2026-12-25T09:59:24Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test n102_resolution --locked
+---
+   Compiling solo-cli v0.1.0 (<private-root>/crates/solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.53s
+     Running tests/n102_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/n102_resolution-70271faf0703e6db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0 ELAPSED_S=2
+
+========================================================================
+FILE: 13-tripwire-normal.log
+========================================================================
+START=2026-12-25T10:01:39Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test ci_gate_tripwire
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running tests/ci_gate_tripwire.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/ci_gate_tripwire-28fc1057751ffef4)
+
+running 1 test
+test the_ci_tripwire_reports_an_injected_fault ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0 ELAPSED_S=2
+
+========================================================================
+FILE: 14-tripwire-injected.log
+========================================================================
+START=2026-12-25T10:01:41Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=SOLO_CI_INJECT_TEST_FAILURE=1 cargo test --locked -p solo-cli --test ci_gate_tripwire
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.09s
+     Running tests/ci_gate_tripwire.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/ci_gate_tripwire-28fc1057751ffef4)
+
+running 1 test
+test the_ci_tripwire_reports_an_injected_fault ... FAILED
+
+failures:
+
+---- the_ci_tripwire_reports_an_injected_fault stdout ----
+
+thread 'the_ci_tripwire_reports_an_injected_fault' (23866) panicked at crates/solo-cli/tests/ci_gate_tripwire.rs:29:5:
+SOLO_CI_TRIPWIRE_INJECTED_FAILURE: deliberate test-only fault for CI failure-sensitivity evidence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    the_ci_tripwire_reports_an_injected_fault
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p solo-cli --test ci_gate_tripwire`
+EXIT=101 ELAPSED_S=2
+
+========================================================================
+FILE: 15-release-build.log
+========================================================================
+START=2026-12-25T10:01:43Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo build --workspace --release --locked
+---
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling serde_core v1.0.230
+   Compiling siphasher v1.0.4
+   Compiling zmij v1.0.23
+   Compiling smallvec v1.16.5
+   Compiling icu_properties_data v2.4.0
+   Compiling simd-adler32 v0.3.10
+   Compiling thiserror v2.0.21
+   Compiling memchr v2.8.3
+   Compiling serde_json v1.0.157
+   Compiling fastrand v2.5.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling autocfg v1.5.1
+   Compiling crc32fast v1.5.5
+   Compiling utf8_iter v1.1.0
+   Compiling phf_shared v0.14.0
+   Compiling adler2 v2.0.1
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling itoa v1.0.18
+   Compiling bytemuck v1.25.2
+   Compiling cfg-if v1.0.5
+   Compiling miniz_oxide v0.8.9
+   Compiling num-traits v0.2.19
+   Compiling phf_generator v0.14.0
+   Compiling tinyvec v1.13.3
+   Compiling arrayvec v0.7.8
+   Compiling bitflags v2.13.2
+   Compiling icu_locale_data v2.4.0
+   Compiling icu_casemap_data v2.4.0
+   Compiling entities v1.0.1
+   Compiling fdeflate v0.3.7
+   Compiling serde v1.0.230
+   Compiling phf_codegen v0.14.0
+   Compiling unicode-normalization v0.1.26
+   Compiling flate2 v1.1.5
+   Compiling polycool v0.4.0
+   Compiling byteorder-lite v0.1.0
+   Compiling fearless_simd v1.3.0
+   Compiling zune-core v0.5.3
+   Compiling libc v0.2.191
+   Compiling pxfm v0.1.30
+   Compiling rustix v1.1.6
+   Compiling quick-error v2.0.1
+   Compiling phf v0.14.0
+   Compiling comrak v0.56.0
+   Compiling png v0.18.1
+   Compiling caseless v0.2.2
+   Compiling zune-jpeg v0.5.15
+   Compiling image-webp v0.2.4
+   Compiling kurbo v0.13.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling weezl v0.1.12
+   Compiling syn v3.0.9
+   Compiling rustc-hash v2.1.3
+   Compiling finl_unicode v1.5.1
+   Compiling oxideav-heif v0.0.15
+   Compiling typed-arena v2.0.2
+   Compiling solo-domain v0.1.0 (<private-root>/crates/solo-domain)
+   Compiling gif v0.14.2
+   Compiling quick-xml v0.42.0
+   Compiling svgtypes v0.16.1
+   Compiling solo-application v0.1.0 (<private-root>/crates/solo-application)
+   Compiling moxcms v0.8.1
+   Compiling synstructure v0.14.0
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling fearless_simd_macros v0.1.0
+   Compiling image v0.25.10
+   Compiling zerofrom v0.1.8
+   Compiling oxideav-core v0.1.43
+   Compiling yoke v0.8.4
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling oxideav-av1 v0.1.24
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling memchr-n v0.1.10
+   Compiling icu_provider v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling icu_locale v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling icu_casemap v2.4.0
+   Compiling idna v1.1.0
+   Compiling oxideav-avif v0.0.18
+   Compiling solo-adapters v0.1.0 (<private-root>/crates/solo-adapters)
+   Compiling solo-cli v0.1.0 (<private-root>/crates/solo-cli)
+    Finished `release` profile [optimized] target(s) in 50.47s
+EXIT=0 ELAPSED_S=51
+
+========================================================================
+FILE: 16-release-smoke.log
+========================================================================
+START=2026-12-25T10:02:34Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+EXE=<private-root>/.temp/solo-ex-n093-resolution-01-r02/target-linux/release/solo-cli
+8b1433333df89e4843ccbc7d31c607aa8f89362f774b0a674881643c9f8d99ac  <private-root>/.temp/solo-ex-n093-resolution-01-r02/target-linux/release/solo-cli
+ok_status=0 bad_status=2
+release_smoke=verified accepted_exit=0 refused_exit=2
+EXIT=0 ELAPSED_S=0
+
+========================================================================
+FILE: 17-bounded-group-parent-reps.log
+========================================================================
+START=2026-12-25T10:02:34Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+LOADAVG_BEFORE=10.44 6.07 3.18 2/699 26011
+INVOCATIONS=32 CONCURRENCY=1
+LOADAVG_AFTER=10.44 6.07 3.18 2/699 26461
+SUMMARY passed=32 failed=0 min_wall_ms=5 max_wall_ms=9
+EXIT=0 ELAPSED_S=1
+
+========================================================================
+FILE (extract — headers, test results, n093 lines and failure summary): 06-adapters-lib.log
+========================================================================
+START=2026-12-25T09:56:24Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-adapters --lib --locked
+     Running unittests src/lib.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_adapters-f144e7bd6380a1ae)
+running 192 tests
+test media_worker_host::n093_regression_controls::n093_rt2_01_invalid_pre_signal_descendant_refuses_before_signalling ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_02_post_signal_pid_recycle_running_and_zombie_both_refuse ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_03_descendant_running_through_deadline_expiry_refuses ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_04_post_signal_non_teardown_and_malformed_errors_refuse ... ok
+test media_worker_host::tests::n093_05_both_group_records_are_closed_schemas ... ok
+test media_worker_host::tests::n093_05_every_wrong_group_or_descendant_identity_refuses ... ok
+test media_worker_host::tests::n093_05_signal_reap_observation_and_deadline_facts_stay_distinct ... ok
+test media_worker_host::tests::n093_05_the_fully_proved_group_attempt_is_the_only_accepted_shape ... ok
+test media_worker_host::tests::n093_07_a_failed_wait_classifies_as_a_reap_refusal ... ok
+test media_worker_host_native::linux::tests::n093_r01_02_every_non_teardown_read_error_stays_a_refusal ... ok
+test media_worker_host_native::linux::tests::n093_r01_03_off_schema_records_are_still_refused ... ok
+test media_worker_host::n093_regression_controls::n093_rt1_pre_correction_refuses_and_corrected_accepts_kernel_esrch ... ok
+test media_worker_host_native::linux::tests::n093_r01_01_a_read_of_a_reaped_task_is_its_absence ... ok
+test result: FAILED. 187 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+error: test failed, to rerun pass `-p solo-adapters --lib`
+EXIT=101 ELAPSED_S=3
+--- Unique panic messages (count : message) ---
+4 : SOLO_TEST_SOURCE_FS_ROOT must name an R03 snapshot fixture filesystem
+1 : SOLO_TEST_UNSUPPORTED_FS_ROOT must name an R03 snapshot fixture filesystem
+========================================================================
+FILE (extract — headers, test results, n093 lines and failure summary): 09-media-smoke-default.log
+========================================================================
+START=2026-12-25T09:58:57Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test media_worker_host_smoke --locked
+     Running tests/media_worker_host_smoke.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/media_worker_host_smoke-b65390bb4a3c8b11)
+running 86 tests
+exit=71
+exit=71
+exit=71
+n093_direct=test n093_06_the_public_cli_and_every_earlier_marker_are_unchanged ... okgroup-leader exit=71
+n093_refusaltest n097::n097_01_a_real_png_is_confined_decoded_and_matches_known_pixels ... FAILED=invalid_readiness=HOST_OUTPUT_INVALID stdout_bytes=0 group_signal=none leader_cleanup=checked wall_ms=20
+test n083_01_the_child_reserves_over_the_ceiling_and_is_refused ... okn093_group=
+test n079_01_the_real_child_observes_the_installed_limits ... okn093_direct=
+test n093_02_the_invalid_readiness_path_refuses_before_any_group_signal ... ok
+test n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant ... ok
+test n093_03_direct_group_invocations_and_every_wrong_token_refuse ... ok
+test result: FAILED. 42 passed; 44 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.12s
+error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`
+EXIT=101 ELAPSED_S=24
+--- Unique panic messages (count : message) ---
+25 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real five-format suite on an unverified filesystem
+12 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real-filesystem image suite on a filesystem that was never verified to support an immutable clone
+4 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real Platform reader on an unverified filesystem
+3 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real mixed-source gate on an unverified filesystem
+========================================================================
+FILE (extract — headers, test results, n093 lines and failure summary): 12-workspace-all.log
+========================================================================
+START=2026-12-25T09:59:26Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --workspace --all-targets --locked --no-fail-fast
+     Running unittests src/lib.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_adapters-47ba36250a94f1ca)
+running 192 tests
+test media_worker_host::n093_regression_controls::n093_rt2_01_invalid_pre_signal_descendant_refuses_before_signalling ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_02_post_signal_pid_recycle_running_and_zombie_both_refuse ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_03_descendant_running_through_deadline_expiry_refuses ... ok
+test media_worker_host::n093_regression_controls::n093_rt2_04_post_signal_non_teardown_and_malformed_errors_refuse ... ok
+test media_worker_host::tests::n093_05_both_group_records_are_closed_schemas ... ok
+test media_worker_host::tests::n093_05_every_wrong_group_or_descendant_identity_refuses ... ok
+test media_worker_host::tests::n093_05_signal_reap_observation_and_deadline_facts_stay_distinct ... ok
+test media_worker_host::tests::n093_05_the_fully_proved_group_attempt_is_the_only_accepted_shape ... ok
+test media_worker_host::tests::n093_07_a_failed_wait_classifies_as_a_reap_refusal ... ok
+test media_worker_host_native::linux::tests::n093_r01_02_every_non_teardown_read_error_stays_a_refusal ... ok
+test media_worker_host_native::linux::tests::n093_r01_03_off_schema_records_are_still_refused ... ok
+test media_worker_host::n093_regression_controls::n093_rt1_pre_correction_refuses_and_corrected_accepts_kernel_esrch ... ok
+test media_worker_host_native::linux::tests::n093_r01_01_a_read_of_a_reaped_task_is_its_absence ... ok
+test result: FAILED. 187 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+error: test failed, to rerun pass `-p solo-adapters --lib`
+     Running tests/bidi_conformance.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/bidi_conformance-781db649416285db)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.87s
+     Running tests/bootstrap_cli.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/bootstrap_cli-5834e5b354e80217)
+running 10 tests
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/candidate_seal.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/candidate_seal-15f6b01854011b25)
+running 9 tests
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p solo-adapters --test candidate_seal`
+     Running tests/confusables.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/confusables-a510fd26ba1e5f65)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/governed_graphic_delivery.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/governed_graphic_delivery-649bade5d5c1e892)
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/graphic_asset_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/graphic_asset_read-02609fb989adf6e9)
+running 12 tests
+test result: FAILED. 0 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p solo-adapters --test graphic_asset_read`
+     Running tests/graphic_avif_inspection.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/graphic_avif_inspection-2824ca905b36e6cb)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.31s
+     Running tests/host_conformance.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/host_conformance-415bc48b57948f7b)
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests/m1_09_native_host_matrix.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/m1_09_native_host_matrix-cb0a165686b16bde)
+running 8 tests
+test result: FAILED. 1 passed; 7 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+error: test failed, to rerun pass `-p solo-adapters --test m1_09_native_host_matrix`
+     Running tests/markdown_conformance.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/markdown_conformance-a300c876ee07af9d)
+running 2 tests
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/media_worker_protocol.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/media_worker_protocol-db9abf9d0167fbeb)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/page_delivery_preparation.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/page_delivery_preparation-5a03ceeb4e7c1b78)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/page_rendering.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/page_rendering-a7f0c3a24535cc04)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/platform_asset_catalogue.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/platform_asset_catalogue-6114473405420938)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/platform_asset_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/platform_asset_read-016e8dbdd520ca58)
+running 1 test
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p solo-adapters --test platform_asset_read`
+     Running tests/property_bridge.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/property_bridge-f5365a7fdb46d121)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/property_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/property_resolution-c6133ba994ea9814)
+running 20 tests
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/publication_manifest.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/publication_manifest-dfd5c24d704a728f)
+running 29 tests
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/r02c_seed.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/r02c_seed-66fb64d646177694)
+running 17 tests
+test result: FAILED. 7 passed; 10 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+error: test failed, to rerun pass `-p solo-adapters --test r02c_seed`
+     Running tests/request_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/request_resolution-610107844347e70c)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/route_ledger.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/route_ledger-8e8f14c24a219e26)
+running 10 tests
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/site_addressing.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/site_addressing-d12d585581be3e1b)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/source_body_preflight.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_body_preflight-2ee132d01e0048f5)
+running 18 tests
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/source_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_read-ae3ee3d0f25a4959)
+running 23 tests
+test result: FAILED. 0 passed; 23 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p solo-adapters --test source_read`
+     Running tests/source_set_candidate.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_set_candidate-c08dca6c72c7d3fa)
+running 12 tests
+test result: FAILED. 0 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p solo-adapters --test source_set_candidate`
+     Running tests/source_set_staging.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_set_staging-664308c27ec78050)
+running 13 tests
+running 1 test
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/unicode_conformance.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/unicode_conformance-117e00df6adb8ffc)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.43s
+     Running unittests src/lib.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_application-e0dea0a073266056)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/bootstrap_preflight.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/bootstrap_preflight-cfc90bd8a0bed970)
+running 9 tests
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/graphic_asset_inventory.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/graphic_asset_inventory-6d582baf2f4b9955)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/graphic_asset_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/graphic_asset_read-c7fa8287ad8e6a48)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+     Running tests/media_worker.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/media_worker-c61104ac06927c71)
+running 16 tests
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+     Running tests/platform_asset_catalogue.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/platform_asset_catalogue-860a748807541579)
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/platform_asset_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/platform_asset_read-70390aa86f5325fc)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/platform_graphic_baseline.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/platform_graphic_baseline-5b341e4ca56f94f6)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/property_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/property_resolution-f43cc95b4de95cf8)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/source_read.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_read-4e9954e505324859)
+running 34 tests
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running unittests src/main.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_cli-7d45591147c8b62b)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/check_architecture.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/check_architecture-713973671dc47dc5)
+     Running tests/check_architecture_fixtures.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/check_architecture_fixtures-49c7d54fee31063f)
+running 35 tests
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.06s
+     Running tests/ci_gate_tripwire.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/ci_gate_tripwire-28fc1057751ffef4)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/cli_smoke.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/cli_smoke-30078a34dbcb46c6)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+     Running tests/governed_v2_package.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/governed_v2_package-d29104aa9aa5d141)
+running 75 tests
+test result: FAILED. 4 passed; 71 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+error: test failed, to rerun pass `-p solo-cli --test governed_v2_package`
+     Running tests/media_worker_host_smoke.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/media_worker_host_smoke-b65390bb4a3c8b11)
+running 86 tests
+n093_direct=test n079_03_wrong_internal_arguments_are_refused_by_the_real_binary ... group-leader exit=71
+test n097::n097_02_a_real_jpeg_and_a_real_webp_are_each_confined_and_decoded ... FAILEDn093_refusal
+=invalid_readiness=HOST_OUTPUT_INVALID stdout_bytes=0 group_signal=none leader_cleanup=checked wall_ms=20test n093_06_the_public_cli_and_every_earlier_marker_are_unchanged ... ok
+n093_group=test n079_01_the_real_child_observes_the_installed_limits ... okterminated leader_pid=22630 descendant_pid=22658 pgid=22630 sid=22630 signal=9 leader_reaped=1 descendant_nonrunning=1 wall_ms=26
+n093_directtest n097::n097_03_each_declaring_owner_keeps_its_own_independent_result ... FAILED=
+test n093_02_the_invalid_readiness_path_refuses_before_any_group_signal ... ok
+test n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant ... ok
+test n093_03_direct_group_invocations_and_every_wrong_token_refuse ... ok
+test result: FAILED. 42 passed; 44 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.12s
+error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`
+     Running tests/n093_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/n093_resolution-312b18103e2be00f)
+running 1 test
+n093_concurrency=host=os=linux arch=x86_64 invocations=32 workers=4 elapsed_ms=219 min_wall_ms=11 worst_wall_ms=34 deadline_ms=15000
+test linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+     Running tests/n102_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/n102_resolution-70271faf0703e6db)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/unsafe_boundary.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/unsafe_boundary-d32dac931b23573f)
+running 22 tests
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+     Running tests/workspace_graph.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/workspace_graph-b8e5e96d7a2f20d6)
+running 32 tests
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+     Running unittests src/lib.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/solo_domain-b13b9257b6e79eef)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/base_candidate.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/base_candidate-1076703dabaeee4e)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/efs_ownership.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/efs_ownership-c59bf57cbb5aeb0b)
+running 27 tests
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/identity.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/identity-cb3ba9f2e9a023fa)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/property_resolution.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/property_resolution-640c47eea864734d)
+running 33 tests
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/source_locator.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_locator-a37ee4e675a327c0)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/source_selection.rs (.temp/solo-ex-n093-resolution-01-r02/target-linux/debug/deps/source_selection-3411c52b30ff2ccc)
+running 14 tests
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+error: 10 targets failed:
+    `-p solo-adapters --lib`
+    `-p solo-adapters --test candidate_seal`
+    `-p solo-adapters --test graphic_asset_read`
+    `-p solo-adapters --test m1_09_native_host_matrix`
+    `-p solo-adapters --test platform_asset_read`
+    `-p solo-adapters --test r02c_seed`
+    `-p solo-adapters --test source_read`
+    `-p solo-adapters --test source_set_candidate`
+    `-p solo-cli --test governed_v2_package`
+    `-p solo-cli --test media_worker_host_smoke`
+EXIT=101 ELAPSED_S=133
+--- Unique panic messages (count : message) ---
+71 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the native v2 package gate on an unverified filesystem
+56 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real-filesystem suite on a filesystem that was never verified to support an immutable clone
+25 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real five-format suite on an unverified filesystem
+12 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real-filesystem image suite on a filesystem that was never verified to support an immutable clone
+5 : SOLO_TEST_SOURCE_FS_ROOT must name the M1-09 reflink fixture filesystem; refusing to run the native host matrix on an unverified filesystem
+4 : SOLO_TEST_SOURCE_FS_ROOT must name an R03 snapshot fixture filesystem
+4 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real Platform reader on an unverified filesystem
+3 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to run the real mixed-source gate on an unverified filesystem
+1 : SOLO_TEST_UNSUPPORTED_FS_ROOT must name an R03 snapshot fixture filesystem
+1 : SOLO_TEST_UNSUPPORTED_FS_ROOT must name a filesystem without reflink; the asset refusal path cannot be proven without it
+1 : SOLO_TEST_SOURCE_FS_ROOT must name the R03 snapshot fixture filesystem; refusing to seal on a filesystem that was never verified to support an immutable instant
+1 : SOLO_TEST_SOURCE_FS_ROOT must name the M1-09 reflink fixture filesystem; the NF-07 proof cannot run without it
+1 : SOLO_TEST_UNSUPPORTED_FS_ROOT must name a filesystem without reflink; the refusal path cannot be proven without it
+1 : SOLO_TEST_UNSUPPORTED_FS_ROOT must name a filesystem without reflink; the NF-08 refusal cannot be proven without it

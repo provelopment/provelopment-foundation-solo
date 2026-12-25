@@ -1,0 +1,1478 @@
+# Rehearsed local candidate delta (LOCAL-ONLY, NOT PUSHED TO REMOTE)
+# Base SHA:      2e6443950d597468e919ecf8c7cc17a8c82e70cd
+# Candidate SHA: 264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+# Candidate Tree:73fc47a861c1f71f7179920d6445e8d870394728
+# Parent SHA:    2e6443950d597468e919ecf8c7cc17a8c82e70cd (single parent)
+# Remote status: refs/heads/solo-wo-n093-resolution-01-r02 ABSENT (push & CI dispatch withheld on pre-dispatch stop)
+
+## Name-status
+M	crates/solo-adapters/src/media_worker_host.rs
+M	crates/solo-adapters/src/media_worker_host_native.rs
+A	crates/solo-cli/tests/n093_resolution.rs
+
+## Diffstat
+ crates/solo-adapters/src/media_worker_host.rs      | 693 +++++++++++++++++++--
+ .../solo-adapters/src/media_worker_host_native.rs  | 302 ++++++++-
+ crates/solo-cli/tests/n093_resolution.rs           | 332 ++++++++++
+ 3 files changed, 1267 insertions(+), 60 deletions(-)
+
+## Verified byte-identical frozen blobs (15/15)
+crates/solo-cli/tests/media_worker_host_smoke.rs base=f1b488181f424a0225e0981d2c83df8224a753d7 cand=f1b488181f424a0225e0981d2c83df8224a753d7 identical=True
+crates/solo-cli/tests/n102_resolution.rs base=4dd619ea5c5de676638f258eb2f4901cdcfa0654 cand=4dd619ea5c5de676638f258eb2f4901cdcfa0654 identical=True
+.github/workflows/rust-verify.yml base=8933fb2f1e0363962b62d49339e501428059439a cand=8933fb2f1e0363962b62d49339e501428059439a identical=True
+Cargo.toml base=67260f9e4a205ecad86fcaeae0fd8a819fede37a cand=67260f9e4a205ecad86fcaeae0fd8a819fede37a identical=True
+Cargo.lock base=77f2164531b3234d73ea5f7759e8600a60f66068 cand=77f2164531b3234d73ea5f7759e8600a60f66068 identical=True
+deny.toml base=30aec7084dc6c9dcd7e7468fef14bb388993caba cand=30aec7084dc6c9dcd7e7468fef14bb388993caba identical=True
+rust-toolchain.toml base=9ec55b3b621dbc75fc68817cd51b96e407d3c94c cand=9ec55b3b621dbc75fc68817cd51b96e407d3c94c identical=True
+crates/solo-adapters/src/lib.rs base=bcdf8ea2f8ac0e70e97338a201a2bec9190305f7 cand=bcdf8ea2f8ac0e70e97338a201a2bec9190305f7 identical=True
+crates/solo-cli/src/main.rs base=ae1395b3ec43dbecf470b694642a4d7aea0d7695 cand=ae1395b3ec43dbecf470b694642a4d7aea0d7695 identical=True
+crates/solo-cli/tests/check_architecture.rs base=0bad0e027f41b6cf6029df38174fc15531c187da cand=0bad0e027f41b6cf6029df38174fc15531c187da identical=True
+crates/solo-cli/tests/architecture_checks/source.rs base=1c99d3482dd2a9bd7b027f5f193e17603976e361 cand=1c99d3482dd2a9bd7b027f5f193e17603976e361 identical=True
+crates/solo-cli/tests/architecture_checks/graph.rs base=bfd4f6e89c12c37c3abc357d452d795bc00f20a7 cand=bfd4f6e89c12c37c3abc357d452d795bc00f20a7 identical=True
+crates/solo-cli/tests/architecture_checks/mod.rs base=89dfea91bd82a9b5623f6d437ec787f42fe4aa3b cand=89dfea91bd82a9b5623f6d437ec787f42fe4aa3b identical=True
+crates/solo-cli/tests/check_architecture_fixtures.rs base=dd8bcfe2a0c99acbe9ae5b9a6aeccb4993156ad2 cand=dd8bcfe2a0c99acbe9ae5b9a6aeccb4993156ad2 identical=True
+crates/solo-cli/tests/ci_gate_tripwire.rs base=009c751aaeddc8fa367bff11d247762ec98be122 cand=009c751aaeddc8fa367bff11d247762ec98be122 identical=True
+
+## Full unified diff
+diff --git a/crates/solo-adapters/src/media_worker_host.rs b/crates/solo-adapters/src/media_worker_host.rs
+index e9b8181..e3482ce 100644
+--- a/crates/solo-adapters/src/media_worker_host.rs
++++ b/crates/solo-adapters/src/media_worker_host.rs
+@@ -2738,7 +2738,7 @@ mod linux {
+     use std::time::{Duration, Instant};
+ 
+     pub(crate) use super::native_worker::{
+-        GroupSignalRefusalV1, ProcessStateV1, install_linux_child_limits_v1,
++        GroupSignalRefusalV1, ProcessStateRefusalV1, ProcessStateV1, install_linux_child_limits_v1,
+         observe_process_identity_v1, observe_process_state_v1, own_process_group_v1,
+         read_limit_ceilings_v1, terminate_own_group_v1, terminate_owned_group_v1,
+     };
+@@ -3688,66 +3688,94 @@ mod linux {
+         Ok(buffer)
+     }
+ 
+-    /// Carries one accepted readiness record through identity proof, one group signal, the checked
+-    /// leader reap and the bounded descendant observation.
++    /// Verified pre-signal group context passed into [`supervise_verified_group_descendant_v1`].
++    pub(super) struct VerifiedGroupContextV1 {
++        pub(super) owner: u64,
++        pub(super) descendant_pid: u64,
++        pub(super) leader_pgid: u64,
++        pub(super) leader_sid: u64,
++        pub(super) descendant_pgid: u64,
++        pub(super) descendant_sid: u64,
++        pub(super) live_before: bool,
++        pub(super) started: Instant,
++        pub(super) deadline_at: Instant,
++    }
++
++    /// Kernel supervision operations consumed by [`supervise_verified_group_descendant_v1`].
+     ///
+-    /// Order is the whole point, so it is fixed here and nowhere else: liveness bracketing, the
+-    /// leader's own identities, the descendant's identities, the descendant's live start-time
+-    /// identity, the **one** group signal, the checked leader reap, then the same descendant's
+-    /// non-running state. Every step that fails returns a typed refusal before the next one runs, so
+-    /// a signal can never be sent on unproved identities and no observation can be reported for a
+-    /// leader that was never reaped.
+-    fn probe_group_after_readiness(
+-        child: &mut std::process::Child,
+-        handle_pid: u32,
+-        observation: super::GroupChildObservationV1,
+-        started: Instant,
+-    ) -> Result<GroupAttemptV1, SmokeRefusalV1> {
+-        let deadline_at = started + Duration::from_millis(GROUP_DEADLINE_MS);
++    /// Production supplies [`RealGroupSupervisionOpsV1`], which executes the unchanged kernel
++    /// queries, single group `SIGKILL`, checked `Child::wait()`, monotonic clock and poll sleep.
++    /// Unit tests supply deterministic implementations to exercise the **actual** production
++    /// control flow for `RT-N093-1` and `RT-N093-2` without fabricating results.
++    pub(super) trait GroupSupervisionOpsV1 {
++        fn observe_descendant(&mut self) -> Result<ProcessStateV1, ProcessStateRefusalV1>;
++        fn leader_still_live(&mut self) -> bool;
++        fn signal_group(&mut self) -> Result<(), SmokeRefusalV1>;
++        fn reap_leader(&mut self) -> Result<Option<i32>, SmokeRefusalV1>;
++        fn now(&mut self) -> Instant;
++        fn sleep_poll(&mut self, duration: Duration);
++    }
+ 
+-        let live_before = matches!(child.try_wait(), Ok(None));
+-        if !live_before {
+-            return Err(SmokeRefusalV1::HostExitAbnormal);
++    /// Production [`GroupSupervisionOpsV1`] backed by the real child handle and Linux kernel.
++    struct RealGroupSupervisionOpsV1<'a> {
++        child: &'a mut std::process::Child,
++        descendant_pid: u32,
++    }
++
++    impl GroupSupervisionOpsV1 for RealGroupSupervisionOpsV1<'_> {
++        fn observe_descendant(&mut self) -> Result<ProcessStateV1, ProcessStateRefusalV1> {
++            observe_process_state_v1(self.descendant_pid)
+         }
+ 
+-        let owner = u64::from(handle_pid);
+-        let leader_identity = observe_process_identity_v1(Some(handle_pid))
+-            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
+-        if u64::from(leader_identity.group) != owner || u64::from(leader_identity.session) != owner
+-        {
+-            return Err(SmokeRefusalV1::HostLimitUnavailable);
++        fn leader_still_live(&mut self) -> bool {
++            matches!(self.child.try_wait(), Ok(None))
+         }
+ 
+-        let descendant_pid = u32::try_from(observation.descendant_pid)
+-            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
+-        let descendant_identity = observe_process_identity_v1(Some(descendant_pid))
+-            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
+-        if u64::from(descendant_identity.group) != owner
+-            || u64::from(descendant_identity.session) != owner
+-        {
+-            return Err(SmokeRefusalV1::HostLimitUnavailable);
++        fn signal_group(&mut self) -> Result<(), SmokeRefusalV1> {
++            terminate_owned_group_v1(self.child, self.descendant_pid)
++                .map(|_| ())
++                .map_err(|refusal| match refusal {
++                    GroupSignalRefusalV1::BadIdentity | GroupSignalRefusalV1::IdentityMismatch => {
++                        SmokeRefusalV1::HostLimitUnavailable
++                    }
++                    GroupSignalRefusalV1::LeaderNotLive | GroupSignalRefusalV1::SignalRejected => {
++                        SmokeRefusalV1::HostExitAbnormal
++                    }
++                })
++        }
++
++        fn reap_leader(&mut self) -> Result<Option<i32>, SmokeRefusalV1> {
++            super::group_wait_signal_v1(self.child.wait())
++        }
++
++        fn now(&mut self) -> Instant {
++            Instant::now()
++        }
++
++        fn sleep_poll(&mut self, duration: Duration) {
++            std::thread::sleep(duration);
+         }
++    }
+ 
+-        let descendant_start_before = match observe_process_state_v1(descendant_pid) {
++    /// Executes the exact Linux descendant observation, single group signal, checked leader reap,
++    /// and bounded post-reap observation sequence for [`probe_group_after_readiness`].
++    pub(super) fn supervise_verified_group_descendant_v1(
++        context: VerifiedGroupContextV1,
++        ops: &mut impl GroupSupervisionOpsV1,
++    ) -> Result<GroupAttemptV1, SmokeRefusalV1> {
++        let descendant_start_before = match ops.observe_descendant() {
+             Ok(ProcessStateV1::Running { start_time }) if start_time > 0 => start_time,
+             _ => return Err(SmokeRefusalV1::HostDescendantUnverified),
+         };
+ 
+-        if !matches!(child.try_wait(), Ok(None)) {
++        if !ops.leader_still_live() {
+             return Err(SmokeRefusalV1::HostExitAbnormal);
+         }
+ 
+-        terminate_owned_group_v1(child, descendant_pid).map_err(|refusal| match refusal {
+-            GroupSignalRefusalV1::BadIdentity | GroupSignalRefusalV1::IdentityMismatch => {
+-                SmokeRefusalV1::HostLimitUnavailable
+-            }
+-            GroupSignalRefusalV1::LeaderNotLive | GroupSignalRefusalV1::SignalRejected => {
+-                SmokeRefusalV1::HostExitAbnormal
+-            }
+-        })?;
++        ops.signal_group()?;
+ 
+         // Linux-only group supervision: a failed reap cannot become an Ok attempt.
+-        let leader_signal = super::group_wait_signal_v1(child.wait())?;
++        let leader_signal = ops.reap_leader()?;
+         // Only the observed successful wait can establish this fact.
+         let leader_reaped = true;
+ 
+@@ -3756,7 +3784,7 @@ mod linux {
+         let mut descendant_nonrunning = false;
+         let mut descendant_start_after = 0_u64;
+         loop {
+-            match observe_process_state_v1(descendant_pid) {
++            match ops.observe_descendant() {
+                 Ok(ProcessStateV1::Gone) => {
+                     descendant_start_after = descendant_start_before;
+                     descendant_nonrunning = true;
+@@ -3775,21 +3803,22 @@ mod linux {
+                 }
+                 Err(_) => break,
+             }
+-            if Instant::now() >= deadline_at {
++            if ops.now() >= context.deadline_at {
+                 break;
+             }
+-            std::thread::sleep(POLL_INTERVAL);
++            ops.sleep_poll(POLL_INTERVAL);
+         }
+ 
+-        let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
++        let elapsed = ops.now().saturating_duration_since(context.started);
++        let wall_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+         Ok(GroupAttemptV1 {
+-            leader_pid: owner,
+-            descendant_pid: observation.descendant_pid,
+-            leader_pgid: u64::from(leader_identity.group),
+-            leader_sid: u64::from(leader_identity.session),
+-            descendant_pgid: u64::from(descendant_identity.group),
+-            descendant_sid: u64::from(descendant_identity.session),
+-            live_before,
++            leader_pid: context.owner,
++            descendant_pid: context.descendant_pid,
++            leader_pgid: context.leader_pgid,
++            leader_sid: context.leader_sid,
++            descendant_pgid: context.descendant_pgid,
++            descendant_sid: context.descendant_sid,
++            live_before: context.live_before,
+             live_after: true,
+             group_signal_issued: true,
+             leader_signal,
+@@ -3801,6 +3830,64 @@ mod linux {
+         })
+     }
+ 
++    /// Carries one accepted readiness record through identity proof, one group signal, the checked
++    /// leader reap and the bounded descendant observation.
++    ///
++    /// Order is the whole point, so it is fixed here and nowhere else: liveness bracketing, the
++    /// leader's own identities, the descendant's identities, the descendant's live start-time
++    /// identity, the **one** group signal, the checked leader reap, then the same descendant's
++    /// non-running state. Every step that fails returns a typed refusal before the next one runs, so
++    /// a signal can never be sent on unproved identities and no observation can be reported for a
++    /// leader that was never reaped.
++    fn probe_group_after_readiness(
++        child: &mut std::process::Child,
++        handle_pid: u32,
++        observation: super::GroupChildObservationV1,
++        started: Instant,
++    ) -> Result<GroupAttemptV1, SmokeRefusalV1> {
++        let deadline_at = started + Duration::from_millis(GROUP_DEADLINE_MS);
++
++        let live_before = matches!(child.try_wait(), Ok(None));
++        if !live_before {
++            return Err(SmokeRefusalV1::HostExitAbnormal);
++        }
++
++        let owner = u64::from(handle_pid);
++        let leader_identity = observe_process_identity_v1(Some(handle_pid))
++            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
++        if u64::from(leader_identity.group) != owner || u64::from(leader_identity.session) != owner
++        {
++            return Err(SmokeRefusalV1::HostLimitUnavailable);
++        }
++
++        let descendant_pid = u32::try_from(observation.descendant_pid)
++            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
++        let descendant_identity = observe_process_identity_v1(Some(descendant_pid))
++            .map_err(|_| SmokeRefusalV1::HostLimitUnavailable)?;
++        if u64::from(descendant_identity.group) != owner
++            || u64::from(descendant_identity.session) != owner
++        {
++            return Err(SmokeRefusalV1::HostLimitUnavailable);
++        }
++
++        let context = VerifiedGroupContextV1 {
++            owner,
++            descendant_pid: observation.descendant_pid,
++            leader_pgid: u64::from(leader_identity.group),
++            leader_sid: u64::from(leader_identity.session),
++            descendant_pgid: u64::from(descendant_identity.group),
++            descendant_sid: u64::from(descendant_identity.session),
++            live_before,
++            started,
++            deadline_at,
++        };
++        let mut ops = RealGroupSupervisionOpsV1 {
++            child,
++            descendant_pid,
++        };
++        supervise_verified_group_descendant_v1(context, &mut ops)
++    }
++
+     /// Supervises the one fixed `group-leader` and hands back its raw, unvalidated material.
+     ///
+     /// The single 15 000 ms budget starts **before** `Command::spawn`. The leader is launched through
+@@ -7548,3 +7635,499 @@ mod n102_resolution_tests {
+         );
+     }
+ }
++
++#[cfg(all(test, target_os = "linux"))]
++mod n093_regression_controls {
++    use std::collections::VecDeque;
++    use std::io::Read as _;
++    use std::time::{Duration, Instant};
++
++    use super::linux::{
++        GroupSupervisionOpsV1, ProcessStateRefusalV1, ProcessStateV1, VerifiedGroupContextV1,
++        supervise_verified_group_descendant_v1,
++    };
++    use super::native_worker::observe_opened_proc_stat_v1;
++    use super::{
++        GROUP_DEADLINE_MS, GROUP_TERMINATION_SIGNAL_V1, SmokeRefusalV1, validate_group_attempt_v1,
++    };
++
++    /// Deterministic driver for the actual production [`supervise_verified_group_descendant_v1`]
++    /// control flow. Records signal, reap, observation and poll-sleep counts while advancing a
++    /// synthetic monotonic clock on every poll sleep.
++    struct ScriptedGroupOps {
++        observations: VecDeque<Result<ProcessStateV1, ProcessStateRefusalV1>>,
++        repeat_last: bool,
++        last_observation: Option<Result<ProcessStateV1, ProcessStateRefusalV1>>,
++        now: Instant,
++        signal_calls: usize,
++        reap_calls: usize,
++        observe_calls: usize,
++        sleep_calls: usize,
++    }
++
++    impl ScriptedGroupOps {
++        fn new(
++            started: Instant,
++            initial_elapsed: Duration,
++            observations: Vec<Result<ProcessStateV1, ProcessStateRefusalV1>>,
++            repeat_last: bool,
++        ) -> Self {
++            Self {
++                observations: VecDeque::from(observations),
++                repeat_last,
++                last_observation: None,
++                now: started + initial_elapsed,
++                signal_calls: 0,
++                reap_calls: 0,
++                observe_calls: 0,
++                sleep_calls: 0,
++            }
++        }
++    }
++
++    impl GroupSupervisionOpsV1 for ScriptedGroupOps {
++        fn observe_descendant(&mut self) -> Result<ProcessStateV1, ProcessStateRefusalV1> {
++            self.observe_calls += 1;
++            if let Some(next) = self.observations.pop_front() {
++                self.last_observation = Some(next);
++                return next;
++            }
++            match (self.repeat_last, self.last_observation) {
++                (true, Some(last)) => last,
++                _ => panic!("scripted observations exhausted unexpectedly"),
++            }
++        }
++
++        fn leader_still_live(&mut self) -> bool {
++            true
++        }
++
++        fn signal_group(&mut self) -> Result<(), SmokeRefusalV1> {
++            self.signal_calls += 1;
++            Ok(())
++        }
++
++        fn reap_leader(&mut self) -> Result<Option<i32>, SmokeRefusalV1> {
++            self.reap_calls += 1;
++            Ok(Some(GROUP_TERMINATION_SIGNAL_V1))
++        }
++
++        fn now(&mut self) -> Instant {
++            self.now
++        }
++
++        fn sleep_poll(&mut self, duration: Duration) {
++            self.sleep_calls += 1;
++            self.now += duration;
++        }
++    }
++
++    fn test_context(started: Instant, deadline_ms: u64) -> VerifiedGroupContextV1 {
++        VerifiedGroupContextV1 {
++            owner: 4712,
++            descendant_pid: 4715,
++            leader_pgid: 4712,
++            leader_sid: 4712,
++            descendant_pgid: 4712,
++            descendant_sid: 4712,
++            live_before: true,
++            started,
++            deadline_at: started + Duration::from_millis(deadline_ms),
++        }
++    }
++
++    /// `RT-N093-1` end-to-end on real kernel `ESRCH`: drives the actual production supervision
++    /// loop and [`validate_group_attempt_v1`] on two `/proc/<pid>/stat` handles opened while
++    /// the same child was live and read only after the child was reaped.
++    ///
++    /// Demonstrates both limbs required by `RT-N093-1`:
++    /// 1. The pre-correction read classification (`Err(_) => Unreadable`) causes the production
++    ///    loop to break with `descendant_nonrunning = false` and refuse with
++    ///    `SmokeRefusalV1::HostDescendantUnverified` (`HOST_DESCENDANT_UNVERIFIED`).
++    /// 2. The corrected production reader ([`observe_opened_proc_stat_v1`]) classifies that
++    ///    exact same kernel teardown condition as `ProcessStateV1::Gone`, and the production
++    ///    supervision + validation path succeeds lawfully under `I-4`.
++    #[test]
++    fn n093_rt1_pre_correction_refuses_and_corrected_accepts_kernel_esrch() {
++        const LINUX_ERRNO_ESRCH: i32 = 3;
++
++        let mut child = std::process::Command::new("/bin/sleep")
++            .arg("0.05")
++            .spawn()
++            .expect("probe child must launch");
++        let path = format!("/proc/{}/stat", child.id());
++        let pre_fix_handle = std::fs::File::open(&path).expect("live task handle #1 must open");
++        let corrected_handle = std::fs::File::open(&path).expect("live task handle #2 must open");
++
++        std::thread::sleep(std::time::Duration::from_millis(200));
++        child.wait().expect("probe child must reap");
++
++        // Pre-correction classification on handle #1: every read error became `Unreadable`.
++        let mut raw_buf = Vec::new();
++        let raw_read = pre_fix_handle.take(4096).read_to_end(&mut raw_buf);
++        let raw_err = raw_read.expect_err("reaped task handle #1 must fail read");
++        let raw_errno = raw_err.raw_os_error();
++        assert_eq!(
++            raw_errno,
++            Some(LINUX_ERRNO_ESRCH),
++            "real kernel must report ESRCH (3) on handle #1"
++        );
++        let pre_fix_post_reap: Result<ProcessStateV1, ProcessStateRefusalV1> =
++            Err(raw_err).map_err(|_| ProcessStateRefusalV1::Unreadable);
++        assert_eq!(pre_fix_post_reap, Err(ProcessStateRefusalV1::Unreadable));
++
++        let started = Instant::now();
++        let mut pre_fix_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(25),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                pre_fix_post_reap,
++            ],
++            false,
++        );
++        let pre_fix_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut pre_fix_ops,
++        )
++        .expect("supervision returns the raw unvalidated attempt");
++        assert!(
++            !pre_fix_attempt.descendant_nonrunning,
++            "pre-correction Unreadable must break out with descendant_nonrunning=false"
++        );
++        assert_eq!(pre_fix_ops.observe_calls, 2);
++        assert_eq!(pre_fix_ops.sleep_calls, 0);
++        let pre_fix_verdict = validate_group_attempt_v1(pre_fix_attempt);
++        assert_eq!(
++            pre_fix_verdict,
++            Err(SmokeRefusalV1::HostDescendantUnverified),
++            "pre-correction classification must refuse with HostDescendantUnverified"
++        );
++        assert_eq!(
++            SmokeRefusalV1::HostDescendantUnverified.code(),
++            "HOST_DESCENDANT_UNVERIFIED"
++        );
++
++        // Corrected production classification on handle #2 from the exact same reaped task.
++        let corrected_post_reap = observe_opened_proc_stat_v1(corrected_handle);
++        assert_eq!(
++            corrected_post_reap,
++            Ok(ProcessStateV1::Gone),
++            "corrected production reader must classify handle #2 as Gone"
++        );
++
++        let mut corrected_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(25),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                corrected_post_reap,
++            ],
++            false,
++        );
++        let corrected_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut corrected_ops,
++        )
++        .expect("corrected supervision returns the raw attempt");
++        assert!(corrected_attempt.descendant_nonrunning);
++        assert_eq!(corrected_attempt.descendant_start_before, 987_654);
++        assert_eq!(corrected_attempt.descendant_start_after, 987_654);
++        assert_eq!(corrected_ops.observe_calls, 2);
++        assert_eq!(corrected_ops.signal_calls, 1);
++        assert_eq!(corrected_ops.reap_calls, 1);
++        let termination = validate_group_attempt_v1(corrected_attempt)
++            .expect("corrected path must validate lawfully under I-4");
++        assert_eq!(termination.leader_pid, 4712);
++        assert_eq!(termination.descendant_pid, 4715);
++        assert_eq!(termination.group, 4712);
++        assert_eq!(termination.session, 4712);
++        assert_eq!(termination.signal, GROUP_TERMINATION_SIGNAL_V1);
++    }
++
++    /// `RT-N093-2` item 1 (`I-2`): pre-signal non-running, zero-start-time, unreadable, or
++    /// malformed descendant refuses with `HostDescendantUnverified` **before any group signal**
++    /// is issued.
++    #[test]
++    fn n093_rt2_01_invalid_pre_signal_descendant_refuses_before_signalling() {
++        let invalid_pre_signal_states = [
++            Ok(ProcessStateV1::Running { start_time: 0 }),
++            Ok(ProcessStateV1::Zombie {
++                start_time: 987_654,
++            }),
++            Ok(ProcessStateV1::Gone),
++            Err(ProcessStateRefusalV1::Unreadable),
++            Err(ProcessStateRefusalV1::Malformed),
++        ];
++
++        for pre_signal_state in invalid_pre_signal_states {
++            let started = Instant::now();
++            let mut ops = ScriptedGroupOps::new(
++                started,
++                Duration::from_millis(10),
++                vec![pre_signal_state],
++                false,
++            );
++            let result = supervise_verified_group_descendant_v1(
++                test_context(started, GROUP_DEADLINE_MS),
++                &mut ops,
++            );
++            assert_eq!(
++                result,
++                Err(SmokeRefusalV1::HostDescendantUnverified),
++                "invalid pre-signal state {pre_signal_state:?} must refuse"
++            );
++            assert_eq!(
++                ops.observe_calls, 1,
++                "only the single pre-signal observation should run for {pre_signal_state:?}"
++            );
++            assert_eq!(
++                ops.signal_calls, 0,
++                "zero group signal may be issued for pre-signal state {pre_signal_state:?}"
++            );
++            assert_eq!(
++                ops.reap_calls, 0,
++                "reap must not run after pre-signal refusal for {pre_signal_state:?}"
++            );
++        }
++    }
++
++    /// `RT-N093-2` item 2 (`I-4`): post-signal PID recycle (`start_time` changed) refuses with
++    /// `HostDescendantUnverified` for **both** `Running` and `Zombie` observations, while a
++    /// same-identity `Zombie` is accepted.
++    #[test]
++    fn n093_rt2_02_post_signal_pid_recycle_running_and_zombie_both_refuse() {
++        let started = Instant::now();
++
++        // Recycled PID observed Running with a different start_time.
++        let mut running_reuse_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(30),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_655,
++                }),
++            ],
++            false,
++        );
++        let running_reuse_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut running_reuse_ops,
++        )
++        .expect("raw attempt produced");
++        assert!(
++            !running_reuse_attempt.descendant_nonrunning,
++            "Running PID reuse must leave descendant_nonrunning=false"
++        );
++        assert_eq!(running_reuse_attempt.descendant_start_after, 987_655);
++        assert_eq!(
++            running_reuse_ops.observe_calls, 2,
++            "Running PID reuse must perform one pre-signal and one post-signal observation"
++        );
++        assert_eq!(
++            running_reuse_ops.sleep_calls, 0,
++            "Running PID reuse must stop polling immediately"
++        );
++        let running_reuse_verdict = validate_group_attempt_v1(running_reuse_attempt);
++        assert_eq!(
++            running_reuse_verdict,
++            Err(SmokeRefusalV1::HostDescendantUnverified),
++            "Running PID reuse must refuse with HostDescendantUnverified"
++        );
++
++        // Recycled PID observed Zombie with a different start_time.
++        let mut zombie_reuse_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(30),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                Ok(ProcessStateV1::Zombie {
++                    start_time: 987_655,
++                }),
++            ],
++            false,
++        );
++        let zombie_reuse_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut zombie_reuse_ops,
++        )
++        .expect("raw attempt produced");
++        assert_eq!(zombie_reuse_attempt.descendant_start_before, 987_654);
++        assert_eq!(zombie_reuse_attempt.descendant_start_after, 987_655);
++        let zombie_reuse_verdict = validate_group_attempt_v1(zombie_reuse_attempt);
++        assert_eq!(
++            zombie_reuse_verdict,
++            Err(SmokeRefusalV1::HostDescendantUnverified),
++            "Zombie PID reuse must refuse with HostDescendantUnverified"
++        );
++
++        // Positive contrast: same-identity Zombie is accepted lawfully under I-4.
++        let mut same_zombie_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(30),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                Ok(ProcessStateV1::Zombie {
++                    start_time: 987_654,
++                }),
++            ],
++            false,
++        );
++        let same_zombie_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut same_zombie_ops,
++        )
++        .expect("raw attempt produced");
++        let same_zombie_verdict = validate_group_attempt_v1(same_zombie_attempt);
++        assert!(
++            same_zombie_verdict.is_ok(),
++            "same-identity Zombie must remain accepted under I-4"
++        );
++    }
++
++    /// `RT-N093-2` item 3 (`I-4`, `I-5`): a descendant remaining `Running` with unchanged
++    /// `start_time` through deadline expiry refuses fail-closed (`HostDescendantUnverified`),
++    /// and a late `Gone` at or beyond `GROUP_DEADLINE_MS` refuses with `HostWallTimeout`.
++    #[test]
++    fn n093_rt2_03_descendant_running_through_deadline_expiry_refuses() {
++        let started = Instant::now();
++
++        // Case A: poll deadline expires (100 ms < GROUP_DEADLINE_MS) while descendant stays Running.
++        let mut short_deadline_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(10),
++            vec![Ok(ProcessStateV1::Running {
++                start_time: 987_654,
++            })],
++            true,
++        );
++        let short_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, 100),
++            &mut short_deadline_ops,
++        )
++        .expect("raw attempt produced");
++        assert!(
++            short_deadline_ops.observe_calls > 2,
++            "poll loop must perform repeated post-signal observations until deadline_at"
++        );
++        assert!(
++            short_deadline_ops.sleep_calls > 0,
++            "poll loop must iterate until deadline_at"
++        );
++        assert!(!short_attempt.descendant_nonrunning);
++        assert_eq!(short_attempt.descendant_start_after, 0);
++        let short_verdict = validate_group_attempt_v1(short_attempt);
++        assert_eq!(
++            short_verdict,
++            Err(SmokeRefusalV1::HostDescendantUnverified),
++            "descendant still Running at deadline expiry must refuse"
++        );
++
++        // Case B: full GROUP_DEADLINE_MS (15 000 ms) reached while descendant remains Running.
++        let mut full_deadline_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(GROUP_DEADLINE_MS - 30),
++            vec![Ok(ProcessStateV1::Running {
++                start_time: 987_654,
++            })],
++            true,
++        );
++        let full_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut full_deadline_ops,
++        )
++        .expect("raw attempt produced");
++        assert!(full_deadline_ops.sleep_calls >= 3);
++        assert!(!full_attempt.descendant_nonrunning);
++        assert!(full_attempt.wall_ms >= GROUP_DEADLINE_MS);
++        let full_verdict = validate_group_attempt_v1(full_attempt);
++        assert_eq!(
++            full_verdict,
++            Err(SmokeRefusalV1::HostDescendantUnverified),
++            "descendant still Running at GROUP_DEADLINE_MS must refuse fail-closed"
++        );
++
++        // Case C: descendant becomes Gone only at wall_ms >= GROUP_DEADLINE_MS -> HostWallTimeout.
++        let mut late_gone_ops = ScriptedGroupOps::new(
++            started,
++            Duration::from_millis(GROUP_DEADLINE_MS),
++            vec![
++                Ok(ProcessStateV1::Running {
++                    start_time: 987_654,
++                }),
++                Ok(ProcessStateV1::Gone),
++            ],
++            false,
++        );
++        let late_gone_attempt = supervise_verified_group_descendant_v1(
++            test_context(started, GROUP_DEADLINE_MS),
++            &mut late_gone_ops,
++        )
++        .expect("raw attempt produced");
++        let late_gone_verdict = validate_group_attempt_v1(late_gone_attempt);
++        assert_eq!(
++            late_gone_verdict,
++            Err(SmokeRefusalV1::HostWallTimeout),
++            "reaching GROUP_DEADLINE_MS must refuse with HostWallTimeout"
++        );
++    }
++
++    /// `RT-N093-2` item 4 (`I-4`): non-teardown `Unreadable` and `Malformed` `/proc` errors
++    /// returned after the signal break out immediately with `descendant_nonrunning = false`
++    /// and refuse with `HostDescendantUnverified`.
++    #[test]
++    fn n093_rt2_04_post_signal_non_teardown_and_malformed_errors_refuse() {
++        let refusals = [
++            ProcessStateRefusalV1::Unreadable,
++            ProcessStateRefusalV1::Malformed,
++        ];
++        for refusal in refusals {
++            let started = Instant::now();
++            let mut ops = ScriptedGroupOps::new(
++                started,
++                Duration::from_millis(20),
++                vec![
++                    Ok(ProcessStateV1::Running {
++                        start_time: 987_654,
++                    }),
++                    Err(refusal),
++                ],
++                false,
++            );
++            let attempt = supervise_verified_group_descendant_v1(
++                test_context(started, GROUP_DEADLINE_MS),
++                &mut ops,
++            )
++            .expect("raw attempt produced");
++            assert!(
++                !attempt.descendant_nonrunning,
++                "post-signal {refusal:?} must never set descendant_nonrunning=true"
++            );
++            assert_eq!(
++                ops.observe_calls, 2,
++                "post-signal {refusal:?} must stop after the failing observation"
++            );
++            assert_eq!(
++                ops.sleep_calls, 0,
++                "post-signal {refusal:?} must break out immediately"
++            );
++            let verdict = validate_group_attempt_v1(attempt);
++            assert_eq!(
++                verdict,
++                Err(SmokeRefusalV1::HostDescendantUnverified),
++                "post-signal {refusal:?} must refuse with HostDescendantUnverified"
++            );
++        }
++    }
++}
+diff --git a/crates/solo-adapters/src/media_worker_host_native.rs b/crates/solo-adapters/src/media_worker_host_native.rs
+index 9a26e19..0b855eb 100644
+--- a/crates/solo-adapters/src/media_worker_host_native.rs
++++ b/crates/solo-adapters/src/media_worker_host_native.rs
+@@ -46,6 +46,19 @@ mod linux {
+     /// command name ends at the final `)` the start time sits at zero-based offset 19.
+     const PROC_STAT_START_TIME_OFFSET: usize = 19;
+ 
++    /// Linux `ESRCH` ("No such process", errno `3`).
++    ///
++    /// When `/proc/<pid>/stat` is opened while a task is live and the task is reaped before the
++    /// subsequent `read`, the kernel reports `ESRCH` (`3`) on that read — the read-side twin of
++    /// the `open`-side `ENOENT` (`2`) that [`observe_process_state_v1`] already classifies as
++    /// [`ProcessStateV1::Gone`].
++    ///
++    /// The classification in [`read_error_is_task_absence_v1`] is deliberately **exactly one
++    /// errno wide** (this value alone); every other read failure stays
++    /// [`ProcessStateRefusalV1::Unreadable`]. Its numeric value is proved against actual kernel
++    /// behaviour by `n093_r01_01_a_read_of_a_reaped_task_is_its_absence`, not merely assumed.
++    const LINUX_ERRNO_ESRCH: i32 = 3;
++
+     /// The kernel's "no limit" sentinel for an unsigned resource value.
+     #[cfg(test)]
+     const LIMIT_UNLIMITED: u64 = u64::MAX;
+@@ -465,11 +478,31 @@ mod linux {
+             Err(_) => return Err(ProcessStateRefusalV1::Unreadable),
+         };
+ 
++        observe_opened_proc_stat_v1(file)
++    }
++
++    /// Reads and classifies one already-opened `/proc/<pid>/stat` handle.
++    ///
++    /// The path is resolved to the pid's `proc` inode at `open`, but the record itself is produced
++    /// at **read**. A task reaped between the two therefore yields a handle that opens
++    /// successfully and then fails on `read` with `ESRCH` (`3`, [`LINUX_ERRNO_ESRCH`]). Mapping
++    /// that single errno to [`ProcessStateV1::Gone`] aligns the read side with the `open`-side
++    /// `ENOENT` absence already classified in [`observe_process_state_v1`]; every other read
++    /// failure remains [`ProcessStateRefusalV1::Unreadable`], and oversized, non-UTF-8 or
++    /// off-schema records remain [`ProcessStateRefusalV1::Malformed`].
++    pub(crate) fn observe_opened_proc_stat_v1<R: Read>(
++        reader: R,
++    ) -> Result<ProcessStateV1, ProcessStateRefusalV1> {
+         let mut buffer = Vec::new();
+-        let read = file
+-            .take(PROC_STAT_READ_CAP)
+-            .read_to_end(&mut buffer)
+-            .map_err(|_| ProcessStateRefusalV1::Unreadable)?;
++        let read = match reader.take(PROC_STAT_READ_CAP).read_to_end(&mut buffer) {
++            Ok(read) => read,
++            // The task was reaped between `open` and this read: the kernel's own report of one
++            // and the same absence, classified as the absence it is.
++            Err(error) if read_error_is_task_absence_v1(&error) => {
++                return Ok(ProcessStateV1::Gone);
++            }
++            Err(_) => return Err(ProcessStateRefusalV1::Unreadable),
++        };
+         if u64::try_from(read).unwrap_or(u64::MAX) >= PROC_STAT_READ_CAP {
+             return Err(ProcessStateRefusalV1::Malformed);
+         }
+@@ -477,6 +510,18 @@ mod linux {
+         parse_proc_stat_v1(text)
+     }
+ 
++    /// Whether one failed `/proc/<pid>/stat` **read** reports that the task is genuinely absent.
++    ///
++    /// The predicate is deliberately **exactly one errno wide** ([`LINUX_ERRNO_ESRCH`], numeric
++    /// value `3`). `EACCES`, `EPERM`, `EIO`, `EINTR`, `EINVAL`, `ETIMEDOUT`, `ENOENT`-on-read,
++    /// no-errno failures, oversized/truncated records and off-schema records are **not** absence:
++    /// they stay typed `Unreadable`/`Malformed` refusals and are never converted into a
++    /// termination. A recycled pid is unaffected because it answers a successful read with a
++    /// different `starttime` and is refused by the caller on that evidence.
++    fn read_error_is_task_absence_v1(error: &std::io::Error) -> bool {
++        error.raw_os_error() == Some(LINUX_ERRNO_ESRCH)
++    }
++
+     /// Parses one `/proc/<pid>/stat` record into a typed state and start-time identity.
+     ///
+     /// The command name is delimited by the **last** `)`, so a name that itself contains a space or a
+@@ -629,6 +674,250 @@ mod linux {
+                 "each selector keeps its own closed refusal"
+             );
+         }
++
++        /// Deterministic failing reader used to exercise the actual [`observe_opened_proc_stat_v1`]
++        /// decision path against non-teardown OS and synthetic errors without mutating kernel state.
++        ///
++        /// Because [`std::io::Read::read_to_end`] retries `ErrorKind::Interrupted` (`EINTR`),
++        /// `eintr_before_terminal` lets a test emit a bounded number of `EINTR` errors before
++        /// delivering the terminal non-retrying error.
++        struct FailingProcStatReader {
++            eintr_before_terminal: usize,
++            terminal_errno: Option<i32>,
++        }
++
++        impl Read for FailingProcStatReader {
++            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
++                const LINUX_ERRNO_EINTR: i32 = 4;
++                if self.eintr_before_terminal > 0 {
++                    self.eintr_before_terminal -= 1;
++                    return Err(std::io::Error::from_raw_os_error(LINUX_ERRNO_EINTR));
++                }
++                match self.terminal_errno {
++                    Some(code) => Err(std::io::Error::from_raw_os_error(code)),
++                    None => Err(std::io::Error::other("synthetic non-errno read failure")),
++                }
++            }
++        }
++
++        /// `N093-R01-01` (`RT-N093-1`): the mid-teardown read is proved **on the real kernel** —
++        /// the pre-correction classification refuses as `Unreadable`, and the corrected production
++        /// path classifies the exact same kernel teardown condition as `Gone`.
++        ///
++        /// Two handles are opened against a live task, the task is then reaped, and only afterwards
++        /// are those already-open handles read — the exact ordering `group-parent` can hit. Because
++        /// the reap strictly precedes both reads, this is a deterministic kernel-semantics proof
++        /// and proves that [`LINUX_ERRNO_ESRCH`] equals the real kernel's `raw_os_error()`.
++        #[test]
++        fn n093_r01_01_a_read_of_a_reaped_task_is_its_absence() {
++            let mut child = std::process::Command::new("/bin/sleep")
++                .arg("0.05")
++                .spawn()
++                .expect("the probe child must launch");
++            let child_pid = child.id();
++            let path = format!("/proc/{child_pid}/stat");
++            let mut raw_handle =
++                std::fs::File::open(&path).expect("a live task must be openable (raw handle)");
++            let production_handle = std::fs::File::open(&path)
++                .expect("a live task must be openable (production handle)");
++
++            std::thread::sleep(std::time::Duration::from_millis(200));
++            child.wait().expect("the probe child must reap");
++
++            let mut buffer = Vec::new();
++            let raw_read = raw_handle.read_to_end(&mut buffer);
++            let error = raw_read
++                .expect_err("a reaped task must not answer a read from a handle opened while live");
++            let raw_errno = error.raw_os_error();
++            assert_eq!(
++                raw_errno,
++                Some(LINUX_ERRNO_ESRCH),
++                "the real Linux kernel must report a task reaped since open as ESRCH (3)"
++            );
++            let classified_absent = read_error_is_task_absence_v1(&error);
++            assert!(
++                classified_absent,
++                "the one errno that means absence must be classified as absence"
++            );
++
++            // Pre-correction baseline classification mapped every read error to `Unreadable`.
++            let pre_correction: Result<usize, ProcessStateRefusalV1> =
++                Err(error).map_err(|_| ProcessStateRefusalV1::Unreadable);
++            assert_eq!(
++                pre_correction,
++                Err(ProcessStateRefusalV1::Unreadable),
++                "the pre-correction read classification must refuse this exact kernel condition"
++            );
++
++            // Corrected production path on the second handle opened while the same task was live.
++            let corrected = observe_opened_proc_stat_v1(production_handle);
++            assert_eq!(
++                corrected,
++                Ok(ProcessStateV1::Gone),
++                "the corrected production reader must classify the reaped-after-open handle as Gone"
++            );
++
++            let fresh_observation = observe_process_state_v1(child_pid);
++            assert_eq!(
++                fresh_observation,
++                Ok(ProcessStateV1::Gone),
++                "a fresh observation of the same reaped pid must report the same absence"
++            );
++
++            let path_exists = std::path::Path::new(&path).exists();
++            assert!(
++                !path.is_empty() && !path_exists,
++                "the procfs record must be genuinely absent, not merely unreadable"
++            );
++        }
++
++        /// `N093-R01-02` (`RT-N093-2` item 4): no other read failure is ever absence.
++        ///
++        /// Uses Linux `asm-generic` errno values verified against Rust's Linux `ErrorKind` mapping
++        /// where applicable, exercising [`observe_opened_proc_stat_v1`] directly so every
++        /// non-teardown error is proved to stay `Err(ProcessStateRefusalV1::Unreadable)`.
++        #[test]
++        fn n093_r01_02_every_non_teardown_read_error_stays_a_refusal() {
++            const LINUX_ERRNO_EPERM: i32 = 1;
++            const LINUX_ERRNO_ENOENT: i32 = 2;
++            const LINUX_ERRNO_EINTR: i32 = 4;
++            const LINUX_ERRNO_EIO: i32 = 5;
++            const LINUX_ERRNO_EACCES: i32 = 13;
++            const LINUX_ERRNO_EINVAL: i32 = 22;
++            const LINUX_ERRNO_ETIMEDOUT: i32 = 110;
++
++            let kind_checks = [
++                (LINUX_ERRNO_EPERM, std::io::ErrorKind::PermissionDenied),
++                (LINUX_ERRNO_ENOENT, std::io::ErrorKind::NotFound),
++                (LINUX_ERRNO_EINTR, std::io::ErrorKind::Interrupted),
++                (LINUX_ERRNO_EACCES, std::io::ErrorKind::PermissionDenied),
++                (LINUX_ERRNO_EINVAL, std::io::ErrorKind::InvalidInput),
++                (LINUX_ERRNO_ETIMEDOUT, std::io::ErrorKind::TimedOut),
++            ];
++            for (errno, expected_kind) in kind_checks {
++                let actual_kind = std::io::Error::from_raw_os_error(errno).kind();
++                assert_eq!(
++                    actual_kind, expected_kind,
++                    "Linux errno {errno} must match its expected std::io::ErrorKind"
++                );
++            }
++
++            let non_teardown_errnos = [
++                LINUX_ERRNO_EACCES,
++                LINUX_ERRNO_EPERM,
++                LINUX_ERRNO_EIO,
++                LINUX_ERRNO_EINTR,
++                LINUX_ERRNO_EINVAL,
++                LINUX_ERRNO_ETIMEDOUT,
++                LINUX_ERRNO_ENOENT,
++            ];
++            for errno in non_teardown_errnos {
++                let error = std::io::Error::from_raw_os_error(errno);
++                let is_absence = read_error_is_task_absence_v1(&error);
++                assert!(
++                    !is_absence,
++                    "errno {errno} must never be read as the task's absence"
++                );
++            }
++
++            let terminal_non_teardown_errnos = [
++                LINUX_ERRNO_EACCES,
++                LINUX_ERRNO_EPERM,
++                LINUX_ERRNO_EIO,
++                LINUX_ERRNO_EINVAL,
++                LINUX_ERRNO_ETIMEDOUT,
++                LINUX_ERRNO_ENOENT,
++            ];
++            for errno in terminal_non_teardown_errnos {
++                let observed = observe_opened_proc_stat_v1(FailingProcStatReader {
++                    eintr_before_terminal: 0,
++                    terminal_errno: Some(errno),
++                });
++                assert_eq!(
++                    observed,
++                    Err(ProcessStateRefusalV1::Unreadable),
++                    "errno {errno} must stay Unreadable through observe_opened_proc_stat_v1"
++                );
++            }
++
++            // `read_to_end` retries `EINTR`; verify transient `EINTR` followed by `EIO` still
++            // refuses as `Unreadable` and is never classified as `Gone`.
++            let observed_eintr_then_eio = observe_opened_proc_stat_v1(FailingProcStatReader {
++                eintr_before_terminal: 2,
++                terminal_errno: Some(LINUX_ERRNO_EIO),
++            });
++            assert_eq!(
++                observed_eintr_then_eio,
++                Err(ProcessStateRefusalV1::Unreadable),
++                "EINTR retries followed by EIO must stay Unreadable, never Gone"
++            );
++
++            let synthetic = std::io::Error::other("synthetic non-errno");
++            let synthetic_is_absence = read_error_is_task_absence_v1(&synthetic);
++            assert!(
++                !synthetic_is_absence,
++                "a failure with no errno must never be read as the task's absence"
++            );
++
++            let observed_synthetic = observe_opened_proc_stat_v1(FailingProcStatReader {
++                eintr_before_terminal: 0,
++                terminal_errno: None,
++            });
++            assert_eq!(
++                observed_synthetic,
++                Err(ProcessStateRefusalV1::Unreadable),
++                "a failure with no errno must stay Unreadable through observe_opened_proc_stat_v1"
++            );
++        }
++
++        /// `N093-R01-03` (`RT-N093-2` item 4): oversized, non-UTF-8 and off-schema/truncated
++        /// records are still refused as `Malformed`, and a well-formed zombie still reports its
++        /// exact `start_time`.
++        #[test]
++        fn n093_r01_03_off_schema_records_are_still_refused() {
++            let cap_len = usize::try_from(PROC_STAT_READ_CAP).expect("cap fits in usize");
++            let oversized = vec![b'a'; cap_len];
++            let oversized_result = observe_opened_proc_stat_v1(oversized.as_slice());
++            assert_eq!(
++                oversized_result,
++                Err(ProcessStateRefusalV1::Malformed),
++                "an oversized /proc/<pid>/stat record must refuse as Malformed"
++            );
++
++            let non_utf8: [u8; 4] = [0xff, 0xfe, 0xfd, 0x80];
++            let non_utf8_result = observe_opened_proc_stat_v1(non_utf8.as_slice());
++            assert_eq!(
++                non_utf8_result,
++                Err(ProcessStateRefusalV1::Malformed),
++                "a non-UTF-8 /proc/<pid>/stat record must refuse as Malformed"
++            );
++
++            let off_schema_records = [
++                "",
++                "1234 (x) R",
++                "1234 (x) Z",
++                "1234 (x) Q 1 2 3",
++                "1234 (x) R 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 notanumber",
++            ];
++            for text in off_schema_records {
++                let parsed = observe_opened_proc_stat_v1(text.as_bytes());
++                assert_eq!(
++                    parsed,
++                    Err(ProcessStateRefusalV1::Malformed),
++                    "off-schema record {text:?} must refuse as Malformed, never Gone"
++                );
++            }
++
++            let zombie = "1234 (sleep) Z 1 2 2 0 -1 4194304 456 0 0 0 0 0 0 0 20 0 1 0 987654 0 0";
++            let zombie_state = observe_opened_proc_stat_v1(zombie.as_bytes());
++            assert_eq!(
++                zombie_state,
++                Ok(ProcessStateV1::Zombie {
++                    start_time: 987_654
++                }),
++                "a well-formed zombie record still reports its own start-time identity"
++            );
++        }
+     }
+ }
+ 
+@@ -643,11 +932,14 @@ mod linux {
+ // resolve on Linux.
+ #[cfg(target_os = "linux")]
+ pub(crate) use linux::{
+-    GroupSignalRefusalV1, ProcessStateV1, install_linux_child_limits_v1,
++    GroupSignalRefusalV1, ProcessStateRefusalV1, ProcessStateV1, install_linux_child_limits_v1,
+     observe_process_identity_v1, observe_process_state_v1, own_process_group_v1,
+     read_limit_ceilings_v1, terminate_own_group_v1, terminate_owned_group_v1,
+ };
+ 
++#[cfg(all(target_os = "linux", test))]
++pub(crate) use linux::observe_opened_proc_stat_v1;
++
+ // The fixed Windows entry points the safe façade consumes.
+ //
+ // The implementation lives inside the positively `#[cfg(windows)]`-gated `windows` module above;
+diff --git a/crates/solo-cli/tests/n093_resolution.rs b/crates/solo-cli/tests/n093_resolution.rs
+new file mode 100644
+index 0000000..9226d6a
+--- /dev/null
++++ b/crates/solo-cli/tests/n093_resolution.rs
+@@ -0,0 +1,332 @@
++//! `N093-RESOLUTION-01`: bounded concurrent Linux owned-group termination regression (`RT-N093-3`).
++//!
++//! `n093_01` in the byte-frozen smoke suite proves the owned-group teardown once; this target
++//! drives the exact `--internal-media-host-probe-v1 group-parent` path concurrently across
++//! multiple workers inside a fixed, bounded invocation count and strict wall-clock cap. Every
++//! invocation must terminate the group it owns, reap its own leader, observe the same descendant
++//! non-running, and finish strictly inside the unchanged `15 000` ms deadline with the exact
++//! accepted schema and an empty stderr.
++//!
++//! Nothing here re-runs a failed invocation, retries until green, relaxes a bound, filters a case,
++//! or converts a refusal into a pass.
++//!
++//! On a host that is not Linux the body is platform-inapplicable: nothing is asserted, and no
++//! Linux proof is either claimed or falsified.
++
++#[cfg(target_os = "linux")]
++mod linux {
++    use std::io::Read;
++    use std::process::{Command, Stdio};
++    use std::sync::Mutex;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    use std::thread;
++    use std::time::{Duration, Instant};
++
++    /// The compiled binary under test. Never a `PATH` lookup, never a caller-supplied executable.
++    const BIN: &str = env!("CARGO_BIN_EXE_solo-cli");
++
++    /// The one fixed deadline the binary itself enforces, in milliseconds.
++    const GROUP_DEADLINE_MS: u64 = 15_000;
++
++    /// The fixed total number of bounded invocations. Inside the authorised 32–64 range.
++    const TOTAL: usize = 32;
++
++    /// The fixed number of concurrent workers driving those invocations.
++    const WORKERS: usize = 4;
++
++    /// The outer budget one invocation gets before this harness kills and reaps it. It exceeds the
++    /// binary's own deadline only so that a genuine timeout is observed as the binary's refusal
++    /// rather than as a harness kill.
++    const CASE_TIMEOUT_MS: u64 = 20_000;
++
++    /// The cap on the whole check. Exceeding it fails the check; it is never raised.
++    const STRESS_CAP_MS: u64 = 180_000;
++
++    /// Exact closed field order required by `I-5`.
++    const EXPECTED_KEYS: [&str; 9] = [
++        "media_host_group",
++        "leader_pid",
++        "descendant_pid",
++        "pgid",
++        "sid",
++        "signal",
++        "leader_reaped",
++        "descendant_nonrunning",
++        "wall_ms",
++    ];
++
++    /// One bounded observation of one real invocation.
++    struct Run {
++        index: usize,
++        exit_code: Option<i32>,
++        stdout: String,
++        stderr: String,
++        timed_out: bool,
++    }
++
++    /// Runs the compiled binary once for the owned-group proof, under the fixed case budget.
++    fn run_one(index: usize) -> Run {
++        let mut child = Command::new(BIN)
++            .args(["--internal-media-host-probe-v1", "group-parent"])
++            .stdin(Stdio::null())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped())
++            .spawn()
++            .expect("the compiled solo-cli binary must launch");
++
++        let mut stdout_pipe = child.stdout.take().expect("stdout must be piped");
++        let mut stderr_pipe = child.stderr.take().expect("stderr must be piped");
++        let stdout_reader = thread::spawn(move || {
++            let mut buffer = Vec::new();
++            let _ = stdout_pipe.by_ref().take(4096).read_to_end(&mut buffer);
++            buffer
++        });
++        let stderr_reader = thread::spawn(move || {
++            let mut buffer = Vec::new();
++            let _ = stderr_pipe.by_ref().take(4096).read_to_end(&mut buffer);
++            buffer
++        });
++
++        let started = Instant::now();
++        let status = loop {
++            match child.try_wait() {
++                Ok(Some(status)) => break Some(status),
++                Ok(None) => {}
++                Err(error) => panic!("invocation {index} must stay observable: {error}"),
++            }
++            if started.elapsed() >= Duration::from_millis(CASE_TIMEOUT_MS) {
++                let _ = child.kill();
++                let _ = child.wait();
++                break None;
++            }
++            thread::sleep(Duration::from_millis(5));
++        };
++
++        let stdout =
++            String::from_utf8_lossy(&stdout_reader.join().expect("stdout reader")).into_owned();
++        let stderr =
++            String::from_utf8_lossy(&stderr_reader.join().expect("stderr reader")).into_owned();
++        let (exit_code, timed_out) = match status {
++            Some(status) => (status.code(), false),
++            None => (None, true),
++        };
++
++        Run {
++            index,
++            exit_code,
++            stdout,
++            stderr,
++            timed_out,
++        }
++    }
++
++    /// Splits one accepted evidence line into `(key, value)` pairs, refusing anything surprising.
++    fn evidence_fields(line: &str) -> Vec<(String, String)> {
++        line.trim_end_matches('\n')
++            .split(' ')
++            .map(|token| {
++                let (key, value) = token
++                    .split_once('=')
++                    .unwrap_or_else(|| panic!("every evidence token is key=value: {token:?}"));
++                (key.to_owned(), value.to_owned())
++            })
++            .collect()
++    }
++
++    /// Reads one numeric field, refusing an absent, duplicated or non-numeric one.
++    fn numeric(fields: &[(String, String)], key: &str) -> u64 {
++        let mut values = fields
++            .iter()
++            .filter(|(field, _)| field.as_str() == key)
++            .map(|(_, value)| value);
++        let value = values.next().unwrap_or_else(|| panic!("missing `{key}`"));
++        let duplicate = values.next().is_some();
++        assert!(!duplicate, "`{key}` must appear exactly once");
++        value
++            .parse::<u64>()
++            .unwrap_or_else(|_| panic!("`{key}` must be a plain decimal: {value:?}"))
++    }
++
++    /// Emits one bounded observation line straight to file descriptor 2.
++    fn emit(label: &str, line: &str) {
++        use std::io::Write;
++
++        let mut stderr = std::io::stderr();
++        let _ = writeln!(stderr, "{label}={}", line.trim_end());
++    }
++
++    /// The whole requirement for one invocation, asserted exactly and without slack.
++    fn check(run: &Run) -> u64 {
++        let index = run.index;
++        let timed_out = run.timed_out;
++        assert!(
++            !timed_out,
++            "invocation {index} must decide itself inside the fixed budget: stdout={:?} \
++             stderr={:?}",
++            run.stdout, run.stderr
++        );
++        assert_eq!(
++            run.exit_code,
++            Some(0),
++            "invocation {index} must succeed under contention: stdout={:?} stderr={:?}",
++            run.stdout,
++            run.stderr
++        );
++        let stderr_empty = run.stderr.is_empty();
++        assert!(
++            stderr_empty,
++            "invocation {index} must say nothing on stderr: {:?}",
++            run.stderr
++        );
++        let starts_with_marker = run.stdout.starts_with("media_host_group=terminated ");
++        assert!(
++            starts_with_marker,
++            "invocation {index} must emit the exact accepted marker: {:?}",
++            run.stdout
++        );
++        let has_readiness_leak = run.stdout.contains("SOLO-MEDIA-HOST-GROUP");
++        assert!(
++            !has_readiness_leak,
++            "invocation {index} must not leak readiness records: {:?}",
++            run.stdout
++        );
++        let line_count = run.stdout.matches('\n').count();
++        assert_eq!(
++            line_count, 1,
++            "invocation {index} must emit exactly one evidence line: {:?}",
++            run.stdout
++        );
++        let ends_with_newline = run.stdout.ends_with('\n');
++        assert!(
++            ends_with_newline,
++            "invocation {index} must terminate its evidence line with LF: {:?}",
++            run.stdout
++        );
++
++        let fields = evidence_fields(&run.stdout);
++        let field_count = fields.len();
++        assert_eq!(
++            field_count,
++            EXPECTED_KEYS.len(),
++            "invocation {index} must carry the marker plus eight fixed fields: {fields:?}"
++        );
++        for (pos, (field, expected_key)) in fields.iter().zip(EXPECTED_KEYS).enumerate() {
++            let actual_key = field.0.as_str();
++            assert_eq!(
++                actual_key, expected_key,
++                "invocation {index}: field {pos} must preserve closed schema order"
++            );
++        }
++        assert_eq!(fields[0].1.as_str(), "terminated");
++
++        let leader = numeric(&fields, "leader_pid");
++        let descendant = numeric(&fields, "descendant_pid");
++        assert!(
++            leader > 1,
++            "invocation {index}: a real leader has a positive pid"
++        );
++        assert!(
++            descendant > 1,
++            "invocation {index}: a real descendant has a positive pid"
++        );
++        assert_ne!(
++            descendant, leader,
++            "invocation {index}: the descendant is a different process from its leader"
++        );
++        let pgid = numeric(&fields, "pgid");
++        assert_eq!(
++            pgid, leader,
++            "invocation {index}: the group is the leader's own pid"
++        );
++        let sid = numeric(&fields, "sid");
++        assert_eq!(
++            sid, leader,
++            "invocation {index}: the session is the leader's own pid"
++        );
++        let signal = numeric(&fields, "signal");
++        assert_eq!(signal, 9, "invocation {index}: the one signal is SIGKILL");
++        let leader_reaped = numeric(&fields, "leader_reaped");
++        assert_eq!(
++            leader_reaped, 1,
++            "invocation {index}: the leader was reaped by a checked wait"
++        );
++        let descendant_nonrunning = numeric(&fields, "descendant_nonrunning");
++        assert_eq!(
++            descendant_nonrunning, 1,
++            "invocation {index}: the same descendant was observed non-running"
++        );
++
++        let wall_ms = numeric(&fields, "wall_ms");
++        let within_deadline = wall_ms > 0 && wall_ms < GROUP_DEADLINE_MS;
++        assert!(
++            within_deadline,
++            "invocation {index} must decide itself strictly inside its 15 000 ms deadline: \
++             {wall_ms}"
++        );
++        wall_ms
++    }
++
++    /// `N093-R01-04` (`RT-N093-3`): the owned-group proof holds for every one of a fixed, bounded
++    /// number of invocations driven concurrently, and every one of them decides itself strictly
++    /// inside the unchanged deadline.
++    #[test]
++    fn n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency() {
++        let started = Instant::now();
++        let next = AtomicUsize::new(0);
++        let results = Mutex::new(Vec::with_capacity(TOTAL));
++
++        thread::scope(|scope| {
++            for _ in 0..WORKERS {
++                scope.spawn(|| {
++                    loop {
++                        let index = next.fetch_add(1, Ordering::Relaxed);
++                        if index >= TOTAL {
++                            break;
++                        }
++                        let run = run_one(index);
++                        results
++                            .lock()
++                            .expect("the result set must stay usable")
++                            .push(run);
++                    }
++                });
++            }
++        });
++
++        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
++        let mut runs = results
++            .into_inner()
++            .expect("the result set must stay usable");
++        runs.sort_by_key(|run| run.index);
++        let completed_count = runs.len();
++        assert_eq!(
++            completed_count, TOTAL,
++            "every fixed invocation must be accounted for, with none added or dropped"
++        );
++
++        let mut min_wall_ms = u64::MAX;
++        let mut worst_wall_ms = 0_u64;
++        for run in &runs {
++            let wall_ms = check(run);
++            min_wall_ms = min_wall_ms.min(wall_ms);
++            worst_wall_ms = worst_wall_ms.max(wall_ms);
++        }
++
++        let under_cap = elapsed_ms < STRESS_CAP_MS;
++        assert!(
++            under_cap,
++            "the whole bounded check must finish inside {STRESS_CAP_MS} ms, not {elapsed_ms} ms"
++        );
++
++        emit(
++            "n093_concurrency",
++            &format!(
++                "host=os={} arch={} invocations={TOTAL} workers={WORKERS} elapsed_ms={elapsed_ms} \
++                 min_wall_ms={min_wall_ms} worst_wall_ms={worst_wall_ms} \
++                 deadline_ms={GROUP_DEADLINE_MS}",
++                std::env::consts::OS,
++                std::env::consts::ARCH
++            ),
++        );
++    }
++}

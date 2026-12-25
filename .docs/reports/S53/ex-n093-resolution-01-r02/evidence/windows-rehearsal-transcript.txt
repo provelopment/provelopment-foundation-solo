@@ -1,0 +1,726 @@
+# Windows 11 MSVC pre-dispatch rehearsal transcript at HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+# Redaction notice: private local root path, home directory, username and hostname replaced with <private-root>, <private-home>, <private-user>, <private-host>.
+
+========================================================================
+FILE: win-00-env.log
+========================================================================
+T0=2026-12-25T10:05:25Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+BRANCH=solo-wo-n093-resolution-01-r02
+OS=Microsoft Windows NT 10.0.26300.0
+CPUS=20
+RUSTC=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+CARGO=cargo 1.99.1 (5f94df478 2026-08-27)
+
+========================================================================
+FILE: win-01-fmt.log
+========================================================================
+START=2026-12-25T10:05:25Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo fmt --all -- --check
+---
+
+EXIT=0 ELAPSED_S=1.9
+
+========================================================================
+FILE: win-02-clippy.log
+========================================================================
+START=2026-12-25T10:05:27Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+---
+    Checking solo-domain v0.1.0 (<private-root>\crates\solo-domain)
+    Checking solo-application v0.1.0 (<private-root>\crates\solo-application)
+    Checking solo-adapters v0.1.0 (<private-root>\crates\solo-adapters)
+    Checking solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.22s
+EXIT=0 ELAPSED_S=8.4
+
+========================================================================
+FILE: win-03-arch-real.log
+========================================================================
+START=2026-12-25T10:05:36Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check-architecture
+---
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling writeable v0.6.4
+   Compiling siphasher v1.0.4
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling smallvec v1.16.5
+   Compiling simd-adler32 v0.3.10
+   Compiling memchr v2.8.3
+   Compiling serde_core v1.0.230
+   Compiling zmij v1.0.23
+   Compiling icu_properties_data v2.4.0
+   Compiling bytemuck v1.25.2
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.18
+   Compiling adler2 v2.0.1
+   Compiling icu_normalizer_data v2.4.0
+   Compiling arrayvec v0.7.8
+   Compiling tinyvec v1.13.3
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling proc-macro2 v1.0.107
+   Compiling crc32fast v1.5.5
+   Compiling num-traits v0.2.19
+   Compiling phf_shared v0.14.0
+   Compiling miniz_oxide v0.8.9
+   Compiling utf8_iter v1.1.0
+   Compiling fdeflate v0.3.7
+   Compiling polycool v0.4.0
+   Compiling bitflags v2.13.2
+   Compiling zune-core v0.5.3
+   Compiling pxfm v0.1.30
+   Compiling quick-error v2.0.1
+   Compiling byteorder-lite v0.1.0
+   Compiling phf_generator v0.14.0
+   Compiling fearless_simd v1.3.0
+   Compiling unicode-normalization v0.1.26
+   Compiling icu_locale_data v2.4.0
+   Compiling phf v0.14.0
+   Compiling kurbo v0.13.1
+   Compiling zune-jpeg v0.5.15
+   Compiling icu_casemap_data v2.4.0
+   Compiling quote v1.0.47
+   Compiling phf_codegen v0.14.0
+   Compiling flate2 v1.1.5
+   Compiling image-webp v0.2.4
+   Compiling windows-link v0.2.1
+   Compiling oxideav-heif v0.0.15
+   Compiling finl_unicode v1.5.1
+   Compiling solo-domain v0.1.0 (<private-root>\crates\solo-domain)
+   Compiling typed-arena v2.0.2
+   Compiling syn v3.0.9
+   Compiling comrak v0.56.0
+   Compiling rustc-hash v2.1.3
+   Compiling caseless v0.2.2
+   Compiling weezl v0.1.12
+   Compiling windows-sys v0.61.2
+   Compiling quick-xml v0.42.0
+   Compiling png v0.18.1
+   Compiling gif v0.14.2
+   Compiling svgtypes v0.16.1
+   Compiling solo-application v0.1.0 (<private-root>\crates\solo-application)
+   Compiling serde_json v1.0.157
+   Compiling serde v1.0.230
+   Compiling moxcms v0.8.1
+   Compiling synstructure v0.14.0
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling fearless_simd_macros v0.1.0
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling memchr-n v0.1.10
+   Compiling thiserror v2.0.21
+   Compiling zerofrom v0.1.8
+   Compiling image v0.25.10
+   Compiling oxideav-core v0.1.43
+   Compiling yoke v0.8.4
+   Compiling oxideav-av1 v0.1.24
+   Compiling oxideav-avif v0.0.18
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling icu_locale v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling icu_casemap v2.4.0
+   Compiling idna v1.1.0
+   Compiling solo-adapters v0.1.0 (<private-root>\crates\solo-adapters)
+   Compiling solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 17s
+     Running tests\check_architecture.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\check_architecture-7d4caf5b7531236c.exe)
+architecture=legal packages=4 targets=56 files=115 edges=222
+EXIT=0 ELAPSED_S=99.2
+
+========================================================================
+FILE: win-04-arch-self-test.log
+========================================================================
+START=2026-12-25T10:07:15Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check-architecture -- --self-test
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running tests\check_architecture.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\check_architecture-7d4caf5b7531236c.exe)
+ok   real-tree                  4 packages, 56 declared targets, 115 source files, 222 graph edges
+ok   direct-outward             refused as layer-outward-reference (1 finding(s))
+ok   renamed-alias              refused as layer-outward-reference (1 finding(s))
+ok   reexport-chain             refused as layer-outward-reference (1 finding(s))
+ok   qualified-path             refused as layer-outward-reference (1 finding(s))
+ok   private-internal           refused as private-crate-internal (1 finding(s))
+ok   undeclared-crate           refused as undeclared-crate (1 finding(s))
+ok   path-attribute-escape      refused as module-source-escape (1 finding(s))
+ok   include-escape             refused as include-escape (1 finding(s))
+ok   missing-module             refused as module-source-unresolved (1 finding(s))
+ok   macro-generated            refused as macro-unsupported (2 finding(s))
+ok   macro-argument             refused as layer-outward-reference (1 finding(s))
+ok   dynamic-load               refused as dynamic-loading (1 finding(s))
+ok   unsafe-block               refused as unsafe-code (1 finding(s))
+ok   unparsable-source          refused as unparsable-source (1 finding(s))
+ok   syn-outside-cli            refused as unapproved-external-crate (1 finding(s))
+ok   dev-in-runtime             refused as unapproved-external-crate (1 finding(s))
+ok   graph-illegal              refused as graph-illegal-edge (2 finding(s))
+ok   graph-unapproved-dev       refused as graph-unapproved-dependency (3 finding(s))
+ok   checker-bypass             refused as layer-outward-reference (1 finding(s))
+ok   cfg-attr-path              refused as conditional-module-path (1 finding(s))
+ok   cfg-attr-nested            refused as conditional-module-path (1 finding(s))
+ok   path-duplicate             refused as module-source-ambiguous (1 finding(s))
+ok   path-nonliteral            refused as module-source-unresolved (1 finding(s))
+ok   legal-application          legal form accepted
+ok   legal-cli-test-dev-deps    legal form accepted
+ok   legal-macro-usage          legal form accepted
+ok   legal-inline-module        legal form accepted
+ok   legal-cfg-attr-harmless    legal form accepted
+self-check=passed cases=29
+EXIT=0 ELAPSED_S=9
+
+========================================================================
+FILE: win-05-arch-fixtures.log
+========================================================================
+START=2026-12-25T10:07:24Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test check_architecture_fixtures
+---
+   Compiling solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.28s
+     Running tests\check_architecture_fixtures.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\check_architecture_fixtures-0b7deee5b4c5bfc3.exe)
+
+running 35 tests
+test architecture_checks::source::dual_host_process_module_tests::a_naked_unsafe_occurrence_is_still_refused ... ok
+test architecture_checks::source::dual_host_process_module_tests::another_package_or_module_name_does_not_acquire_the_exception ... ok
+test architecture_checks::source::dual_host_process_module_tests::the_exact_dual_host_declaration_passes_with_positive_inner_gates ... ok
+test fixture_outcomes_and_exit_codes_are_distinguishable ... ok
+test architecture_checks::source::dual_host_process_module_tests::a_broadened_or_negated_availability_predicate_is_not_recognised ... ok
+test architecture_checks::source::dual_host_process_module_tests::a_missing_duplicate_or_misdirected_allowance_is_refused ... ok
+test g074_03_the_reserved_process_path_accepts_only_positive_os_gates ... ok
+test g074_02_the_source_read_module_remains_windows_only ... ok
+test g074_05_unsafe_outside_the_two_modules_is_always_refused ... ok
+test g074_04_no_ambiguous_predicate_establishes_an_os_proof ... ok
+test every_forbidden_fixture_is_refused_by_its_expected_category ... ok
+test the_checker_allows_unsafe_only_inside_the_windows_gated_approved_module ... ok
+test legal_twins_are_accepted ... ok
+test every_fixture_reports_its_expected_category_and_outcome ... ok
+test the_checker_refuses_unsafe_outside_a_positive_windows_gate ... ok
+test an_existing_fixture_directory_is_never_adopted_or_deleted ... ok
+test a_conditional_module_path_is_refused_even_with_a_valid_default ... ok
+test the_anchor_requires_a_workspace_manifest_a_git_root_and_crates_layout ... ok
+test a_discovery_metadata_failure_on_a_non_source_entry_is_refused ... ok
+test a_missing_real_module_source_is_refused ... ok
+test the_real_discovery_accepts_a_clean_package ... ok
+test legal_in_package_loading_still_succeeds ... ok
+test a_queued_directory_is_validated_before_it_is_listed ... ok
+test a_redirected_scratch_ancestor_is_refused_before_any_write ... ok
+test a_redirected_package_ancestor_is_refused ... ok
+test a_redirected_package_root_is_refused_before_its_source_is_used ... ok
+test a_redirected_discovery_root_is_refused_before_its_first_list ... ok
+test a_redirected_include_is_refused_before_its_content_is_consumed ... ok
+test discovery_fixtures_are_owned_and_foreign_scratch_is_untouched ... ok
+test a_redirected_default_module_is_refused ... ok
+test a_redirected_discovery_ancestor_is_refused_before_its_first_list ... ok
+test a_redirected_path_module_is_refused ... ok
+test a_redirected_discovery_directory_is_refused_and_preserved ... ok
+test the_self_test_matrix_is_complete_and_passing ... ok
+test the_real_tree_satisfies_the_source_boundary_contract ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.17s
+
+EXIT=0 ELAPSED_S=26.2
+
+========================================================================
+FILE: win-07-n093-resolution.log
+========================================================================
+START=2026-12-25T10:08:20Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test n093_resolution --locked
+---
+   Compiling solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running tests\n093_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\n093_resolution-8865369b2cc378e9.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0 ELAPSED_S=15.3
+
+========================================================================
+FILE: win-09-n102-resolution.log
+========================================================================
+START=2026-12-25T10:08:57Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test n102_resolution --locked
+---
+   Compiling solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.60s
+     Running tests\n102_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\n102_resolution-4a607f276dad6e15.exe)
+
+running 1 test
+test rt2_probe_burst_never_reports_a_write_failure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+EXIT=0 ELAPSED_S=15.5
+
+========================================================================
+FILE: win-11-tripwire-normal.log
+========================================================================
+START=2026-12-25T10:13:39Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test ci_gate_tripwire
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests\ci_gate_tripwire.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\ci_gate_tripwire-f8b2cfc363a04b51.exe)
+
+running 1 test
+test the_ci_tripwire_reports_an_injected_fault ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0 ELAPSED_S=0.6
+
+========================================================================
+FILE: win-12-tripwire-injected.log
+========================================================================
+START=2026-12-25T10:13:40Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --locked -p solo-cli --test ci_gate_tripwire
+---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running tests\ci_gate_tripwire.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\ci_gate_tripwire-f8b2cfc363a04b51.exe)
+
+running 1 test
+test the_ci_tripwire_reports_an_injected_fault ... FAILED
+
+failures:
+
+---- the_ci_tripwire_reports_an_injected_fault stdout ----
+
+thread 'the_ci_tripwire_reports_an_injected_fault' (16392) panicked at crates\solo-cli\tests\ci_gate_tripwire.rs:29:5:
+SOLO_CI_TRIPWIRE_INJECTED_FAILURE: deliberate test-only fault for CI failure-sensitivity evidence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    the_ci_tripwire_reports_an_injected_fault
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p solo-cli --test ci_gate_tripwire`
+EXIT=101 ELAPSED_S=0.6
+
+========================================================================
+FILE: win-13-release-build.log
+========================================================================
+START=2026-12-25T10:13:40Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo build --workspace --release --locked
+---
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling serde_core v1.0.230
+   Compiling smallvec v1.16.5
+   Compiling siphasher v1.0.4
+   Compiling icu_properties_data v2.4.0
+   Compiling zmij v1.0.23
+   Compiling autocfg v1.5.1
+   Compiling simd-adler32 v0.3.10
+   Compiling thiserror v2.0.21
+   Compiling crc32fast v1.5.5
+   Compiling memchr v2.8.3
+   Compiling icu_normalizer_data v2.4.0
+   Compiling fastrand v2.5.0
+   Compiling serde_json v1.0.157
+   Compiling itoa v1.0.18
+   Compiling adler2 v2.0.1
+   Compiling utf8_iter v1.1.0
+   Compiling phf_shared v0.14.0
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling bytemuck v1.25.2
+   Compiling cfg-if v1.0.5
+   Compiling miniz_oxide v0.8.9
+   Compiling entities v1.0.1
+   Compiling num-traits v0.2.19
+   Compiling icu_casemap_data v2.4.0
+   Compiling phf_generator v0.14.0
+   Compiling icu_locale_data v2.4.0
+   Compiling tinyvec v1.13.3
+   Compiling arrayvec v0.7.8
+   Compiling fdeflate v0.3.7
+   Compiling serde v1.0.230
+   Compiling bitflags v2.13.2
+   Compiling zune-core v0.5.3
+   Compiling phf_codegen v0.14.0
+   Compiling pxfm v0.1.30
+   Compiling polycool v0.4.0
+   Compiling unicode-normalization v0.1.26
+   Compiling byteorder-lite v0.1.0
+   Compiling quick-error v2.0.1
+   Compiling flate2 v1.1.5
+   Compiling comrak v0.56.0
+   Compiling fearless_simd v1.3.0
+   Compiling phf v0.14.0
+   Compiling zune-jpeg v0.5.15
+   Compiling finl_unicode v1.5.1
+   Compiling typed-arena v2.0.2
+   Compiling solo-domain v0.1.0 (<private-root>\crates\solo-domain)
+   Compiling rustc-hash v2.1.3
+   Compiling weezl v0.1.12
+   Compiling windows-link v0.2.1
+   Compiling image-webp v0.2.4
+   Compiling caseless v0.2.2
+   Compiling png v0.18.1
+   Compiling kurbo v0.13.1
+   Compiling oxideav-heif v0.0.15
+   Compiling windows-sys v0.61.2
+   Compiling quick-xml v0.42.0
+   Compiling syn v3.0.9
+   Compiling gif v0.14.2
+   Compiling moxcms v0.8.1
+   Compiling solo-application v0.1.0 (<private-root>\crates\solo-application)
+   Compiling svgtypes v0.16.1
+   Compiling synstructure v0.14.0
+   Compiling image v0.25.10
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling fearless_simd_macros v0.1.0
+   Compiling memchr-n v0.1.10
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling oxideav-core v0.1.43
+   Compiling oxideav-av1 v0.1.24
+   Compiling oxideav-avif v0.0.18
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling icu_locale v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling icu_casemap v2.4.0
+   Compiling idna v1.1.0
+   Compiling solo-adapters v0.1.0 (<private-root>\crates\solo-adapters)
+   Compiling solo-cli v0.1.0 (<private-root>\crates\solo-cli)
+    Finished `release` profile [optimized] target(s) in 3m 28s
+EXIT=0 ELAPSED_S=208.4
+
+========================================================================
+FILE: win-14-release-smoke.log
+========================================================================
+EXE=<private-root>\.temp\solo-ex-n093-resolution-01-r02\target-win\release\solo-cli.exe
+SHA256=605053c5b89a3128d7f6b261ba73ffa1f20bceeb02939ca4c00babd25e34ef7b
+accepted_exit=0 accepted_match=True
+refused_exit=2 refused_match=True
+release_smoke=verified accepted_exit=0 refused_exit=2
+
+========================================================================
+FILE (extract — headers, test results, n093/n102 lines and failure reasons): win-06-adapters-lib.log
+========================================================================
+START=2026-12-25T10:07:50Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-adapters --lib --locked
+     Running unittests src\lib.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\solo_adapters-fe2e1ed55f8fae9f.exe)
+running 186 tests
+test media_worker_host::n102_resolution_tests::rt1_probe_modes_never_expect_the_source_transfer ... ok
+test media_worker_host::n102_resolution_tests::rt3_source_modes_keep_the_mandatory_transfer ... ok
+test media_worker_host::tests::n090_02_a_failed_reap_overrides_the_readiness_refusal ... ok
+test media_worker_host::tests::n093_05_every_wrong_group_or_descendant_identity_refuses ... ok
+test media_worker_host::tests::n093_05_both_group_records_are_closed_schemas ... ok
+test media_worker_host::tests::n093_05_signal_reap_observation_and_deadline_facts_stay_distinct ... ok
+test media_worker_host::tests::n093_05_the_fully_proved_group_attempt_is_the_only_accepted_shape ... ok
+test media_worker_host::tests::n102_event_answer_refuses_noncanonical_values ... ok
+test media_worker_host::tests::n102_event_answer_refuses_wrong_protocol_and_missing_fields ... ok
+test media_worker_host::tests::n102_event_run_validation_refuses_every_inconsistent_observation ... ok
+test source_read_native::windows_confinement_proofs::a_reparse_point_root_is_refused ... FAILED
+test source_read_native::windows_confinement_proofs::an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk ... FAILED
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+test result: FAILED. 184 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+error: test failed, to rerun pass `-p solo-adapters --lib`
+EXIT=101 ELAPSED_S=30.3
+--- Panic lines ---
+thread 'source_read_native::windows_confinement_proofs::a_reparse_point_root_is_refused' (53944) panicked at crates\solo-adapters\src\source_read_native.rs:4329:57: || the reparse fixture: Os { code: 1314, kind: Uncategorized, message: "A required privilege is not held by the client." }
+thread 'source_read_native::windows_confinement_proofs::an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk' (34028) panicked at crates\solo-adapters\src\source_read_native.rs:4375:57: || the intermediate reparse fixture: Os { code: 1314, kind: Uncategorized, message: "A required privilege is not held by the client." }
+========================================================================
+FILE (extract — headers, test results, n093/n102 lines and failure reasons): win-08-media-smoke.log
+========================================================================
+START=2026-12-25T10:08:36Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test -p solo-cli --test media_worker_host_smoke --locked
+     Running tests\media_worker_host_smoke.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\media_worker_host_smoke-0b648109e737f163.exe)
+running 82 tests
+test n093_06_the_public_cli_and_every_earlier_marker_are_unchanged ... ok
+test n102::n102_01_extra_inheritable_handle_is_excluded ... ok
+test n102::n102_03_native_failures_refuse_and_cleanup ... ok
+test n102::n102_04_a_concurrent_worker_is_unaffected_by_a_fault ... ok
+test n102::n102_02_parent_environment_is_excluded ... ok
+test n102::n102_05_each_refusal_branch_names_itself ... ok
+test n102::n102_06_observation_path_is_repeatable ... ok
+test n093_04_every_group_mode_is_unsupported_before_any_child_exists ... ok
+test n127::n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused ... FAILED
+assertion `left == right` failed: a symlink can only be declined for privilege here: A required privilege is not held by the client. (os error 1314)
+test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.27s
+error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`
+EXIT=101 ELAPSED_S=21.2
+--- Panic lines ---
+thread 'n127::n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused' (2636) panicked at crates\solo-cli\tests\media_worker_host_smoke.rs:9886:21: || assertion `left == right` failed: a symlink can only be declined for privilege here: A required privilege is not held by the client. (os error 1314)
+========================================================================
+FILE (extract — headers, test results, n093/n102 lines and failure reasons): win-10-workspace-all.log
+========================================================================
+START=2026-12-25T10:09:13Z
+HEAD=264bbabe4f2f9370a4eafa686f780ebc1f486f0e
+CMD=cargo test --workspace --all-targets --locked --no-fail-fast
+     Running unittests src\lib.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\solo_adapters-e60883253e6baa42.exe)
+running 186 tests
+test media_worker_host::n102_resolution_tests::rt1_probe_modes_never_expect_the_source_transfer ... ok
+test media_worker_host::n102_resolution_tests::rt3_source_modes_keep_the_mandatory_transfer ... ok
+test media_worker_host::tests::n090_02_a_failed_reap_overrides_the_readiness_refusal ... ok
+test media_worker_host::tests::n093_05_both_group_records_are_closed_schemas ... ok
+test media_worker_host::tests::n093_05_every_wrong_group_or_descendant_identity_refuses ... ok
+test media_worker_host::tests::n093_05_signal_reap_observation_and_deadline_facts_stay_distinct ... ok
+test media_worker_host::tests::n093_05_the_fully_proved_group_attempt_is_the_only_accepted_shape ... ok
+test media_worker_host::tests::n102_event_answer_refuses_noncanonical_values ... ok
+test media_worker_host::tests::n102_event_answer_refuses_wrong_protocol_and_missing_fields ... ok
+test media_worker_host::tests::n102_event_run_validation_refuses_every_inconsistent_observation ... ok
+test source_read_native::windows_confinement_proofs::a_reparse_point_root_is_refused ... FAILED
+Successfully processed 1 files; Failed processing 0 files
+test source_read_native::windows_confinement_proofs::an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk ... FAILED
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+Successfully processed 1 files; Failed processing 0 files
+test result: FAILED. 184 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+error: test failed, to rerun pass `-p solo-adapters --lib`
+     Running tests\bidi_conformance.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\bidi_conformance-38e510c78748467e.exe)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.57s
+     Running tests\bootstrap_cli.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\bootstrap_cli-33dc7b7d88e3dabd.exe)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\candidate_seal.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\candidate_seal-c948a7f5c7abb16d.exe)
+running 9 tests
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+     Running tests\confusables.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\confusables-7bfa8447052c9fda.exe)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests\governed_graphic_delivery.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\governed_graphic_delivery-2668ee2d417e8c35.exe)
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\graphic_asset_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\graphic_asset_read-2a9fb2b25dace2fc.exe)
+running 14 tests
+test r03c2_08_leaf_intermediate_and_hard_links_are_refused ... FAILED
+test result: FAILED. 13 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+error: test failed, to rerun pass `-p solo-adapters --test graphic_asset_read`
+     Running tests\graphic_avif_inspection.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\graphic_avif_inspection-cc4a89ed1acf3238.exe)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.07s
+     Running tests\host_conformance.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\host_conformance-d6d2242b32a3511b.exe)
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests\m1_09_native_host_matrix.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\m1_09_native_host_matrix-0ee7fdeb758d281c.exe)
+running 9 tests
+Successfully processed 1 files; Failed processing 0 files
+test windows_matrix::m1_09_nf09_windows_reparse_point_refusal ... FAILED
+test windows_matrix::m1_09_nf12_windows_staging_confinement ... FAILED
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+error: test failed, to rerun pass `-p solo-adapters --test m1_09_native_host_matrix`
+     Running tests\markdown_conformance.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\markdown_conformance-496653adfcaef44b.exe)
+running 2 tests
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests\media_worker_protocol.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\media_worker_protocol-4e65053b4e3b6313.exe)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\page_delivery_preparation.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\page_delivery_preparation-e4f3875599f99834.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\page_rendering.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\page_rendering-09a3dee1e2c6f388.exe)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\platform_asset_catalogue.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\platform_asset_catalogue-605e82e6540137c6.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\platform_asset_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\platform_asset_read-606926550358bcc4.exe)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+     Running tests\property_bridge.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\property_bridge-81aa4bb84ed60c7a.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\property_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\property_resolution-c9a19e198b4cdef2.exe)
+running 20 tests
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\publication_manifest.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\publication_manifest-a4787553654c0540.exe)
+running 29 tests
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\r02c_seed.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\r02c_seed-04be4ee2295a8faf.exe)
+running 17 tests
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests\request_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\request_resolution-4acaf5da5f15e3d0.exe)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\route_ledger.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\route_ledger-a13288be1dbd5fdd.exe)
+running 10 tests
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests\site_addressing.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\site_addressing-1b56213f5a7bb08e.exe)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\source_body_preflight.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_body_preflight-58e27b319a879bc6.exe)
+running 18 tests
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\source_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_read-0f3c8c779c5aea36.exe)
+running 22 tests
+test a_leaf_that_is_a_link_is_refused ... FAILED
+test result: FAILED. 21 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+error: test failed, to rerun pass `-p solo-adapters --test source_read`
+     Running tests\source_set_candidate.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_set_candidate-db07e9d67c030088.exe)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests\source_set_staging.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_set_staging-eb790a6d86d4e222.exe)
+running 14 tests
+running 1 test
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.79s
+     Running tests\unicode_conformance.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\unicode_conformance-a8c8e246be07782a.exe)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.69s
+     Running unittests src\lib.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\solo_application-f64129c9926fa13f.exe)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\bootstrap_preflight.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\bootstrap_preflight-09675995bd22ab73.exe)
+running 9 tests
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\graphic_asset_inventory.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\graphic_asset_inventory-759ba48b5dfc5869.exe)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\graphic_asset_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\graphic_asset_read-bd35d6b6ae6f84c7.exe)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+     Running tests\media_worker.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\media_worker-639ff9e8217e245d.exe)
+running 16 tests
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+     Running tests\platform_asset_catalogue.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\platform_asset_catalogue-3fef342aa1c5aa47.exe)
+running 7 tests
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\platform_asset_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\platform_asset_read-47c860954f2c685d.exe)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests\platform_graphic_baseline.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\platform_graphic_baseline-cabe341510f56087.exe)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests\property_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\property_resolution-892ec3cebbe81d13.exe)
+running 8 tests
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\source_read.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_read-d26cfb691003c2ee.exe)
+running 34 tests
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\main.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\solo_cli-8a7538b477f1571e.exe)
+running 8 tests
+test tests::a_failed_stderr_flush_never_reports_a_plain_refusal ... ok
+test tests::a_failed_stderr_write_never_reports_a_plain_refusal ... ok
+test tests::a_failed_stdout_write_never_reports_success ... ok
+test tests::a_failed_stdout_flush_never_reports_success ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\check_architecture.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\check_architecture-7d4caf5b7531236c.exe)
+     Running tests\check_architecture_fixtures.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\check_architecture_fixtures-0b7deee5b4c5bfc3.exe)
+running 35 tests
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.19s
+     Running tests\ci_gate_tripwire.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\ci_gate_tripwire-f8b2cfc363a04b51.exe)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\cli_smoke.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\cli_smoke-3e1a7a335560bfd6.exe)
+running 15 tests
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.72s
+     Running tests\governed_v2_package.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\governed_v2_package-5857153ee377c7fe.exe)
+running 75 tests
+test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.82s
+     Running tests\media_worker_host_smoke.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\media_worker_host_smoke-0b648109e737f163.exe)
+running 82 tests
+test n102::n102_01_extra_inheritable_handle_is_excluded ... ok
+test n102::n102_03_native_failures_refuse_and_cleanup ... ok
+test n102::n102_04_a_concurrent_worker_is_unaffected_by_a_fault ... ok
+test n093_06_the_public_cli_and_every_earlier_marker_are_unchanged ... ok
+test n102::n102_02_parent_environment_is_excluded ... ok
+test n102::n102_05_each_refusal_branch_names_itself ... ok
+test n102::n102_06_observation_path_is_repeatable ... ok
+test n093_04_every_group_mode_is_unsupported_before_any_child_exists ... ok
+test n127::n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused ... FAILED
+assertion `left == right` failed: a symlink can only be declined for privilege here: A required privilege is not held by the client. (os error 1314)
+test result: FAILED. 81 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.07s
+error: test failed, to rerun pass `-p solo-cli --test media_worker_host_smoke`
+     Running tests\n093_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\n093_resolution-8865369b2cc378e9.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\n102_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\n102_resolution-4a607f276dad6e15.exe)
+running 1 test
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+     Running tests\unsafe_boundary.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\unsafe_boundary-28a348f6cfa5e645.exe)
+running 22 tests
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+     Running tests\workspace_graph.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\workspace_graph-ee01c9d20006d305.exe)
+running 32 tests
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+     Running unittests src\lib.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\solo_domain-71b1623fe28bd42b.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\base_candidate.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\base_candidate-0612566267f97a43.exe)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\efs_ownership.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\efs_ownership-fa5ffb832e2f8454.exe)
+running 27 tests
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests\identity.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\identity-ce29c7612987507d.exe)
+running 11 tests
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\property_resolution.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\property_resolution-121d2dcb64838997.exe)
+running 33 tests
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\source_locator.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_locator-dc254b2c7cca373d.exe)
+running 13 tests
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\source_selection.rs (.temp\solo-ex-n093-resolution-01-r02\target-win\debug\deps\source_selection-2608ab26a8f50644.exe)
+running 14 tests
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: 5 targets failed:
+    `-p solo-adapters --lib`
+    `-p solo-adapters --test graphic_asset_read`
+    `-p solo-adapters --test m1_09_native_host_matrix`
+    `-p solo-adapters --test source_read`
+    `-p solo-cli --test media_worker_host_smoke`
+EXIT=101 ELAPSED_S=266.4
+--- Panic lines ---
+thread 'source_read_native::windows_confinement_proofs::a_reparse_point_root_is_refused' (22476) panicked at crates\solo-adapters\src\source_read_native.rs:4329:57: || the reparse fixture: Os { code: 1314, kind: Uncategorized, message: "A required privilege is not held by the client." }
+thread 'source_read_native::windows_confinement_proofs::an_intermediate_reparse_point_is_refused_by_the_bootstrap_walk' (26744) panicked at crates\solo-adapters\src\source_read_native.rs:4375:57: || the intermediate reparse fixture: Os { code: 1314, kind: Uncategorized, message: "A required privilege is not held by the client." }
+thread 'r03c2_08_leaf_intermediate_and_hard_links_are_refused' (63224) panicked at crates\solo-adapters\tests\graphic_asset_read.rs:158:9: || a leaf symlink fixture is required on this host and could not be created: A required privilege is not held by the client. (os error 1314)
+thread 'windows_matrix::m1_09_nf09_windows_reparse_point_refusal' (27916) panicked at crates\solo-adapters\tests\m1_09_native_host_matrix.rs:1118:13: || a directory symbolic-link fixture is required on this host and could not be created: A required privilege is not held by the client. (os error 1314)
+thread 'windows_matrix::m1_09_nf12_windows_staging_confinement' (3324) panicked at crates\solo-adapters\tests\m1_09_native_host_matrix.rs:1294:13: || a directory symbolic-link fixture is required on this host and could not be created: A required privilege is not held by the client. (os error 1314)
+thread 'a_leaf_that_is_a_link_is_refused' (8184) panicked at crates\solo-adapters\tests\source_read.rs:450:9: || a leaf symlink fixture is required on this host and could not be created: A required privilege is not held by the client. (os error 1314)
+thread 'n127::n127_03_separate_native_root_symlink_hardlink_and_changed_source_refused' (59540) panicked at crates\solo-cli\tests\media_worker_host_smoke.rs:9886:21: || assertion `left == right` failed: a symlink can only be declined for privilege here: A required privilege is not held by the client. (os error 1314)
