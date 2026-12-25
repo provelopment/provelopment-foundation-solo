@@ -1,0 +1,24 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling syn v3.0.9
+   Compiling solo-cli v0.1.0 (/mnt/c/Users/Sean/Documents/Provelopment/00.foundation-solo/crates/solo-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.99s
+     Running tests/n093_resolution.rs (target/debug/deps/n093_resolution-312b18103e2be00f)
+
+running 1 test
+
+thread 'linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency' (41319) panicked at crates/solo-cli/tests/n093_resolution.rs:168:9:
+assertion `left == right` failed: invocation 2 must succeed under contention: stdout="" stderr="error: MEDIA_HOST_PROBE_REFUSED: HOST_DESCENDANT_UNVERIFIED\n"
+  left: Some(3)
+ right: Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency ... FAILED
+
+failures:
+
+failures:
+    linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p solo-cli --test n093_resolution`

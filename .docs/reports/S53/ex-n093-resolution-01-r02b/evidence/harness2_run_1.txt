@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.27s
+     Running tests/n093_resolution.rs (target/debug/deps/n093_resolution-312b18103e2be00f)
+
+running 1 test
+n093_concurrency=host=os=linux arch=x86_64 invocations=32 workers=4 elapsed_ms=283 min_wall_ms=10 worst_wall_ms=37 deadline_ms=15000
+test linux::n093_r01_04_the_owned_group_proof_holds_under_bounded_concurrency ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+

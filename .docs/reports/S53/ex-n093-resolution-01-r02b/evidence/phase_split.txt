@@ -1,0 +1,4 @@
+KERNEL: 6.18.58.1-microsoft-standard-WSL2
+ROUNDS: 120
+OPEN_ONLY: [('ENOENT(2)', 135), ('OK', 12089079)]
+READ_ONLY: [('ESRCH(3)', 45), ('OK', 12089034)]
