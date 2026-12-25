@@ -1,97 +1,147 @@
 stream_id: "S53"
 assignment: "N093-RESOLUTION-01-EX"
-revision: 2
+revision: 3
 milestone: >-
   N093-RESOLUTION-01 - bounded Linux group-termination descendant-observation defect investigation and corrective
   engineering. Commissioned by EP at execution plan r44 section 4.33.3 under the MCA strategic resolution route
-  following the M1-02 attempt-3 outcome review (M1-02-REV-REVIEW-03 r1, ACCEPT IN PART). Objective: establish the
+  following the M1-02 attempt-3 outcome review (M1-02-REV-REVIEW-03 r1, ACCEPT IN PART). Objective: correct the
   actual cause of the Ubuntu CI step-17 failure in
   n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant (MEDIA_HOST_PROBE_REFUSED:
   HOST_DESCENDANT_UNVERIFIED, observed in run 51352335822 attempt 1 Ubuntu job 158650931243 against passing
-  baseline comparator 51339706538 attempt 1 at 2e6443950d597468e919ecf8c7cc17a8c82e70cd) and implement a
-  justified, minimum-sufficient correction with meaningful regression evidence within ONE bounded engineering
-  assignment (.docs/assignments/N093-RESOLUTION-01-EX.md r1), without assuming a root cause, classifying the
-  failure as a flake, weakening any assertion or confinement invariant, or running a diagnostic-only cycle.
-  Because N093-RESOLUTION-01-EX r1 permits bounded edits to crates/solo-adapters/src/media_worker_host.rs and/or
-  crates/solo-adapters/src/media_worker_host_native.rs, it engages limb 2 of execution plan section 4.9
-  condition 5 (change touching the media-worker isolation/probe module); N102 formal closure stands intact and
-  the resulting section 4.9 obligations are explicitly identified and enforced before EX execution authority
-  issues, starting with this single narrow independent REV readiness review (N093-RESOLUTION-01-REV-READY r1).
+  baseline comparator 51339706538 attempt 1 at 2e6443950d597468e919ecf8c7cc17a8c82e70cd) with meaningful
+  regression evidence within ONE bounded engineering assignment, without weakening any assertion or confinement
+  invariant and without a diagnostic-only cycle. Because N093-RESOLUTION-01-EX permits bounded edits to
+  crates/solo-adapters/src/media_worker_host.rs and/or crates/solo-adapters/src/media_worker_host_native.rs, it
+  engages limb 2 of execution plan section 4.9 condition 5 (change touching the media-worker isolation/probe
+  module); N102 formal closure stands intact and the resulting section 4.9 obligations are identified and
+  enforced. The objective is NOT renamed by any revision of this record.
 
-  POST-READINESS EXECUTION AUTHORISATION AT RECORD_REVISION 2 (execution plan r45 section 4.34). The narrow
-  independent readiness review N093-RESOLUTION-01-REV-READY r1 returned ACCEPT WITH CONDITIONS at
-  .docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md with evidence companion
-  .docs/reports/S53/rev-n093-resolution-01-ready/evidence/independent-readiness-checks.txt: RD-1 PASS (accuracy
-  defect carried to C-2), RD-2 PASS, RD-3 PASS (I-5 identifier defect carried to C-1), RD-4 PASS, blocking RD-5
-  PASS with all seven section 4.9 AC4 clauses verified byte-identical, RD-6 CONDITION (RT-N093-4 unsatisfiable as
-  written), RD-7 PASS. EP consumed that disposition and DISCHARGED BOTH CONDITIONS in one publication at
-  assignment N093-RESOLUTION-01-EX r2 section 10. C-1 discharged: the non-existent N093 identifiers n093_05 and
-  n093_07 are removed from the live instrument and the verified five-case set n093_01, n093_02, n093_03, n093_04
-  and n093_06 is stated with the explicit per-host expectation (ubuntu-24.04: n093_01, n093_02, n093_03,
-  n093_06; windows-2025: n093_04, n093_06) and with n102_resolution.rs recorded as a #![cfg(windows)] target
-  whose evidence is Windows-host, in RT-N093-4, I-5 and AC-5. C-2 discharged: the section 1 comparator platform
-  census is corrected to THREE Linux-gated N093 cases (n093_01, n093_02, n093_03), with n093_04 Windows-only and
-  n093_06 on both hosts, so the N093 contribution to the Ubuntu/Windows case-count difference is TWO cases, not
-  four. Consumed M1-02 review evidence is unedited. NO FURTHER READINESS REVIEW IS REQUIRED for these exact
-  corrections, which change no objective, boundary, invariant, budget, stop condition or verification gate.
+  ATTEMPT 1 CONSUMED - FAILED UNDER SC-4 (recorded at execution plan r46 section 4.35.1). Technical attempt 1
+  ran under assignment r2, published candidate
+  solo-wo-n093-resolution-01-r01@74a5c7c66f6cadbf6054f4c0660b36fb88bf8025 (single parent
+  2e6443950d597468e919ecf8c7cc17a8c82e70cd; 2 files changed, 424 insertions, 4 deletions:
+  crates/solo-adapters/src/media_worker_host_native.rs modified, crates/solo-cli/tests/n093_resolution.rs added)
+  and submitted at .docs/reports/S53/ex-n093-resolution-01/execution-report.md (blob
+  5989f247a49c0b60a2caa763e68cbf6b763fa135 at seaop/communication@a79147a6e072ee9b1c3eddd4482a7ac716f0470b),
+  then issued rust-verify workflow_dispatch run 51595005145 attempt 1 at that exact SHA. That run FAILED on BOTH
+  hosts at step 17 (33 passed; 2 failed) inside the project's own architecture-contract gate, NOT in product
+  logic and NOT in any N093 or N102 case: (1) DynamicLoading - "dynamic loading is not inspectable and is
+  forbidden (libc::ESRCH)", because the libc root is refused by the contract and its single reserved native-API
+  exception requires gate.is_linux_only(), which the audited macro-argument scanner cannot satisfy since it
+  re-scans argument tokens with fresh gate state; (2) MacroUnsupported - "macro arguments are not parseable and
+  cannot be inspected", from one inline guarded matches! assertion. SC-4 forbade a re-run, so the run stopped
+  WITHOUT a second dispatch and WITHOUT a corrected candidate; the one dispatch left unspent is RETIRED WITHOUT
+  CARRYOVER (section 4.35.3). The submission also RECORDS the omission of the mandatory local whole-workspace
+  verification (assignment r2 section 8 item 4) before dispatch, and that a git-archive tree cannot substitute
+  for the contract's real-checkout inspection.
+
+  PRESERVED FROM ATTEMPT 1 AND NOT RE-OPENED (section 4.35.2): the established cause - the read-side ESRCH that
+  a task reaped between open and read returns, versus the ENOENT a fresh open returns for the identical absence,
+  which the pre-existing code classified as Unreadable so that probe_group_after_readiness's Err(_) => break
+  refused immediately and validate_group_attempt_v1 emitted HostDescendantUnverified; the demonstrated
+  kernel-ordering proof (three consecutive runs: ESRCH on the read, ENOENT on a fresh open, and a Z record for an
+  unreaped zombie); and the minimum classification itself (one errno, on a read, mapped to
+  ProcessStateV1::Gone, with media_worker_host.rs untranslated so its fail-closed arm survives). The failed
+  candidate is EVIDENCE, never a payload: not integrated, not merged, not amended, not reused, not force-updated.
+
+  ATTEMPT 2 AUTHORISED AT RECORD_REVISION 3 (execution plan r46 section 4.35). EP issues assignment
+  N093-RESOLUTION-01-EX r3 with HO-N093-RESOLUTION-01-EX r3, allocating candidate branch
+  solo-wo-n093-resolution-01-r02 (verified absent locally and remotely), alias solo-ex-n093-resolution-01-r02,
+  scratch .temp/solo-ex-n093-resolution-01-r02/, and exclusive report slot
+  .docs/reports/S53/ex-n093-resolution-01-r02/execution-report.md (verified absent). Additional engineering is
+  restricted to THREE limbs: (a) an architecture-compliant Linux ESRCH representation - a documented local errno
+  constant proved equal to the kernel-returned errno by the mechanism test, or a libc item bound to a local name
+  outside any scanned macro argument; (b) architecture-compliant test assertion syntax that stays inside the
+  contract's inspected macro grammar; (c) the missing regression controls already required - RT-N093-1's
+  pre-correction-fails limb and RT-N093-2 items 1, 2 and 3. RT-N093-5 (mandatory architecture-contract rehearsal
+  against the actual candidate source in a valid Git repository context) and RT-N093-6 (complete applicable
+  local verification set) are added as PRE-DISPATCH evidence obligations, with SC-8 forbidding dispatch while the
+  rehearsal is failed, unperformed or not against the candidate source. One temporary candidate-branch transition
+  inside the single permanent checkout is authorised for the rehearsal only, with verified restoration to
+  seaop/communication; no additional checkout, clone, worktree or git-archive substitute is authorised. AC-5's
+  residual platform wording is corrected to match RT-N093-4. CI budget: EXACTLY ONE rust-verify
+  workflow_dispatch at run_attempt = 1 at the final corrected candidate SHA, with attempt 1's unspent
+  allocation retired and no preliminary dispatch. NO repeated root-cause investigation and NO discretionary
+  readiness cycle. Nothing is accepted, integrated, closed, retired, waived, released or promoted by this
+  revision, no fourth M1-02 attempt exists, and no technical implementation, build, test or CI dispatch is
+  performed or authorised by the EP act itself.
 predecessors:
-  - "Consumed narrow independent readiness disposition - seaop/communication@faaf68e1c9feb5dd053b4d724b8d09972989dd78:.docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md and its evidence companion .docs/reports/S53/rev-n093-resolution-01-ready/evidence/independent-readiness-checks.txt (ACCEPT WITH CONDITIONS; RD-1 to RD-7 adjudicated; blocking RD-5 PASS with all seven section 4.9 AC4 clauses byte-identical; C-1 and C-2 discharged by EP at execution plan r45 section 4.34 and assignment N093-RESOLUTION-01-EX r2 section 10)"
-  - "Independent M1-02 outcome review attempt 3 - seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793:.docs/reports/S14/rev-m1-02-review-03/execution-report.md section 8 and its three evidence companions (source-level findings locating SmokeRefusalV1::HostDescendantUnverified at media_worker_host.rs:1914-1919, 3731-3734, 3756-3782 and media_worker_host_native.rs:453-514)"
-  - "Integrated baseline and CI comparators - refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree 0280c0683ce04c3c4f91fe2d35573eafe17332da); passing baseline comparator run 51339706538 attempt 1 (Ubuntu 158607537398 and Windows 158607537017 both success); failing comparator run 51352335822 attempt 1 at 14c7670c3b1206454e0c342d86000dd5be6b1303 (Ubuntu job 158650931243 failed step 17 in n093_01; media_worker_host.rs blob e9b81818490b348711b81825c80300fb99074ccd, media_worker_host_native.rs blob 9a26e195b295974b54f7e2da7ce7ae8fbc510c4a, and media_worker_host_smoke.rs blob f1b488181f424a0225e0981d2c83df8224a753d7 byte-identical at base and failing candidate)"
-  - "Preserved N102 closure and binding AC4 gate - .docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md and execution plan sections 4.9 (all seven AC4 clauses byte-identical) and 4.30; limb 2 of condition 5 engaged prospectively and satisfied by fresh order, readiness gate, N102 isolation preservation, and mandatory fail-closed steps 56/57 verification"
-  - "Execution plan r44 sections 1, 4.1, 4.2 (N093-RESOLUTION-01), 4.18, 4.19, and 4.33.3-4.33.5"
-  - "Subject order submitted for readiness - .docs/assignments/N093-RESOLUTION-01-EX.md r1 and prepared handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r1 (not yet executable by EX)"
+  - "Consumed attempt-1 EX submission under SC-4 - seaop/communication@a79147a6e072ee9b1c3eddd4482a7ac716f0470b:.docs/reports/S53/ex-n093-resolution-01/execution-report.md (blob 5989f247a49c0b60a2caa763e68cbf6b763fa135) - established cause, correction, both architecture-contract violations, omitted local whole-workspace rehearsal, and the exact candidate CI failure"
+  - "Preserved failed attempt-1 candidate (evidence only, never a payload) - solo-wo-n093-resolution-01-r01@74a5c7c66f6cadbf6054f4c0660b36fb88bf8025, single parent 2e6443950d597468e919ecf8c7cc17a8c82e70cd; diff exactly M crates/solo-adapters/src/media_worker_host_native.rs and A crates/solo-cli/tests/n093_resolution.rs"
+  - "Attempt-1 candidate CI run - rust-verify workflow_dispatch 51595005145, run_attempt 1, head 74a5c7c66f6cadbf6054f4c0660b36fb88bf8025, event workflow_dispatch, the only run on that branch; verify (windows-2025) and verify (ubuntu-24.04) both failed step 17 with 33 passed and 2 failed; avif-reference-oracle skipped"
+  - "Architecture-contract objects read at authorisation, strictly read-only - crates/solo-cli/tests/check_architecture.rs blob 0bad0e027f41b6cf6029df38174fc15531c187da and crates/solo-cli/tests/architecture_checks/source.rs blob 1c99d3482dd2a9bd7b027f5f193e17603976e361 (DYNAMIC_LOADING_ROOTS at 353; reserved-API exception at 1077-1120 requiring APPROVED_PROCESS_NATIVE_MODULE at 1324 and gate.is_linux_only(); scan_macro_arguments at 965 with fresh Facts::default() at 974; MacroUnsupported at 1012; scope_gate at 1553)"
+  - "Consumed narrow independent readiness disposition - seaop/communication@faaf68e1c9feb5dd053b4d724b8d09972989dd78:.docs/reports/S53/rev-n093-resolution-01-ready/execution-report.md and its evidence companion (ACCEPT WITH CONDITIONS; RD-1 to RD-7 adjudicated; blocking RD-5 PASS with all seven section 4.9 AC4 clauses byte-identical; C-1 and C-2 discharged at execution plan r45 section 4.34 and assignment r2 section 10, and RETAINED discharged at r46 section 4.35 and assignment r3 section 11)"
+  - "Independent M1-02 outcome review attempt 3 - seaop/communication@26c8e7527aa5665d207ab61e81227e5acb538793:.docs/reports/S14/rev-m1-02-review-03/execution-report.md section 8 and its three evidence companions"
+  - "Integrated baseline and CI comparators - refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (tree 0280c0683ce04c3c4f91fe2d35573eafe17332da, re-read unchanged at the r3 authorisation); passing baseline comparator run 51339706538 attempt 1 (Ubuntu 158607537398 and Windows 158607537017 both success); failing comparator run 51352335822 attempt 1 at 14c7670c3b1206454e0c342d86000dd5be6b1303 (Ubuntu job 158650931243 failed step 17 in n093_01)"
+  - "Preserved N102 closure and binding AC4 gate - .docs/reports/S51/ep-n102-resolution-01-closure/execution-report.md and execution plan sections 4.9 (all seven AC4 clauses byte-identical), 4.30 and 4.33.5"
+  - "Execution plan r46 sections 1, 4.1, 4.2 (N093-RESOLUTION-01), 4.9, 4.18, 4.19, 4.33, 4.34 and 4.35"
+  - "Subject order and handoff for attempt 2 - .docs/assignments/N093-RESOLUTION-01-EX.md r3 and .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r3 (AUTHORISED - EXECUTABLE)"
+  - "Owner direction of 25 December 2026 - N093 corrective attempt 2 authorisation (attempt-1 consumption, three-limb corrective scope, mandatory pre-CI architecture rehearsal with one authorised temporary branch transition in the single permanent checkout and restoration to seaop/communication, single-dispatch CI budget, and preservation of product progression)"
 gate: >-
-  AUTHORISED - EXECUTABLE NOW. .docs/assignments/N093-RESOLUTION-01-EX.md r2 with
-  .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r2 is AUTHORISED for immediate EX execution in the single permanent
-  private project root (alias solo-ex-n093-resolution-01, scratch .temp/solo-ex-n093-resolution-01/, report slot
-  .docs/reports/S53/ex-n093-resolution-01/execution-report.md verified absent at issue, attempt 1 of 3 with
-  technical attempt 1 UNSPENT). Both readiness conditions C-1 and C-2 are DISCHARGED at execution plan r45
-  section 4.34 and assignment r2 section 10, so NO further readiness review is required for these exact
-  corrections. base_sha is re-read and pinned at 2e6443950d597468e919ecf8c7cc17a8c82e70cd (remote target unmoved;
-  no independent order has integrated), the candidate branch solo-wo-n093-resolution-01-r01 is verified absent
-  locally and remotely and is authorised for creation on first use, and the failing comparator
-  14c7670c3b1206454e0c342d86000dd5be6b1303 and the preserved M1-02 branches are unmoved. EX must establish the
-  actual cause, implement the minimum justified correction inside the narrow boundary, satisfy I-1 to I-6,
-  RT-N093-1 to RT-N093-4 and AC-1 to AC-9, keep media_worker_host_smoke.rs, n102_resolution.rs and
-  .github/workflows/rust-verify.yml byte-identical, and publish under sections 4.18 and 4.19. Budget: at most 2
-  rust-verify workflow_dispatch runs total on the candidate branch with exactly 1 at run_attempt=1 on the final
-  submitted candidate SHA; zero retry-until-green, zero paid compute, zero workflow edits, zero ETW, zero
-  elevation. Acceptance is not integration: integration requires a SEPARATE post-acceptance authorisation
-  (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation (N093-RESOLUTION-01-INT-REV-CONFIRM).
-  Unrelated product orders (M1-03 on S15, M1-04 on S16, M2-01 on S21) retain ZERO implementation dependency on
-  S53. main remains Owner-reserved under D-Target.
+  AUTHORISED - EXECUTABLE NOW, ATTEMPT 2 OF 3 (TECHNICAL ATTEMPT 2 UNSPENT).
+  .docs/assignments/N093-RESOLUTION-01-EX.md r3 with .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r3 is
+  AUTHORISED for immediate EX execution in the single permanent private project root, alias
+  solo-ex-n093-resolution-01-r02, scratch .temp/solo-ex-n093-resolution-01-r02/, report slot
+  .docs/reports/S53/ex-n093-resolution-01-r02/execution-report.md verified absent at issue (exclusive; the
+  attempt-1 slot is preserved unedited and is never overwritten). The cause is ESTABLISHED and carried forward
+  from attempt 1: there is NO repeated root-cause investigation, NO discretionary readiness cycle, and NO
+  further readiness review for these corrections (C-1 and C-2 remain discharged at r45 and are retained at r46).
+  base_sha is re-read and pinned at 2e6443950d597468e919ecf8c7cc17a8c82e70cd (remote target unmoved; no
+  independent order has integrated), and the candidate must be a single-parent commit whose parent is exactly
+  that revision. Authorised engineering is limited to three limbs: architecture-compliant Linux ESRCH
+  representation, architecture-compliant test assertion syntax, and the missing regression controls already
+  required (RT-N093-1's pre-correction-fails limb and RT-N093-2 items 1, 2 and 3). The architecture-contract
+  rehearsal (RT-N093-5) and the complete applicable local verification set (RT-N093-6) are MANDATORY
+  PRE-DISPATCH obligations; SC-8 forbids any CI dispatch while the rehearsal is failed, unperformed or not
+  against the actual candidate source. One temporary candidate-branch transition inside the single permanent
+  checkout is authorised for the rehearsal only, with verified restoration to seaop/communication; NO additional
+  checkout, clone, worktree, git-archive substitute, stash-and-switch, clean, reset, rebase, amend or force
+  operation, and NO move of any Owner-reserved or stale local reference. CI budget: EXACTLY ONE rust-verify
+  workflow_dispatch at run_attempt = 1 at the final corrected candidate SHA; attempt 1's unspent allocation is
+  RETIRED WITHOUT CARRYOVER; zero preliminary dispatch, zero re-runs, zero retry-until-green, zero paid compute,
+  zero workflow edits, zero architecture-checker modification, zero test suppression, zero gate weakening.
+  Complete successful two-host verification is required, with Windows steps 56 and 57 fail-closed and N102
+  non-regression evidenced. media_worker_host_smoke.rs, n102_resolution.rs, .github/workflows/rust-verify.yml and
+  the architecture checker remain byte-identical. Acceptance is not integration: integration requires a SEPARATE
+  post-acceptance authorisation (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation
+  (N093-RESOLUTION-01-INT-REV-CONFIRM). Unrelated product orders (M1-03 on S15, M1-04 on S16, M2-01 on S21)
+  retain ZERO implementation dependency on S53. main remains Owner-reserved under D-Target.
 status: "authorised"
-candidate_ref: "solo-wo-n093-resolution-01-r01 - allocated and AUTHORISED FOR CREATION by EX from 2e6443950d597468e919ecf8c7cc17a8c82e70cd; verified absent locally and remotely at the r2 authorisation; candidate ref only, no target integration"
+candidate_ref: "solo-wo-n093-resolution-01-r02 - allocated and AUTHORISED FOR CREATION by EX from 2e6443950d597468e919ecf8c7cc17a8c82e70cd; verified absent locally and remotely at the r3 authorisation; candidate ref only, no target integration. The attempt-1 candidate branch solo-wo-n093-resolution-01-r01@74a5c7c66f6cadbf6054f4c0660b36fb88bf8025 is preserved as evidence and is never reused, amended or force-updated"
 base_sha: "2e6443950d597468e919ecf8c7cc17a8c82e70cd"
 candidate_sha: null
-target_ref: "refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (re-read unchanged at the r2 authorisation; integration NOT authorised and requires a separate post-acceptance authorisation) and seaop/communication (report, state, assignment and handoff publication only); main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
-workspace: "solo-ex-n093-resolution-01"
+target_ref: "refs/heads/solo-wo-118-avif-v4-r01@2e6443950d597468e919ecf8c7cc17a8c82e70cd (re-read unchanged at the r3 authorisation; integration NOT authorised and requires a separate post-acceptance authorisation) and seaop/communication (report, state, assignment and handoff publication only); main 7b36b2495cc4f4132caf25705f8d8be5d03d2611 is Owner-reserved under D-Target"
+workspace: "solo-ex-n093-resolution-01-r02"
 actor: "EX"
-attempt: 1
+attempt: 2
 next_action: >-
-  THE ACCOUNTABLE NEXT ACTOR ON S53 IS EX, AND THE NEXT ACT IS THE N093-RESOLUTION-01 ENGINEERING RUN AT
-  N093-RESOLUTION-01-EX r2, ATTEMPT 1 (TECHNICAL ATTEMPT 1 UNSPENT).
+  THE ACCOUNTABLE NEXT ACTOR ON S53 IS EX, AND THE NEXT ACT IS THE N093-RESOLUTION-01 CORRECTIVE ENGINEERING RUN
+  AT N093-RESOLUTION-01-EX r3, ATTEMPT 2 OF 3 (TECHNICAL ATTEMPT 2 UNSPENT).
   WORKSPACE FIELD SEMANTICS: names the receiver alias accountable for this action.
-  Exact inputs: alias solo-ex-n093-resolution-01 (exact private permanent root supplied only in private Owner
-  dispatch); run scratch .temp/solo-ex-n093-resolution-01/ removed with verified absence before return; report
-  slot .docs/reports/S53/ex-n093-resolution-01/execution-report.md plus evidence/ beneath it (new, exclusive,
-  verified absent at issue); receiving assignment .docs/assignments/N093-RESOLUTION-01-EX.md r2 including its
-  section 10 C-1/C-2 discharge record; handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r2; base
-  2e6443950d597468e919ecf8c7cc17a8c82e70cd; candidate branch solo-wo-n093-resolution-01-r01 (absent at issue,
-  create on first use); mode local-only.
-  EX establishes the actual cause of HOST_DESCENDANT_UNVERIFIED in
-  n093_01_the_real_parent_terminates_its_owned_group_and_observes_the_descendant, implements the minimum
-  justified correction inside the section 3 boundary, satisfies I-1 to I-6, RT-N093-1 to RT-N093-4 and AC-1 to
-  AC-9, keeps media_worker_host_smoke.rs, n102_resolution.rs and .github/workflows/rust-verify.yml
-  byte-identical, publishes the candidate branch and the execution report plus raw evidence under sections 4.18
-  and 4.19, and returns the candidate SHA and exact results to EP.
-  AFTER SUBMISSION: EP consumes the submission without self-accepting and commissions the independent REV
-  outcome review N093-RESOLUTION-01-REV-REVIEW at a distinct slot; only after an unqualified ACCEPT does a
-  SEPARATE integration authorisation (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation
+  Exact inputs: alias solo-ex-n093-resolution-01-r02 (exact private permanent root supplied only in private Owner
+  dispatch); run scratch .temp/solo-ex-n093-resolution-01-r02/ removed with verified absence before return;
+  report slot .docs/reports/S53/ex-n093-resolution-01-r02/execution-report.md plus evidence/ beneath it (new,
+  exclusive, verified absent at issue); receiving assignment .docs/assignments/N093-RESOLUTION-01-EX.md r3;
+  handoff .docs/handoffs/HO-N093-RESOLUTION-01-EX.md r3; base 2e6443950d597468e919ecf8c7cc17a8c82e70cd;
+  candidate branch solo-wo-n093-resolution-01-r02 (absent at issue, create on first use); mode local-only.
+  EX re-expresses the ESTABLISHED correction in an architecture-contract-compliant form, supplies the missing
+  required regression controls, satisfies I-1 to I-6, RT-N093-1 to RT-N093-6 and AC-1 to AC-10, keeps
+  media_worker_host_smoke.rs, n102_resolution.rs, .github/workflows/rust-verify.yml and the architecture checker
+  byte-identical, runs the mandatory architecture-contract rehearsal and the complete applicable local
+  verification set BEFORE dispatching, issues EXACTLY ONE rust-verify workflow_dispatch at run_attempt = 1 at the
+  final candidate SHA, publishes the candidate branch and the execution report plus raw evidence under sections
+  4.18 and 4.19, and returns the candidate SHA and exact results to EP.
+  AFTER SUBMISSION: EP consumes the submission without self-accepting and commissions the independent REV outcome
+  review N093-RESOLUTION-01-REV-REVIEW at a distinct slot; only after an unqualified ACCEPT does a SEPARATE
+  integration authorisation (N093-RESOLUTION-01-INT-EX) and independent integrated confirmation
   (N093-RESOLUTION-01-INT-REV-CONFIRM) follow, then G11 closure, which satisfies limb 1 of the M1-02 resume gate.
-  NOT AUTHORISED by this record: any write by EX to S53.yaml, any target integration, any main write, any
-  release, deployment or promotion, any retry-until-green or re-run of a failed candidate run, any weakening or
-  suppression of an N093 or N102 gate, any ETW act or elevation, any fourth M1-02 technical attempt, and any
+  NOT AUTHORISED by this record: any write by EX to S53.yaml, any repeated root-cause investigation, any second CI
+  dispatch or re-run, any target integration, any main write, any release, deployment or promotion, any weakening
+  or suppression of an N093, N102 or architecture-contract gate, any architecture-checker modification, any
+  additional checkout, clone or worktree, any ETW act or elevation, any fourth M1-02 technical attempt, and any
   attempt-counter reset or objective renaming.
-record_revision: 2
+record_revision: 3
+
+
+
+
